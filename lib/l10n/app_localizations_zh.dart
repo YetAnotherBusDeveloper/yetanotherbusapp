@@ -3666,6 +3666,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7330,4 +7351,25 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
 }

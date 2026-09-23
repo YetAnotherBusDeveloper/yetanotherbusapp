@@ -1222,5 +1222,13 @@
   "etaAccuracyNoticeEarly": "這個方向的車有時比預估早 {minutes} 分到，建議提早到站",
   "@etaAccuracyNoticeEarly": {"placeholders": {"minutes": {"type": "int"}}},
   "etaAccuracyNoticeLate": "這個方向的車通常比預估晚約 {minutes} 分到",
-  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}}
+  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchLikely": "預估來得及，約剩餘 {minutes} 分鐘",
+  "@nearbyCatchLikely": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchPossible": "可能來得及，步行約 {minutes} 分鐘",
+  "@nearbyCatchPossible": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchUnlikely": "可能來不及，步行約 {minutes} 分鐘；建議搭乘下一班",
+  "@nearbyCatchUnlikely": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchDeparted": "公車可能已進站或離站",
+  "nearbyCatchHint": "步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。"
 }
