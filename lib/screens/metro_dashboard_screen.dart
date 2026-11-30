@@ -12,6 +12,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/transit_panels.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/transit_station_name.dart';
@@ -538,7 +539,7 @@ class _MetroScreenState extends State<MetroScreen> {
                   child: _loading && _systems.isEmpty
                       ? const Center(child: CircularProgressIndicator())
                       : _pageError != null && _systems.isEmpty
-                      ? _ErrorState(
+                      ? TransitErrorState(
                           message: _pageError!,
                           onRetry: () => _loadSystems(refresh: true),
                         )
@@ -690,7 +691,7 @@ class _MetroScreenState extends State<MetroScreen> {
             ],
             const SizedBox(height: 14),
             if (_lines.isEmpty)
-              _EmptyPanel(
+              TransitEmptyPanel(
                 icon: Icons.directions_transit_rounded,
                 label: l10n.metroNoLines,
               )
@@ -769,14 +770,14 @@ class _MetroScreenState extends State<MetroScreen> {
   Widget _buildLivePanel(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
     if (_selectedLine == null) {
-      return _EmptyPanel(
+      return TransitEmptyPanel(
         key: const ValueKey('metro_live_empty'),
         icon: Icons.subway_rounded,
         label: l10n.metroChooseLine,
       );
     }
     if (_lineDirections.isEmpty) {
-      return _EmptyPanel(
+      return TransitEmptyPanel(
         key: const ValueKey('metro_live_no_stations'),
         icon: Icons.timeline_rounded,
         label: l10n.metroNoStationSequence,
@@ -957,7 +958,7 @@ class _MetroPanelButtons extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: _PanelButton(
+          child: TransitPanelButton(
             icon: Icons.access_time_filled_rounded,
             label: l10n.metroLiveArrivals,
             selected: current == _MetroPanel.live,
@@ -966,7 +967,7 @@ class _MetroPanelButtons extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: _PanelButton(
+          child: TransitPanelButton(
             icon: Icons.map_rounded,
             label: l10n.metroStationMap,
             selected: current == _MetroPanel.map,
@@ -974,39 +975,6 @@ class _MetroPanelButtons extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _PanelButton extends StatelessWidget {
-  const _PanelButton({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-    super.key,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: selected
-          ? FilledButton.icon(
-              onPressed: onPressed,
-              icon: Icon(icon),
-              label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            )
-          : FilledButton.tonalIcon(
-              onPressed: onPressed,
-              icon: Icon(icon),
-              label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
     );
   }
 }
@@ -1107,7 +1075,7 @@ class MetroDirectionSelector extends StatelessWidget {
       }
       buttons.add(
         Expanded(
-          child: _PanelButton(
+          child: TransitPanelButton(
             key: ValueKey('metro_direction_button_${direction.direction}'),
             icon: index == 1
                 ? Icons.arrow_back_rounded
@@ -1423,70 +1391,6 @@ class _MetroArrivalTile extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _EmptyPanel extends StatelessWidget {
-  const _EmptyPanel({required this.icon, required this.label, super.key});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.35,
-        ),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 28, color: theme.colorScheme.outline),
-          const SizedBox(height: 10),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded),
-              label: Text(l10n.commonRetry),
-            ),
-          ],
-        ),
       ),
     );
   }
