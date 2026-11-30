@@ -20,6 +20,7 @@ import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
+import '../core/eta_accuracy.dart';
 import '../core/live_activity_service.dart';
 import '../core/models.dart';
 import '../core/refresh_backoff.dart';
@@ -33,6 +34,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
+import '../widgets/eta_accuracy_sheet.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/route_bus_map_sheet.dart';
 import '../widgets/ad_banner_widget.dart';
@@ -175,6 +177,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _hasCompletedInitialRealtime = false;
   bool _isFamilyLoading = false;
   bool _supplementaryNoticesLoading = false;
+
+  /// How accurate this route's ETAs have been, when the server has data.
+  RouteEtaAccuracy? _etaAccuracy;
+  String? _etaAccuracyRouteId;
   String? _error;
   _RouteDetailStatus? _status;
   RouteDetailData? _detail;
@@ -524,6 +530,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           });
           _scheduleInitialStopsReveal();
           _updateDesktopPresence();
+          _loadEtaAccuracy(topology);
           if (_isRouteVisible) {
             unawaited(_loadSupplementaryNotices(topology));
           }
@@ -604,6 +611,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           );
         });
       }
+      _loadEtaAccuracy(displayDetail);
       if (_isRouteVisible) {
         unawaited(_loadSupplementaryNotices(displayDetail));
       }
@@ -760,6 +768,112 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveMapFamilyRouteIds.value = nextFamilyRouteIds;
       }
     }
+  }
+
+  /// Fetches accuracy once per route. It only adds a menu option and a
+  /// notice, so it never holds anything else up and failures stay silent.
+  void _loadEtaAccuracy(RouteDetailData detail) {
+    final routeId = detail.route.routeId.trim();
+    if (routeId.isEmpty || routeId == _etaAccuracyRouteId) {
+      return;
+    }
+    _etaAccuracyRouteId = routeId;
+    if (_etaAccuracy != null) {
+      // Another route's figures must not stand in while this one loads.
+      setState(() {
+        _etaAccuracy = null;
+      });
+    }
+    final repository = AppControllerScope.read(context).repository;
+    unawaited(() async {
+      final accuracy = await repository.fetchRouteEtaAccuracy(routeId);
+      if (!mounted || _etaAccuracyRouteId != routeId || accuracy == null) {
+        return;
+      }
+      setState(() {
+        _etaAccuracy = accuracy;
+      });
+    }());
+  }
+
+  String _etaAccuracyDirectionLabel(RouteDetailData detail, int pathId) {
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    PathInfo? path;
+    for (final candidate in detail.paths) {
+      if (candidate.pathId == pathId) {
+        path = candidate;
+        break;
+      }
+    }
+    return localizedRouteDirection(
+      l10n,
+      pathName: path?.transitName.displayForLocale(locale),
+      pathId: pathId,
+      routeName: detail.route.routeName,
+    );
+  }
+
+  Future<void> _openStopEtaAccuracy(StopInfo stop, PathEtaAccuracy path) async {
+    final detail = _detail;
+    final accuracy = _etaAccuracy;
+    if (detail == null || accuracy == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final theme = Theme.of(context);
+    await showEtaAccuracySheet(
+      context,
+      title: TransitStationName(
+        name: stop.transitName,
+        primaryStyle: theme.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: l10n.etaAccuracySubtitle(
+        detail.route.transitName.displayForLocale(locale),
+        _etaAccuracyDirectionLabel(detail, path.pathId),
+      ),
+      path: path,
+      windowDays: accuracy.windowDays,
+      shownSeconds: etaAccuracyShownSeconds(
+        stop,
+        routeId: detail.route.routeId,
+      ),
+    );
+  }
+
+  Future<void> _openDirectionEtaAccuracy(
+    RouteDetailData detail,
+    PathEtaAccuracy path,
+  ) async {
+    final accuracy = _etaAccuracy;
+    if (accuracy == null || !mounted) return;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    _playSelectionHaptic();
+    await showEtaAccuracySheet(
+      context,
+      title: Text(_etaAccuracyDirectionLabel(detail, path.pathId)),
+      subtitle: l10n.etaAccuracyRouteSubtitle(
+        detail.route.transitName.displayForLocale(locale),
+      ),
+      path: path,
+      windowDays: accuracy.windowDays,
+    );
+  }
+
+  /// The notice for [pathId] when its buses tend to come early or late.
+  Widget? _buildEtaAccuracyNotice(RouteDetailData detail, int pathId) {
+    final path = _etaAccuracy?.reliablePathFor(pathId);
+    final notice = path?.notice();
+    if (path == null || notice == null) {
+      return null;
+    }
+    return EtaAccuracyNoticeCard(
+      key: ValueKey('eta-accuracy-notice-$pathId'),
+      notice: notice,
+      onTap: () => unawaited(_openDirectionEtaAccuracy(detail, path)),
+    );
   }
 
   Future<void> _loadSupplementaryNotices(RouteDetailData detail) async {
@@ -5145,6 +5259,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final showGoogleMapsAction = _canOpenStopInGoogleMaps(stop);
     final showRelatedRoutesAction = _canShowRelatedStopRoutesAction(stop);
     final showTransfersAction = _canOpenStopInGoogleMaps(stop);
+    final etaAccuracyPath = _etaAccuracy?.reliablePathFor(stop.pathId);
     final action = await showDialog<_StopAction>(
       context: context,
       builder: (context) {
@@ -5180,6 +5295,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               onPressed: () => Navigator.of(context).pop(_StopAction.schedule),
               child: Text(l10n.stopActionSchedule),
             ),
+            if (etaAccuracyPath != null)
+              SimpleDialogOption(
+                onPressed: () =>
+                    Navigator.of(context).pop(_StopAction.etaAccuracy),
+                child: Text(l10n.stopActionEtaAccuracy),
+              ),
             if (showRelatedRoutesAction)
               SimpleDialogOption(
                 onPressed: () =>
@@ -5224,6 +5345,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await _handleDestinationAction(stop);
     } else if (action == _StopAction.schedule) {
       await _openStopScheduleDrawer(stop);
+    } else if (action == _StopAction.etaAccuracy && etaAccuracyPath != null) {
+      await _openStopEtaAccuracy(stop, etaAccuracyPath);
     } else if (action == _StopAction.relatedRoutes) {
       await _openRelatedStopRoutes(stop);
     } else if (action == _StopAction.transfers) {
@@ -6494,7 +6617,36 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             ? const SizedBox.shrink()
                             : const SizedBox(height: 18),
                         itemBuilder: (context, index) {
-                          if (index == 0 || index == pathStops.length + 1) {
+                          if (index == 0) {
+                            final notice = _buildEtaAccuracyNotice(
+                              detail,
+                              path.pathId,
+                            );
+                            // The notice arrives after the list is on screen.
+                            // The banner keeps its place in the tree, so the
+                            // notice appearing does not load a second ad.
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AnimatedSize(
+                                  duration: AppMotion.duration(context),
+                                  curve: AppMotion.curve,
+                                  alignment: Alignment.topCenter,
+                                  child: notice == null
+                                      ? const SizedBox(width: double.infinity)
+                                      : Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: notice,
+                                        ),
+                                ),
+                                const AdBannerWidget(isInline: true),
+                              ],
+                            );
+                          }
+                          if (index == pathStops.length + 1) {
                             return const AdBannerWidget(isInline: true);
                           }
                           final stop = pathStops[index - 1];
@@ -8558,6 +8710,7 @@ enum _StopAction {
   favoriteBoarding,
   destination,
   schedule,
+  etaAccuracy,
   relatedRoutes,
   transfers,
   googleMaps,

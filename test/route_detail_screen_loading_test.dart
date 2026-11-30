@@ -20,10 +20,12 @@ import 'package:taiwanbus_flutter/core/route_detail_launch_bridge.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
+import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 import 'package:taiwanbus_flutter/widgets/route_bus_map_sheet.dart';
 
@@ -43,6 +45,14 @@ class _Repository extends BusRepository {
   final familyRequests = <_FamilyRequest>[];
   RouteDetailData? recentDetail;
   bool partialRealtime = false;
+  RouteEtaAccuracy? etaAccuracy;
+  final etaAccuracyRequests = <String>[];
+
+  @override
+  Future<RouteEtaAccuracy?> fetchRouteEtaAccuracy(String routeId) async {
+    etaAccuracyRequests.add(routeId);
+    return etaAccuracy;
+  }
 
   @override
   bool isRouteRealtimePartial(String routeId) => partialRealtime;
@@ -142,12 +152,13 @@ RouteDetailData _detail({
   DateTime? updatedAt,
   List<String> family = const [],
   bool withBus = false,
+  String routeId = 'TPE500',
 }) => RouteDetailData(
   route: RouteSummary(
     sourceProvider: 'TPE',
     hashMd5: '',
     routeKey: 500,
-    routeId: 'TPE500',
+    routeId: routeId,
     routeName: name,
     officialRouteName: name,
     description: '',
@@ -207,6 +218,58 @@ RouteDetailData _detail({
   familyRouteIds: family,
 );
 
+RouteEtaAccuracy _accuracy({required bool earlyOnPath1}) =>
+    RouteEtaAccuracy.tryParse({
+      'routeid': 'TPE500',
+      'window_days': 30,
+      'paths': [
+        {
+          'pathid': 0,
+          'arrivals': 9,
+          'bands': [
+            {
+              'min_seconds': 300,
+              'max_seconds': 600,
+              'arrivals': 9,
+              'p10': -400,
+              'p50': -200,
+              'p90': 0,
+            },
+          ],
+        },
+        {
+          'pathid': 1,
+          'arrivals': 290,
+          'bands': [
+            {
+              'min_seconds': 60,
+              'max_seconds': 180,
+              'arrivals': 120,
+              'p10': -62,
+              'p50': -29,
+              'p90': 18,
+            },
+            {
+              'min_seconds': 180,
+              'max_seconds': 300,
+              'arrivals': 90,
+              'p10': -66,
+              'p50': 0,
+              'p90': 62,
+            },
+            {
+              'min_seconds': 300,
+              'max_seconds': 600,
+              'arrivals': 80,
+              'p10': earlyOnPath1 ? -139 : -70,
+              'p50': -22,
+              'p90': 82,
+            },
+          ],
+        },
+      ],
+    }, routeId: 'TPE500')!;
+
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
     version: '1.0.0',
@@ -253,6 +316,7 @@ void _screenTest(
   RouteDetailData? Function()? recentDetail,
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
+  RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -261,6 +325,7 @@ void _screenTest(
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final repository = _Repository();
     repository.recentDetail = recentDetail?.call();
+    repository.etaAccuracy = etaAccuracy?.call();
     final controller = await _controller(repository);
     try {
       await tester.pumpWidget(
@@ -1158,6 +1223,129 @@ void main() {
       expect(stop.t, stale.toIso8601String());
     },
   );
+
+  _screenTest(
+    'offers ETA accuracy on a stop and warns where buses come early',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+
+      // Asked once for the route, however often it refreshes.
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      final notice = find.byKey(const ValueKey('eta-accuracy-notice-1'));
+      expect(notice, findsOneWidget);
+      expect(find.text('這個方向的車有時比預估早 2 分到，建議提早到站'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+
+      final sheet = find.byType(EtaAccuracySheet);
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('返程站1')),
+        findsOneWidget,
+      );
+      expect(find.text('測試路線・往 返程・預估準不準'), findsOneWidget);
+      expect(find.text('App 顯示 5–10 分時（現在 6 分）'), findsOneWidget);
+      expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+      expect(sheet, findsNothing);
+
+      // The notice opens the same sheet for the direction, with no stop's
+      // countdown to lead with.
+      await tester.tap(notice);
+      await _frames(tester);
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('往 返程')),
+        findsOneWidget,
+      );
+      expect(find.text('測試路線・預估準不準'), findsOneWidget);
+      expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // The warning belongs to its direction only.
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+      await tester.tap(find.text('去程'));
+      await _frames(tester, 10);
+      expect(find.text('去程站1'), findsOneWidget);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy stays out of the way without a notice or enough data',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+
+      // Accurate direction: the entry is there, the notice is not.
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+      await _frames(tester);
+
+      // The other direction has too few arrivals to say anything.
+      await tester.tap(find.text('去程'));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-0-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: false),
+  );
+
+  _screenTest(
+    'ETA accuracy of one route never stands in for another',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // The live answer names another route, which has no accuracy data.
+      repository.etaAccuracy = null;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest('a route without ETA accuracy shows no trace of it', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+    await _frames(tester);
+    expect(find.text('本站發車/到站時刻'), findsOneWidget);
+    expect(find.text('預估準不準'), findsNothing);
+  });
 
   _screenTest('leaving before the first response ignores late updates', (
     tester,

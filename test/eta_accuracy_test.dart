@@ -1,0 +1,442 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+
+Map<String, Object?> _band(
+  int min,
+  int max, {
+  int arrivals = 100,
+  int p10 = -30,
+  int p50 = 0,
+  int p90 = 30,
+}) => {
+  'min_seconds': min,
+  'max_seconds': max,
+  'arrivals': arrivals,
+  'p10': p10,
+  'p50': p50,
+  'p90': p90,
+};
+
+PathEtaAccuracy _path(List<Object?> bands, {int pathId = 0}) =>
+    PathEtaAccuracy.tryParse({'pathid': pathId, 'bands': bands})!;
+
+http.Response _json(Object? body, [int status = 200]) => http.Response.bytes(
+  utf8.encode(jsonEncode(body)),
+  status,
+  headers: const {'content-type': 'application/json'},
+);
+
+StopInfo _stop({
+  int? sec,
+  String? msg,
+  DateTime? at,
+  List<StopRouteObservation> observations = const [],
+}) => StopInfo(
+  routeKey: 1,
+  pathId: 0,
+  stopId: 1,
+  stopName: '測試站',
+  sequence: 1,
+  lon: 121,
+  lat: 25,
+  sec: sec,
+  msg: msg,
+  t: at?.toIso8601String(),
+  etaReferenceAt: at?.toIso8601String(),
+  routeObservations: observations,
+);
+
+void main() {
+  group('parsing', () {
+    test('reads paths and bands in shown-ETA order', () {
+      final accuracy = RouteEtaAccuracy.tryParse({
+        'routeid': 'TXG300',
+        'generated_at': 1795611231,
+        'window_days': 14,
+        'paths': [
+          {
+            'pathid': 1,
+            'arrivals': 412,
+            'bands': [
+              _band(300, 600, arrivals: 80, p10: -139, p50: -22, p90: 82),
+              _band(60, 180, arrivals: 120, p10: -62, p50: -29, p90: 18),
+            ],
+          },
+        ],
+      }, routeId: 'ignored')!;
+
+      expect(accuracy.routeId, 'TXG300');
+      expect(accuracy.windowDays, 14);
+      expect(
+        accuracy.generatedAt,
+        DateTime.fromMillisecondsSinceEpoch(1795611231000),
+      );
+      final path = accuracy.pathFor(1)!;
+      expect(path.arrivals, 412);
+      expect(path.bands.map((band) => band.minSeconds), [60, 300]);
+      expect(path.bands.last.p10, -139);
+      expect(accuracy.pathFor(0), isNull);
+    });
+
+    test('falls back to the requested route, 30 days and summed arrivals', () {
+      final accuracy = RouteEtaAccuracy.tryParse({
+        'paths': [
+          {
+            'pathid': '0',
+            'bands': [
+              _band(60, 180, arrivals: 40),
+              _band(180, 300, arrivals: 35),
+            ],
+          },
+        ],
+      }, routeId: 'TPE500')!;
+
+      expect(accuracy.routeId, 'TPE500');
+      expect(accuracy.windowDays, 30);
+      expect(accuracy.generatedAt, isNull);
+      expect(accuracy.pathFor(0)!.arrivals, 75);
+    });
+
+    test('drops bands that cannot be drawn honestly', () {
+      final path = _path([
+        _band(60, 180),
+        // Percentiles out of order.
+        _band(180, 300, p10: 10, p50: 0, p90: 30),
+        // Empty range.
+        _band(300, 300),
+        // A missing percentile.
+        {'min_seconds': 600, 'max_seconds': 900, 'arrivals': 50, 'p10': 0},
+        'not a band',
+        // Overlaps the first band.
+        _band(120, 240),
+        _band(900, 1200),
+      ]);
+
+      expect(path.bands.map((band) => (band.minSeconds, band.maxSeconds)), [
+        (60, 180),
+        (900, 1200),
+      ]);
+    });
+
+    test('holds nothing when no path has a usable band', () {
+      expect(RouteEtaAccuracy.tryParse(null, routeId: 'R'), isNull);
+      expect(RouteEtaAccuracy.tryParse(const [], routeId: 'R'), isNull);
+      expect(
+        RouteEtaAccuracy.tryParse({'paths': <Object?>[]}, routeId: 'R'),
+        isNull,
+      );
+      expect(
+        RouteEtaAccuracy.tryParse({
+          'paths': [
+            {'pathid': 0, 'bands': <Object?>[]},
+            {
+              'bands': [_band(60, 180)],
+            },
+          ],
+        }, routeId: 'R'),
+        isNull,
+      );
+    });
+  });
+
+  group('reliability', () {
+    test('a band needs $etaAccuracyMinArrivals arrivals', () {
+      final path = _path([
+        _band(60, 180, arrivals: etaAccuracyMinArrivals - 1),
+        _band(180, 300, arrivals: etaAccuracyMinArrivals),
+      ]);
+      expect(path.bands.first.isReliable, isFalse);
+      expect(path.bands.last.isReliable, isTrue);
+    });
+
+    test('a direction counts only with a reliable band', () {
+      final accuracy = RouteEtaAccuracy.tryParse({
+        'paths': [
+          {
+            'pathid': 0,
+            'bands': [_band(60, 180, arrivals: 5)],
+          },
+          {
+            'pathid': 1,
+            'bands': [_band(60, 180, arrivals: 5), _band(180, 300)],
+          },
+        ],
+      }, routeId: 'R')!;
+
+      expect(accuracy.pathFor(0), isNotNull);
+      expect(accuracy.reliablePathFor(0), isNull);
+      expect(accuracy.reliablePathFor(1)!.pathId, 1);
+      expect(accuracy.reliablePathFor(2), isNull);
+    });
+  });
+
+  group('headline band', () {
+    final path = _path([
+      _band(60, 180),
+      _band(180, 300),
+      _band(300, 600),
+      _band(600, 1200, arrivals: 3),
+    ]);
+
+    test('is the band the stop is showing now', () {
+      expect(path.headlineBand(100)!.minSeconds, 60);
+      expect(path.headlineBand(180)!.minSeconds, 180);
+      expect(path.headlineBand(599)!.minSeconds, 300);
+    });
+
+    test('is the first planning band when now has no reliable band', () {
+      expect(path.headlineBand(null)!.minSeconds, 180);
+      expect(path.headlineBand(700)!.minSeconds, 180);
+      expect(path.headlineBand(5000)!.minSeconds, 180);
+      expect(path.headlineBand(30)!.minSeconds, 180);
+    });
+
+    test('settles for a close band, and for nothing', () {
+      expect(
+        _path([
+          _band(60, 180),
+          _band(180, 300, arrivals: 2),
+        ]).headlineBand(null)!.minSeconds,
+        60,
+      );
+      expect(_path([_band(60, 180, arrivals: 2)]).headlineBand(100), isNull);
+    });
+  });
+
+  group('direction notice', () {
+    test('warns when one bus in ten comes two minutes early', () {
+      final notice = _path([
+        _band(180, 300, p10: -66, p50: 0, p90: 62),
+        _band(300, 600, p10: -139, p50: -22, p90: 82),
+      ]).notice()!;
+
+      expect(notice.kind, EtaAccuracyNoticeKind.early);
+      expect(notice.minutes, 2);
+      expect(notice.band.minSeconds, 300);
+    });
+
+    test('stays quiet just short of two minutes', () {
+      expect(
+        _path([_band(300, 600, p10: -119, p50: 0, p90: 119)]).notice(),
+        isNull,
+      );
+      expect(
+        _path([_band(300, 600, p10: -120, p50: 0, p90: 30)]).notice()!.kind,
+        EtaAccuracyNoticeKind.early,
+      );
+    });
+
+    test('says so when the typical bus is two minutes late', () {
+      final notice = _path([
+        _band(180, 300, p10: 10, p50: 100, p90: 200),
+        _band(300, 600, p10: 30, p50: 200, p90: 400),
+      ]).notice()!;
+
+      expect(notice.kind, EtaAccuracyNoticeKind.late);
+      expect(notice.minutes, 3);
+      expect(notice.band.minSeconds, 300);
+      expect(
+        _path([_band(300, 600, p10: 0, p50: 119, p90: 400)]).notice(),
+        isNull,
+      );
+      final atThreshold = _path([
+        _band(300, 600, p10: 0, p50: 120, p90: 400),
+      ]).notice()!;
+      expect(atThreshold.kind, EtaAccuracyNoticeKind.late);
+      expect(atThreshold.minutes, 2);
+    });
+
+    test('puts early buses before late ones', () {
+      final notice = _path([
+        _band(180, 300, p10: -200, p50: -100, p90: 0),
+        _band(300, 600, p10: 60, p50: 240, p90: 400),
+      ]).notice()!;
+
+      expect(notice.kind, EtaAccuracyNoticeKind.early);
+      expect(notice.minutes, 3);
+    });
+
+    test('ignores bands close to the stop and bands without enough data', () {
+      expect(
+        _path([_band(60, 180, p10: -170, p50: -100, p90: 0)]).notice(),
+        isNull,
+      );
+      expect(
+        _path([
+          _band(300, 600, arrivals: 5, p10: -300, p50: -200, p90: 0),
+        ]).notice(),
+        isNull,
+      );
+    });
+  });
+
+  group('shown ETA', () {
+    final now = DateTime(2026, 11, 30, 8);
+
+    test('is the stop own countdown', () {
+      expect(
+        etaAccuracyShownSeconds(
+          _stop(sec: 400, at: now.subtract(const Duration(seconds: 30))),
+          routeId: 'A',
+          now: now,
+        ),
+        370,
+      );
+    });
+
+    test('is nothing for a message, a bus at the stop, or old data', () {
+      expect(
+        etaAccuracyShownSeconds(
+          _stop(msg: '末班駛離', at: now),
+          routeId: 'A',
+          now: now,
+        ),
+        isNull,
+      );
+      expect(
+        etaAccuracyShownSeconds(
+          _stop(sec: 0, at: now),
+          routeId: 'A',
+          now: now,
+        ),
+        isNull,
+      );
+      expect(
+        etaAccuracyShownSeconds(
+          _stop(at: now),
+          routeId: 'A',
+          now: now,
+        ),
+        isNull,
+      );
+      expect(
+        etaAccuracyShownSeconds(
+          _stop(sec: 400, at: now.subtract(const Duration(minutes: 5))),
+          routeId: 'A',
+          now: now,
+        ),
+        isNull,
+      );
+    });
+
+    test('on a family stop is what the route itself observed', () {
+      final at = now.toIso8601String();
+      final merged = _stop(
+        // The badge shows the sibling route's sooner bus.
+        sec: 120,
+        at: now,
+        observations: [
+          StopRouteObservation(routeId: 'A', sec: 540, etaReferenceAt: at),
+          StopRouteObservation(routeId: 'B', sec: 120, etaReferenceAt: at),
+          StopRouteObservation(routeId: 'C', msg: '尚未發車', updatedAt: at),
+        ],
+      );
+
+      expect(etaAccuracyShownSeconds(merged, routeId: 'A', now: now), 540);
+      expect(etaAccuracyShownSeconds(merged, routeId: 'B', now: now), 120);
+      expect(etaAccuracyShownSeconds(merged, routeId: 'C', now: now), isNull);
+      expect(etaAccuracyShownSeconds(merged, routeId: 'D', now: now), isNull);
+    });
+  });
+
+  group('repository', () {
+    final payload = {
+      'routeid': 'TPE/123',
+      'window_days': 30,
+      'paths': [
+        {
+          'pathid': 0,
+          'bands': [_band(180, 300)],
+        },
+      ],
+    };
+
+    test('asks the encoded route endpoint once and keeps the answer', () async {
+      final requests = <Uri>[];
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          requests.add(request.url);
+          return _json(payload);
+        }),
+      );
+
+      final results = await Future.wait([
+        repository.fetchRouteEtaAccuracy('TPE/123'),
+        repository.fetchRouteEtaAccuracy(' TPE/123 '),
+      ]);
+      final later = await repository.fetchRouteEtaAccuracy('TPE/123');
+
+      expect(requests, hasLength(1));
+      expect(
+        requests.single.pathSegments,
+        containsAllInOrder(const ['routes', 'TPE/123', 'eta-accuracy']),
+      );
+      expect(results.first!.pathFor(0)!.bands.single.minSeconds, 180);
+      expect(results.last, isNotNull);
+      expect(later, isNotNull);
+
+      repository.invalidateRouteData();
+      await repository.fetchRouteEtaAccuracy('TPE/123');
+      expect(requests, hasLength(2));
+    });
+
+    test('keeps "no data" too: a 404 and an empty payload', () async {
+      for (final response in [
+        _json({'detail': 'Not Found'}, 404),
+        _json({'routeid': 'R', 'paths': <Object?>[]}),
+      ]) {
+        var requests = 0;
+        final repository = BusRepository(
+          client: MockClient((_) async {
+            requests++;
+            return response;
+          }),
+        );
+
+        expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+        expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+        expect(requests, 1);
+      }
+    });
+
+    test('asks again after a failure', () async {
+      var requests = 0;
+      final repository = BusRepository(
+        client: MockClient((_) async {
+          requests++;
+          return switch (requests) {
+            1 => _json({'detail': 'boom'}, 500),
+            2 => throw http.ClientException('offline'),
+            3 => http.Response('<html>', 200),
+            _ => _json(payload),
+          };
+        }),
+      );
+
+      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+      expect(await repository.fetchRouteEtaAccuracy('R'), isNotNull);
+      expect(requests, 4);
+    });
+
+    test('does not ask for a blank route', () async {
+      var requests = 0;
+      final repository = BusRepository(
+        client: MockClient((_) async {
+          requests++;
+          return _json(payload);
+        }),
+      );
+
+      expect(await repository.fetchRouteEtaAccuracy('  '), isNull);
+      expect(requests, 0);
+    });
+  });
+}

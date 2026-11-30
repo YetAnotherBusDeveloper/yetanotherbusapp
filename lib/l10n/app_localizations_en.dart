@@ -3933,4 +3933,85 @@ class AppLocalizationsEn extends AppLocalizations {
   String thsrDepartureTime(String time) {
     return 'Departs $time';
   }
+
+  @override
+  String get stopActionEtaAccuracy => 'ETA accuracy';
+
+  @override
+  String etaAccuracySubtitle(String route, String direction) {
+    return '$route · $direction · ETA accuracy';
+  }
+
+  @override
+  String etaAccuracyRouteSubtitle(String route) {
+    return '$route · ETA accuracy';
+  }
+
+  @override
+  String etaAccuracyShownBand(String band) {
+    return 'When the app shows $band';
+  }
+
+  @override
+  String etaAccuracyShownBandNow(String band, int minutes) {
+    return 'When the app shows $band (now $minutes min)';
+  }
+
+  @override
+  String etaAccuracyActual(String range) {
+    return 'Buses arrived $range';
+  }
+
+  @override
+  String etaAccuracyBandLabel(int min, int max) {
+    return '$min–$max min';
+  }
+
+  @override
+  String get etaAccuracyOnTime => 'on time';
+
+  @override
+  String etaAccuracyEarly(int minutes) {
+    return '$minutes min early';
+  }
+
+  @override
+  String etaAccuracyLate(int minutes) {
+    return '$minutes min late';
+  }
+
+  @override
+  String etaAccuracyRange(String from, String to) {
+    return '$from to $to';
+  }
+
+  @override
+  String get etaAccuracyColumnShown => 'Shown';
+
+  @override
+  String get etaAccuracyColumnActual => 'Arrived';
+
+  @override
+  String get etaAccuracyNotEnough => 'Not enough data';
+
+  @override
+  String get etaAccuracyLegendRange => '8 in 10 buses';
+
+  @override
+  String get etaAccuracyLegendTypical => 'Typical';
+
+  @override
+  String etaAccuracyFootnote(int days, int arrivals) {
+    return 'Based on $arrivals arrivals over the past $days days. Actual arrivals may differ.';
+  }
+
+  @override
+  String etaAccuracyNoticeEarly(int minutes) {
+    return 'Buses this way sometimes come $minutes min earlier than shown. Leave a little early.';
+  }
+
+  @override
+  String etaAccuracyNoticeLate(int minutes) {
+    return 'Buses this way usually come about $minutes min later than shown.';
+  }
 }

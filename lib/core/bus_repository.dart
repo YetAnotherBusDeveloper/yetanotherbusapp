@@ -11,6 +11,7 @@ import 'package:sqflite/sqflite.dart';
 import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'api_config.dart';
+import 'eta_accuracy.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
 import 'native_sqlite_bridge.dart';
@@ -88,6 +89,8 @@ class BusRepository {
     _routeRealtimeBusesInFlight.clear();
     _routeAlertsCache.clear();
     _routeAlertsInFlight.clear();
+    _routeEtaAccuracyCache.clear();
+    _routeEtaAccuracyInFlight.clear();
     _routeDetailCache.clear();
     _recentRouteDetails.clear();
     _routeDetailInFlight.clear();
@@ -154,6 +157,14 @@ class BusRepository {
       <String, _TimedValue<List<RouteAlert>>>{};
   final Map<String, Future<List<RouteAlert>>> _routeAlertsInFlight =
       <String, Future<List<RouteAlert>>>{};
+  // The server recomputes accuracy a few times a day at most. "No data" is
+  // kept as long, so a route without any does not ask on every visit.
+  static const _routeEtaAccuracyCacheTtl = Duration(hours: 6);
+  final Map<String, _TimedValue<RouteEtaAccuracy?>> _routeEtaAccuracyCache =
+      <String, _TimedValue<RouteEtaAccuracy?>>{};
+  final Map<String, Future<({RouteEtaAccuracy? value, bool cacheable})>>
+  _routeEtaAccuracyInFlight =
+      <String, Future<({RouteEtaAccuracy? value, bool cacheable})>>{};
 
   Future<bool> databaseExists(BusProvider provider) async {
     if (!provider.supportsLocalDatabase) {
@@ -3657,6 +3668,69 @@ class BusRepository {
         .map(RouteAlert.fromJson)
         .where((alert) => alert.alertId.isNotEmpty)
         .toList();
+  }
+
+  /// How accurate this route's ETAs have been, or null when the server has
+  /// no data for it. Supplementary: never throws.
+  Future<RouteEtaAccuracy?> fetchRouteEtaAccuracy(String routeId) async {
+    final key = routeId.trim();
+    if (key.isEmpty) {
+      return null;
+    }
+    final cached = _routeEtaAccuracyCache[key];
+    if (cached != null) {
+      if (DateTime.now().difference(cached.createdAt) <=
+          _routeEtaAccuracyCacheTtl) {
+        return cached.value;
+      }
+      _routeEtaAccuracyCache.remove(key);
+    }
+
+    final future = _routeEtaAccuracyInFlight[key] ??= _loadRouteEtaAccuracy(
+      key,
+    );
+    final generation = _routeDataGeneration;
+    try {
+      final result = await future;
+      if (result.cacheable && generation == _routeDataGeneration) {
+        _routeEtaAccuracyCache[key] = _TimedValue<RouteEtaAccuracy?>(
+          result.value,
+        );
+      }
+      return result.value;
+    } finally {
+      if (identical(_routeEtaAccuracyInFlight[key], future)) {
+        _routeEtaAccuracyInFlight.remove(key);
+      }
+    }
+  }
+
+  /// A 404 is an answer ("no data") and may be cached; a failed request or a
+  /// server error is not, so the next visit asks again.
+  Future<({RouteEtaAccuracy? value, bool cacheable})> _loadRouteEtaAccuracy(
+    String routeId,
+  ) async {
+    try {
+      final response = await _client.get(
+        Uri.parse(
+          '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/eta-accuracy',
+        ),
+        headers: _apiJsonHeaders,
+      );
+      if (response.statusCode == 404) {
+        return (value: null, cacheable: true);
+      }
+      if (response.statusCode != 200) {
+        return (value: null, cacheable: false);
+      }
+      final decoded = await apiDecodeJsonResponseAsync(response);
+      return (
+        value: RouteEtaAccuracy.tryParse(decoded, routeId: routeId),
+        cacheable: true,
+      );
+    } catch (_) {
+      return (value: null, cacheable: false);
+    }
   }
 
   BusVehicle _parseBusVehicle(Map<dynamic, dynamic> payload) {

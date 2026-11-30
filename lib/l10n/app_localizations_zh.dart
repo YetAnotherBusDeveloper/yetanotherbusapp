@@ -3540,6 +3540,87 @@ class AppLocalizationsZh extends AppLocalizations {
   String thsrDepartureTime(String time) {
     return '$time 發車';
   }
+
+  @override
+  String get stopActionEtaAccuracy => '預估準不準';
+
+  @override
+  String etaAccuracySubtitle(String route, String direction) {
+    return '$route・$direction・預估準不準';
+  }
+
+  @override
+  String etaAccuracyRouteSubtitle(String route) {
+    return '$route・預估準不準';
+  }
+
+  @override
+  String etaAccuracyShownBand(String band) {
+    return 'App 顯示 $band時';
+  }
+
+  @override
+  String etaAccuracyShownBandNow(String band, int minutes) {
+    return 'App 顯示 $band時（現在 $minutes 分）';
+  }
+
+  @override
+  String etaAccuracyActual(String range) {
+    return '實際$range到';
+  }
+
+  @override
+  String etaAccuracyBandLabel(int min, int max) {
+    return '$min–$max 分';
+  }
+
+  @override
+  String get etaAccuracyOnTime => '準時';
+
+  @override
+  String etaAccuracyEarly(int minutes) {
+    return '早 $minutes 分';
+  }
+
+  @override
+  String etaAccuracyLate(int minutes) {
+    return '晚 $minutes 分';
+  }
+
+  @override
+  String etaAccuracyRange(String from, String to) {
+    return '$from～$to';
+  }
+
+  @override
+  String get etaAccuracyColumnShown => 'App 顯示';
+
+  @override
+  String get etaAccuracyColumnActual => '實際到站';
+
+  @override
+  String get etaAccuracyNotEnough => '紀錄不足';
+
+  @override
+  String get etaAccuracyLegendRange => '十班有八班落在這段';
+
+  @override
+  String get etaAccuracyLegendTypical => '通常';
+
+  @override
+  String etaAccuracyFootnote(int days, int arrivals) {
+    return '依過去 $days 天、$arrivals 次到站紀錄統計。實際仍以現場為準。';
+  }
+
+  @override
+  String etaAccuracyNoticeEarly(int minutes) {
+    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+  }
+
+  @override
+  String etaAccuracyNoticeLate(int minutes) {
+    return '這個方向的車通常比預估晚約 $minutes 分到';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7077,5 +7158,86 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String thsrDepartureTime(String time) {
     return '$time 發車';
+  }
+
+  @override
+  String get stopActionEtaAccuracy => '預估準不準';
+
+  @override
+  String etaAccuracySubtitle(String route, String direction) {
+    return '$route・$direction・預估準不準';
+  }
+
+  @override
+  String etaAccuracyRouteSubtitle(String route) {
+    return '$route・預估準不準';
+  }
+
+  @override
+  String etaAccuracyShownBand(String band) {
+    return 'App 顯示 $band時';
+  }
+
+  @override
+  String etaAccuracyShownBandNow(String band, int minutes) {
+    return 'App 顯示 $band時（現在 $minutes 分）';
+  }
+
+  @override
+  String etaAccuracyActual(String range) {
+    return '實際$range到';
+  }
+
+  @override
+  String etaAccuracyBandLabel(int min, int max) {
+    return '$min–$max 分';
+  }
+
+  @override
+  String get etaAccuracyOnTime => '準時';
+
+  @override
+  String etaAccuracyEarly(int minutes) {
+    return '早 $minutes 分';
+  }
+
+  @override
+  String etaAccuracyLate(int minutes) {
+    return '晚 $minutes 分';
+  }
+
+  @override
+  String etaAccuracyRange(String from, String to) {
+    return '$from～$to';
+  }
+
+  @override
+  String get etaAccuracyColumnShown => 'App 顯示';
+
+  @override
+  String get etaAccuracyColumnActual => '實際到站';
+
+  @override
+  String get etaAccuracyNotEnough => '紀錄不足';
+
+  @override
+  String get etaAccuracyLegendRange => '十班有八班落在這段';
+
+  @override
+  String get etaAccuracyLegendTypical => '通常';
+
+  @override
+  String etaAccuracyFootnote(int days, int arrivals) {
+    return '依過去 $days 天、$arrivals 次到站紀錄統計。實際仍以現場為準。';
+  }
+
+  @override
+  String etaAccuracyNoticeEarly(int minutes) {
+    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+  }
+
+  @override
+  String etaAccuracyNoticeLate(int minutes) {
+    return '這個方向的車通常比預估晚約 $minutes 分到';
   }
 }
