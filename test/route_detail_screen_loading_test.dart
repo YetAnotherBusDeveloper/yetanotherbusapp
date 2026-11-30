@@ -46,12 +46,24 @@ class _Repository extends BusRepository {
   RouteDetailData? recentDetail;
   bool partialRealtime = false;
   RouteEtaAccuracy? etaAccuracy;
+
+  /// False while the accuracy request fails, as it does offline.
+  bool etaAccuracyAnswered = true;
+
+  /// While set, accuracy answers wait for it, as a slow server makes them.
+  Completer<void>? etaAccuracyHold;
   final etaAccuracyRequests = <String>[];
 
   @override
-  Future<RouteEtaAccuracy?> fetchRouteEtaAccuracy(String routeId) async {
+  Future<RouteEtaAccuracyAnswer> fetchRouteEtaAccuracy(String routeId) async {
     etaAccuracyRequests.add(routeId);
-    return etaAccuracy;
+    // Settled when asked: a held answer is about the route asked for then.
+    final answer = (
+      accuracy: etaAccuracyAnswered ? etaAccuracy : null,
+      answered: etaAccuracyAnswered,
+    );
+    await etaAccuracyHold?.future;
+    return answer;
   }
 
   @override
@@ -1345,6 +1357,133 @@ void main() {
     await _frames(tester);
     expect(find.text('本站發車/到站時刻'), findsOneWidget);
     expect(find.text('預估準不準'), findsNothing);
+  });
+
+  _screenTest(
+    'ETA accuracy that could not be fetched is asked for again a minute on',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      // The server is back, but a refresh this soon leaves it alone.
+      repository.etaAccuracyAnswered = true;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      await tester.pump(const Duration(minutes: 1));
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy that could not be fetched shows no trace of it',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+      // The page closes here with the wait for another try still running.
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a failed ETA accuracy request for one route leaves the next one alone',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The live answer names another route, whose request goes through.
+      repository.etaAccuracyAnswered = true;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // The first route's wait is over by now; this route was answered and
+      // is not asked about again.
+      await tester.pump(const Duration(minutes: 1));
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'an ETA accuracy answer that arrives after the route changed is dropped',
+    (tester, repository) async {
+      final hold = repository.etaAccuracyHold = Completer<void>();
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The live answer names another route, which has no accuracy data.
+      repository.etaAccuracyHold = null;
+      repository.etaAccuracy = null;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+
+      hold.complete();
+      await _frames(tester);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest('a route without ETA accuracy is not asked about again', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+    repository.primaryRequests.single.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+
+    // "No data" is an answer; only a request that failed is repeated.
+    await tester.pump(const Duration(minutes: 1));
+    await _resumeRoute(tester);
+    repository.primaryRequests.last.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500']);
   });
 
   _screenTest('leaving before the first response ignores late updates', (

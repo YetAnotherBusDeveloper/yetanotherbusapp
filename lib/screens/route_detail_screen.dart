@@ -163,6 +163,7 @@ enum _RouteDetailStatus {
 class _RouteDetailScreenState extends State<RouteDetailScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
   static const double _wideLayoutBreakpoint = 1080;
+  static const _etaAccuracyRetryDelay = Duration(minutes: 1);
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _refreshBackoff = RefreshBackoff();
@@ -180,7 +181,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   /// How accurate this route's ETAs have been, when the server has data.
   RouteEtaAccuracy? _etaAccuracy;
+
+  /// The route accuracy was last asked for; it is not asked for again.
   String? _etaAccuracyRouteId;
+  int _etaAccuracyRequestId = 0;
+
+  /// Runs after a request for [_etaAccuracyRouteId] failed, and forgets the
+  /// route when it fires so that the next refresh asks once more.
+  Timer? _etaAccuracyRetryTimer;
   String? _error;
   _RouteDetailStatus? _status;
   RouteDetailData? _detail;
@@ -379,6 +387,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     RouteDetailLaunchBridge.instance.detach(_launchHandler);
     _countdownTimer?.cancel();
     _routeVisitTimer?.cancel();
+    _etaAccuracyRetryTimer?.cancel();
     _initialStopsRevealTimer?.cancel();
     _countdownProgressController.dispose();
     _initialStopsRevealController.dispose();
@@ -772,12 +781,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   /// Fetches accuracy once per route. It only adds a menu option and a
   /// notice, so it never holds anything else up and failures stay silent.
+  ///
+  /// A request that failed is tried again by the first refresh that comes
+  /// [_etaAccuracyRetryDelay] later. Every refresh ends up here, and a server
+  /// that keeps failing should not be asked each time.
   void _loadEtaAccuracy(RouteDetailData detail) {
     final routeId = detail.route.routeId.trim();
     if (routeId.isEmpty || routeId == _etaAccuracyRouteId) {
       return;
     }
+    // A wait left by another route must not make this one forgotten.
+    _etaAccuracyRetryTimer?.cancel();
     _etaAccuracyRouteId = routeId;
+    final requestId = ++_etaAccuracyRequestId;
     if (_etaAccuracy != null) {
       // Another route's figures must not stand in while this one loads.
       setState(() {
@@ -786,8 +802,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     final repository = AppControllerScope.read(context).repository;
     unawaited(() async {
-      final accuracy = await repository.fetchRouteEtaAccuracy(routeId);
-      if (!mounted || _etaAccuracyRouteId != routeId || accuracy == null) {
+      final answer = await repository.fetchRouteEtaAccuracy(routeId);
+      if (!mounted || requestId != _etaAccuracyRequestId) {
+        return;
+      }
+      if (!answer.answered) {
+        _etaAccuracyRetryTimer = Timer(_etaAccuracyRetryDelay, () {
+          _etaAccuracyRouteId = null;
+        });
+        return;
+      }
+      final accuracy = answer.accuracy;
+      if (accuracy == null) {
         return;
       }
       setState(() {

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:taiwanbus_flutter/core/api_http.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
@@ -377,9 +379,10 @@ void main() {
         requests.single.pathSegments,
         containsAllInOrder(const ['routes', 'TPE/123', 'eta-accuracy']),
       );
-      expect(results.first!.pathFor(0)!.bands.single.minSeconds, 180);
-      expect(results.last, isNotNull);
-      expect(later, isNotNull);
+      expect(results.first.answered, isTrue);
+      expect(results.first.accuracy!.pathFor(0)!.bands.single.minSeconds, 180);
+      expect(results.last.accuracy, isNotNull);
+      expect(later.accuracy, isNotNull);
 
       repository.invalidateRouteData();
       await repository.fetchRouteEtaAccuracy('TPE/123');
@@ -399,13 +402,14 @@ void main() {
           }),
         );
 
-        expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
-        expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
+        const noData = (accuracy: null, answered: true);
+        expect(await repository.fetchRouteEtaAccuracy('R'), noData);
+        expect(await repository.fetchRouteEtaAccuracy('R'), noData);
         expect(requests, 1);
       }
     });
 
-    test('asks again after a failure', () async {
+    test('says when it got no answer, and asks again', () async {
       var requests = 0;
       final repository = BusRepository(
         client: MockClient((_) async {
@@ -419,11 +423,85 @@ void main() {
         }),
       );
 
-      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
-      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
-      expect(await repository.fetchRouteEtaAccuracy('R'), isNull);
-      expect(await repository.fetchRouteEtaAccuracy('R'), isNotNull);
+      const unanswered = (accuracy: null, answered: false);
+      expect(await repository.fetchRouteEtaAccuracy('R'), unanswered);
+      expect(await repository.fetchRouteEtaAccuracy('R'), unanswered);
+      expect(await repository.fetchRouteEtaAccuracy('R'), unanswered);
+      final answer = await repository.fetchRouteEtaAccuracy('R');
+      expect(answer.answered, isTrue);
+      expect(answer.accuracy, isNotNull);
       expect(requests, 4);
+    });
+
+    testWidgets('gives up on a request that hangs, and asks again', (
+      tester,
+    ) async {
+      var requests = 0;
+      final repository = BusRepository(
+        client: MockClient((_) {
+          requests++;
+          return requests == 1
+              ? Completer<http.Response>().future
+              : Future.value(_json(payload));
+        }),
+      );
+
+      RouteEtaAccuracyAnswer? first;
+      unawaited(repository.fetchRouteEtaAccuracy('R').then((a) => first = a));
+      await tester.pump(apiRequestTimeout - const Duration(seconds: 1));
+      expect(first, isNull);
+      await tester.pump(const Duration(seconds: 1));
+      expect(first, (accuracy: null, answered: false));
+
+      RouteEtaAccuracyAnswer? second;
+      unawaited(repository.fetchRouteEtaAccuracy('R').then((a) => second = a));
+      await tester.pump();
+      expect(requests, 2);
+      expect(second?.accuracy, isNotNull);
+    });
+
+    test('holds a limited number of routes, the latest ones', () async {
+      final requests = <String>[];
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          requests.add(request.url.pathSegments[3]);
+          return _json(payload);
+        }),
+      );
+      const routes = 200;
+      for (var i = 0; i < routes; i++) {
+        await repository.fetchRouteEtaAccuracy('R$i');
+      }
+      expect(requests, hasLength(routes));
+
+      // Newest first, so that a route asked for again here does not push
+      // out one that is yet to be checked.
+      requests.clear();
+      for (var i = routes - 1; i >= 0; i--) {
+        await repository.fetchRouteEtaAccuracy('R$i');
+      }
+      expect(requests, [for (var i = routes - 65; i >= 0; i--) 'R$i']);
+    });
+
+    test('two waiting on one request do not push another route out', () async {
+      final requests = <String>[];
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          requests.add(request.url.pathSegments[3]);
+          return _json(payload);
+        }),
+      );
+      for (var i = 0; i < 63; i++) {
+        await repository.fetchRouteEtaAccuracy('R$i');
+      }
+      await Future.wait([
+        repository.fetchRouteEtaAccuracy('shared'),
+        repository.fetchRouteEtaAccuracy('shared'),
+      ]);
+
+      requests.clear();
+      await repository.fetchRouteEtaAccuracy('R0');
+      expect(requests, isEmpty);
     });
 
     test('does not ask for a blank route', () async {
@@ -435,7 +513,10 @@ void main() {
         }),
       );
 
-      expect(await repository.fetchRouteEtaAccuracy('  '), isNull);
+      expect(await repository.fetchRouteEtaAccuracy('  '), (
+        accuracy: null,
+        answered: true,
+      ));
       expect(requests, 0);
     });
   });

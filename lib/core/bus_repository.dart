@@ -160,11 +160,11 @@ class BusRepository {
   // The server recomputes accuracy a few times a day at most. "No data" is
   // kept as long, so a route without any does not ask on every visit.
   static const _routeEtaAccuracyCacheTtl = Duration(hours: 6);
+  static const _routeEtaAccuracyCacheCapacity = 64;
   final Map<String, _TimedValue<RouteEtaAccuracy?>> _routeEtaAccuracyCache =
       <String, _TimedValue<RouteEtaAccuracy?>>{};
-  final Map<String, Future<({RouteEtaAccuracy? value, bool cacheable})>>
-  _routeEtaAccuracyInFlight =
-      <String, Future<({RouteEtaAccuracy? value, bool cacheable})>>{};
+  final Map<String, Future<RouteEtaAccuracyAnswer>> _routeEtaAccuracyInFlight =
+      <String, Future<RouteEtaAccuracyAnswer>>{};
 
   Future<bool> databaseExists(BusProvider provider) async {
     if (!provider.supportsLocalDatabase) {
@@ -3670,18 +3670,19 @@ class BusRepository {
         .toList();
   }
 
-  /// How accurate this route's ETAs have been, or null when the server has
-  /// no data for it. Supplementary: never throws.
-  Future<RouteEtaAccuracy?> fetchRouteEtaAccuracy(String routeId) async {
+  /// How accurate this route's ETAs have been. Supplementary: never throws.
+  /// A request that failed comes back as not answered and is not kept, so
+  /// asking again goes to the server again; how soon is up to the caller.
+  Future<RouteEtaAccuracyAnswer> fetchRouteEtaAccuracy(String routeId) async {
     final key = routeId.trim();
     if (key.isEmpty) {
-      return null;
+      return (accuracy: null, answered: true);
     }
     final cached = _routeEtaAccuracyCache[key];
     if (cached != null) {
       if (DateTime.now().difference(cached.createdAt) <=
           _routeEtaAccuracyCacheTtl) {
-        return cached.value;
+        return (accuracy: cached.value, answered: true);
       }
       _routeEtaAccuracyCache.remove(key);
     }
@@ -3691,13 +3692,20 @@ class BusRepository {
     );
     final generation = _routeDataGeneration;
     try {
-      final result = await future;
-      if (result.cacheable && generation == _routeDataGeneration) {
+      final answer = await future;
+      if (answer.answered && generation == _routeDataGeneration) {
+        // Taken out first: everyone who waited on this request stores its
+        // answer, and only the first of them may push another route out.
+        _routeEtaAccuracyCache.remove(key);
+        while (_routeEtaAccuracyCache.length >=
+            _routeEtaAccuracyCacheCapacity) {
+          _routeEtaAccuracyCache.remove(_routeEtaAccuracyCache.keys.first);
+        }
         _routeEtaAccuracyCache[key] = _TimedValue<RouteEtaAccuracy?>(
-          result.value,
+          answer.accuracy,
         );
       }
-      return result.value;
+      return answer;
     } finally {
       if (identical(_routeEtaAccuracyInFlight[key], future)) {
         _routeEtaAccuracyInFlight.remove(key);
@@ -3705,11 +3713,11 @@ class BusRepository {
     }
   }
 
-  /// A 404 is an answer ("no data") and may be cached; a failed request or a
-  /// server error is not, so the next visit asks again.
-  Future<({RouteEtaAccuracy? value, bool cacheable})> _loadRouteEtaAccuracy(
-    String routeId,
-  ) async {
+  /// A 404 is an answer ("no data"); a failed request or a server error is
+  /// not. [_client] gives up after [apiRequestTimeout], so a connection that
+  /// hangs ends as a failure too and does not hold the route's in-flight
+  /// entry for good.
+  Future<RouteEtaAccuracyAnswer> _loadRouteEtaAccuracy(String routeId) async {
     try {
       final response = await _client.get(
         Uri.parse(
@@ -3718,18 +3726,18 @@ class BusRepository {
         headers: _apiJsonHeaders,
       );
       if (response.statusCode == 404) {
-        return (value: null, cacheable: true);
+        return (accuracy: null, answered: true);
       }
       if (response.statusCode != 200) {
-        return (value: null, cacheable: false);
+        return (accuracy: null, answered: false);
       }
       final decoded = await apiDecodeJsonResponseAsync(response);
       return (
-        value: RouteEtaAccuracy.tryParse(decoded, routeId: routeId),
-        cacheable: true,
+        accuracy: RouteEtaAccuracy.tryParse(decoded, routeId: routeId),
+        answered: true,
       );
     } catch (_) {
-      return (value: null, cacheable: false);
+      return (accuracy: null, answered: false);
     }
   }
 

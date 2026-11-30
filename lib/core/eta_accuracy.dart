@@ -28,6 +28,10 @@
 /// times on its way to one stop, and counting each prediction would make a
 /// few buses look like a lot of evidence. `pathid` is the same direction id as
 /// the realtime endpoint's. A 404, or a 200 with no paths, means no data.
+///
+/// Every band has both bounds and a path's bands do not overlap. A band that
+/// breaks either rule is left out, not guessed at: the server has to close
+/// its last band (there is no "20 minutes and up") for it to be shown.
 library;
 
 import 'models.dart';
@@ -294,6 +298,12 @@ class RouteEtaAccuracy {
     );
   }
 }
+
+/// What asking the server for a route's accuracy came to. Not `answered`
+/// means the request failed: that says nothing about the route, and asking
+/// again later is worthwhile. Answered without an `accuracy` means the server
+/// has no data for the route.
+typedef RouteEtaAccuracyAnswer = ({RouteEtaAccuracy? accuracy, bool answered});
 
 /// The ETA in seconds that [routeId] itself shows for [stop] now, or null
 /// when it shows a message, nothing, a bus at the stop, or data too old to
