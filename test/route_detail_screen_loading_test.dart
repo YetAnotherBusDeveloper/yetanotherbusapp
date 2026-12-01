@@ -234,10 +234,10 @@ RouteDetailData _detail({
   familyRouteIds: family,
 );
 
-RouteEtaAccuracy _accuracy({required bool earlyOnPath1}) =>
+RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
     RouteEtaAccuracy.tryParse({
       'routeid': 'TPE500',
-      'window_days': 30,
+      'window_days': windowDays,
       'paths': [
         {
           'pathid': 0,
@@ -1638,6 +1638,67 @@ void main() {
     expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500', 'TPE500']);
     expect(find.byKey(const ValueKey('eta-accuracy-notice-1')), findsOneWidget);
   });
+
+  _screenTest(
+    'a stop menu opens the ETA accuracy it offered, whatever arrives meanwhile',
+    (tester, repository) async {
+      final sheet = find.byType(EtaAccuracySheet);
+
+      // Opens the stop's menu, lets the answer being waited for land with
+      // the menu open, then takes the option.
+      Future<void> openAcrossAnswer(Completer<void> hold) async {
+        await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+        await _frames(tester);
+        expect(find.text('預估準不準'), findsOneWidget);
+        hold.complete();
+        await _frames(tester);
+        await tester.tap(find.text('預估準不準'));
+        await _frames(tester);
+      }
+
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old. The server's new figures
+      // cover a week, and by them this direction's buses do not come early.
+      var hold = repository.etaAccuracyHold = Completer<void>();
+      repository.etaAccuracy = _accuracy(earlyOnPath1: false, windowDays: 7);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await openAcrossAnswer(hold);
+
+      // The page took the new figures; the sheet is all of the old ones.
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(sheet, findsOneWidget);
+      expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+      expect(find.text('依過去 30 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+
+      // Next the server has nothing on the route, and says so with the menu
+      // open. The option still opens the figures it was offered with.
+      hold = repository.etaAccuracyHold = Completer<void>();
+      repository.etaAccuracy = null;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      await openAcrossAnswer(hold);
+
+      expect(sheet, findsOneWidget);
+      expect(find.text('實際早 1 分～晚 1 分到'), findsOneWidget);
+      expect(find.text('依過去 7 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+
+      // That was the menu's doing: the page itself offers nothing now.
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
 
   _screenTest('leaving before the first response ignores late updates', (
     tester,

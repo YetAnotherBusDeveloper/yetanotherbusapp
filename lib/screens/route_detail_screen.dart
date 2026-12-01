@@ -859,10 +859,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
-  Future<void> _openStopEtaAccuracy(StopInfo stop, PathEtaAccuracy path) async {
-    final detail = _detail;
+  /// The figures to offer for [pathId] now, when it has a band worth showing.
+  _EtaAccuracyFigures? _etaAccuracyFiguresFor(int pathId) {
     final accuracy = _etaAccuracy;
-    if (detail == null || accuracy == null || !mounted) return;
+    final path = accuracy?.reliablePathFor(pathId);
+    return accuracy == null || path == null
+        ? null
+        : (path: path, windowDays: accuracy.windowDays);
+  }
+
+  /// Opens the sheet for [stop] with the [figures] its menu offered. They
+  /// were read when the menu opened, not here: an answer can arrive while the
+  /// menu is open, and the option tapped has to open all the same, with
+  /// nothing of the newer answer mixed into it.
+  Future<void> _openStopEtaAccuracy(
+    StopInfo stop,
+    _EtaAccuracyFigures figures,
+  ) async {
+    final detail = _detail;
+    if (detail == null || !mounted) return;
+    final path = figures.path;
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final theme = Theme.of(context);
@@ -879,7 +895,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _etaAccuracyDirectionLabel(detail, path.pathId),
       ),
       path: path,
-      windowDays: accuracy.windowDays,
+      windowDays: figures.windowDays,
       shownSeconds: etaAccuracyShownSeconds(
         stop,
         routeId: detail.route.routeId,
@@ -887,12 +903,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  /// Opens the sheet for a direction with the [figures] its notice shows.
   Future<void> _openDirectionEtaAccuracy(
     RouteDetailData detail,
-    PathEtaAccuracy path,
+    _EtaAccuracyFigures figures,
   ) async {
-    final accuracy = _etaAccuracy;
-    if (accuracy == null || !mounted) return;
+    if (!mounted) return;
+    final path = figures.path;
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     _playSelectionHaptic();
@@ -903,21 +920,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         detail.route.transitName.displayForLocale(locale),
       ),
       path: path,
-      windowDays: accuracy.windowDays,
+      windowDays: figures.windowDays,
     );
   }
 
   /// The notice for [pathId] when its buses tend to come early or late.
   Widget? _buildEtaAccuracyNotice(RouteDetailData detail, int pathId) {
-    final path = _etaAccuracy?.reliablePathFor(pathId);
-    final notice = path?.notice();
-    if (path == null || notice == null) {
+    final figures = _etaAccuracyFiguresFor(pathId);
+    final notice = figures?.path.notice();
+    if (figures == null || notice == null) {
       return null;
     }
     return EtaAccuracyNoticeCard(
       key: ValueKey('eta-accuracy-notice-$pathId'),
       notice: notice,
-      onTap: () => unawaited(_openDirectionEtaAccuracy(detail, path)),
+      onTap: () => unawaited(_openDirectionEtaAccuracy(detail, figures)),
     );
   }
 
@@ -5304,7 +5321,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final showGoogleMapsAction = _canOpenStopInGoogleMaps(stop);
     final showRelatedRoutesAction = _canShowRelatedStopRoutesAction(stop);
     final showTransfersAction = _canOpenStopInGoogleMaps(stop);
-    final etaAccuracyPath = _etaAccuracy?.reliablePathFor(stop.pathId);
+    // Read once, here: the option opens the figures it was offered with,
+    // whatever answer has arrived by the time it is tapped.
+    final etaAccuracy = _etaAccuracyFiguresFor(stop.pathId);
     final action = await showDialog<_StopAction>(
       context: context,
       builder: (context) {
@@ -5340,7 +5359,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               onPressed: () => Navigator.of(context).pop(_StopAction.schedule),
               child: Text(l10n.stopActionSchedule),
             ),
-            if (etaAccuracyPath != null)
+            if (etaAccuracy != null)
               SimpleDialogOption(
                 onPressed: () =>
                     Navigator.of(context).pop(_StopAction.etaAccuracy),
@@ -5390,8 +5409,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await _handleDestinationAction(stop);
     } else if (action == _StopAction.schedule) {
       await _openStopScheduleDrawer(stop);
-    } else if (action == _StopAction.etaAccuracy && etaAccuracyPath != null) {
-      await _openStopEtaAccuracy(stop, etaAccuracyPath);
+    } else if (action == _StopAction.etaAccuracy && etaAccuracy != null) {
+      await _openStopEtaAccuracy(stop, etaAccuracy);
     } else if (action == _StopAction.relatedRoutes) {
       await _openRelatedStopRoutes(stop);
     } else if (action == _StopAction.transfers) {
@@ -8749,6 +8768,11 @@ class _RelatedStopRoutesSheetState extends State<_RelatedStopRoutesSheet> {
     );
   }
 }
+
+/// One direction's ETA accuracy as a sheet shows it: the figures and the days
+/// of observation they cover. Both come from one answer, so they are read
+/// from it together and passed on together.
+typedef _EtaAccuracyFigures = ({PathEtaAccuracy path, int windowDays});
 
 enum _StopAction {
   favoriteStation,
