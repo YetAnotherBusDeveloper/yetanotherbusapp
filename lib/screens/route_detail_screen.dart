@@ -182,12 +182,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// How accurate this route's ETAs have been, when the server has data.
   RouteEtaAccuracy? _etaAccuracy;
 
-  /// The route accuracy was last asked for; it is not asked for again.
+  /// The route [_etaAccuracy] is about, and the one last asked about.
   String? _etaAccuracyRouteId;
   int _etaAccuracyRequestId = 0;
 
-  /// Runs after a request for [_etaAccuracyRouteId] failed, and forgets the
-  /// route when it fires so that the next refresh asks once more.
+  /// Whether the latest request for [_etaAccuracyRouteId] is still out.
+  bool _etaAccuracyRequestPending = false;
+
+  /// Runs for [_etaAccuracyRetryDelay] after a request for
+  /// [_etaAccuracyRouteId] failed; the route is left alone meanwhile.
   Timer? _etaAccuracyRetryTimer;
   String? _error;
   _RouteDetailStatus? _status;
@@ -669,6 +672,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       _updateDesktopPresence();
+      if (_detail case final detail?) {
+        // The stops already shown can have their accuracy without this
+        // request, which may go on failing.
+        _loadEtaAccuracy(detail);
+      }
       _startCountdown(
         _refreshBackoff.nextSeconds(
           succeeded: false,
@@ -779,46 +787,57 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  /// Fetches accuracy once per route. It only adds a menu option and a
-  /// notice, so it never holds anything else up and failures stay silent.
+  /// Asks the repository how accurate this route's ETAs are. It only adds a
+  /// menu option and a notice, so it never holds anything else up and
+  /// failures stay silent.
   ///
-  /// A request that failed is tried again by the first refresh that comes
-  /// [_etaAccuracyRetryDelay] later. Every refresh ends up here, and a server
-  /// that keeps failing should not be asked each time.
+  /// Every refresh ends up here, one that could not get the route's live data
+  /// too: accuracy comes from an endpoint of its own. The repository keeps an
+  /// answer for hours, "no data" included, and goes to the server again once
+  /// it is too old. Asking it each time is what brings newer figures to a
+  /// page left open, and figures to a route that had none.
+  ///
+  /// A request that failed is not kept, and refreshes come every few seconds,
+  /// so the route is left alone for [_etaAccuracyRetryDelay] first: a server
+  /// that keeps failing should not be asked each time. Figures already shown
+  /// stay until an answer replaces them.
   void _loadEtaAccuracy(RouteDetailData detail) {
     final routeId = detail.route.routeId.trim();
-    if (routeId.isEmpty || routeId == _etaAccuracyRouteId) {
+    if (routeId.isEmpty) {
       return;
     }
-    // A wait left by another route must not make this one forgotten.
-    _etaAccuracyRetryTimer?.cancel();
-    _etaAccuracyRouteId = routeId;
-    final requestId = ++_etaAccuracyRequestId;
-    if (_etaAccuracy != null) {
-      // Another route's figures must not stand in while this one loads.
-      setState(() {
-        _etaAccuracy = null;
-      });
+    if (routeId != _etaAccuracyRouteId) {
+      // Neither a wait nor figures left by another route apply to this one.
+      _etaAccuracyRetryTimer?.cancel();
+      _etaAccuracyRouteId = routeId;
+      if (_etaAccuracy != null) {
+        setState(() {
+          _etaAccuracy = null;
+        });
+      }
+    } else if (_etaAccuracyRequestPending ||
+        (_etaAccuracyRetryTimer?.isActive ?? false)) {
+      return;
     }
+    final requestId = ++_etaAccuracyRequestId;
+    _etaAccuracyRequestPending = true;
     final repository = AppControllerScope.read(context).repository;
     unawaited(() async {
       final answer = await repository.fetchRouteEtaAccuracy(routeId);
       if (!mounted || requestId != _etaAccuracyRequestId) {
         return;
       }
+      _etaAccuracyRequestPending = false;
       if (!answer.answered) {
-        _etaAccuracyRetryTimer = Timer(_etaAccuracyRetryDelay, () {
-          _etaAccuracyRouteId = null;
+        _etaAccuracyRetryTimer = Timer(_etaAccuracyRetryDelay, () {});
+        return;
+      }
+      // The repository hands the answer it kept back as it is.
+      if (!identical(answer.accuracy, _etaAccuracy)) {
+        setState(() {
+          _etaAccuracy = answer.accuracy;
         });
-        return;
       }
-      final accuracy = answer.accuracy;
-      if (accuracy == null) {
-        return;
-      }
-      setState(() {
-        _etaAccuracy = accuracy;
-      });
     }());
   }
 

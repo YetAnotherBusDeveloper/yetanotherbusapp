@@ -409,6 +409,76 @@ void main() {
       }
     });
 
+    test(
+      'asks again once what it kept is six hours old, data or none',
+      () async {
+        final newer = {
+          'routeid': 'R',
+          'paths': [
+            {
+              'pathid': 0,
+              'bands': [_band(300, 600)],
+            },
+          ],
+        };
+        for (final first in [
+          _json(payload),
+          _json({'detail': 'Not Found'}, 404),
+        ]) {
+          // Years from today: a cache that read the real clock at either end
+          // of an answer's age would not pass.
+          var now = DateTime(2031, 5, 1, 8);
+          var requests = 0;
+          final repository = BusRepository(
+            client: MockClient(
+              (_) async => ++requests == 1 ? first : _json(newer),
+            ),
+            now: () => now,
+          );
+
+          final kept = await repository.fetchRouteEtaAccuracy('R');
+          now = now.add(const Duration(hours: 6));
+          expect(await repository.fetchRouteEtaAccuracy('R'), kept);
+          expect(requests, 1);
+
+          now = now.add(const Duration(seconds: 1));
+          final fresh = await repository.fetchRouteEtaAccuracy('R');
+          expect(requests, 2);
+          expect(fresh.accuracy!.pathFor(0)!.bands.single.minSeconds, 300);
+
+          // The new answer is as old as its own request, not the first one.
+          now = now.add(const Duration(hours: 6));
+          expect(await repository.fetchRouteEtaAccuracy('R'), fresh);
+          expect(requests, 2);
+        }
+      },
+    );
+
+    test(
+      'hands out nothing it kept too long when asking again fails',
+      () async {
+        var now = DateTime(2031, 5, 1, 8);
+        var requests = 0;
+        final repository = BusRepository(
+          client: MockClient(
+            (_) async => ++requests == 1
+                ? _json(payload)
+                : _json({'detail': 'boom'}, 500),
+          ),
+          now: () => now,
+        );
+        expect(
+          (await repository.fetchRouteEtaAccuracy('R')).accuracy,
+          isNotNull,
+        );
+
+        now = now.add(const Duration(hours: 7));
+        const unanswered = (accuracy: null, answered: false);
+        expect(await repository.fetchRouteEtaAccuracy('R'), unanswered);
+        expect(requests, 2);
+      },
+    );
+
     test('says when it got no answer, and asks again', () async {
       var requests = 0;
       final repository = BusRepository(

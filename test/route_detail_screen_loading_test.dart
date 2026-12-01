@@ -52,6 +52,10 @@ class _Repository extends BusRepository {
 
   /// While set, accuracy answers wait for it, as a slow server makes them.
   Completer<void>? etaAccuracyHold;
+
+  /// Every time the page asked. The real repository answers most of these
+  /// from what it kept; this one hands out what the test has set, as the real
+  /// one does once what it kept is too old.
   final etaAccuracyRequests = <String>[];
 
   @override
@@ -1244,8 +1248,8 @@ void main() {
       repository.primaryRequests.single.complete(_detail(eta: 400));
       await _frames(tester);
 
-      // Asked once for the route, however often it refreshes.
-      expect(repository.etaAccuracyRequests, ['TPE500']);
+      // Each refresh asks the repository, which is what keeps the answer.
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
       final notice = find.byKey(const ValueKey('eta-accuracy-notice-1'));
       expect(notice, findsOneWidget);
       expect(find.text('這個方向的車有時比預估早 2 分到，建議提早到站'), findsOneWidget);
@@ -1327,18 +1331,25 @@ void main() {
       await _frames(tester, 10);
       expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
 
-      // The live answer names another route, which has no accuracy data.
+      // The live answer names another route, which has no accuracy data and
+      // whose answer is slow to come.
+      final hold = repository.etaAccuracyHold = Completer<void>();
       repository.etaAccuracy = null;
       repository.primaryRequests.single.complete(
         _detail(eta: 400, routeId: 'TPE501'),
       );
       await _frames(tester);
 
+      // The first route's figures are gone before it does.
       expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
       expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
       await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
       await _frames(tester);
       expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+
+      hold.complete();
+      await _frames(tester);
       expect(find.text('預估準不準'), findsNothing);
     },
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
@@ -1426,15 +1437,155 @@ void main() {
       expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
       expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
 
-      // The first route's wait is over by now; this route was answered and
-      // is not asked about again.
-      await tester.pump(const Duration(minutes: 1));
+      // The first route's wait would still be running. It is not this
+      // route's: a refresh goes to the repository as any other does.
       await _resumeRoute(tester);
       repository.primaryRequests.last.complete(
         _detail(eta: 400, routeId: 'TPE501'),
       );
       await _frames(tester);
-      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy is asked for again while the route itself cannot refresh',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(find.text('返程站1'), findsOneWidget);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The accuracy endpoint is back. The route's own request is not, and
+      // the wait is the same for a refresh that failed.
+      repository.etaAccuracyAnswered = true;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      await tester.pump(const Duration(minutes: 1));
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a reopened route whose refresh fails still gets its ETA accuracy',
+    (tester, repository) async {
+      // Stops come from the last visit, so nothing has asked yet.
+      expect(repository.topologyRequests, isEmpty);
+      expect(repository.etaAccuracyRequests, isEmpty);
+
+      repository.primaryRequests.single.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    recentDetail: () => _detail(eta: 400, updatedAt: DateTime.now()),
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a slow ETA accuracy answer is waited for, not asked for again',
+    (tester, repository) async {
+      final hold = repository.etaAccuracyHold = Completer<void>();
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      hold.complete();
+      await _frames(tester);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'newer ETA accuracy replaces the figures shown, and "no data" ends them',
+    (tester, repository) async {
+      Future<void> refresh() async {
+        await _resumeRoute(tester);
+        repository.primaryRequests.last.complete(_detail(eta: 400));
+        await _frames(tester);
+      }
+
+      Future<bool> stopOffersAccuracy() async {
+        await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+        await _frames(tester);
+        expect(find.text('本站發車/到站時刻'), findsOneWidget);
+        final offered = find.text('預估準不準').evaluate().isNotEmpty;
+        Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+        await _frames(tester);
+        return offered;
+      }
+
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old, and by the server's new
+      // figures this direction's buses no longer come early.
+      repository.etaAccuracy = _accuracy(earlyOnPath1: false);
+      await refresh();
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(await stopOffersAccuracy(), isTrue);
+
+      // Later still the server has nothing on the route.
+      repository.etaAccuracy = null;
+      await refresh();
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(await stopOffersAccuracy(), isFalse);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy shown stays while asking again fails',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old and the server is down.
+      repository.etaAccuracyAnswered = false;
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // A failure with figures on the page waits a minute like any other.
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
       expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
     },
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
@@ -1468,7 +1619,7 @@ void main() {
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
-  _screenTest('a route without ETA accuracy is not asked about again', (
+  _screenTest('a route without ETA accuracy gets it once there is some', (
     tester,
     repository,
   ) async {
@@ -1476,14 +1627,16 @@ void main() {
     await _frames(tester, 10);
     repository.primaryRequests.single.complete(_detail(eta: 400));
     await _frames(tester);
-    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
 
-    // "No data" is an answer; only a request that failed is repeated.
-    await tester.pump(const Duration(minutes: 1));
+    // "No data" is an answer and sets off no wait. The repository keeps it
+    // for hours; here that time has passed and the server has figures.
+    repository.etaAccuracy = _accuracy(earlyOnPath1: true);
     await _resumeRoute(tester);
     repository.primaryRequests.last.complete(_detail(eta: 400));
     await _frames(tester);
-    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500', 'TPE500']);
+    expect(find.byKey(const ValueKey('eta-accuracy-notice-1')), findsOneWidget);
   });
 
   _screenTest('leaving before the first response ignores late updates', (
