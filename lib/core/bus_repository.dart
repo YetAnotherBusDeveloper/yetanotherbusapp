@@ -11,6 +11,7 @@ import 'package:sqflite/sqflite.dart';
 import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'api_config.dart';
+import 'eta_accuracy.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
 import 'native_sqlite_bridge.dart';
@@ -27,8 +28,9 @@ class DatabaseNotReadyException implements Exception {
 }
 
 class BusRepository {
-  BusRepository({http.Client? client})
-    : _client = TimedHttpClient(client ?? http.Client());
+  BusRepository({http.Client? client, DateTime Function()? now})
+    : _client = TimedHttpClient(client ?? http.Client()),
+      _now = now ?? DateTime.now;
 
   static const _apiBaseUrl = ApiConfig.baseUrl;
   static const _databaseDirectoryName = '.yabus_backend';
@@ -40,6 +42,9 @@ class BusRepository {
       'Web 版目前不支援本 app 使用的本機 SQLite 資料庫。';
 
   final TimedHttpClient _client;
+
+  /// The time [fetchRouteEtaAccuracy] ages its answers by. Its tests move it.
+  final DateTime Function() _now;
   Duration? get realtimeRetryAfter =>
       _client.retryAfterFor(Uri.parse(_apiBaseUrl));
   Map<String, String> get _apiJsonHeaders =>
@@ -88,6 +93,8 @@ class BusRepository {
     _routeRealtimeBusesInFlight.clear();
     _routeAlertsCache.clear();
     _routeAlertsInFlight.clear();
+    _routeEtaAccuracyCache.clear();
+    _routeEtaAccuracyInFlight.clear();
     _routeDetailCache.clear();
     _recentRouteDetails.clear();
     _routeDetailInFlight.clear();
@@ -154,6 +161,14 @@ class BusRepository {
       <String, _TimedValue<List<RouteAlert>>>{};
   final Map<String, Future<List<RouteAlert>>> _routeAlertsInFlight =
       <String, Future<List<RouteAlert>>>{};
+  // The server recomputes accuracy a few times a day at most. "No data" is
+  // kept as long, so a route without any does not ask on every visit.
+  static const _routeEtaAccuracyCacheTtl = Duration(hours: 6);
+  static const _routeEtaAccuracyCacheCapacity = 64;
+  final Map<String, _TimedValue<RouteEtaAccuracy?>> _routeEtaAccuracyCache =
+      <String, _TimedValue<RouteEtaAccuracy?>>{};
+  final Map<String, Future<RouteEtaAccuracyAnswer>> _routeEtaAccuracyInFlight =
+      <String, Future<RouteEtaAccuracyAnswer>>{};
 
   Future<bool> databaseExists(BusProvider provider) async {
     if (!provider.supportsLocalDatabase) {
@@ -3659,6 +3674,81 @@ class BusRepository {
         .toList();
   }
 
+  /// How accurate this route's ETAs have been. Supplementary: never throws.
+  ///
+  /// An answer, "no data" included, is kept for [_routeEtaAccuracyCacheTtl]
+  /// and the server is asked again after that, so a caller that wants to
+  /// stay current may ask as often as it likes. A request that failed comes
+  /// back as not answered and is not kept, so asking again goes to the server
+  /// again; how soon is up to the caller.
+  Future<RouteEtaAccuracyAnswer> fetchRouteEtaAccuracy(String routeId) async {
+    final key = routeId.trim();
+    if (key.isEmpty) {
+      return (accuracy: null, answered: true);
+    }
+    final cached = _routeEtaAccuracyCache[key];
+    if (cached != null) {
+      if (_now().difference(cached.createdAt) <= _routeEtaAccuracyCacheTtl) {
+        return (accuracy: cached.value, answered: true);
+      }
+      _routeEtaAccuracyCache.remove(key);
+    }
+
+    final future = _routeEtaAccuracyInFlight[key] ??= _loadRouteEtaAccuracy(
+      key,
+    );
+    final generation = _routeDataGeneration;
+    try {
+      final answer = await future;
+      if (answer.answered && generation == _routeDataGeneration) {
+        // Taken out first: everyone who waited on this request stores its
+        // answer, and only the first of them may push another route out.
+        _routeEtaAccuracyCache.remove(key);
+        while (_routeEtaAccuracyCache.length >=
+            _routeEtaAccuracyCacheCapacity) {
+          _routeEtaAccuracyCache.remove(_routeEtaAccuracyCache.keys.first);
+        }
+        _routeEtaAccuracyCache[key] = _TimedValue<RouteEtaAccuracy?>(
+          answer.accuracy,
+          createdAt: _now(),
+        );
+      }
+      return answer;
+    } finally {
+      if (identical(_routeEtaAccuracyInFlight[key], future)) {
+        _routeEtaAccuracyInFlight.remove(key);
+      }
+    }
+  }
+
+  /// A 404 is an answer ("no data"); a failed request or a server error is
+  /// not. [_client] gives up after [apiRequestTimeout], so a connection that
+  /// hangs ends as a failure too and does not hold the route's in-flight
+  /// entry for good.
+  Future<RouteEtaAccuracyAnswer> _loadRouteEtaAccuracy(String routeId) async {
+    try {
+      final response = await _client.get(
+        Uri.parse(
+          '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/eta-accuracy',
+        ),
+        headers: _apiJsonHeaders,
+      );
+      if (response.statusCode == 404) {
+        return (accuracy: null, answered: true);
+      }
+      if (response.statusCode != 200) {
+        return (accuracy: null, answered: false);
+      }
+      final decoded = await apiDecodeJsonResponseAsync(response);
+      return (
+        accuracy: RouteEtaAccuracy.tryParse(decoded, routeId: routeId),
+        answered: true,
+      );
+    } catch (_) {
+      return (accuracy: null, answered: false);
+    }
+  }
+
   BusVehicle _parseBusVehicle(Map<dynamic, dynamic> payload) {
     final id =
         payload['id']?.toString() ??
@@ -5585,7 +5675,8 @@ class _LiveStopResult {
 }
 
 class _TimedValue<T> {
-  _TimedValue(this.value) : createdAt = DateTime.now();
+  _TimedValue(this.value, {DateTime? createdAt})
+    : createdAt = createdAt ?? DateTime.now();
 
   final T value;
   final DateTime createdAt;

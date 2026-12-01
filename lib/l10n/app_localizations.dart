@@ -6265,6 +6265,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Departs {time}'**
   String thsrDepartureTime(String time);
+
+  /// No description provided for @stopActionEtaAccuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'ETA accuracy'**
+  String get stopActionEtaAccuracy;
+
+  /// No description provided for @etaAccuracySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{route} · {direction} · ETA accuracy'**
+  String etaAccuracySubtitle(String route, String direction);
+
+  /// No description provided for @etaAccuracyRouteSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{route} · ETA accuracy'**
+  String etaAccuracyRouteSubtitle(String route);
+
+  /// No description provided for @etaAccuracyShownBand.
+  ///
+  /// In en, this message translates to:
+  /// **'When the app shows {band}'**
+  String etaAccuracyShownBand(String band);
+
+  /// No description provided for @etaAccuracyShownBandNow.
+  ///
+  /// In en, this message translates to:
+  /// **'When the app shows {band} (now {minutes} min)'**
+  String etaAccuracyShownBandNow(String band, int minutes);
+
+  /// No description provided for @etaAccuracyActual.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses arrived {range}'**
+  String etaAccuracyActual(String range);
+
+  /// No description provided for @etaAccuracyBandLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{min}–{max} min'**
+  String etaAccuracyBandLabel(int min, int max);
+
+  /// No description provided for @etaAccuracyOnTime.
+  ///
+  /// In en, this message translates to:
+  /// **'on time'**
+  String get etaAccuracyOnTime;
+
+  /// No description provided for @etaAccuracyEarly.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min early'**
+  String etaAccuracyEarly(int minutes);
+
+  /// No description provided for @etaAccuracyLate.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min late'**
+  String etaAccuracyLate(int minutes);
+
+  /// No description provided for @etaAccuracyRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} to {to}'**
+  String etaAccuracyRange(String from, String to);
+
+  /// No description provided for @etaAccuracyColumnShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown'**
+  String get etaAccuracyColumnShown;
+
+  /// No description provided for @etaAccuracyColumnActual.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrived'**
+  String get etaAccuracyColumnActual;
+
+  /// No description provided for @etaAccuracyNotEnough.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough data'**
+  String get etaAccuracyNotEnough;
+
+  /// No description provided for @etaAccuracyLegendRange.
+  ///
+  /// In en, this message translates to:
+  /// **'8 in 10 buses'**
+  String get etaAccuracyLegendRange;
+
+  /// No description provided for @etaAccuracyLegendTypical.
+  ///
+  /// In en, this message translates to:
+  /// **'Typical'**
+  String get etaAccuracyLegendTypical;
+
+  /// No description provided for @etaAccuracyFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Based on {arrivals} arrivals over the past {days} days. Actual arrivals may differ.'**
+  String etaAccuracyFootnote(int days, int arrivals);
+
+  /// No description provided for @etaAccuracyNoticeEarly.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses this way sometimes come {minutes} min earlier than shown. Leave a little early.'**
+  String etaAccuracyNoticeEarly(int minutes);
+
+  /// No description provided for @etaAccuracyNoticeLate.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses this way usually come about {minutes} min later than shown.'**
+  String etaAccuracyNoticeLate(int minutes);
 }
 
 class _AppLocalizationsDelegate

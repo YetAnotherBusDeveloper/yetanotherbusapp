@@ -20,10 +20,12 @@ import 'package:taiwanbus_flutter/core/route_detail_launch_bridge.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
+import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 import 'package:taiwanbus_flutter/widgets/route_bus_map_sheet.dart';
 
@@ -43,6 +45,30 @@ class _Repository extends BusRepository {
   final familyRequests = <_FamilyRequest>[];
   RouteDetailData? recentDetail;
   bool partialRealtime = false;
+  RouteEtaAccuracy? etaAccuracy;
+
+  /// False while the accuracy request fails, as it does offline.
+  bool etaAccuracyAnswered = true;
+
+  /// While set, accuracy answers wait for it, as a slow server makes them.
+  Completer<void>? etaAccuracyHold;
+
+  /// Every time the page asked. The real repository answers most of these
+  /// from what it kept; this one hands out what the test has set, as the real
+  /// one does once what it kept is too old.
+  final etaAccuracyRequests = <String>[];
+
+  @override
+  Future<RouteEtaAccuracyAnswer> fetchRouteEtaAccuracy(String routeId) async {
+    etaAccuracyRequests.add(routeId);
+    // Settled when asked: a held answer is about the route asked for then.
+    final answer = (
+      accuracy: etaAccuracyAnswered ? etaAccuracy : null,
+      answered: etaAccuracyAnswered,
+    );
+    await etaAccuracyHold?.future;
+    return answer;
+  }
 
   @override
   bool isRouteRealtimePartial(String routeId) => partialRealtime;
@@ -142,12 +168,13 @@ RouteDetailData _detail({
   DateTime? updatedAt,
   List<String> family = const [],
   bool withBus = false,
+  String routeId = 'TPE500',
 }) => RouteDetailData(
   route: RouteSummary(
     sourceProvider: 'TPE',
     hashMd5: '',
     routeKey: 500,
-    routeId: 'TPE500',
+    routeId: routeId,
     routeName: name,
     officialRouteName: name,
     description: '',
@@ -207,6 +234,58 @@ RouteDetailData _detail({
   familyRouteIds: family,
 );
 
+RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
+    RouteEtaAccuracy.tryParse({
+      'routeid': 'TPE500',
+      'window_days': windowDays,
+      'paths': [
+        {
+          'pathid': 0,
+          'arrivals': 9,
+          'bands': [
+            {
+              'min_seconds': 300,
+              'max_seconds': 600,
+              'arrivals': 9,
+              'p10': -400,
+              'p50': -200,
+              'p90': 0,
+            },
+          ],
+        },
+        {
+          'pathid': 1,
+          'arrivals': 290,
+          'bands': [
+            {
+              'min_seconds': 60,
+              'max_seconds': 180,
+              'arrivals': 120,
+              'p10': -62,
+              'p50': -29,
+              'p90': 18,
+            },
+            {
+              'min_seconds': 180,
+              'max_seconds': 300,
+              'arrivals': 90,
+              'p10': -66,
+              'p50': 0,
+              'p90': 62,
+            },
+            {
+              'min_seconds': 300,
+              'max_seconds': 600,
+              'arrivals': 80,
+              'p10': earlyOnPath1 ? -139 : -70,
+              'p50': -22,
+              'p90': 82,
+            },
+          ],
+        },
+      ],
+    }, routeId: 'TPE500')!;
+
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
     version: '1.0.0',
@@ -253,6 +332,7 @@ void _screenTest(
   RouteDetailData? Function()? recentDetail,
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
+  RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -261,6 +341,7 @@ void _screenTest(
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final repository = _Repository();
     repository.recentDetail = recentDetail?.call();
+    repository.etaAccuracy = etaAccuracy?.call();
     final controller = await _controller(repository);
     try {
       await tester.pumpWidget(
@@ -1157,6 +1238,466 @@ void main() {
       expect(stop.sec, 120);
       expect(stop.t, stale.toIso8601String());
     },
+  );
+
+  _screenTest(
+    'offers ETA accuracy on a stop and warns where buses come early',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+
+      // Each refresh asks the repository, which is what keeps the answer.
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      final notice = find.byKey(const ValueKey('eta-accuracy-notice-1'));
+      expect(notice, findsOneWidget);
+      expect(find.text('這個方向的車有時比預估早 2 分到，建議提早到站'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+
+      final sheet = find.byType(EtaAccuracySheet);
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('返程站1')),
+        findsOneWidget,
+      );
+      expect(find.text('測試路線・往 返程・預估準不準'), findsOneWidget);
+      expect(find.text('App 顯示 5–10 分時（現在 6 分）'), findsOneWidget);
+      expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+      expect(sheet, findsNothing);
+
+      // The notice opens the same sheet for the direction, with no stop's
+      // countdown to lead with.
+      await tester.tap(notice);
+      await _frames(tester);
+      expect(sheet, findsOneWidget);
+      expect(
+        find.descendant(of: sheet, matching: find.text('往 返程')),
+        findsOneWidget,
+      );
+      expect(find.text('測試路線・預估準不準'), findsOneWidget);
+      expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // The warning belongs to its direction only.
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+      await tester.tap(find.text('去程'));
+      await _frames(tester, 10);
+      expect(find.text('去程站1'), findsOneWidget);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy stays out of the way without a notice or enough data',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+
+      // Accurate direction: the entry is there, the notice is not.
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+      await _frames(tester);
+
+      // The other direction has too few arrivals to say anything.
+      await tester.tap(find.text('去程'));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-0-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: false),
+  );
+
+  _screenTest(
+    'ETA accuracy of one route never stands in for another',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // The live answer names another route, which has no accuracy data and
+      // whose answer is slow to come.
+      final hold = repository.etaAccuracyHold = Completer<void>();
+      repository.etaAccuracy = null;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+
+      // The first route's figures are gone before it does.
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+
+      hold.complete();
+      await _frames(tester);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest('a route without ETA accuracy shows no trace of it', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+    await _frames(tester);
+    expect(find.text('本站發車/到站時刻'), findsOneWidget);
+    expect(find.text('預估準不準'), findsNothing);
+  });
+
+  _screenTest(
+    'ETA accuracy that could not be fetched is asked for again a minute on',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      // The server is back, but a refresh this soon leaves it alone.
+      repository.etaAccuracyAnswered = true;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      await tester.pump(const Duration(minutes: 1));
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy that could not be fetched shows no trace of it',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+      // The page closes here with the wait for another try still running.
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a failed ETA accuracy request for one route leaves the next one alone',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The live answer names another route, whose request goes through.
+      repository.etaAccuracyAnswered = true;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // The first route's wait would still be running. It is not this
+      // route's: a refresh goes to the repository as any other does.
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501', 'TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy is asked for again while the route itself cannot refresh',
+    (tester, repository) async {
+      repository.etaAccuracyAnswered = false;
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(find.text('返程站1'), findsOneWidget);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The accuracy endpoint is back. The route's own request is not, and
+      // the wait is the same for a refresh that failed.
+      repository.etaAccuracyAnswered = true;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      await tester.pump(const Duration(minutes: 1));
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a reopened route whose refresh fails still gets its ETA accuracy',
+    (tester, repository) async {
+      // Stops come from the last visit, so nothing has asked yet.
+      expect(repository.topologyRequests, isEmpty);
+      expect(repository.etaAccuracyRequests, isEmpty);
+
+      repository.primaryRequests.single.completeError(Exception('offline'));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    recentDetail: () => _detail(eta: 400, updatedAt: DateTime.now()),
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'a slow ETA accuracy answer is waited for, not asked for again',
+    (tester, repository) async {
+      final hold = repository.etaAccuracyHold = Completer<void>();
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+      hold.complete();
+      await _frames(tester);
+      expect(
+        find.byKey(const ValueKey('eta-accuracy-notice-1')),
+        findsOneWidget,
+      );
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'newer ETA accuracy replaces the figures shown, and "no data" ends them',
+    (tester, repository) async {
+      Future<void> refresh() async {
+        await _resumeRoute(tester);
+        repository.primaryRequests.last.complete(_detail(eta: 400));
+        await _frames(tester);
+      }
+
+      Future<bool> stopOffersAccuracy() async {
+        await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+        await _frames(tester);
+        expect(find.text('本站發車/到站時刻'), findsOneWidget);
+        final offered = find.text('預估準不準').evaluate().isNotEmpty;
+        Navigator.of(tester.element(find.byType(SimpleDialog))).pop();
+        await _frames(tester);
+        return offered;
+      }
+
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old, and by the server's new
+      // figures this direction's buses no longer come early.
+      repository.etaAccuracy = _accuracy(earlyOnPath1: false);
+      await refresh();
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(await stopOffersAccuracy(), isTrue);
+
+      // Later still the server has nothing on the route.
+      repository.etaAccuracy = null;
+      await refresh();
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(await stopOffersAccuracy(), isFalse);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'ETA accuracy shown stays while asking again fails',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old and the server is down.
+      repository.etaAccuracyAnswered = false;
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // A failure with figures on the page waits a minute like any other.
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'an ETA accuracy answer that arrives after the route changed is dropped',
+    (tester, repository) async {
+      final hold = repository.etaAccuracyHold = Completer<void>();
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE500']);
+
+      // The live answer names another route, which has no accuracy data.
+      repository.etaAccuracyHold = null;
+      repository.etaAccuracy = null;
+      repository.primaryRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester);
+      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+
+      hold.complete();
+      await _frames(tester);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest('a route without ETA accuracy gets it once there is some', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+    repository.primaryRequests.single.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+
+    // "No data" is an answer and sets off no wait. The repository keeps it
+    // for hours; here that time has passed and the server has figures.
+    repository.etaAccuracy = _accuracy(earlyOnPath1: true);
+    await _resumeRoute(tester);
+    repository.primaryRequests.last.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500', 'TPE500']);
+    expect(find.byKey(const ValueKey('eta-accuracy-notice-1')), findsOneWidget);
+  });
+
+  _screenTest(
+    'a stop menu opens the ETA accuracy it offered, whatever arrives meanwhile',
+    (tester, repository) async {
+      final sheet = find.byType(EtaAccuracySheet);
+
+      // Opens the stop's menu, lets the answer being waited for land with
+      // the menu open, then takes the option.
+      Future<void> openAcrossAnswer(Completer<void> hold) async {
+        await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+        await _frames(tester);
+        expect(find.text('預估準不準'), findsOneWidget);
+        hold.complete();
+        await _frames(tester);
+        await tester.tap(find.text('預估準不準'));
+        await _frames(tester);
+      }
+
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+
+      // What the repository kept has grown too old. The server's new figures
+      // cover a week, and by them this direction's buses do not come early.
+      var hold = repository.etaAccuracyHold = Completer<void>();
+      repository.etaAccuracy = _accuracy(earlyOnPath1: false, windowDays: 7);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await openAcrossAnswer(hold);
+
+      // The page took the new figures; the sheet is all of the old ones.
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      expect(sheet, findsOneWidget);
+      expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+      expect(find.text('依過去 30 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+
+      // Next the server has nothing on the route, and says so with the menu
+      // open. The option still opens the figures it was offered with.
+      hold = repository.etaAccuracyHold = Completer<void>();
+      repository.etaAccuracy = null;
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 400));
+      await _frames(tester);
+      await openAcrossAnswer(hold);
+
+      expect(sheet, findsOneWidget);
+      expect(find.text('實際早 1 分～晚 1 分到'), findsOneWidget);
+      expect(find.text('依過去 7 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await _frames(tester);
+
+      // That was the menu's doing: the page itself offers nothing now.
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
   _screenTest('leaving before the first response ignores late updates', (
