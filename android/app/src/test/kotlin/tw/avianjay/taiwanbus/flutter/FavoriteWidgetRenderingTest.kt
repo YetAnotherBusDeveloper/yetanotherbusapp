@@ -47,9 +47,9 @@ class FavoriteWidgetRenderingTest {
     }
 
     private fun item(type: String) = FavoriteWidgetItem(
-        type = type, provider = "", routeKey = 1, pathId = 0, stopId = 1,
+        type = type, provider = "", routeKey = 1, pathId = 0, stopId = 1, launchStopId = 1L,
         routeId = null, routeName = "Test route", routeDescription = null,
         stopName = "Test stop", stationId = "test", stationName = "Test station",
-        destinationPathId = null, destinationStopId = null, destinationStopName = null,
+        destinationPathId = null, launchDestinationStopId = null, destinationStopName = null,
     )
 }
