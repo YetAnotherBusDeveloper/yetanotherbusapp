@@ -12,6 +12,184 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
+  String get settingsAppearanceDescription =>
+      'Language, theme, interface size and personalization';
+
+  @override
+  String get settingsUsageDescription =>
+      'Arrival refresh, smart recommendations and preferences';
+
+  @override
+  String get settingsUpdatesDescription =>
+      'Update channel, automatic checks and app updates';
+
+  @override
+  String get settingsHistoryDescription =>
+      'Search history, clearing data and privacy policy';
+
+  @override
+  String get settingsOnboardingDescription => 'Run the first-time setup again';
+
+  @override
+  String get settingsAboutDescription =>
+      'Version information, contributors, community and feedback';
+
+  @override
+  String get languageDescriptionCompact =>
+      'Change the app language immediately.';
+
+  @override
+  String get themeModeDescriptionCompact => 'Use light, dark or system theme.';
+
+  @override
+  String get mapProviderDescriptionCompact =>
+      'Change the base map, keeping the same bus data.';
+
+  @override
+  String get wearSyncCategoryDescriptionCompact =>
+      'Choose favorites groups to sync to your watch.';
+
+  @override
+  String get normalUpdateIntervalDescriptionCompact =>
+      'Arrival refresh interval; shorter uses more battery.';
+
+  @override
+  String get retryIntervalDescriptionCompact =>
+      'Retry after failures; waits at least the normal interval.';
+
+  @override
+  String get appUpdateManualCheckDescriptionCompact =>
+      'Check the selected channel for a new version.';
+
+  @override
+  String get searchHistoryLimitDescriptionCompact =>
+      'Keep recent routes; 0 clears and disables history.';
+
+  @override
+  String get clearSearchHistoryDescriptionCompact =>
+      'Clear recent routes; keep favorites and learning data.';
+
+  @override
+  String get clearSmartHistoryDescriptionCompact =>
+      'Reset recommendation learning; keep favorites.';
+
+  @override
+  String get clearRouteSelectionHistoryDescriptionCompact =>
+      'Clear route and stop selections; keep route open counts.';
+
+  @override
+  String get termsOfServiceDescriptionCompact =>
+      'Read the service rules and terms.';
+
+  @override
+  String get privacyPolicyDescriptionCompact =>
+      'Read how location, account and usage data are handled.';
+
+  @override
+  String get restartOnboardingDescriptionCompact =>
+      'Repeat first-time setup; keep favorites and preferences.';
+
+  @override
+  String get interfaceScaleDescriptionCompact =>
+      'Adjust text and interface size.';
+
+  @override
+  String get showWeatherDescriptionCompact =>
+      'Show local weather on Home; tap for the forecast.';
+
+  @override
+  String get personalizationDescriptionCompact =>
+      'Customize colors, AMOLED black mode and backgrounds.';
+
+  @override
+  String get wearSyncDescriptionCompact =>
+      'Sync favorites to your connected watch.';
+
+  @override
+  String get alwaysShowSecondsDescriptionCompact =>
+      'Show seconds when available; arrivals are estimates.';
+
+  @override
+  String get hapticFeedbackDescriptionCompact =>
+      'Brief vibrations for supported actions.';
+
+  @override
+  String get smartRecommendationsDescriptionCompact =>
+      'Suggest routes based on your habits and usual times.';
+
+  @override
+  String get autoFavoriteDescriptionCompact =>
+      'Automatically add frequent stops to Frequent favorites.';
+
+  @override
+  String get smartNotificationDescriptionCompact =>
+      'Arrival alerts at usual times; needs notifications and background location.';
+
+  @override
+  String get keepScreenAwakeDescriptionCompact =>
+      'Keep the screen on while viewing a route.';
+
+  @override
+  String get backgroundTripDescriptionCompact =>
+      'Trip alerts while locked; needs notifications and location.';
+
+  @override
+  String get backgroundTripIosDescriptionCompact =>
+      'Trip status while locked; needs notifications and background location.';
+
+  @override
+  String get favoriteWidgetRefreshHelperCompact =>
+      'Refresh at least 15 minutes apart; the system may delay it.';
+
+  @override
+  String get updateChannelDeveloperDescriptionCompact =>
+      'Self-built version; update checks are disabled.';
+
+  @override
+  String get updateChannelNightlyDescriptionCompact =>
+      'Get new features earlier; may be less stable.';
+
+  @override
+  String get updateChannelReleaseDescriptionCompact =>
+      'Receive published release updates only.';
+
+  @override
+  String get updateCheckOffDescriptionCompact =>
+      'Skip startup checks; check manually instead.';
+
+  @override
+  String get updateCheckNotifyDescriptionCompact =>
+      'Check at startup and notify about updates.';
+
+  @override
+  String get updateCheckPopupDescriptionCompact =>
+      'Check at startup and open the update dialog if available.';
+
+  @override
+  String get personalizationBackgroundImageDescriptionCompact =>
+      'Set page backgrounds; Home applies to all transit home tabs.';
+
+  @override
+  String get personalizationColorSourceDescriptionCompact =>
+      'Auto uses background colors; System uses device colors.';
+
+  @override
+  String get personalizationGlobalHomeDescriptionCompact =>
+      'Apply to all transit home tabs.';
+
+  @override
+  String get personalizationAmoledDescriptionCompact =>
+      'Use a black background in dark mode.';
+
+  @override
+  String get personalizationHomeGradientDescriptionCompact =>
+      'Adjust the Home gradient opacity.';
+
+  @override
+  String get personalizationPerPageDescriptionCompact =>
+      'Set a background for each page.';
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override
@@ -19,6 +197,62 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get languageLabel => 'Language';
+
+  @override
+  String get languageDescription =>
+      'Choose the language used throughout YABus. Follow system uses your device language. Changes apply immediately without restarting the app.';
+
+  @override
+  String get themeModeDescription =>
+      'Use a light or dark interface, or follow your device theme automatically. To change accent colors, AMOLED black mode or background images, open Personalization below.';
+
+  @override
+  String get mapProviderDescription =>
+      'Choose the base map service used to display stops and bus maps. This changes the map presentation, not the source of routes, stops or live arrival data.';
+
+  @override
+  String get wearSyncCategoryDescription =>
+      'Choose a favorites group to send to your watch, or sync all groups. Organize stops in Favorites on your phone first; synced content is available when the watch is connected.';
+
+  @override
+  String get normalUpdateIntervalDescription =>
+      'Set how often route pages request live arrivals, from 5 to 60 seconds. Shorter intervals update more frequently but use more network requests and battery. Arrival estimates still depend on the data source.';
+
+  @override
+  String get retryIntervalDescription =>
+      'Set a reference delay for failed arrival requests, from 1 to 15 seconds. Actual retries wait at least as long as the normal update interval, slow down after repeated failures and honor server-requested delays. Successful requests restore the normal interval.';
+
+  @override
+  String get appUpdateManualCheckDescription =>
+      'Check the selected update channel now and display the result. If an update is available, review its changes before deciding whether to download and install it.';
+
+  @override
+  String get searchHistoryLimitDescription =>
+      'Keep recently opened routes so you can return to them from Search. Store up to 30 entries; setting this to 0 clears the list and stops retaining search history. Smart recommendation learning records are managed separately.';
+
+  @override
+  String get clearSearchHistoryDescription =>
+      'Clear the recent routes list in Search. Favorites and smart recommendation learning records are kept. New route visits build the list again according to your history limit.';
+
+  @override
+  String get clearSmartHistoryDescription =>
+      'Reset route opens, route selections, favorite and stop usage, and destination choices used by smart recommendations. Suggestions will learn again from future activity. Saved favorites are kept.';
+
+  @override
+  String get clearRouteSelectionHistoryDescription =>
+      'Clear route selection counts, favorite and stop usage, and destination choices. Route open counts are kept, so recommendations may still use your previous route viewing patterns.';
+
+  @override
+  String get termsOfServiceDescription =>
+      'Read the service rules, the scope of arrival information and the terms that apply when using YABus.';
+
+  @override
+  String get privacyPolicyDescription =>
+      'Read how location, account and usage data are handled, along with information about personal data.';
+
+  @override
+  String get restartOnboardingDescription =>
+      'Run the first-time setup again to review features, location permissions and database selection. This closes Settings and returns to setup. It does not reset all your existing favorites and preferences.';
 
   @override
   String get languageSystem => 'Follow system';
@@ -31,7 +265,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get interfaceScaleDescription =>
-      'Adjust the size of text and interface elements.';
+      'Adjust text and interface sizes throughout the app. Changes apply immediately. Increase the scale for easier reading or reduce it to fit more information on screen. Your device text size setting also affects the result.';
 
   @override
   String interfaceScaleValue(int percent) {
@@ -55,14 +289,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compactModeDescription =>
-      'Show less descriptive text on the home screen and some cards; desktop always uses compact mode.';
+      'Turn off for full descriptions. Desktop Home stays compact.';
 
   @override
   String get showWeatherTitle => 'Show weather';
 
   @override
   String get showWeatherDescription =>
-      'Show the current temperature beside the home title. Tap it to open the full forecast.';
+      'Show temperature and weather for your current location next to the home title. Tap it to open the full forecast. Available location and network information are required. Turn it off to hide weather from the title.';
 
   @override
   String get mapProviderLabel => 'Map provider';
@@ -71,7 +305,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get personalizationTitle => 'Personalization';
 
   @override
-  String get personalizationDescription => 'Colors and background opacity';
+  String get personalizationDescription =>
+      'Customize theme colors, AMOLED black mode, background images for individual pages and background opacity to suit your reading preferences.';
 
   @override
   String get commonCancel => 'Cancel';
@@ -247,6 +482,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Routes suggested from your usage patterns';
 
   @override
+  String get smartRecommendationsEmpty =>
+      'There are no recommendations to show yet. Open your usual routes at similar times on different days so YABus can learn when you use them. You can also grant location access in Nearby stops, then return and refresh to find nearby routes.';
+
+  @override
   String get smartRecommendationsDisabled =>
       'This feature is off. When enabled, YABus learns which routes you open at different times and suggests them on the home screen.';
 
@@ -255,7 +494,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get smartRecommendationsNeedDatabase =>
-      'Download a local database first. This card will then learn your usage patterns and show arrivals at nearby stops.';
+      'No local database is downloaded for the current region, so usage-based route suggestions are unavailable. Download it in Databases and downloads. Nearby stops can still be found when location is available.';
 
   @override
   String destinationStopId(int stopId) {
@@ -297,6 +536,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapNoLocations => 'There are no stop locations to display.';
 
   @override
+  String get mapCompassResetNorth => 'Turn map to north';
+
+  @override
   String get locationServicesDisabled => 'Location services are turned off.';
 
   @override
@@ -309,6 +551,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchHint => 'Search by bus route or stop name';
 
   @override
+  String get searchPartialResults =>
+      'Some searches could not be completed. Available results are shown.';
+
+  @override
   String get searchClearTooltip => 'Clear search';
 
   @override
@@ -318,11 +564,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchErrorTitle => 'Search hit a snag';
 
   @override
-  String get searchResolvingTitle => 'Checking nearby stops';
+  String get searchResolvingTitle => 'Looking up stops';
 
   @override
   String get searchResolvingMessage =>
-      'Searching for stops you can board nearby...';
+      'Finding routes that serve matching stops...';
 
   @override
   String get searchEmptyTitle => 'No matching bus found';
@@ -573,7 +819,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wearSyncTitle => 'Enable Wear OS sync';
 
   @override
-  String get wearSyncDescription => 'Sync favorite stops to your watch';
+  String get wearSyncDescription =>
+      'Sync favorite stops from selected groups to connected Wear OS watches for quick access. Choose a group below after enabling sync. Your phone and watch need to be able to connect.';
 
   @override
   String get wearNoFavorites =>
@@ -617,14 +864,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get alwaysShowSecondsDescription =>
-      'They are usually not very accurate';
+      'Show a more detailed countdown when arrival data includes seconds. These are estimates affected by traffic, vehicle positions and data refresh frequency, not a guarantee that the bus arrives when the countdown ends.';
 
   @override
   String get hapticFeedbackTitle => 'Haptic feedback';
 
   @override
   String get hapticFeedbackDescription =>
-      'Provide haptic feedback for taps and actions';
+      'Provide a short vibration for supported taps and interactions to confirm input. Turn it off to disable this feedback. The effect also depends on your device and system settings.';
 
   @override
   String get showAdsTitle => 'Show ads';
@@ -634,6 +881,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adsEnabledDescription => 'Take away the developer\'s lunch money.';
+
+  @override
+  String get adDensityTitle => 'Ad density';
+
+  @override
+  String get adDensityThanksOne => 'Thanks for the support!';
+
+  @override
+  String get adDensityThanksTwo => 'Wow, thanks for the love <3';
+
+  @override
+  String get adDensityThanksThree => 'Thank you, thank you, thank you!';
+
+  @override
+  String get adDensityThanksFour =>
+      'You really like ads, huh? Thanks for watching!';
 
   @override
   String get adsPleaOne => 'Please don\'t';
@@ -661,21 +924,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get smartRecommendationsDescription =>
-      'Show suggestions on the home screen based on routes you open and when you use them.';
+      'Suggest routes on the home screen from when you usually look them up on weekdays and weekends, showing the stop you usually use first. With insufficient history, nearby stops are used when location is available. Usage-based suggestions require a local database for your region. Turning this off hides the card; learning records can be cleared in History and privacy.';
 
   @override
   String get autoFavoriteTitle => 'Auto-add frequent favorites';
 
   @override
   String get autoFavoriteDescription =>
-      'Automatically add a stop to the “Frequent” group after several trips in a short period.';
+      'Automatically add a stop to the Frequent favorites group after you select it for boarding several times in a short period. You can organize or remove these stops in Favorites. Turning this off stops new automatic additions and keeps existing favorites.';
 
   @override
   String get smartNotificationTitle => 'Smart recommendation notifications';
 
   @override
   String get smartNotificationDescription =>
-      'Suggest routes in the background around times you often travel.';
+      'Around the time you usually check a route, look up arrivals at your usual stop in the background and remind you when there is a bus you can still catch. Reminders start once you have checked the same route at a similar time on several different days, and pause when you have not opened that route for two weeks (opening it from a reminder counts) until you check it again; the last reminders before a pause say so. Notification permission is required. Background location is optional: when granted, the stop follows where you are, and no reminder is sent when you are far from the route. Battery restrictions may delay checks, and a reminder is not sent every time.';
 
   @override
   String get smartNotificationPermissionRequired =>
@@ -686,25 +949,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keepScreenAwakeDescription =>
-      'Keep the screen awake on route detail pages.';
+      'Prevent the screen from turning off due to inactivity while viewing route details, so you can watch the countdown while waiting. Normal screen behavior resumes when you leave the page. Keeping the screen on uses more battery.';
 
   @override
   String get backgroundTripTitle => 'Background trip alerts';
 
   @override
   String get backgroundTripDescription =>
-      'Notification and location permissions are required for trip alerts in the background.';
+      'Keep receiving trip status reminders during tracking when you switch apps or lock the screen. Notification and location permissions are required, and battery settings may limit background execution. Turning this off stops current background tracking.';
 
   @override
   String get backgroundTripIosDescription =>
-      'Notification and background location permissions are required for trip alerts in the background.';
+      'Keep displaying trip status during tracking when you switch apps or lock the screen. Notification and background location permissions are required; iOS controls background update timing. Turning this off ends the current background trip status.';
 
   @override
   String get favoriteWidgetRefreshLabel => 'Favorite widget background refresh';
 
   @override
   String get favoriteWidgetRefreshHelper =>
-      'Android widgets have a minimum refresh interval of 15 minutes.';
+      'Set how often Android home screen favorites widgets refresh in the background, with a minimum of 15 minutes. Battery management may delay updates. Off disables scheduled refreshes without removing widgets or saved stops.';
 
   @override
   String minutesValue(int minutes) {
@@ -770,15 +1033,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateChannelDeveloperDescription =>
-      'Do not check for app updates';
+      'For development or self-built versions; app updates are not checked. Choose Nightly or Release to receive public update information.';
 
   @override
   String get updateChannelNightlyDescription =>
-      'Compare against the latest successful build commit';
+      'Compare against the latest successful build to get new features and fixes earlier. Nightly updates are more frequent and may include features still being refined.';
 
   @override
   String get updateChannelReleaseDescription =>
-      'Compare against the latest GitHub release';
+      'Compare against the latest public GitHub release, suitable for everyday use. Updates are offered for new Releases rather than every Nightly build.';
 
   @override
   String get updateCheckOff => 'Off';
@@ -790,14 +1053,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateCheckPopup => 'Pop-up';
 
   @override
-  String get updateCheckOffDescription => 'Only show results for manual checks';
+  String get updateCheckOffDescription =>
+      'Do not check automatically when the app starts. Use Check for app updates below whenever you want to check manually.';
 
   @override
-  String get updateCheckNotifyDescription => 'Show a notification after launch';
+  String get updateCheckNotifyDescription =>
+      'Check the selected channel after launch and notify you when an update is available. You decide whether to review and install it.';
 
   @override
   String get updateCheckPopupDescription =>
-      'Open the update window after launch';
+      'Check the selected channel after launch and open the update dialog when a new version is available, with its changes and download options.';
 
   @override
   String get appUpdateChecking => 'Checking...';
@@ -1243,6 +1508,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get etaArriving => 'Arriving';
+
+  @override
+  String get etaStale => 'Outdated';
+
+  @override
+  String etaLastUpdated(String time) {
+    return 'Last updated: $time';
+  }
 
   @override
   String etaSeconds(int seconds) {
@@ -2600,6 +2873,79 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get feedbackMoreInfo => 'More information (optional)';
+
+  @override
+  String get feedbackMoreInfoHint =>
+      'Additional context can help us understand the issue. You can also submit without it.';
+
+  @override
+  String get feedbackCategoryLabel => 'Category (optional)';
+
+  @override
+  String get feedbackCategoryNone => 'Not specified';
+
+  @override
+  String get feedbackCategoryBug => 'Bug report';
+
+  @override
+  String get feedbackCategoryData => 'Transit data issue';
+
+  @override
+  String get feedbackCategoryFeature => 'Feature suggestion';
+
+  @override
+  String get feedbackCategoryOther => 'Other';
+
+  @override
+  String get feedbackRouteContextLabel => 'Related route / stop (optional)';
+
+  @override
+  String get feedbackRouteContextHint =>
+      'For example: Taipei route 307, toward Banqiao, Taipei Main Station';
+
+  @override
+  String get feedbackContactLabel => 'Contact details (optional)';
+
+  @override
+  String get feedbackContactHint =>
+      'For example: email or Discord username for follow-up questions';
+
+  @override
+  String feedbackOptionalTooLong(int max) {
+    return 'Use no more than $max characters';
+  }
+
+  @override
+  String get feedbackIncludeDiagnostics =>
+      'Include app and display information';
+
+  @override
+  String get feedbackDiagnosticsHint =>
+      'When enabled, the version, platform, language and display settings shown below will be included to help troubleshoot the issue.';
+
+  @override
+  String get feedbackDiagnosticVersion => 'App version';
+
+  @override
+  String get feedbackDiagnosticCommit => 'Code revision';
+
+  @override
+  String get feedbackDiagnosticPlatform => 'Platform';
+
+  @override
+  String get feedbackDiagnosticLocale => 'Language';
+
+  @override
+  String get feedbackDiagnosticScreen => 'Screen size (logical pixels)';
+
+  @override
+  String get feedbackDiagnosticTextScale => 'Text scale (at 14pt)';
+
+  @override
+  String get feedbackDiagnosticTheme => 'Theme';
+
+  @override
   String get feedbackSubmitting => 'Sending...';
 
   @override
@@ -3580,5 +3926,86 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String thsrDepartureTime(String time) {
     return 'Departs $time';
+  }
+
+  @override
+  String get stopActionEtaAccuracy => 'ETA accuracy';
+
+  @override
+  String etaAccuracySubtitle(String route, String direction) {
+    return '$route · $direction · ETA accuracy';
+  }
+
+  @override
+  String etaAccuracyRouteSubtitle(String route) {
+    return '$route · ETA accuracy';
+  }
+
+  @override
+  String etaAccuracyShownBand(String band) {
+    return 'When the app shows $band';
+  }
+
+  @override
+  String etaAccuracyShownBandNow(String band, int minutes) {
+    return 'When the app shows $band (now $minutes min)';
+  }
+
+  @override
+  String etaAccuracyActual(String range) {
+    return 'Buses arrived $range';
+  }
+
+  @override
+  String etaAccuracyBandLabel(int min, int max) {
+    return '$min–$max min';
+  }
+
+  @override
+  String get etaAccuracyOnTime => 'on time';
+
+  @override
+  String etaAccuracyEarly(int minutes) {
+    return '$minutes min early';
+  }
+
+  @override
+  String etaAccuracyLate(int minutes) {
+    return '$minutes min late';
+  }
+
+  @override
+  String etaAccuracyRange(String from, String to) {
+    return '$from to $to';
+  }
+
+  @override
+  String get etaAccuracyColumnShown => 'Shown';
+
+  @override
+  String get etaAccuracyColumnActual => 'Arrived';
+
+  @override
+  String get etaAccuracyNotEnough => 'Not enough data';
+
+  @override
+  String get etaAccuracyLegendRange => '8 in 10 buses';
+
+  @override
+  String get etaAccuracyLegendTypical => 'Typical';
+
+  @override
+  String etaAccuracyFootnote(int days, int arrivals) {
+    return 'Based on $arrivals arrivals over the past $days days. Actual arrivals may differ.';
+  }
+
+  @override
+  String etaAccuracyNoticeEarly(int minutes) {
+    return 'Buses this way sometimes come $minutes min earlier than shown. Leave a little early.';
+  }
+
+  @override
+  String etaAccuracyNoticeLate(int minutes) {
+    return 'Buses this way usually come about $minutes min later than shown.';
   }
 }

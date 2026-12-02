@@ -1,10 +1,18 @@
 {
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || ^26.12.1"
+  },
   "scripts": {
+    "preinstall": "node scripts/check-node-version.mjs",
+    "preserve:web": "node scripts/check-node-version.mjs",
     "serve:web": "wrangler dev",
+    "test:web": "node --test workers/web/index.test.mjs",
+    "verify:web": "node scripts/verify-web-routing.mjs",
     "predeploy:web": "node scripts/stamp-web-build.mjs",
-    "deploy:web": "wrangler deploy"
+    "deploy:web": "wrangler deploy",
+    "test:node": "node --test test/node_version_test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.21.0"

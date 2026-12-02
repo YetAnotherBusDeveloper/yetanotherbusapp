@@ -11,10 +11,12 @@ import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
+import '../core/refresh_backoff.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/local_data_gate.dart';
+import '../widgets/route_name_badge.dart';
 import 'favorite_groups_screen.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
@@ -46,6 +48,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
     with TickerProviderStateMixin, RouteAware {
   TabController? _tabController;
   Timer? _countdownTimer;
+  final _refreshBackoff = RefreshBackoff();
   late final AnimationController _countdownProgressController;
   ModalRoute<dynamic>? _route;
   List<FavoriteResolvedItem> _items = const [];
@@ -438,9 +441,12 @@ class _FavoritesScreenState extends State<_FavoritesView>
       });
 
       _startCountdown(
-        hasAnyLiveData
-            ? controller.settings.busUpdateTime
-            : controller.settings.busErrorUpdateTime,
+        _refreshBackoff.nextSeconds(
+          succeeded: failedRequestCount == 0,
+          normalSeconds: controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
       );
     } catch (error) {
       if (!mounted || requestId != _refreshRequestId) {
@@ -456,7 +462,14 @@ class _FavoritesScreenState extends State<_FavoritesView>
             ? l10n.favoritesLoadFailed
             : l10n.favoritesUpdateFailedKeepingData;
       });
-      _startCountdown(controller.settings.busErrorUpdateTime);
+      _startCountdown(
+        _refreshBackoff.nextSeconds(
+          succeeded: false,
+          normalSeconds: controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
+      );
     }
   }
 
@@ -529,6 +542,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
         sec: payload.sec,
         msg: payload.msg,
         t: payload.t,
+        etaReferenceAt: payload.etaReferenceAt,
         buses: payload.buses,
         etas: payload.etas,
       ),
@@ -633,12 +647,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
       child: Card(
         child: ListTile(
           contentPadding: const EdgeInsets.all(14),
-          leading: CircleAvatar(
-            child: Text(
-              favorite.routeName.characters.take(2).toString(),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
+          leading: RouteNameBadge(name: favorite.routeName),
           title: Text(
             favorite.routeName,
             style: TextStyle(

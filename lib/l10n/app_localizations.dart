@@ -105,6 +105,276 @@ abstract class AppLocalizations {
   /// **'YetAnotherBusApp'**
   String get appTitle;
 
+  /// No description provided for @settingsAppearanceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Language, theme, interface size and personalization'**
+  String get settingsAppearanceDescription;
+
+  /// No description provided for @settingsUsageDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival refresh, smart recommendations and preferences'**
+  String get settingsUsageDescription;
+
+  /// No description provided for @settingsUpdatesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Update channel, automatic checks and app updates'**
+  String get settingsUpdatesDescription;
+
+  /// No description provided for @settingsHistoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Search history, clearing data and privacy policy'**
+  String get settingsHistoryDescription;
+
+  /// No description provided for @settingsOnboardingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Run the first-time setup again'**
+  String get settingsOnboardingDescription;
+
+  /// No description provided for @settingsAboutDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Version information, contributors, community and feedback'**
+  String get settingsAboutDescription;
+
+  /// No description provided for @languageDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the app language immediately.'**
+  String get languageDescriptionCompact;
+
+  /// No description provided for @themeModeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Use light, dark or system theme.'**
+  String get themeModeDescriptionCompact;
+
+  /// No description provided for @mapProviderDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the base map, keeping the same bus data.'**
+  String get mapProviderDescriptionCompact;
+
+  /// No description provided for @wearSyncCategoryDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose favorites groups to sync to your watch.'**
+  String get wearSyncCategoryDescriptionCompact;
+
+  /// No description provided for @normalUpdateIntervalDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival refresh interval; shorter uses more battery.'**
+  String get normalUpdateIntervalDescriptionCompact;
+
+  /// No description provided for @retryIntervalDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry after failures; waits at least the normal interval.'**
+  String get retryIntervalDescriptionCompact;
+
+  /// No description provided for @appUpdateManualCheckDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the selected channel for a new version.'**
+  String get appUpdateManualCheckDescriptionCompact;
+
+  /// No description provided for @searchHistoryLimitDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep recent routes; 0 clears and disables history.'**
+  String get searchHistoryLimitDescriptionCompact;
+
+  /// No description provided for @clearSearchHistoryDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear recent routes; keep favorites and learning data.'**
+  String get clearSearchHistoryDescriptionCompact;
+
+  /// No description provided for @clearSmartHistoryDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset recommendation learning; keep favorites.'**
+  String get clearSmartHistoryDescriptionCompact;
+
+  /// No description provided for @clearRouteSelectionHistoryDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear route and stop selections; keep route open counts.'**
+  String get clearRouteSelectionHistoryDescriptionCompact;
+
+  /// No description provided for @termsOfServiceDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the service rules and terms.'**
+  String get termsOfServiceDescriptionCompact;
+
+  /// No description provided for @privacyPolicyDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Read how location, account and usage data are handled.'**
+  String get privacyPolicyDescriptionCompact;
+
+  /// No description provided for @restartOnboardingDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat first-time setup; keep favorites and preferences.'**
+  String get restartOnboardingDescriptionCompact;
+
+  /// No description provided for @interfaceScaleDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust text and interface size.'**
+  String get interfaceScaleDescriptionCompact;
+
+  /// No description provided for @showWeatherDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Show local weather on Home; tap for the forecast.'**
+  String get showWeatherDescriptionCompact;
+
+  /// No description provided for @personalizationDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize colors, AMOLED black mode and backgrounds.'**
+  String get personalizationDescriptionCompact;
+
+  /// No description provided for @wearSyncDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync favorites to your connected watch.'**
+  String get wearSyncDescriptionCompact;
+
+  /// No description provided for @alwaysShowSecondsDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Show seconds when available; arrivals are estimates.'**
+  String get alwaysShowSecondsDescriptionCompact;
+
+  /// No description provided for @hapticFeedbackDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Brief vibrations for supported actions.'**
+  String get hapticFeedbackDescriptionCompact;
+
+  /// No description provided for @smartRecommendationsDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest routes based on your habits and usual times.'**
+  String get smartRecommendationsDescriptionCompact;
+
+  /// No description provided for @autoFavoriteDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically add frequent stops to Frequent favorites.'**
+  String get autoFavoriteDescriptionCompact;
+
+  /// No description provided for @smartNotificationDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival alerts at usual times; needs notifications and background location.'**
+  String get smartNotificationDescriptionCompact;
+
+  /// No description provided for @keepScreenAwakeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the screen on while viewing a route.'**
+  String get keepScreenAwakeDescriptionCompact;
+
+  /// No description provided for @backgroundTripDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip alerts while locked; needs notifications and location.'**
+  String get backgroundTripDescriptionCompact;
+
+  /// No description provided for @backgroundTripIosDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip status while locked; needs notifications and background location.'**
+  String get backgroundTripIosDescriptionCompact;
+
+  /// No description provided for @favoriteWidgetRefreshHelperCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh at least 15 minutes apart; the system may delay it.'**
+  String get favoriteWidgetRefreshHelperCompact;
+
+  /// No description provided for @updateChannelDeveloperDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Self-built version; update checks are disabled.'**
+  String get updateChannelDeveloperDescriptionCompact;
+
+  /// No description provided for @updateChannelNightlyDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Get new features earlier; may be less stable.'**
+  String get updateChannelNightlyDescriptionCompact;
+
+  /// No description provided for @updateChannelReleaseDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive published release updates only.'**
+  String get updateChannelReleaseDescriptionCompact;
+
+  /// No description provided for @updateCheckOffDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip startup checks; check manually instead.'**
+  String get updateCheckOffDescriptionCompact;
+
+  /// No description provided for @updateCheckNotifyDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Check at startup and notify about updates.'**
+  String get updateCheckNotifyDescriptionCompact;
+
+  /// No description provided for @updateCheckPopupDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Check at startup and open the update dialog if available.'**
+  String get updateCheckPopupDescriptionCompact;
+
+  /// No description provided for @personalizationBackgroundImageDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Set page backgrounds; Home applies to all transit home tabs.'**
+  String get personalizationBackgroundImageDescriptionCompact;
+
+  /// No description provided for @personalizationColorSourceDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto uses background colors; System uses device colors.'**
+  String get personalizationColorSourceDescriptionCompact;
+
+  /// No description provided for @personalizationGlobalHomeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to all transit home tabs.'**
+  String get personalizationGlobalHomeDescriptionCompact;
+
+  /// No description provided for @personalizationAmoledDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a black background in dark mode.'**
+  String get personalizationAmoledDescriptionCompact;
+
+  /// No description provided for @personalizationHomeGradientDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust the Home gradient opacity.'**
+  String get personalizationHomeGradientDescriptionCompact;
+
+  /// No description provided for @personalizationPerPageDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a background for each page.'**
+  String get personalizationPerPageDescriptionCompact;
+
   /// No description provided for @settingsTitle.
   ///
   /// In en, this message translates to:
@@ -122,6 +392,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Language'**
   String get languageLabel;
+
+  /// No description provided for @languageDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the language used throughout YABus. Follow system uses your device language. Changes apply immediately without restarting the app.'**
+  String get languageDescription;
+
+  /// No description provided for @themeModeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a light or dark interface, or follow your device theme automatically. To change accent colors, AMOLED black mode or background images, open Personalization below.'**
+  String get themeModeDescription;
+
+  /// No description provided for @mapProviderDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the base map service used to display stops and bus maps. This changes the map presentation, not the source of routes, stops or live arrival data.'**
+  String get mapProviderDescription;
+
+  /// No description provided for @wearSyncCategoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a favorites group to send to your watch, or sync all groups. Organize stops in Favorites on your phone first; synced content is available when the watch is connected.'**
+  String get wearSyncCategoryDescription;
+
+  /// No description provided for @normalUpdateIntervalDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Set how often route pages request live arrivals, from 5 to 60 seconds. Shorter intervals update more frequently but use more network requests and battery. Arrival estimates still depend on the data source.'**
+  String get normalUpdateIntervalDescription;
+
+  /// No description provided for @retryIntervalDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a reference delay for failed arrival requests, from 1 to 15 seconds. Actual retries wait at least as long as the normal update interval, slow down after repeated failures and honor server-requested delays. Successful requests restore the normal interval.'**
+  String get retryIntervalDescription;
+
+  /// No description provided for @appUpdateManualCheckDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the selected update channel now and display the result. If an update is available, review its changes before deciding whether to download and install it.'**
+  String get appUpdateManualCheckDescription;
+
+  /// No description provided for @searchHistoryLimitDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep recently opened routes so you can return to them from Search. Store up to 30 entries; setting this to 0 clears the list and stops retaining search history. Smart recommendation learning records are managed separately.'**
+  String get searchHistoryLimitDescription;
+
+  /// No description provided for @clearSearchHistoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the recent routes list in Search. Favorites and smart recommendation learning records are kept. New route visits build the list again according to your history limit.'**
+  String get clearSearchHistoryDescription;
+
+  /// No description provided for @clearSmartHistoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset route opens, route selections, favorite and stop usage, and destination choices used by smart recommendations. Suggestions will learn again from future activity. Saved favorites are kept.'**
+  String get clearSmartHistoryDescription;
+
+  /// No description provided for @clearRouteSelectionHistoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear route selection counts, favorite and stop usage, and destination choices. Route open counts are kept, so recommendations may still use your previous route viewing patterns.'**
+  String get clearRouteSelectionHistoryDescription;
+
+  /// No description provided for @termsOfServiceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the service rules, the scope of arrival information and the terms that apply when using YABus.'**
+  String get termsOfServiceDescription;
+
+  /// No description provided for @privacyPolicyDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Read how location, account and usage data are handled, along with information about personal data.'**
+  String get privacyPolicyDescription;
+
+  /// No description provided for @restartOnboardingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Run the first-time setup again to review features, location permissions and database selection. This closes Settings and returns to setup. It does not reset all your existing favorites and preferences.'**
+  String get restartOnboardingDescription;
 
   /// No description provided for @languageSystem.
   ///
@@ -144,7 +498,7 @@ abstract class AppLocalizations {
   /// No description provided for @interfaceScaleDescription.
   ///
   /// In en, this message translates to:
-  /// **'Adjust the size of text and interface elements.'**
+  /// **'Adjust text and interface sizes throughout the app. Changes apply immediately. Increase the scale for easier reading or reduce it to fit more information on screen. Your device text size setting also affects the result.'**
   String get interfaceScaleDescription;
 
   /// No description provided for @interfaceScaleValue.
@@ -186,7 +540,7 @@ abstract class AppLocalizations {
   /// No description provided for @compactModeDescription.
   ///
   /// In en, this message translates to:
-  /// **'Show less descriptive text on the home screen and some cards; desktop always uses compact mode.'**
+  /// **'Turn off for full descriptions. Desktop Home stays compact.'**
   String get compactModeDescription;
 
   /// No description provided for @showWeatherTitle.
@@ -198,7 +552,7 @@ abstract class AppLocalizations {
   /// No description provided for @showWeatherDescription.
   ///
   /// In en, this message translates to:
-  /// **'Show the current temperature beside the home title. Tap it to open the full forecast.'**
+  /// **'Show temperature and weather for your current location next to the home title. Tap it to open the full forecast. Available location and network information are required. Turn it off to hide weather from the title.'**
   String get showWeatherDescription;
 
   /// No description provided for @mapProviderLabel.
@@ -216,7 +570,7 @@ abstract class AppLocalizations {
   /// No description provided for @personalizationDescription.
   ///
   /// In en, this message translates to:
-  /// **'Colors and background opacity'**
+  /// **'Customize theme colors, AMOLED black mode, background images for individual pages and background opacity to suit your reading preferences.'**
   String get personalizationDescription;
 
   /// No description provided for @commonCancel.
@@ -525,6 +879,12 @@ abstract class AppLocalizations {
   /// **'Routes suggested from your usage patterns'**
   String get smartRecommendationsSubtitle;
 
+  /// No description provided for @smartRecommendationsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no recommendations to show yet. Open your usual routes at similar times on different days so YABus can learn when you use them. You can also grant location access in Nearby stops, then return and refresh to find nearby routes.'**
+  String get smartRecommendationsEmpty;
+
   /// No description provided for @smartRecommendationsDisabled.
   ///
   /// In en, this message translates to:
@@ -540,7 +900,7 @@ abstract class AppLocalizations {
   /// No description provided for @smartRecommendationsNeedDatabase.
   ///
   /// In en, this message translates to:
-  /// **'Download a local database first. This card will then learn your usage patterns and show arrivals at nearby stops.'**
+  /// **'No local database is downloaded for the current region, so usage-based route suggestions are unavailable. Download it in Databases and downloads. Nearby stops can still be found when location is available.'**
   String get smartRecommendationsNeedDatabase;
 
   /// No description provided for @destinationStopId.
@@ -603,6 +963,12 @@ abstract class AppLocalizations {
   /// **'There are no stop locations to display.'**
   String get mapNoLocations;
 
+  /// No description provided for @mapCompassResetNorth.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn map to north'**
+  String get mapCompassResetNorth;
+
   /// No description provided for @locationServicesDisabled.
   ///
   /// In en, this message translates to:
@@ -627,6 +993,12 @@ abstract class AppLocalizations {
   /// **'Search by bus route or stop name'**
   String get searchHint;
 
+  /// No description provided for @searchPartialResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Some searches could not be completed. Available results are shown.'**
+  String get searchPartialResults;
+
   /// No description provided for @searchClearTooltip.
   ///
   /// In en, this message translates to:
@@ -648,13 +1020,13 @@ abstract class AppLocalizations {
   /// No description provided for @searchResolvingTitle.
   ///
   /// In en, this message translates to:
-  /// **'Checking nearby stops'**
+  /// **'Looking up stops'**
   String get searchResolvingTitle;
 
   /// No description provided for @searchResolvingMessage.
   ///
   /// In en, this message translates to:
-  /// **'Searching for stops you can board nearby...'**
+  /// **'Finding routes that serve matching stops...'**
   String get searchResolvingMessage;
 
   /// No description provided for @searchEmptyTitle.
@@ -1056,7 +1428,7 @@ abstract class AppLocalizations {
   /// No description provided for @wearSyncDescription.
   ///
   /// In en, this message translates to:
-  /// **'Sync favorite stops to your watch'**
+  /// **'Sync favorite stops from selected groups to connected Wear OS watches for quick access. Choose a group below after enabling sync. Your phone and watch need to be able to connect.'**
   String get wearSyncDescription;
 
   /// No description provided for @wearNoFavorites.
@@ -1116,7 +1488,7 @@ abstract class AppLocalizations {
   /// No description provided for @alwaysShowSecondsDescription.
   ///
   /// In en, this message translates to:
-  /// **'They are usually not very accurate'**
+  /// **'Show a more detailed countdown when arrival data includes seconds. These are estimates affected by traffic, vehicle positions and data refresh frequency, not a guarantee that the bus arrives when the countdown ends.'**
   String get alwaysShowSecondsDescription;
 
   /// No description provided for @hapticFeedbackTitle.
@@ -1128,7 +1500,7 @@ abstract class AppLocalizations {
   /// No description provided for @hapticFeedbackDescription.
   ///
   /// In en, this message translates to:
-  /// **'Provide haptic feedback for taps and actions'**
+  /// **'Provide a short vibration for supported taps and interactions to confirm input. Turn it off to disable this feedback. The effect also depends on your device and system settings.'**
   String get hapticFeedbackDescription;
 
   /// No description provided for @showAdsTitle.
@@ -1148,6 +1520,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Take away the developer\'s lunch money.'**
   String get adsEnabledDescription;
+
+  /// No description provided for @adDensityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ad density'**
+  String get adDensityTitle;
+
+  /// No description provided for @adDensityThanksOne.
+  ///
+  /// In en, this message translates to:
+  /// **'Thanks for the support!'**
+  String get adDensityThanksOne;
+
+  /// No description provided for @adDensityThanksTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'Wow, thanks for the love <3'**
+  String get adDensityThanksTwo;
+
+  /// No description provided for @adDensityThanksThree.
+  ///
+  /// In en, this message translates to:
+  /// **'Thank you, thank you, thank you!'**
+  String get adDensityThanksThree;
+
+  /// No description provided for @adDensityThanksFour.
+  ///
+  /// In en, this message translates to:
+  /// **'You really like ads, huh? Thanks for watching!'**
+  String get adDensityThanksFour;
 
   /// No description provided for @adsPleaOne.
   ///
@@ -1200,7 +1602,7 @@ abstract class AppLocalizations {
   /// No description provided for @smartRecommendationsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Show suggestions on the home screen based on routes you open and when you use them.'**
+  /// **'Suggest routes on the home screen from when you usually look them up on weekdays and weekends, showing the stop you usually use first. With insufficient history, nearby stops are used when location is available. Usage-based suggestions require a local database for your region. Turning this off hides the card; learning records can be cleared in History and privacy.'**
   String get smartRecommendationsDescription;
 
   /// No description provided for @autoFavoriteTitle.
@@ -1212,7 +1614,7 @@ abstract class AppLocalizations {
   /// No description provided for @autoFavoriteDescription.
   ///
   /// In en, this message translates to:
-  /// **'Automatically add a stop to the “Frequent” group after several trips in a short period.'**
+  /// **'Automatically add a stop to the Frequent favorites group after you select it for boarding several times in a short period. You can organize or remove these stops in Favorites. Turning this off stops new automatic additions and keeps existing favorites.'**
   String get autoFavoriteDescription;
 
   /// No description provided for @smartNotificationTitle.
@@ -1224,7 +1626,7 @@ abstract class AppLocalizations {
   /// No description provided for @smartNotificationDescription.
   ///
   /// In en, this message translates to:
-  /// **'Suggest routes in the background around times you often travel.'**
+  /// **'Around the time you usually check a route, look up arrivals at your usual stop in the background and remind you when there is a bus you can still catch. Reminders start once you have checked the same route at a similar time on several different days, and pause when you have not opened that route for two weeks (opening it from a reminder counts) until you check it again; the last reminders before a pause say so. Notification permission is required. Background location is optional: when granted, the stop follows where you are, and no reminder is sent when you are far from the route. Battery restrictions may delay checks, and a reminder is not sent every time.'**
   String get smartNotificationDescription;
 
   /// No description provided for @smartNotificationPermissionRequired.
@@ -1242,7 +1644,7 @@ abstract class AppLocalizations {
   /// No description provided for @keepScreenAwakeDescription.
   ///
   /// In en, this message translates to:
-  /// **'Keep the screen awake on route detail pages.'**
+  /// **'Prevent the screen from turning off due to inactivity while viewing route details, so you can watch the countdown while waiting. Normal screen behavior resumes when you leave the page. Keeping the screen on uses more battery.'**
   String get keepScreenAwakeDescription;
 
   /// No description provided for @backgroundTripTitle.
@@ -1254,13 +1656,13 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundTripDescription.
   ///
   /// In en, this message translates to:
-  /// **'Notification and location permissions are required for trip alerts in the background.'**
+  /// **'Keep receiving trip status reminders during tracking when you switch apps or lock the screen. Notification and location permissions are required, and battery settings may limit background execution. Turning this off stops current background tracking.'**
   String get backgroundTripDescription;
 
   /// No description provided for @backgroundTripIosDescription.
   ///
   /// In en, this message translates to:
-  /// **'Notification and background location permissions are required for trip alerts in the background.'**
+  /// **'Keep displaying trip status during tracking when you switch apps or lock the screen. Notification and background location permissions are required; iOS controls background update timing. Turning this off ends the current background trip status.'**
   String get backgroundTripIosDescription;
 
   /// No description provided for @favoriteWidgetRefreshLabel.
@@ -1272,7 +1674,7 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteWidgetRefreshHelper.
   ///
   /// In en, this message translates to:
-  /// **'Android widgets have a minimum refresh interval of 15 minutes.'**
+  /// **'Set how often Android home screen favorites widgets refresh in the background, with a minimum of 15 minutes. Battery management may delay updates. Off disables scheduled refreshes without removing widgets or saved stops.'**
   String get favoriteWidgetRefreshHelper;
 
   /// No description provided for @minutesValue.
@@ -1338,19 +1740,19 @@ abstract class AppLocalizations {
   /// No description provided for @updateChannelDeveloperDescription.
   ///
   /// In en, this message translates to:
-  /// **'Do not check for app updates'**
+  /// **'For development or self-built versions; app updates are not checked. Choose Nightly or Release to receive public update information.'**
   String get updateChannelDeveloperDescription;
 
   /// No description provided for @updateChannelNightlyDescription.
   ///
   /// In en, this message translates to:
-  /// **'Compare against the latest successful build commit'**
+  /// **'Compare against the latest successful build to get new features and fixes earlier. Nightly updates are more frequent and may include features still being refined.'**
   String get updateChannelNightlyDescription;
 
   /// No description provided for @updateChannelReleaseDescription.
   ///
   /// In en, this message translates to:
-  /// **'Compare against the latest GitHub release'**
+  /// **'Compare against the latest public GitHub release, suitable for everyday use. Updates are offered for new Releases rather than every Nightly build.'**
   String get updateChannelReleaseDescription;
 
   /// No description provided for @updateCheckOff.
@@ -1374,19 +1776,19 @@ abstract class AppLocalizations {
   /// No description provided for @updateCheckOffDescription.
   ///
   /// In en, this message translates to:
-  /// **'Only show results for manual checks'**
+  /// **'Do not check automatically when the app starts. Use Check for app updates below whenever you want to check manually.'**
   String get updateCheckOffDescription;
 
   /// No description provided for @updateCheckNotifyDescription.
   ///
   /// In en, this message translates to:
-  /// **'Show a notification after launch'**
+  /// **'Check the selected channel after launch and notify you when an update is available. You decide whether to review and install it.'**
   String get updateCheckNotifyDescription;
 
   /// No description provided for @updateCheckPopupDescription.
   ///
   /// In en, this message translates to:
-  /// **'Open the update window after launch'**
+  /// **'Check the selected channel after launch and open the update dialog when a new version is available, with its changes and download options.'**
   String get updateCheckPopupDescription;
 
   /// No description provided for @appUpdateChecking.
@@ -2060,6 +2462,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Arriving'**
   String get etaArriving;
+
+  /// No description provided for @etaStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Outdated'**
+  String get etaStale;
+
+  /// No description provided for @etaLastUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Last updated: {time}'**
+  String etaLastUpdated(String time);
 
   /// No description provided for @etaSeconds.
   ///
@@ -2762,21 +3176,39 @@ abstract class AppLocalizations {
   String get routeDetailOperationsNotice;
 
   /// No description provided for @routeAlertAffectedRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Affected route'**
   String get routeAlertAffectedRoute;
 
   /// No description provided for @routeAlertType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
   String get routeAlertType;
 
   /// No description provided for @routeAlertTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
   String get routeAlertTime;
 
   /// No description provided for @routeAlertImpact.
+  ///
+  /// In en, this message translates to:
+  /// **'Impact'**
   String get routeAlertImpact;
 
   /// No description provided for @routeAlertSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Official source'**
   String get routeAlertSource;
 
   /// No description provided for @routeAlertOpenSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Open official source'**
   String get routeAlertOpenSource;
 
   /// No description provided for @routeDetailViewRoutePresence.
@@ -4173,6 +4605,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The details can be at most {max} characters.'**
   String feedbackContentTooLong(int max);
+
+  /// No description provided for @feedbackMoreInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'More information (optional)'**
+  String get feedbackMoreInfo;
+
+  /// No description provided for @feedbackMoreInfoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional context can help us understand the issue. You can also submit without it.'**
+  String get feedbackMoreInfoHint;
+
+  /// No description provided for @feedbackCategoryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Category (optional)'**
+  String get feedbackCategoryLabel;
+
+  /// No description provided for @feedbackCategoryNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Not specified'**
+  String get feedbackCategoryNone;
+
+  /// No description provided for @feedbackCategoryBug.
+  ///
+  /// In en, this message translates to:
+  /// **'Bug report'**
+  String get feedbackCategoryBug;
+
+  /// No description provided for @feedbackCategoryData.
+  ///
+  /// In en, this message translates to:
+  /// **'Transit data issue'**
+  String get feedbackCategoryData;
+
+  /// No description provided for @feedbackCategoryFeature.
+  ///
+  /// In en, this message translates to:
+  /// **'Feature suggestion'**
+  String get feedbackCategoryFeature;
+
+  /// No description provided for @feedbackCategoryOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get feedbackCategoryOther;
+
+  /// No description provided for @feedbackRouteContextLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Related route / stop (optional)'**
+  String get feedbackRouteContextLabel;
+
+  /// No description provided for @feedbackRouteContextHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For example: Taipei route 307, toward Banqiao, Taipei Main Station'**
+  String get feedbackRouteContextHint;
+
+  /// No description provided for @feedbackContactLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact details (optional)'**
+  String get feedbackContactLabel;
+
+  /// No description provided for @feedbackContactHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For example: email or Discord username for follow-up questions'**
+  String get feedbackContactHint;
+
+  /// No description provided for @feedbackOptionalTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'Use no more than {max} characters'**
+  String feedbackOptionalTooLong(int max);
+
+  /// No description provided for @feedbackIncludeDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Include app and display information'**
+  String get feedbackIncludeDiagnostics;
+
+  /// No description provided for @feedbackDiagnosticsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'When enabled, the version, platform, language and display settings shown below will be included to help troubleshoot the issue.'**
+  String get feedbackDiagnosticsHint;
+
+  /// No description provided for @feedbackDiagnosticVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'App version'**
+  String get feedbackDiagnosticVersion;
+
+  /// No description provided for @feedbackDiagnosticCommit.
+  ///
+  /// In en, this message translates to:
+  /// **'Code revision'**
+  String get feedbackDiagnosticCommit;
+
+  /// No description provided for @feedbackDiagnosticPlatform.
+  ///
+  /// In en, this message translates to:
+  /// **'Platform'**
+  String get feedbackDiagnosticPlatform;
+
+  /// No description provided for @feedbackDiagnosticLocale.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get feedbackDiagnosticLocale;
+
+  /// No description provided for @feedbackDiagnosticScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen size (logical pixels)'**
+  String get feedbackDiagnosticScreen;
+
+  /// No description provided for @feedbackDiagnosticTextScale.
+  ///
+  /// In en, this message translates to:
+  /// **'Text scale (at 14pt)'**
+  String get feedbackDiagnosticTextScale;
+
+  /// No description provided for @feedbackDiagnosticTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme'**
+  String get feedbackDiagnosticTheme;
 
   /// No description provided for @feedbackSubmitting.
   ///
@@ -5689,6 +6253,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Departs {time}'**
   String thsrDepartureTime(String time);
+
+  /// No description provided for @stopActionEtaAccuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'ETA accuracy'**
+  String get stopActionEtaAccuracy;
+
+  /// No description provided for @etaAccuracySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{route} · {direction} · ETA accuracy'**
+  String etaAccuracySubtitle(String route, String direction);
+
+  /// No description provided for @etaAccuracyRouteSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{route} · ETA accuracy'**
+  String etaAccuracyRouteSubtitle(String route);
+
+  /// No description provided for @etaAccuracyShownBand.
+  ///
+  /// In en, this message translates to:
+  /// **'When the app shows {band}'**
+  String etaAccuracyShownBand(String band);
+
+  /// No description provided for @etaAccuracyShownBandNow.
+  ///
+  /// In en, this message translates to:
+  /// **'When the app shows {band} (now {minutes} min)'**
+  String etaAccuracyShownBandNow(String band, int minutes);
+
+  /// No description provided for @etaAccuracyActual.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses arrived {range}'**
+  String etaAccuracyActual(String range);
+
+  /// No description provided for @etaAccuracyBandLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{min}–{max} min'**
+  String etaAccuracyBandLabel(int min, int max);
+
+  /// No description provided for @etaAccuracyOnTime.
+  ///
+  /// In en, this message translates to:
+  /// **'on time'**
+  String get etaAccuracyOnTime;
+
+  /// No description provided for @etaAccuracyEarly.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min early'**
+  String etaAccuracyEarly(int minutes);
+
+  /// No description provided for @etaAccuracyLate.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min late'**
+  String etaAccuracyLate(int minutes);
+
+  /// No description provided for @etaAccuracyRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} to {to}'**
+  String etaAccuracyRange(String from, String to);
+
+  /// No description provided for @etaAccuracyColumnShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Shown'**
+  String get etaAccuracyColumnShown;
+
+  /// No description provided for @etaAccuracyColumnActual.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrived'**
+  String get etaAccuracyColumnActual;
+
+  /// No description provided for @etaAccuracyNotEnough.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough data'**
+  String get etaAccuracyNotEnough;
+
+  /// No description provided for @etaAccuracyLegendRange.
+  ///
+  /// In en, this message translates to:
+  /// **'8 in 10 buses'**
+  String get etaAccuracyLegendRange;
+
+  /// No description provided for @etaAccuracyLegendTypical.
+  ///
+  /// In en, this message translates to:
+  /// **'Typical'**
+  String get etaAccuracyLegendTypical;
+
+  /// No description provided for @etaAccuracyFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Based on {arrivals} arrivals over the past {days} days. Actual arrivals may differ.'**
+  String etaAccuracyFootnote(int days, int arrivals);
+
+  /// No description provided for @etaAccuracyNoticeEarly.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses this way sometimes come {minutes} min earlier than shown. Leave a little early.'**
+  String etaAccuracyNoticeEarly(int minutes);
+
+  /// No description provided for @etaAccuracyNoticeLate.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses this way usually come about {minutes} min later than shown.'**
+  String etaAccuracyNoticeLate(int minutes);
 }
 
 class _AppLocalizationsDelegate

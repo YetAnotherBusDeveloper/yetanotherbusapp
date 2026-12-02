@@ -11,6 +11,7 @@ import 'package:sqflite/sqflite.dart';
 import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'api_config.dart';
+import 'eta_accuracy.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
 import 'native_sqlite_bridge.dart';
@@ -27,8 +28,9 @@ class DatabaseNotReadyException implements Exception {
 }
 
 class BusRepository {
-  BusRepository({http.Client? client})
-    : _client = TimedHttpClient(client ?? http.Client());
+  BusRepository({http.Client? client, DateTime Function()? now})
+    : _client = TimedHttpClient(client ?? http.Client()),
+      _now = now ?? DateTime.now;
 
   static const _apiBaseUrl = ApiConfig.baseUrl;
   static const _databaseDirectoryName = '.yabus_backend';
@@ -39,10 +41,16 @@ class BusRepository {
   static const _webLocalDatabaseUnsupportedMessage =
       'Web 版目前不支援本 app 使用的本機 SQLite 資料庫。';
 
-  final http.Client _client;
+  final TimedHttpClient _client;
+
+  /// The time [fetchRouteEtaAccuracy] ages its answers by. Its tests move it.
+  final DateTime Function() _now;
+  Duration? get realtimeRetryAfter =>
+      _client.retryAfterFor(Uri.parse(_apiBaseUrl));
   Map<String, String> get _apiJsonHeaders =>
       ApiUserAgent.applyTo(apiJsonHeaders);
   static const _routeDetailCacheTtl = Duration(seconds: 2);
+  static const _recentRouteDetailCapacity = 8;
   static const _routeTopologyCacheTtl = Duration(minutes: 30);
   static const _routeFamilyCacheTtl = Duration(minutes: 30);
   static const _searchApiCacheTtl = Duration(seconds: 2);
@@ -59,6 +67,7 @@ class BusRepository {
   static const _taichungCancelledDepartureCacheTtl = Duration(hours: 2);
   final Map<String, _TimedValue<RouteDetailData>> _routeDetailCache =
       <String, _TimedValue<RouteDetailData>>{};
+  final Map<String, _TimedValue<RouteDetailData>> _recentRouteDetails = {};
   final Map<String, Future<RouteDetailData>> _routeDetailInFlight =
       <String, Future<RouteDetailData>>{};
   int _routeDataGeneration = 0;
@@ -76,6 +85,7 @@ class BusRepository {
     _routeDataGeneration++;
     _clearAllStaticRouteCaches();
     _realtimeCache.clear();
+    _partiallyLoadedRealtimeRoutes.clear();
     _realtimeInFlight.clear();
     _stationPassbyCache.clear();
     _stationPassbyInFlight.clear();
@@ -83,7 +93,10 @@ class BusRepository {
     _routeRealtimeBusesInFlight.clear();
     _routeAlertsCache.clear();
     _routeAlertsInFlight.clear();
+    _routeEtaAccuracyCache.clear();
+    _routeEtaAccuracyInFlight.clear();
     _routeDetailCache.clear();
+    _recentRouteDetails.clear();
     _routeDetailInFlight.clear();
     _routeStopsApiCache.clear();
     _routeStopsApiInFlight.clear();
@@ -91,6 +104,8 @@ class BusRepository {
     _routePathGeometryInFlight.clear();
     _searchRoutesApiCache.clear();
     _searchRoutesApiInFlight.clear();
+    _stopSearchApiCache.clear();
+    _stopSearchApiInFlight.clear();
   }
 
   final Map<BusProvider, int> _staticRouteCacheGeneration =
@@ -99,8 +114,15 @@ class BusRepository {
       <String, _TimedValue<List<RouteSummary>>>{};
   final Map<String, Future<List<RouteSummary>>> _searchRoutesApiInFlight =
       <String, Future<List<RouteSummary>>>{};
+  static const _stopSearchApiCacheTtl = Duration(seconds: 30);
+  static const _stopSearchCacheCapacity = 32;
+  final Map<String, _TimedValue<List<StopRouteSearchResult>>>
+  _stopSearchApiCache = {};
+  final Map<String, Future<List<StopRouteSearchResult>>>
+  _stopSearchApiInFlight = {};
   final Map<String, _TimedValue<LiveStopMap>> _realtimeCache =
       <String, _TimedValue<LiveStopMap>>{};
+  final Set<String> _partiallyLoadedRealtimeRoutes = {};
   final Map<String, Future<LiveStopMap>> _realtimeInFlight =
       <String, Future<LiveStopMap>>{};
   final Map<String, _TimedValue<StationPassbyData>> _stationPassbyCache =
@@ -139,6 +161,14 @@ class BusRepository {
       <String, _TimedValue<List<RouteAlert>>>{};
   final Map<String, Future<List<RouteAlert>>> _routeAlertsInFlight =
       <String, Future<List<RouteAlert>>>{};
+  // The server recomputes accuracy a few times a day at most. "No data" is
+  // kept as long, so a route without any does not ask on every visit.
+  static const _routeEtaAccuracyCacheTtl = Duration(hours: 6);
+  static const _routeEtaAccuracyCacheCapacity = 64;
+  final Map<String, _TimedValue<RouteEtaAccuracy?>> _routeEtaAccuracyCache =
+      <String, _TimedValue<RouteEtaAccuracy?>>{};
+  final Map<String, Future<RouteEtaAccuracyAnswer>> _routeEtaAccuracyInFlight =
+      <String, Future<RouteEtaAccuracyAnswer>>{};
 
   Future<bool> databaseExists(BusProvider provider) async {
     if (!provider.supportsLocalDatabase) {
@@ -592,6 +622,124 @@ class BusRepository {
     required BusProvider provider,
     int limit = 40,
   }) async {
+    try {
+      return await _searchRoutesByStopNameFromLocal(
+        query,
+        provider: provider,
+        limit: limit,
+      );
+    } on DatabaseNotReadyException {
+      return searchRoutesByStopFromApi(
+        query,
+        providers: [provider],
+        limit: limit,
+      );
+    }
+  }
+
+  /// One remote search for all requested authorities. Null searches nationwide;
+  /// an empty provider list intentionally searches nowhere.
+  Future<List<StopRouteSearchResult>> searchRoutesByStopFromApi(
+    String query, {
+    Iterable<BusProvider>? providers,
+    int limit = 40,
+  }) async {
+    final normalizedQuery = _normalizeStopSearchText(query);
+    final cities = providers?.map(_providerDatabaseName).toSet().toList();
+    cities?.sort();
+    if (normalizedQuery.isEmpty || cities?.isEmpty == true) return const [];
+    final cacheKey = '${cities?.join(',') ?? '*'}:$normalizedQuery:$limit';
+    final cached = _readFreshCache(
+      _stopSearchApiCache,
+      cacheKey,
+      _stopSearchApiCacheTtl,
+    );
+    if (cached != null) return cached;
+    final inFlight = _stopSearchApiInFlight[cacheKey];
+    if (inFlight != null) return inFlight;
+    final generation = _routeDataGeneration;
+    final future = _fetchStopSearch(query.trim(), cities: cities, limit: limit);
+    _stopSearchApiInFlight[cacheKey] = future;
+    try {
+      final result = await future;
+      if (generation == _routeDataGeneration) {
+        while (_stopSearchApiCache.length >= _stopSearchCacheCapacity) {
+          _stopSearchApiCache.remove(_stopSearchApiCache.keys.first);
+        }
+        _stopSearchApiCache[cacheKey] = _TimedValue(result);
+      }
+      return result;
+    } finally {
+      if (identical(_stopSearchApiInFlight[cacheKey], future)) {
+        _stopSearchApiInFlight.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<StopRouteSearchResult>> _fetchStopSearch(
+    String query, {
+    required List<String>? cities,
+    required int limit,
+  }) async {
+    final uri = Uri.parse('$_apiBaseUrl/api/v1/stops/search').replace(
+      queryParameters: {
+        'query': query,
+        'limit': '$limit',
+        if (cities != null) 'cities': cities.join(','),
+      },
+    );
+    final response = await _client.get(uri, headers: _apiJsonHeaders);
+    if (response.statusCode != 200) {
+      throw HttpException('無法查詢站名 (${response.statusCode})。');
+    }
+    final decoded = await apiDecodeJsonResponseAsync(response);
+    if (decoded is! List) {
+      throw const FormatException('Invalid stop search response.');
+    }
+    final results = <StopRouteSearchResult>[];
+    for (final row in decoded.whereType<Map>()) {
+      final routeId = row['routeid']?.toString() ?? '';
+      final rawStopId = _rawStopIdString(row['stopid']);
+      final pathId = _nullableInt(row['pathid']);
+      if (routeId.isEmpty || rawStopId == null || pathId == null) continue;
+      final route = _routeSummaryFromPathRow(
+        provider: _providerFromRouteSearchRow(row),
+        routeId: routeId,
+        routeName: row['route_name']?.toString() ?? '',
+        routeNameEn: row['route_name_en']?.toString() ?? '',
+        pathId: pathId,
+        pathName: row['path_name']?.toString() ?? '',
+        pathNameEn: row['path_name_en']?.toString() ?? '',
+      );
+      results.add(
+        StopRouteSearchResult(
+          route: route,
+          matchedStop: StopInfo(
+            routeKey: route.routeKey,
+            pathId: pathId,
+            stopId: _parseStopId(rawStopId),
+            rawStopId: rawStopId,
+            stopName: row['stop_name']?.toString() ?? '',
+            stopNameEn: _nonEmptyString(row['stop_name_en']),
+            sequence: _toInt(row['seq']),
+            lon: _toDouble(row['lon']),
+            lat: _toDouble(row['lat']),
+          ),
+        ),
+      );
+    }
+    results.sort(
+      (left, right) =>
+          _compareStopRouteSearchResults(left, right, query: query),
+    );
+    return List.unmodifiable(results);
+  }
+
+  Future<List<StopRouteSearchResult>> _searchRoutesByStopNameFromLocal(
+    String query, {
+    required BusProvider provider,
+    int limit = 40,
+  }) async {
     final normalizedQuery = query.trim();
     if (normalizedQuery.isEmpty) {
       return const <StopRouteSearchResult>[];
@@ -830,7 +978,11 @@ class BusRepository {
             pathNameEn: row['path_name_en']?.toString() ?? '',
           );
         })
-        .where((summary) => summary.routeId.isNotEmpty)
+        .where(
+          (summary) =>
+              summary.routeId.isNotEmpty &&
+              routeSummaryMatchesQuery(summary, query),
+        )
         .toList();
     return sortRouteSummariesForQuery(
       _collapseRouteSummariesByRouteId(summaries),
@@ -869,7 +1021,11 @@ class BusRepository {
             pathNameEn: row['path_name_en']?.toString() ?? '',
           );
         })
-        .where((summary) => summary.routeId.isNotEmpty)
+        .where(
+          (summary) =>
+              summary.routeId.isNotEmpty &&
+              routeSummaryMatchesQuery(summary, query),
+        )
         .toList();
     return sortRouteSummariesForQuery(
       _collapseRouteSummariesByRouteId(summaries),
@@ -1249,6 +1405,13 @@ class BusRepository {
       final detail = await future;
       if (generation == _routeDataGeneration) {
         _routeDetailCache[cacheKey] = _TimedValue<RouteDetailData>(detail);
+        if (hasFreshRouteEta(detail)) {
+          _recentRouteDetails.remove(cacheKey);
+          while (_recentRouteDetails.length >= _recentRouteDetailCapacity) {
+            _recentRouteDetails.remove(_recentRouteDetails.keys.first);
+          }
+          _recentRouteDetails[cacheKey] = _TimedValue<RouteDetailData>(detail);
+        }
       }
       return detail;
     } finally {
@@ -1256,6 +1419,37 @@ class BusRepository {
         _routeDetailInFlight.remove(cacheKey);
       }
     }
+  }
+
+  /// Last known ETA for an instant route-detail preview; callers still fetch
+  /// the latest snapshot normally. Source timestamps, not cache age alone,
+  /// determine whether it is safe to show.
+  RouteDetailData? getRecentRouteDetail(
+    int routeKey, {
+    required BusProvider provider,
+    String? routeIdHint,
+  }) {
+    final prefix = '${provider.name}:';
+    final hint = routeIdHint?.trim();
+    final Iterable<_TimedValue<RouteDetailData>?> entries =
+        hint != null && hint.isNotEmpty
+        ? [_recentRouteDetails['$prefix$hint']]
+        : _recentRouteDetails.entries
+              .where((entry) => entry.key.startsWith(prefix))
+              .map((entry) => entry.value);
+    for (final entry in entries) {
+      if (entry == null ||
+          (hint == null || hint.isEmpty) &&
+              entry.value.route.routeKey != routeKey) {
+        continue;
+      }
+      if (DateTime.now().difference(entry.createdAt) > maxRealtimeStopAge ||
+          !hasFreshRouteEta(entry.value)) {
+        continue;
+      }
+      return entry.value;
+    }
+    return null;
   }
 
   Future<RouteDetailData> getRouteTopology(
@@ -1335,27 +1529,57 @@ class BusRepository {
     RouteDetailData selected, {
     required BusProvider provider,
   }) async {
+    final generation = _routeDataGeneration;
     try {
       final family = await getRouteFamily(selected.route, provider: provider);
-      final variants = await Future.wait(
-        family.where((route) => route.routeId != selected.route.routeId).map((
-          route,
-        ) async {
-          try {
-            return await getCompleteBusInfo(
-              route.routeKey,
-              provider: provider,
-              routeIdHint: route.routeId,
-              routeNameHint: route.routeName,
-            );
-          } catch (_) {
-            return null;
-          }
-        }),
-      );
+      if (generation != _routeDataGeneration) return selected;
+      final routes = family
+          .where((route) => route.routeId != selected.route.routeId)
+          .toList();
+      if (routes.isEmpty) return selected;
+      // Start one shared batch while static topology loads. Never fan out a
+      // realtime request per variant, or make the selected route wait for it.
+      final liveFuture = getBatchLiveStopMaps(
+        routes.map((route) => route.routeId).toList(),
+      ).catchError((Object _) => <String, LiveStopMap>{});
+      final topologies = <RouteDetailData>[];
+      const topologyConcurrency = 4;
+      for (
+        var offset = 0;
+        offset < routes.length;
+        offset += topologyConcurrency
+      ) {
+        if (generation != _routeDataGeneration) return selected;
+        final chunk = routes.skip(offset).take(topologyConcurrency);
+        final loaded = await Future.wait(
+          chunk.map((route) async {
+            try {
+              return await _getRouteTopologyById(
+                provider: provider,
+                routeId: route.routeId,
+                routeNameHint: route.routeName,
+              );
+            } catch (_) {
+              return null;
+            }
+          }),
+        );
+        topologies.addAll(loaded.whereType<RouteDetailData>());
+      }
+      final maps = await liveFuture;
+      if (generation != _routeDataGeneration) return selected;
       return mergeRouteFamilyLiveData(
         selected,
-        variants.whereType<RouteDetailData>().toList(growable: false),
+        topologies
+            .map(
+              (topology) => _applyLiveStopMap(
+                topology,
+                maps[topology.route.routeId] ??
+                    const <String, LiveStopPayload>{},
+                hasLiveData: maps.containsKey(topology.route.routeId),
+              ),
+            )
+            .toList(growable: false),
       );
     } catch (_) {
       // Variants supplement a route but must not prevent the selected route
@@ -1485,7 +1709,7 @@ class BusRepository {
         routeId: routeId,
         routeNameHint: routeNameHint,
       ),
-      _loadLiveStopResult(routeId),
+      _loadLiveStopResult(routeId, preferCached: true),
     ]);
     final topology = results[0] as RouteDetailData;
     final liveResult = results[1] as _LiveStopResult;
@@ -1533,10 +1757,13 @@ class BusRepository {
     }
   }
 
-  Future<_LiveStopResult> _loadLiveStopResult(String routeId) async {
+  Future<_LiveStopResult> _loadLiveStopResult(
+    String routeId, {
+    bool preferCached = false,
+  }) async {
     try {
       return _LiveStopResult(
-        liveMap: await _getLiveStopMap(routeId),
+        liveMap: await _getLiveStopMap(routeId, preferCached: preferCached),
         hasLiveData: true,
       );
     } catch (_) {
@@ -1857,6 +2084,7 @@ class BusRepository {
             sec: stationStop.sec,
             msg: stationStop.msg,
             t: stationStop.t,
+            etaReferenceAt: stationStop.etaReferenceAt,
             buses: stationStop.buses,
             etas: stationStop.etas,
           );
@@ -1913,7 +2141,7 @@ class BusRepository {
       final lat = _toDouble(item['lat']);
       final distance = _toDouble(item['distance']);
 
-      final routeName = item['route_name']?.toString() ?? routeId;
+      final routeName = item['route_name']?.toString() ?? '';
       final pathName = item['path_name']?.toString() ?? '';
 
       results.add(
@@ -2049,6 +2277,7 @@ class BusRepository {
         sec: livePayload?.sec,
         msg: livePayload?.msg,
         t: livePayload?.t,
+        etaReferenceAt: livePayload?.etaReferenceAt,
         buses: livePayload?.buses ?? const [],
         etas: livePayload?.etas ?? const [],
       );
@@ -2165,6 +2394,7 @@ class BusRepository {
         sec: livePayload?.sec,
         msg: livePayload?.msg,
         t: livePayload?.t,
+        etaReferenceAt: livePayload?.etaReferenceAt,
         buses: livePayload?.buses ?? const [],
         etas: livePayload?.etas ?? const [],
       );
@@ -2277,6 +2507,7 @@ class BusRepository {
                 sec: payload?.sec,
                 msg: payload?.msg,
                 t: payload?.t,
+                etaReferenceAt: payload?.etaReferenceAt,
                 buses: payload?.buses ?? const [],
                 etas: payload?.etas ?? const [],
               );
@@ -2302,9 +2533,7 @@ class BusRepository {
     required String pathName,
     String pathNameEn = '',
   }) {
-    final displayRouteName = routeName.trim().isEmpty
-        ? routeId
-        : routeName.trim();
+    final name = routeName.trim();
     final displayPathName = pathName.trim();
 
     return RouteSummary(
@@ -2312,7 +2541,8 @@ class BusRepository {
       hashMd5: '',
       routeKey: _routeKeyForRouteId(routeId),
       routeId: routeId,
-      routeName: displayRouteName,
+      routeName: name.isEmpty ? routeId : name,
+      usesRouteIdAsName: name.isEmpty,
       officialRouteName: routeNameEn,
       routeNameEn: _nonEmptyString(routeNameEn),
       description: displayPathName,
@@ -2421,7 +2651,7 @@ class BusRepository {
   }
 
   String _normalizeStopSearchText(String value) {
-    return value.trim().toLowerCase();
+    return value.trim().toLowerCase().replaceAll('臺', '台');
   }
 
   String _bestStopSearchName(_CityStopRow row, String normalizedQuery) {
@@ -2478,6 +2708,7 @@ class BusRepository {
         routeKey: first.routeKey,
         routeId: first.routeId,
         routeName: first.routeName,
+        usesRouteIdAsName: first.usesRouteIdAsName,
         officialRouteName: first.officialRouteName,
         routeNameEn: first.routeNameEn,
         description: mergedDescription,
@@ -2588,7 +2819,13 @@ class BusRepository {
   Future<LiveStopMap> getLiveStopMap(String routeId) =>
       _getLiveStopMap(routeId);
 
-  Future<LiveStopMap> _getLiveStopMap(String routeId) async {
+  bool isRouteRealtimePartial(String routeId) =>
+      _partiallyLoadedRealtimeRoutes.contains(routeId);
+
+  Future<LiveStopMap> _getLiveStopMap(
+    String routeId, {
+    bool preferCached = false,
+  }) async {
     final generation = _routeDataGeneration;
     final cached = _readFreshCache(_realtimeCache, routeId, _realtimeCacheTtl);
     if (cached != null) {
@@ -2600,7 +2837,7 @@ class BusRepository {
       return inFlight;
     }
 
-    final future = _loadLiveStopMap(routeId);
+    final future = _loadLiveStopMap(routeId, preferCached: preferCached);
     _realtimeInFlight[routeId] = future;
     try {
       final result = await future;
@@ -2615,10 +2852,15 @@ class BusRepository {
     }
   }
 
-  Future<LiveStopMap> _loadLiveStopMap(String routeId) async {
+  Future<LiveStopMap> _loadLiveStopMap(
+    String routeId, {
+    bool preferCached = false,
+  }) async {
+    final generation = _routeDataGeneration;
     final response = await _client.get(
       Uri.parse(
-        '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/realtime',
+        '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/realtime'
+        '${preferCached ? '?prefer_cached=true' : ''}',
       ),
       headers: _apiJsonHeaders,
     );
@@ -2631,6 +2873,13 @@ class BusRepository {
 
     final decoded =
         await apiDecodeJsonResponseAsync(response) as Map<String, dynamic>;
+    if (generation == _routeDataGeneration) {
+      if (decoded['partial'] == true) {
+        _partiallyLoadedRealtimeRoutes.add(routeId);
+      } else {
+        _partiallyLoadedRealtimeRoutes.remove(routeId);
+      }
+    }
     final result = <String, LiveStopPayload>{};
 
     for (final rawPath in decoded['paths'] as List<dynamic>? ?? const []) {
@@ -2647,6 +2896,7 @@ class BusRepository {
           sec: _nullableInt(rawStop['eta']),
           msg: rawStop['message']?.toString(),
           t: rawStop['updated_at']?.toString(),
+          etaReferenceAt: _etaReferenceAt(rawStop),
           buses: (rawStop['buses'] as List<dynamic>? ?? const [])
               .whereType<Map>()
               .map(_parseBusVehicle)
@@ -2805,7 +3055,7 @@ class BusRepository {
         final route = _routeSummaryFromPathRow(
           provider: routeProvider,
           routeId: routeId,
-          routeName: rawRoute['route_name']?.toString() ?? routeId,
+          routeName: rawRoute['route_name']?.toString() ?? '',
           routeNameEn: rawRoute['route_name_en']?.toString() ?? '',
           pathId: pathId,
           pathName: rawRoute['path_name']?.toString() ?? '',
@@ -2824,6 +3074,7 @@ class BusRepository {
           sec: _nullableInt(rawRoute['eta']),
           msg: rawRoute['message']?.toString(),
           t: rawRoute['updated_at']?.toString(),
+          etaReferenceAt: _etaReferenceAt(rawRoute),
           buses: (rawRoute['buses'] as List? ?? const [])
               .whereType<Map>()
               .map(_parseBusVehicle)
@@ -2930,7 +3181,7 @@ class BusRepository {
       final route = _routeSummaryFromPathRow(
         provider: provider,
         routeId: routeId,
-        routeName: rawRoute['route_name']?.toString() ?? routeId,
+        routeName: rawRoute['route_name']?.toString() ?? '',
         routeNameEn: rawRoute['route_name_en']?.toString() ?? '',
         pathId: pathId,
         pathName: rawRoute['path_name']?.toString() ?? '',
@@ -2950,6 +3201,7 @@ class BusRepository {
         sec: _nullableInt(rawRoute['eta']),
         msg: rawRoute['message']?.toString(),
         t: rawRoute['updated_at']?.toString(),
+        etaReferenceAt: _etaReferenceAt(rawRoute),
         buses: (rawRoute['buses'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map(_parseBusVehicle)
@@ -3083,6 +3335,7 @@ class BusRepository {
   }
 
   Future<BatchLiveStopMap> _loadBatchLiveStopMaps(List<String> routeIds) async {
+    final generation = _routeDataGeneration;
     final joinedIds = routeIds.map(Uri.encodeComponent).join(',');
     final uri = Uri.parse(
       '$_apiBaseUrl/api/v1/batchroutes/$joinedIds/realtime',
@@ -3123,6 +3376,7 @@ class BusRepository {
             sec: _nullableInt(rawStop['eta']),
             msg: rawStop['message']?.toString(),
             t: rawStop['updated_at']?.toString(),
+            etaReferenceAt: _etaReferenceAt(rawStop),
             buses: (rawStop['buses'] as List<dynamic>? ?? const [])
                 .whereType<Map>()
                 .map(_parseBusVehicle)
@@ -3132,6 +3386,9 @@ class BusRepository {
         }
       }
       result[routeId] = liveMap;
+      if (generation == _routeDataGeneration) {
+        _partiallyLoadedRealtimeRoutes.remove(routeId);
+      }
     }
 
     return result;
@@ -3150,6 +3407,7 @@ class BusRepository {
       return;
     }
     _realtimeCache[routeId] = _TimedValue<LiveStopMap>(liveMap);
+    _partiallyLoadedRealtimeRoutes.remove(routeId);
   }
 
   Future<List<RoutePathPoint>> _loadRoutePathPoints(
@@ -3416,6 +3674,81 @@ class BusRepository {
         .toList();
   }
 
+  /// How accurate this route's ETAs have been. Supplementary: never throws.
+  ///
+  /// An answer, "no data" included, is kept for [_routeEtaAccuracyCacheTtl]
+  /// and the server is asked again after that, so a caller that wants to
+  /// stay current may ask as often as it likes. A request that failed comes
+  /// back as not answered and is not kept, so asking again goes to the server
+  /// again; how soon is up to the caller.
+  Future<RouteEtaAccuracyAnswer> fetchRouteEtaAccuracy(String routeId) async {
+    final key = routeId.trim();
+    if (key.isEmpty) {
+      return (accuracy: null, answered: true);
+    }
+    final cached = _routeEtaAccuracyCache[key];
+    if (cached != null) {
+      if (_now().difference(cached.createdAt) <= _routeEtaAccuracyCacheTtl) {
+        return (accuracy: cached.value, answered: true);
+      }
+      _routeEtaAccuracyCache.remove(key);
+    }
+
+    final future = _routeEtaAccuracyInFlight[key] ??= _loadRouteEtaAccuracy(
+      key,
+    );
+    final generation = _routeDataGeneration;
+    try {
+      final answer = await future;
+      if (answer.answered && generation == _routeDataGeneration) {
+        // Taken out first: everyone who waited on this request stores its
+        // answer, and only the first of them may push another route out.
+        _routeEtaAccuracyCache.remove(key);
+        while (_routeEtaAccuracyCache.length >=
+            _routeEtaAccuracyCacheCapacity) {
+          _routeEtaAccuracyCache.remove(_routeEtaAccuracyCache.keys.first);
+        }
+        _routeEtaAccuracyCache[key] = _TimedValue<RouteEtaAccuracy?>(
+          answer.accuracy,
+          createdAt: _now(),
+        );
+      }
+      return answer;
+    } finally {
+      if (identical(_routeEtaAccuracyInFlight[key], future)) {
+        _routeEtaAccuracyInFlight.remove(key);
+      }
+    }
+  }
+
+  /// A 404 is an answer ("no data"); a failed request or a server error is
+  /// not. [_client] gives up after [apiRequestTimeout], so a connection that
+  /// hangs ends as a failure too and does not hold the route's in-flight
+  /// entry for good.
+  Future<RouteEtaAccuracyAnswer> _loadRouteEtaAccuracy(String routeId) async {
+    try {
+      final response = await _client.get(
+        Uri.parse(
+          '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/eta-accuracy',
+        ),
+        headers: _apiJsonHeaders,
+      );
+      if (response.statusCode == 404) {
+        return (accuracy: null, answered: true);
+      }
+      if (response.statusCode != 200) {
+        return (accuracy: null, answered: false);
+      }
+      final decoded = await apiDecodeJsonResponseAsync(response);
+      return (
+        accuracy: RouteEtaAccuracy.tryParse(decoded, routeId: routeId),
+        answered: true,
+      );
+    } catch (_) {
+      return (accuracy: null, answered: false);
+    }
+  }
+
   BusVehicle _parseBusVehicle(Map<dynamic, dynamic> payload) {
     final id =
         payload['id']?.toString() ??
@@ -3436,6 +3769,12 @@ class BusRepository {
       source: _nonEmptyString(payload['source']) ?? 'tdx',
     );
   }
+
+  // Older servers already adjust ETA but do not provide the calculation
+  // time. Anchor those values on receipt instead of subtracting source age
+  // twice; source timestamps still independently expire old observations.
+  String _etaReferenceAt(Map raw) =>
+      raw['eta_reference_at']?.toString() ?? DateTime.now().toIso8601String();
 
   List<StopEta> _parseStopEtas(Object? rawEtas) {
     if (rawEtas is! List) {
@@ -3458,8 +3797,14 @@ class BusRepository {
         vehicleId: vehicleId,
         source: _nonEmptyString(rawEta['source']) ?? 'tdx',
         estimated: _truthyPayloadValue(rawEta['estimated']),
+        isArriving: _truthyPayloadValue(rawEta['is_arriving']),
       );
-      if (eta.sec == null && eta.msg == null && eta.vehicleId == null) {
+      // The flag alone is something said of a bus: one at the stop that the
+      // feed neither names nor has an estimate for.
+      if (eta.sec == null &&
+          eta.msg == null &&
+          eta.vehicleId == null &&
+          !eta.isArriving) {
         continue;
       }
       result.add(eta);
@@ -4015,7 +4360,7 @@ class BusRepository {
         '('
         'routes.name LIKE ? OR '
         "COALESCE(routes.name_en, '') LIKE ? OR "
-        'routes.routeid LIKE ? OR '
+        'routes.routeid = ? COLLATE NOCASE OR '
         "COALESCE(routes.path_name, '') LIKE ? OR "
         '$pathNameColumn LIKE ? OR '
         "COALESCE($pathNameEnColumn, '') LIKE ?"
@@ -4024,7 +4369,7 @@ class BusRepository {
       parameters.addAll(<Object?>[
         '%$normalizedQuery%',
         '%$normalizedQuery%',
-        '%$normalizedQuery%',
+        normalizedQuery,
         '%$normalizedQuery%',
         '%$normalizedQuery%',
         '%$normalizedQuery%',
@@ -4042,8 +4387,7 @@ class BusRepository {
             WHEN COALESCE(routes.name_en, '') LIKE ? THEN 1
             WHEN routes.name LIKE ? THEN 2
             WHEN COALESCE(routes.name_en, '') LIKE ? THEN 2
-            WHEN routes.routeid LIKE ? THEN 3
-            WHEN routes.routeid LIKE ? THEN 4
+            WHEN routes.routeid = ? COLLATE NOCASE THEN 3
             ELSE 5
           END ASC,
           routes.routeid ASC,
@@ -4058,7 +4402,6 @@ class BusRepository {
         '%$normalizedQuery%',
         '%$normalizedQuery%',
         normalizedQuery,
-        '%$normalizedQuery%',
       ]);
     }
 
@@ -4133,7 +4476,7 @@ class BusRepository {
         '('
         'routes.name LIKE ? OR '
         "COALESCE(routes.name_en, '') LIKE ? OR "
-        'routes.routeid LIKE ? OR '
+        'routes.routeid = ? COLLATE NOCASE OR '
         "COALESCE(routes.path_name, '') LIKE ? OR "
         '$pathNameColumn LIKE ? OR '
         "COALESCE($pathNameEnColumn, '') LIKE ?"
@@ -4142,7 +4485,7 @@ class BusRepository {
       parameters.addAll(<Object?>[
         '%$normalizedQuery%',
         '%$normalizedQuery%',
-        '%$normalizedQuery%',
+        normalizedQuery,
         '%$normalizedQuery%',
         '%$normalizedQuery%',
         '%$normalizedQuery%',
@@ -4160,8 +4503,7 @@ class BusRepository {
             WHEN COALESCE(routes.name_en, '') LIKE ? THEN 1
             WHEN routes.name LIKE ? THEN 2
             WHEN COALESCE(routes.name_en, '') LIKE ? THEN 2
-            WHEN routes.routeid LIKE ? THEN 3
-            WHEN routes.routeid LIKE ? THEN 4
+            WHEN routes.routeid = ? COLLATE NOCASE THEN 3
             ELSE 5
           END ASC,
           routes.routeid ASC,
@@ -4176,7 +4518,6 @@ class BusRepository {
         '%$normalizedQuery%',
         '%$normalizedQuery%',
         normalizedQuery,
-        '%$normalizedQuery%',
       ]);
     }
 
@@ -4233,15 +4574,15 @@ class BusRepository {
       whereClauses.add('stops.routeid = ?');
       parameters.add(routeId);
     }
-    final normalizedStopNameQuery = stopNameQuery?.trim() ?? '';
+    final normalizedStopNameQuery = _normalizeStopSearchText(
+      stopNameQuery ?? '',
+    );
     if (normalizedStopNameQuery.isNotEmpty) {
       whereClauses.add(
-        "(stops.name LIKE ? OR COALESCE(stops.name_en, '') LIKE ?)",
+        "(INSTR(REPLACE(LOWER(stops.name), '臺', '台'), ?) > 0 "
+        "OR INSTR(LOWER(COALESCE(stops.name_en, '')), ?) > 0)",
       );
-      parameters.addAll([
-        '%$normalizedStopNameQuery%',
-        '%$normalizedStopNameQuery%',
-      ]);
+      parameters.addAll([normalizedStopNameQuery, normalizedStopNameQuery]);
     }
     if (latitude != null &&
         longitude != null &&
@@ -4307,15 +4648,15 @@ class BusRepository {
       whereClauses.add('stops.routeid = ?');
       parameters.add(routeId);
     }
-    final normalizedStopNameQuery = stopNameQuery?.trim() ?? '';
+    final normalizedStopNameQuery = _normalizeStopSearchText(
+      stopNameQuery ?? '',
+    );
     if (normalizedStopNameQuery.isNotEmpty) {
       whereClauses.add(
-        "(stops.name LIKE ? OR COALESCE(stops.name_en, '') LIKE ?)",
+        "(INSTR(REPLACE(LOWER(stops.name), '臺', '台'), ?) > 0 "
+        "OR INSTR(LOWER(COALESCE(stops.name_en, '')), ?) > 0)",
       );
-      parameters.addAll([
-        '%$normalizedStopNameQuery%',
-        '%$normalizedStopNameQuery%',
-      ]);
+      parameters.addAll([normalizedStopNameQuery, normalizedStopNameQuery]);
     }
     if (latitude != null &&
         longitude != null &&
@@ -4475,8 +4816,9 @@ class BusRepository {
   ) async {
     final request = http.Request('GET', uri)
       ..headers.addAll(ApiUserAgent.applyTo(const <String, String>{}));
-    final response = await _client.send(request);
+    final response = await _client.sendStreaming(request);
     if (response.statusCode != 200) {
+      await response.stream.listen((_) {}).cancel();
       return response;
     }
 
@@ -4676,6 +5018,30 @@ class BusRepository {
     return null;
   }
 
+  /// The routeids behind [routeKeys], for those of them the local database
+  /// lists. The reverse of [routeKeyForRouteId], done for many keys in the
+  /// one pass over the provider's routes that a single key would take.
+  Future<Map<int, String>> routeIdsForRouteKeys(
+    BusProvider provider,
+    Set<int> routeKeys,
+  ) async {
+    if (routeKeys.isEmpty) {
+      return const <int, String>{};
+    }
+    final rows = await _loadMetadataPathRows(provider: provider);
+    final routeIds = <int, String>{};
+    for (final row in rows) {
+      if (row.routeId.isEmpty) {
+        continue;
+      }
+      final routeKey = _routeKeyForRouteId(row.routeId);
+      if (routeKeys.contains(routeKey)) {
+        routeIds.putIfAbsent(routeKey, () => row.routeId);
+      }
+    }
+    return routeIds;
+  }
+
   /// The stable client-side key for a routeid.
   ///
   /// Route detail is addressed by [routeKey], but anything that arrives from
@@ -4713,6 +5079,15 @@ class BusRepository {
     return (normalized == null || normalized.isEmpty) ? null : normalized;
   }
 
+  /// Parses a stop id into the `int` this app keys stops by.
+  ///
+  /// Stop ids are 64-bit in the feeds (高雄's look like `100100128221`), so
+  /// this keeps the full value rather than narrowing it, and every Dart-side
+  /// map is keyed with the same result. The native side folds whatever it is
+  /// given into a positive 32-bit key (`foldStopId` in StopIdCodec.kt); the two
+  /// never need to agree on the same number, only to be self-consistent.
+  ///
+  /// Some providers use non-numeric ids (`101-11009`); those hash.
   int _parseStopId(Object? raw) {
     if (raw is num) {
       return raw.toInt();
@@ -5220,6 +5595,7 @@ class LiveStopPayload {
     required this.sec,
     required this.msg,
     required this.t,
+    this.etaReferenceAt,
     required this.buses,
     required this.etas,
   });
@@ -5227,6 +5603,7 @@ class LiveStopPayload {
   final int? sec;
   final String? msg;
   final String? t;
+  final String? etaReferenceAt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
 }
@@ -5298,7 +5675,8 @@ class _LiveStopResult {
 }
 
 class _TimedValue<T> {
-  _TimedValue(this.value) : createdAt = DateTime.now();
+  _TimedValue(this.value, {DateTime? createdAt})
+    : createdAt = createdAt ?? DateTime.now();
 
   final T value;
   final DateTime createdAt;

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: 3.41.6
+  FLUTTER_VERSION: 3.44.0
   APP_REPO_OWNER: ${{ github.repository_owner }}
   APP_REPO_NAME: yetanotherbusapp
   APP_WORKFLOW_API_ID: build.yml
@@ -33,6 +33,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Set up patched Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Test Node.js runtime requirements
+        run: npm run test:node
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -66,7 +74,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -124,6 +132,12 @@ jobs:
       - name: Test Android widget ETA and rendering
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --tests 'tw.avianjay.taiwanbus.flutter.*Widget*Test'
+      - name: Test Android AppFunctions
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --tests '*YabusAppFunctionsTest' --console=plain
+
+      - name: Verify packaged AppFunctions
+        run: python3 scripts/verify_appfunctions_apk.py build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
@@ -245,6 +259,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Set up patched Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2

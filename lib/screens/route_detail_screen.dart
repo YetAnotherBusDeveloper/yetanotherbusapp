@@ -20,10 +20,13 @@ import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
+import '../core/eta_accuracy.dart';
 import '../core/live_activity_service.dart';
 import '../core/models.dart';
+import '../core/refresh_backoff.dart';
 import '../core/route_detail_launch_bridge.dart';
 import '../core/samsung_live_notification_prompt_service.dart';
+import '../core/smart_route_service.dart';
 import '../core/stop_route_merge.dart';
 import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
@@ -31,6 +34,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
+import '../widgets/eta_accuracy_sheet.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/route_bus_map_sheet.dart';
 import '../widgets/ad_banner_widget.dart';
@@ -67,6 +71,35 @@ StopInfo? resolveLearnedDestinationStop({
   return boardingIndex >= 0 && destinationIndex > boardingIndex
       ? pathStops[destinationIndex]
       : null;
+}
+
+/// The stop a visit to a route should be remembered against, if any.
+///
+/// A stop the rider chose comes first, whatever else is known: it is the one
+/// they have said they board at, even when it also happens to be the nearest.
+/// Next the stop the page was opened on. The nearest stop is only a guess at
+/// where they will board, and is trusted only when they are close enough to
+/// be heading for it: the nearest stop to somebody reading the timetable
+/// from across town says nothing about their habits.
+@visibleForTesting
+int? usageStopIdFor({
+  required int? pickedStopId,
+  required int? openedStopId,
+  required int? nearestStopId,
+  required double? nearestDistanceMeters,
+}) {
+  if (pickedStopId != null) {
+    return pickedStopId;
+  }
+  if (openedStopId != null) {
+    return openedStopId;
+  }
+  if (nearestStopId == null ||
+      nearestDistanceMeters == null ||
+      nearestDistanceMeters > SmartRouteService.atStopMeters) {
+    return null;
+  }
+  return nearestStopId;
 }
 
 class RouteDetailScreen extends StatefulWidget {
@@ -130,9 +163,10 @@ enum _RouteDetailStatus {
 class _RouteDetailScreenState extends State<RouteDetailScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
   static const double _wideLayoutBreakpoint = 1080;
-  static const Duration _maxMergedPreviousLiveAge = Duration(seconds: 90);
+  static const _etaAccuracyRetryDelay = Duration(minutes: 1);
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _refreshBackoff = RefreshBackoff();
   late final RouteDetailLaunchHandler _launchHandler;
   late final ValueNotifier<int?> _selectedMapPathId;
   String? _focusedMapVehicleId;
@@ -144,6 +178,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _hasCompletedInitialRealtime = false;
   bool _isFamilyLoading = false;
   bool _supplementaryNoticesLoading = false;
+
+  /// How accurate this route's ETAs have been, when the server has data.
+  RouteEtaAccuracy? _etaAccuracy;
+
+  /// The route [_etaAccuracy] is about, and the one last asked about.
+  String? _etaAccuracyRouteId;
+  int _etaAccuracyRequestId = 0;
+
+  /// Whether the latest request for [_etaAccuracyRouteId] is still out.
+  bool _etaAccuracyRequestPending = false;
+
+  /// Runs for [_etaAccuracyRetryDelay] after a request for
+  /// [_etaAccuracyRouteId] failed; the route is left alone meanwhile.
+  Timer? _etaAccuracyRetryTimer;
   String? _error;
   _RouteDetailStatus? _status;
   RouteDetailData? _detail;
@@ -177,6 +225,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _liveActivityActive = false;
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
+  bool _isMapSheetOpen = false;
   bool _keepPendingRefreshWhileCovered = false;
   int? _liveActivityStopId;
   int? _liveActivityPathId;
@@ -202,6 +251,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _requestedDestinationStopId;
   int? _boardingStopId;
   String? _boardingStopName;
+
+  /// The boarding stop the rider chose themselves. [_boardingStopId] is also
+  /// filled in from the nearest stop and from the stop the page was opened
+  /// on, and only this tells a choice apart from those.
+  int? _riderPickedBoardingStopId;
+
+  /// True after the rider explicitly returns to the location-based candidate.
+  /// The candidate may be filled into [_boardingStopId] again later, but the
+  /// old opened stop must not become the visit's source again.
+  bool _boardingStopUsesCurrentLocation = false;
   int? _destinationStopId;
   String? _destinationStopName;
   bool _hasExplicitDestinationRequest = false;
@@ -331,6 +390,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     RouteDetailLaunchBridge.instance.detach(_launchHandler);
     _countdownTimer?.cancel();
     _routeVisitTimer?.cancel();
+    _etaAccuracyRetryTimer?.cancel();
     _initialStopsRevealTimer?.cancel();
     _countdownProgressController.dispose();
     _initialStopsRevealController.dispose();
@@ -396,7 +456,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         unawaited(_syncBackgroundTripMonitorPausedState());
       }
     }
-    if (!wasForeground && _isRouteVisible && _detail != null) {
+    if (!wasForeground &&
+        (_isRouteVisible || _isMapSheetOpen) &&
+        _detail != null) {
       unawaited(_refresh());
       unawaited(_ensureLocationTracking(requestPermissionIfNeeded: false));
     }
@@ -409,7 +471,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final requestId = ++_refreshRequestId;
     final controller = AppControllerScope.read(context);
     final l10n = AppLocalizations.of(context);
-    final previousDetail = _detail;
+    final previousDetail =
+        _detail ??
+        controller.repository.getRecentRouteDetail(
+          widget.routeKey,
+          provider: widget.provider,
+          routeIdHint: widget.routeIdHint,
+        );
 
     if (setLoadingState) {
       setState(() {
@@ -423,6 +491,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _isFamilyLoading = false;
       _error = null;
       _status = _RouteDetailStatus.loadingRoute;
+    }
+
+    if (_detail == null && previousDetail != null) {
+      // Reopening a route need not hide an already observed ETA while the
+      // regular topology and realtime request refresh it in the background.
+      _syncLiveMapData(previousDetail);
+      _syncTabController(previousDetail);
+      _detail = previousDetail;
+      _isLoading = false;
+      _hasCompletedInitialRealtime = true;
+      _status = _RouteDetailStatus.loadingRealtime;
+      _scheduleInitialStopsReveal();
     }
 
     final primaryDetailFuture = controller
@@ -457,10 +537,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           setState(() {
             _detail = topology;
             _isLoading = false;
+            _hasCompletedInitialRealtime = hasFreshRouteEta(topology);
             _status = _RouteDetailStatus.loadingRealtime;
           });
           _scheduleInitialStopsReveal();
           _updateDesktopPresence();
+          _loadEtaAccuracy(topology);
           if (_isRouteVisible) {
             unawaited(_loadSupplementaryNotices(topology));
           }
@@ -476,18 +558,43 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (primaryResult.error case final error?) {
         Error.throwWithStackTrace(error, primaryResult.stackTrace!);
       }
-      final fetchedDetail = primaryResult.detail!;
+      var fetchedDetail = primaryResult.detail!;
       if (!mounted ||
           requestId != _refreshRequestId ||
           !_canApplyPendingForegroundResult) {
         return;
       }
 
-      final displayDetail = !fetchedDetail.hasLiveData && previousDetail != null
-          ? _mergeDetailWithPreviousLiveData(fetchedDetail, previousDetail)
+      final refreshFamilyTogether =
+          previousDetail?.familyRouteIds.any(
+            (routeId) => routeId != fetchedDetail.route.routeId,
+          ) ??
+          false;
+      if (refreshFamilyTogether) {
+        // Once variants are visible, don't replace them with the primary route
+        // while the family request is still in flight.
+        fetchedDetail = await controller.enrichRouteWithFamily(
+          fetchedDetail,
+          provider: widget.provider,
+        );
+        if (!mounted ||
+            requestId != _refreshRequestId ||
+            !_canApplyPendingForegroundResult) {
+          return;
+        }
+      }
+
+      final priorLiveDetail =
+          previousDetail ?? (_hasCompletedInitialRealtime ? _detail : null);
+      final displayDetail =
+          !fetchedDetail.hasLiveData && priorLiveDetail != null
+          ? _mergeDetailWithPreviousLiveData(fetchedDetail, priorLiveDetail)
           : fetchedDetail;
 
-      _syncLiveMapData(displayDetail);
+      _syncLiveMapData(
+        displayDetail,
+        replaceFamilyRouteIds: refreshFamilyTogether,
+      );
       _syncTabController(displayDetail);
       setState(() {
         _detail = displayDetail;
@@ -511,21 +618,36 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               detail.route,
               provider: widget.provider,
               pathId: _currentPathId,
+              stopId: _usageStopHint(),
             ),
           );
         });
       }
+      _loadEtaAccuracy(displayDetail);
       if (_isRouteVisible) {
         unawaited(_loadSupplementaryNotices(displayDetail));
       }
       _startCountdown(
-        fetchedDetail.hasLiveData
-            ? controller.settings.busUpdateTime
-            : controller.settings.busErrorUpdateTime,
+        _refreshBackoff.nextSeconds(
+          succeeded: fetchedDetail.hasLiveData,
+          normalSeconds:
+              controller.repository.isRouteRealtimePartial(
+                fetchedDetail.route.routeId,
+              )
+              ? math.min(controller.settings.busUpdateTime, 3)
+              : controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
       );
-      unawaited(
-        _loadRouteFamilyAfterCurrentFrame(displayDetail, requestId: requestId),
-      );
+      if (!refreshFamilyTogether) {
+        unawaited(
+          _loadRouteFamilyAfterCurrentFrame(
+            displayDetail,
+            requestId: requestId,
+          ),
+        );
+      }
       _scrollToInitialStopIfNeeded();
       _recalculateNearestStops();
       await _applyRequestedDestinationIfPossible();
@@ -550,7 +672,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       _updateDesktopPresence();
-      _startCountdown(controller.settings.busErrorUpdateTime);
+      if (_detail case final detail?) {
+        // The stops already shown can have their accuracy without this
+        // request, which may go on failing.
+        _loadEtaAccuracy(detail);
+      }
+      _startCountdown(
+        _refreshBackoff.nextSeconds(
+          succeeded: false,
+          normalSeconds: controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
+      );
     }
   }
 
@@ -585,6 +719,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       });
       _updateDesktopPresence();
       _recalculateNearestStops();
+      if (_isRouteVisible) {
+        unawaited(_configureBackgroundTripMonitorIfNeeded());
+      }
     } catch (_) {
       if (!mounted || requestId != _refreshRequestId) {
         return;
@@ -648,6 +785,157 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveMapFamilyRouteIds.value = nextFamilyRouteIds;
       }
     }
+  }
+
+  /// Asks the repository how accurate this route's ETAs are. It only adds a
+  /// menu option and a notice, so it never holds anything else up and
+  /// failures stay silent.
+  ///
+  /// Every refresh ends up here, one that could not get the route's live data
+  /// too: accuracy comes from an endpoint of its own. The repository keeps an
+  /// answer for hours, "no data" included, and goes to the server again once
+  /// it is too old. Asking it each time is what brings newer figures to a
+  /// page left open, and figures to a route that had none.
+  ///
+  /// A request that failed is not kept, and refreshes come every few seconds,
+  /// so the route is left alone for [_etaAccuracyRetryDelay] first: a server
+  /// that keeps failing should not be asked each time. Figures already shown
+  /// stay until an answer replaces them.
+  void _loadEtaAccuracy(RouteDetailData detail) {
+    final routeId = detail.route.routeId.trim();
+    if (routeId.isEmpty) {
+      return;
+    }
+    if (routeId != _etaAccuracyRouteId) {
+      // Neither a wait nor figures left by another route apply to this one.
+      _etaAccuracyRetryTimer?.cancel();
+      _etaAccuracyRouteId = routeId;
+      if (_etaAccuracy != null) {
+        setState(() {
+          _etaAccuracy = null;
+        });
+      }
+    } else if (_etaAccuracyRequestPending ||
+        (_etaAccuracyRetryTimer?.isActive ?? false)) {
+      return;
+    }
+    final requestId = ++_etaAccuracyRequestId;
+    _etaAccuracyRequestPending = true;
+    final repository = AppControllerScope.read(context).repository;
+    unawaited(() async {
+      final answer = await repository.fetchRouteEtaAccuracy(routeId);
+      if (!mounted || requestId != _etaAccuracyRequestId) {
+        return;
+      }
+      _etaAccuracyRequestPending = false;
+      if (!answer.answered) {
+        _etaAccuracyRetryTimer = Timer(_etaAccuracyRetryDelay, () {});
+        return;
+      }
+      // The repository hands the answer it kept back as it is.
+      if (!identical(answer.accuracy, _etaAccuracy)) {
+        setState(() {
+          _etaAccuracy = answer.accuracy;
+        });
+      }
+    }());
+  }
+
+  String _etaAccuracyDirectionLabel(RouteDetailData detail, int pathId) {
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    PathInfo? path;
+    for (final candidate in detail.paths) {
+      if (candidate.pathId == pathId) {
+        path = candidate;
+        break;
+      }
+    }
+    return localizedRouteDirection(
+      l10n,
+      pathName: path?.transitName.displayForLocale(locale),
+      pathId: pathId,
+      routeName: detail.route.routeName,
+    );
+  }
+
+  /// The figures to offer for [pathId] now, when it has a band worth showing.
+  _EtaAccuracyFigures? _etaAccuracyFiguresFor(int pathId) {
+    final accuracy = _etaAccuracy;
+    final path = accuracy?.reliablePathFor(pathId);
+    return accuracy == null || path == null
+        ? null
+        : (path: path, windowDays: accuracy.windowDays);
+  }
+
+  /// Opens the sheet for [stop] with the [figures] its menu offered. They
+  /// were read when the menu opened, not here: an answer can arrive while the
+  /// menu is open, and the option tapped has to open all the same, with
+  /// nothing of the newer answer mixed into it.
+  Future<void> _openStopEtaAccuracy(
+    StopInfo stop,
+    _EtaAccuracyFigures figures,
+  ) async {
+    final detail = _detail;
+    if (detail == null || !mounted) return;
+    final path = figures.path;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final theme = Theme.of(context);
+    await showEtaAccuracySheet(
+      context,
+      title: TransitStationName(
+        name: stop.transitName,
+        primaryStyle: theme.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: l10n.etaAccuracySubtitle(
+        detail.route.transitName.displayForLocale(locale),
+        _etaAccuracyDirectionLabel(detail, path.pathId),
+      ),
+      path: path,
+      windowDays: figures.windowDays,
+      shownSeconds: etaAccuracyShownSeconds(
+        stop,
+        routeId: detail.route.routeId,
+      ),
+    );
+  }
+
+  /// Opens the sheet for a direction with the [figures] its notice shows.
+  Future<void> _openDirectionEtaAccuracy(
+    RouteDetailData detail,
+    _EtaAccuracyFigures figures,
+  ) async {
+    if (!mounted) return;
+    final path = figures.path;
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    _playSelectionHaptic();
+    await showEtaAccuracySheet(
+      context,
+      title: Text(_etaAccuracyDirectionLabel(detail, path.pathId)),
+      subtitle: l10n.etaAccuracyRouteSubtitle(
+        detail.route.transitName.displayForLocale(locale),
+      ),
+      path: path,
+      windowDays: figures.windowDays,
+    );
+  }
+
+  /// The notice for [pathId] when its buses tend to come early or late.
+  Widget? _buildEtaAccuracyNotice(RouteDetailData detail, int pathId) {
+    final figures = _etaAccuracyFiguresFor(pathId);
+    final notice = figures?.path.notice();
+    if (figures == null || notice == null) {
+      return null;
+    }
+    return EtaAccuracyNoticeCard(
+      key: ValueKey('eta-accuracy-notice-$pathId'),
+      notice: notice,
+      onTap: () => unawaited(_openDirectionEtaAccuracy(detail, figures)),
+    );
   }
 
   Future<void> _loadSupplementaryNotices(RouteDetailData detail) async {
@@ -1009,7 +1297,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     RouteDetailData next,
     RouteDetailData previous,
   ) {
-    final now = DateTime.now();
     final previousStops = <int, StopInfo>{};
     for (final entry in previous.stopsByPath.entries) {
       for (final stop in entry.value) {
@@ -1030,21 +1317,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           return stop;
         }
 
-        final previousUpdatedAt = _parseStopRealtimeUpdatedAt(
-          previousStop.t,
-          now,
-        );
-        if (previousUpdatedAt == null ||
-            now.difference(previousUpdatedAt) > _maxMergedPreviousLiveAge) {
-          return stop;
-        }
-
+        // Keep the last known live data even once it has aged past the stale
+        // window, so the ETA does not blank out while realtime is unavailable.
         return stop.copyWith(
           sec: previousStop.sec,
           msg: previousStop.msg,
           t: previousStop.t,
+          etaReferenceAt: previousStop.etaReferenceAt,
           buses: previousStop.buses,
           etas: previousStop.etas,
+          routeObservations: previousStop.routeObservations,
         );
       }).toList();
     }
@@ -1056,36 +1338,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       hasLiveData: next.hasLiveData,
       familyRouteIds: next.familyRouteIds,
     );
-  }
-
-  DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
-    final text = value?.trim();
-    if (text == null || text.isEmpty) {
-      return null;
-    }
-
-    final numericValue = int.tryParse(text);
-    if (numericValue != null) {
-      if (numericValue > 1000000000000) {
-        return DateTime.fromMillisecondsSinceEpoch(
-          numericValue,
-          isUtc: true,
-        ).toLocal();
-      }
-      if (numericValue > 1000000000) {
-        return DateTime.fromMillisecondsSinceEpoch(
-          numericValue * 1000,
-          isUtc: true,
-        ).toLocal();
-      }
-    }
-
-    final parsed = DateTime.tryParse(text)?.toLocal();
-    if (parsed == null ||
-        parsed.isAfter(now.add(const Duration(seconds: 15)))) {
-      return null;
-    }
-    return parsed;
   }
 
   void _syncTabController(RouteDetailData detail) {
@@ -1130,11 +1382,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (_tabController!.indexIsChanging) {
         return;
       }
+      final boardingStop = _findStopById(_currentPathStops, _boardingStopId);
+      if (_boardingStopId != null && boardingStop == null) {
+        _boardingStopId = null;
+        _boardingStopName = null;
+        if (_riderPickedBoardingStopId != null) {
+          _riderPickedBoardingStopId = null;
+          _boardingStopUsesCurrentLocation = true;
+        }
+        _resetLiveActivityRideState();
+      }
       if (_destinationStopId != null &&
           _currentPathStops.every(
             (stop) => stop.stopId != _destinationStopId,
           )) {
-        final boardingStop = _findStopById(_currentPathStops, _boardingStopId);
         _boardingStopId = boardingStop?.stopId;
         _boardingStopName = boardingStop?.stopName;
         _destinationStopId = null;
@@ -1283,6 +1544,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       requestedPathId: requestedPathId,
       requestedStopId: requestedStopId,
     );
+    final requestedBoardingStop = detail == null || resolvedPathId == null
+        ? null
+        : _findStopById(
+            detail.stopsByPath[resolvedPathId] ?? const <StopInfo>[],
+            requestedStopId,
+          );
+    final replacesBoardingSource = requestedStopId != null &&
+        (detail == null || requestedBoardingStop != null);
 
     setState(() {
       _requestedPathId = resolvedPathId;
@@ -1295,6 +1564,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _targetInitialPathId = resolvedPathId;
       _didScrollToInitialStop = requestedStopId == null;
       _autoScrolledPathId = null;
+      if (replacesBoardingSource) {
+        _resetLiveActivityRideState();
+        _resetLiveActivityDestinationState();
+        _boardingStopId = requestedStopId;
+        _boardingStopName = requestedBoardingStop?.stopName;
+        _riderPickedBoardingStopId = null;
+        _boardingStopUsesCurrentLocation = false;
+        _destinationStopId = null;
+        _destinationStopName = null;
+        _hasExplicitDestinationRequest = requestedDestinationStopId != null;
+      }
     });
 
     if (detail != null && _tabController != null && resolvedPathId != null) {
@@ -1304,8 +1584,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1378,8 +1658,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1408,8 +1688,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
+    final requestedBoardingStop = _findStopById(
+      pathStops,
+      _requestedStopId,
+    );
     final boardingStop =
-        _findStopById(pathStops, _requestedStopId) ??
+        requestedBoardingStop ??
         _findStopById(pathStops, _boardingStopId) ??
         _findStopById(pathStops, _nearestStopByPath[resolvedPathId]);
 
@@ -1427,6 +1711,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _destinationStopName = destinationStop.stopName;
       _boardingStopId = boardingStop?.stopId;
       _boardingStopName = boardingStop?.stopName;
+      // A launch action with an explicit boarding stop replaces an earlier
+      // manual choice; do not let that stale choice win when the visit is
+      // recorded later.
+      if (requestedBoardingStop != null) {
+        _riderPickedBoardingStopId = null;
+        _boardingStopUsesCurrentLocation = false;
+      }
     });
 
     await _configureBackgroundTripMonitorIfNeeded();
@@ -1575,8 +1866,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
       await Scrollable.ensureVisible(
         targetContext,
-        duration: duration,
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.duration(targetContext, duration),
+        curve: AppMotion.curve,
         alignment: alignment,
       );
       return true;
@@ -1650,7 +1941,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _appLifecycleState == AppLifecycleState.inactive;
 
   bool get _shouldSuspendForegroundRefreshes =>
-      !_appIsForeground || !_isRouteVisible;
+      !_appIsForeground || (!_isRouteVisible && !_isMapSheetOpen);
 
   bool get _canApplyPendingForegroundResult =>
       _appIsForeground && (_isRouteVisible || _keepPendingRefreshWhileCovered);
@@ -1674,6 +1965,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (_supplementaryDialogDepth > 0) {
       return;
     }
+    if (_isMapSheetOpen && (_countdownTimer?.isActive == true || _isLoading)) {
+      return;
+    }
     unawaited(_refresh());
     unawaited(_ensureLocationTracking(requestPermissionIfNeeded: false));
   }
@@ -1681,9 +1975,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void didPushNext() {
     _isRouteVisible = false;
-    _pauseForegroundRefreshLoop(
-      invalidateRequest: !_keepPendingRefreshWhileCovered,
-    );
+    if (!_isMapSheetOpen) {
+      _pauseForegroundRefreshLoop(
+        invalidateRequest: !_keepPendingRefreshWhileCovered,
+      );
+    }
     if (!_keepPendingRefreshWhileCovered &&
         !_locationTrackingConfiguredForBackground) {
       _pauseForegroundLocationTracking();
@@ -1719,8 +2015,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     tabController.animateTo(
       targetIndex,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.duration(context),
+      curve: AppMotion.curve,
     );
   }
 
@@ -1751,6 +2047,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _requestMapVehicleFocus(vehicleId);
     }
     final controller = AppControllerScope.read(context);
+    _isMapSheetOpen = true;
     _keepPendingRefreshWhileCovered = true;
     try {
       await showModalBottomSheet<void>(
@@ -1794,6 +2091,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         },
       );
     } finally {
+      _isMapSheetOpen = false;
       _keepPendingRefreshWhileCovered = false;
     }
   }
@@ -2077,6 +2375,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       providerName: widget.provider.name,
       routeKey: widget.routeKey,
       routeId: resolvedDetail.route.routeId,
+      familyRouteIds: resolvedDetail.familyRouteIds,
       routeName: resolvedDetail.route.routeName,
       pathId: resolvedPathInfo.pathId,
       pathName: resolvedPathInfo.name,
@@ -2088,17 +2387,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       destinationStopName: _destinationStopName,
       initialLatitude: _lastPosition?.latitude,
       initialLongitude: _lastPosition?.longitude,
-      stops: resolvedStops
-          .map(
-            (stop) => TripMonitorStop(
-              stopId: stop.stopId,
-              stopName: stop.stopName,
-              sequence: stop.sequence,
-              lat: stop.lat,
-              lon: stop.lon,
-            ),
-          )
-          .toList(),
+      initialLocationTimestampMs:
+          _lastPosition?.timestamp.millisecondsSinceEpoch,
+      stops: resolvedStops.map(TripMonitorStop.fromStop).toList(),
     );
   }
 
@@ -2197,7 +2488,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Future<void> _configureBackgroundTripMonitorUnchecked({
     required bool forcePermissionCheck,
   }) async {
-    if (!mounted) {
+    if (!mounted || !_isRouteVisible) {
       return;
     }
 
@@ -2290,7 +2581,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
 
       await _ensureLocationTracking(requestPermissionIfNeeded: false);
-      await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+      if (!mounted || !_isRouteVisible) return;
+      final currentDetail = _detail;
+      final currentPath = _currentPathInfo;
+      if (currentDetail != null && currentPath != null) {
+        await _syncLiveActivityForBackgroundMonitor(currentDetail, currentPath);
+      }
       return;
     }
 
@@ -2389,7 +2685,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     await _ensureLocationTracking(requestPermissionIfNeeded: false);
 
-    final pathStops = detail.stopsByPath[pathInfo.pathId] ?? const <StopInfo>[];
+    if (!mounted || !_isRouteVisible) return;
+    final currentDetail = _detail;
+    final currentPath = _currentPathInfo;
+    if (currentDetail == null || currentPath == null) return;
+    final pathStops =
+        currentDetail.stopsByPath[currentPath.pathId] ?? const <StopInfo>[];
     if (pathStops.isEmpty) {
       return;
     }
@@ -2413,8 +2714,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final session = _buildTripMonitorSession(
-      detail: detail,
-      pathInfo: pathInfo,
+      detail: currentDetail,
+      pathInfo: currentPath,
       pathStops: pathStops,
     );
     if (session == null) {
@@ -2656,6 +2957,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       _boardingStopId = stop.stopId;
       _boardingStopName = stop.stopName;
+      _riderPickedBoardingStopId = stop.stopId;
+      _boardingStopUsesCurrentLocation = false;
     });
     await _applyLearnedDestinationIfPossible();
     await _configureBackgroundTripMonitorIfNeeded();
@@ -2688,6 +2991,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _destinationStopId = stop.stopId;
       _destinationStopName = stop.stopName;
     });
+    if (_isAndroid && _backgroundTripMonitorPaused) {
+      // The service pauses a trip, not the screen: with a destination this is
+      // a different trip to it, and holding on to the old answer would leave
+      // the monitor off. That stranded the "you have boarded, choose where to
+      // get off" prompt — choosing never started anything again.
+      await _syncBackgroundTripMonitorPausedState();
+      if (!mounted) {
+        return;
+      }
+    }
     if (boardingStop != null && pathId != null) {
       final controller = AppControllerScope.read(context);
       await controller.recordDestinationChoice(
@@ -2741,6 +3054,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       _boardingStopId = null;
       _boardingStopName = null;
+      _riderPickedBoardingStopId = null;
+      _boardingStopUsesCurrentLocation = true;
     });
     await _configureBackgroundTripMonitorIfNeeded();
     if (!mounted) {
@@ -3040,6 +3355,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           setState(() {
             _boardingStopId = boardingStop.stopId;
             _boardingStopName = boardingStop.stopName;
+            _boardingStopUsesCurrentLocation = true;
           });
           unawaited(_configureBackgroundTripMonitorIfNeeded());
         }
@@ -3080,6 +3396,36 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   StopInfo? _resolvedBoardingStop() {
     return _findStopById(_currentPathStops, _boardingStopId) ??
         _currentBoardingCandidateStop();
+  }
+
+  /// The stop this visit should be remembered against, if any; see
+  /// [usageStopIdFor].
+  int? _usageStopHint() {
+    final nearest = _currentBoardingCandidateStop();
+    final position = _lastPosition;
+    return usageStopIdFor(
+      pickedStopId: _findStopById(
+        _currentPathStops,
+        _riderPickedBoardingStopId,
+      )?.stopId,
+      // Clearing the manual boarding stop means "use my current location";
+      // the stop that opened the page is no longer a current source.
+      openedStopId: _boardingStopUsesCurrentLocation
+          ? null
+          : _findStopById(_currentPathStops, _requestedStopId)?.stopId,
+      nearestStopId: nearest?.stopId,
+      nearestDistanceMeters:
+          nearest == null ||
+              position == null ||
+              (nearest.lat == 0 && nearest.lon == 0)
+          ? null
+          : Geolocator.distanceBetween(
+              position.latitude,
+              position.longitude,
+              nearest.lat,
+              nearest.lon,
+            ),
+    );
   }
 
   String? _buildDesktopDiscordArrivalStatus(AppSettings settings) {
@@ -4565,7 +4911,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   String _normalizeStopRouteLookupName(String value) {
-    return value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    // Same 臺→台 folding as the repository's stop search, otherwise a sibling
+    // result spelled 台北車站 is dropped for a stop named 臺北車站.
+    return value
+        .trim()
+        .toLowerCase()
+        .replaceAll('臺', '台')
+        .replaceAll(RegExp(r'\s+'), '');
   }
 
   // Keys ([stopRouteMergeKey]) of the entries in the related-stop-routes sheet
@@ -4623,9 +4975,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     Object? localError;
     StackTrace? localStackTrace;
     try {
-      final results = await controller.searchRoutesByStop(
+      final results = await controller.searchRoutesByStopAcrossAllProviders(
         stop.stopName,
-        provider: widget.provider,
+        current: widget.provider,
       );
       local = results
           .where(
@@ -4745,6 +5097,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               sec: livePayload.sec,
               msg: livePayload.msg,
               t: livePayload.t,
+              etaReferenceAt: livePayload.etaReferenceAt,
               buses: livePayload.buses,
             );
       return _RelatedStopRouteEta(result: result, liveStop: liveStop);
@@ -4968,6 +5321,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final showGoogleMapsAction = _canOpenStopInGoogleMaps(stop);
     final showRelatedRoutesAction = _canShowRelatedStopRoutesAction(stop);
     final showTransfersAction = _canOpenStopInGoogleMaps(stop);
+    // Read once, here: the option opens the figures it was offered with,
+    // whatever answer has arrived by the time it is tapped.
+    final etaAccuracy = _etaAccuracyFiguresFor(stop.pathId);
     final action = await showDialog<_StopAction>(
       context: context,
       builder: (context) {
@@ -5003,6 +5359,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               onPressed: () => Navigator.of(context).pop(_StopAction.schedule),
               child: Text(l10n.stopActionSchedule),
             ),
+            if (etaAccuracy != null)
+              SimpleDialogOption(
+                onPressed: () =>
+                    Navigator.of(context).pop(_StopAction.etaAccuracy),
+                child: Text(l10n.stopActionEtaAccuracy),
+              ),
             if (showRelatedRoutesAction)
               SimpleDialogOption(
                 onPressed: () =>
@@ -5047,6 +5409,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await _handleDestinationAction(stop);
     } else if (action == _StopAction.schedule) {
       await _openStopScheduleDrawer(stop);
+    } else if (action == _StopAction.etaAccuracy && etaAccuracy != null) {
+      await _openStopEtaAccuracy(stop, etaAccuracy);
     } else if (action == _StopAction.relatedRoutes) {
       await _openRelatedStopRoutes(stop);
     } else if (action == _StopAction.transfers) {
@@ -6317,7 +6681,36 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                             ? const SizedBox.shrink()
                             : const SizedBox(height: 18),
                         itemBuilder: (context, index) {
-                          if (index == 0 || index == pathStops.length + 1) {
+                          if (index == 0) {
+                            final notice = _buildEtaAccuracyNotice(
+                              detail,
+                              path.pathId,
+                            );
+                            // The notice arrives after the list is on screen.
+                            // The banner keeps its place in the tree, so the
+                            // notice appearing does not load a second ad.
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AnimatedSize(
+                                  duration: AppMotion.duration(context),
+                                  curve: AppMotion.curve,
+                                  alignment: Alignment.topCenter,
+                                  child: notice == null
+                                      ? const SizedBox(width: double.infinity)
+                                      : Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: notice,
+                                        ),
+                                ),
+                                const AdBannerWidget(isInline: true),
+                              ],
+                            );
+                          }
+                          if (index == pathStops.length + 1) {
                             return const AdBannerWidget(isInline: true);
                           }
                           final stop = pathStops[index - 1];
@@ -8376,11 +8769,17 @@ class _RelatedStopRoutesSheetState extends State<_RelatedStopRoutesSheet> {
   }
 }
 
+/// One direction's ETA accuracy as a sheet shows it: the figures and the days
+/// of observation they cover. Both come from one answer, so they are read
+/// from it together and passed on together.
+typedef _EtaAccuracyFigures = ({PathEtaAccuracy path, int windowDays});
+
 enum _StopAction {
   favoriteStation,
   favoriteBoarding,
   destination,
   schedule,
+  etaAccuracy,
   relatedRoutes,
   transfers,
   googleMaps,
