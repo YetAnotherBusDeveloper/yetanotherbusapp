@@ -36,9 +36,30 @@ class DesktopDiscordPresenceService {
       Platform.isMacOS ||
       (Platform.isAndroid && androidDiscordAppId.isNotEmpty);
 
+  // Android shows presence only while the background trip reminder is
+  // tracking a ride, so it follows the reminder instead of the screen.
+  bool _androidTripTracking = false;
+  StreamSubscription<bool>? _androidTripSubscription;
+
   bool _isEnabled(AppSettings settings) => Platform.isAndroid
-      ? settings.androidDiscordPresenceEnabled
+      ? settings.androidDiscordPresenceEnabled && _androidTripTracking
       : settings.desktopDiscordPresenceEnabled;
+
+  void _watchAndroidTripMonitor() {
+    if (!Platform.isAndroid || _androidTripSubscription != null) {
+      return;
+    }
+    _androidTripSubscription = androidTripMonitorTracking().listen(
+      (tracking) {
+        if (tracking == _androidTripTracking) {
+          return;
+        }
+        _androidTripTracking = tracking;
+        unawaited(_apply());
+      },
+      onError: (Object _) {},
+    );
+  }
 
   Future<void> updateScreen({
     required AppSettings settings,
@@ -75,6 +96,7 @@ class DesktopDiscordPresenceService {
     if (settings == null) {
       return;
     }
+    _watchAndroidTripMonitor();
     if (!_isEnabled(settings)) {
       await _disconnect();
       return;

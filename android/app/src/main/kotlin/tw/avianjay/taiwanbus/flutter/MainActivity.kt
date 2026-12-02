@@ -122,6 +122,26 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Tells Dart whether a trip is being tracked; Discord presence on
+        // Android shows only then.
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            TRIP_MONITOR_STATE_CHANNEL,
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                RouteTripMonitorService.trackingListener = { tracking ->
+                    mainHandler.post { events?.success(tracking) }
+                }
+                events?.success(RouteTripMonitorService.isTracking)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                RouteTripMonitorService.trackingListener = null
+            }
+        })
+
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             WEAR_OS_EVENTS_CHANNEL,
@@ -561,6 +581,8 @@ class MainActivity : FlutterActivity() {
         private const val DISCORD_SOCIAL_SDK_CHANNEL =
             "tw.avianjay.taiwanbus.flutter/discord_social_sdk"
         private const val DISCORD_PACKAGE = "com.discord"
+        private const val TRIP_MONITOR_STATE_CHANNEL =
+            "tw.avianjay.taiwanbus.flutter/trip_monitor_state"
         private const val REQUEST_CODE_BACKGROUND_LOCATION = 900
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 901
     }

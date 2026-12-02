@@ -30,6 +30,14 @@ Future<bool> isAndroidDiscordPresenceAvailable() async {
   }
 }
 
+/// Whether the background trip reminder is tracking a ride right now (not
+/// paused or stopped). It emits the current value first. Android only.
+Stream<bool> androidTripMonitorTracking() {
+  return const EventChannel(
+    'tw.avianjay.taiwanbus.flutter/trip_monitor_state',
+  ).receiveBroadcastStream().map((event) => event == true);
+}
+
 /// Why Android presence last failed, shown under the settings switch. Null
 /// while it works, so the section looks the same as on desktop.
 final discordPresenceError = ValueNotifier<String?>(null);
