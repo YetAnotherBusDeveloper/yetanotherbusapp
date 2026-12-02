@@ -139,12 +139,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get personalizationGlobalHomeDescriptionCompact => '套用至所有交通首頁分頁。';
 
   @override
-  String get adsLockedMessageCompact => '切換過於頻繁，已鎖定為開啟。';
-
-  @override
-  String get adsDisabledStatus => '已關閉廣告。';
-
-  @override
   String get personalizationAmoledDescriptionCompact => '深色模式使用純黑背景。';
 
   @override
@@ -3756,12 +3750,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get personalizationGlobalHomeDescriptionCompact => '套用至所有交通首頁分頁。';
-
-  @override
-  String get adsLockedMessageCompact => '切換過於頻繁，已鎖定為開啟。';
-
-  @override
-  String get adsDisabledStatus => '已關閉廣告。';
 
   @override
   String get personalizationAmoledDescriptionCompact => '深色模式使用純黑背景。';

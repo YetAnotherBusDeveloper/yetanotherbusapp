@@ -178,12 +178,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Apply to all transit home tabs.';
 
   @override
-  String get adsLockedMessageCompact => 'Too many toggles; ads are locked on.';
-
-  @override
-  String get adsDisabledStatus => 'Ads are off.';
-
-  @override
   String get personalizationAmoledDescriptionCompact =>
       'Use a black background in dark mode.';
 

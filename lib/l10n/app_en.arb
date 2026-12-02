@@ -43,8 +43,6 @@
   "personalizationBackgroundImageDescriptionCompact": "Set page backgrounds; Home applies to all transit home tabs.",
   "personalizationColorSourceDescriptionCompact": "Auto uses background colors; System uses device colors.",
   "personalizationGlobalHomeDescriptionCompact": "Apply to all transit home tabs.",
-  "adsLockedMessageCompact": "Too many toggles; ads are locked on.",
-  "adsDisabledStatus": "Ads are off.",
   "personalizationAmoledDescriptionCompact": "Use a black background in dark mode.",
   "personalizationHomeGradientDescriptionCompact": "Adjust the Home gradient opacity.",
   "personalizationPerPageDescriptionCompact": "Set a background for each page.",

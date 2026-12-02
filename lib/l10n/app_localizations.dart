@@ -357,18 +357,6 @@ abstract class AppLocalizations {
   /// **'Apply to all transit home tabs.'**
   String get personalizationGlobalHomeDescriptionCompact;
 
-  /// No description provided for @adsLockedMessageCompact.
-  ///
-  /// In en, this message translates to:
-  /// **'Too many toggles; ads are locked on.'**
-  String get adsLockedMessageCompact;
-
-  /// No description provided for @adsDisabledStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Ads are off.'**
-  String get adsDisabledStatus;
-
   /// No description provided for @personalizationAmoledDescriptionCompact.
   ///
   /// In en, this message translates to:
