@@ -1584,8 +1584,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1658,8 +1658,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1866,8 +1866,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
       await Scrollable.ensureVisible(
         targetContext,
-        duration: duration,
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.duration(targetContext, duration),
+        curve: AppMotion.curve,
         alignment: alignment,
       );
       return true;
@@ -2015,8 +2015,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     tabController.animateTo(
       targetIndex,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.duration(context),
+      curve: AppMotion.curve,
     );
   }
 
