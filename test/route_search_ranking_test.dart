@@ -114,6 +114,8 @@ void main() {
   });
 
   test('route ID matches exactly; names and paths match substrings', () {
+    expect(routeSummaryMatchesQuery(route(41, ''), '41'), isFalse);
+    expect(routeSummaryMatchesQuery(route(41, ''), 'txg41'), isTrue);
     expect(routeSummaryMatchesQuery(route(41, '其他'), '41'), isFalse);
     expect(routeSummaryMatchesQuery(route(41, '其他'), 'TXG41'), isTrue);
     expect(routeSummaryMatchesQuery(route(42, '藍41'), '41'), isTrue);

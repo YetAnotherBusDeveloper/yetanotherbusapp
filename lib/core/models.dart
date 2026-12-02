@@ -1830,6 +1830,7 @@ class RouteSummary {
     required this.category,
     required this.sequence,
     required this.rtrip,
+    this.usesRouteIdAsName = false,
     this.routeNameEn,
     this.pathNameEn,
   });
@@ -1858,6 +1859,7 @@ class RouteSummary {
   final int routeKey;
   final String routeId;
   final String routeName;
+  final bool usesRouteIdAsName;
   final String officialRouteName;
   final String? routeNameEn;
   final String? pathNameEn;
@@ -1865,6 +1867,12 @@ class RouteSummary {
   final String category;
   final int sequence;
   final int rtrip;
+
+  /// Only names supplied by the provider participate in partial name matches.
+  String get searchableRouteName {
+    final name = routeName.trim();
+    return usesRouteIdAsName || name.isEmpty ? officialRouteName.trim() : name;
+  }
 
   TransitName get transitName =>
       TransitName(zh: routeName, en: routeNameEn, stableId: routeId);
