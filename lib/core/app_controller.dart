@@ -2523,6 +2523,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updateAndroidDiscordPresenceEnabled(bool value) async {
+    _settings = _settings.copyWith(androidDiscordPresenceEnabled: value);
+    await _persistSettings();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
+    notifyListeners();
+  }
+
   Future<void> updateDesktopDiscordShowProvider(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowProvider: value);
     await _persistSettings();
@@ -4709,6 +4716,7 @@ class AppController extends ChangeNotifier {
       _copyKnownKey(mobile, merged, 'wearSyncEnabled');
       _copyKnownKey(mobile, merged, 'wearSelectedFavoriteIds');
       _copyKnownKey(mobile, merged, 'wearSmartSuggestionsEnabled');
+      _copyKnownKey(mobile, merged, 'androidDiscordPresenceEnabled');
     }
     final desktop = _stringMap(platform?['desktop']);
     if (desktop != null) {
@@ -5000,6 +5008,7 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
         'wearSyncEnabled': json['wearSyncEnabled'],
         'wearSelectedFavoriteIds': json['wearSelectedFavoriteIds'],
         'wearSmartSuggestionsEnabled': json['wearSmartSuggestionsEnabled'],
+        'androidDiscordPresenceEnabled': json['androidDiscordPresenceEnabled'],
       },
       'desktop': {
         'desktopDiscordPresenceEnabled': json['desktopDiscordPresenceEnabled'],

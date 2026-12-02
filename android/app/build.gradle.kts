@@ -27,6 +27,16 @@ val appGitSha = (System.getenv("APP_GIT_SHA") ?: "unknown")
     .lowercase()
     .ifEmpty { "unknown" }
 
+// Discord Social SDK experiment. The SDK may only ship inside the built app,
+// so the AAR stays outside the repo: -PdiscordSdkAar=<path> or DISCORD_SDK_AAR.
+val discordSdkAar = ((findProperty("discordSdkAar") as String?) ?: System.getenv("DISCORD_SDK_AAR"))
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?.takeIf { it.isFile }
+// Lets a test build install next to the store build: -PappIdSuffix=.discordexp
+val appIdSuffixOverride = ((findProperty("appIdSuffix") as String?) ?: System.getenv("APP_ID_SUFFIX"))
+    ?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "tw.avianjay.taiwanbus.flutter"
     compileSdk = 37
@@ -59,6 +69,10 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         buildConfigField("String", "GIT_SHA", "\"${escapeBuildConfigString(appGitSha)}\"")
+        buildConfigField("boolean", "HAS_DISCORD_SDK", (discordSdkAar != null).toString())
+        appIdSuffixOverride?.let { applicationIdSuffix = it }
+        manifestPlaceholders["appLabel"] =
+            if (appIdSuffixOverride != null) "YABus Discord 測試" else "YABus"
 
         val isAabBuild = System.getenv("APP_BUILD_AAB") == "true" || project.hasProperty("APP_BUILD_AAB")
         manifestPlaceholders["installPackagesPermission"] = if (isAabBuild) {
@@ -76,6 +90,14 @@ android {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Flutter ships no x86 engine. The Discord AAR does, and an x86
+            // device would pick that folder and fail to load Flutter.
+            excludes += "**/x86/*.so"
         }
     }
 
@@ -101,6 +123,11 @@ dependencies {
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     implementation("androidx.work:work-runtime-ktx:2.10.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    if (discordSdkAar != null) {
+        implementation(files(discordSdkAar))
+        // The SDK's sign-in screen uses Custom Tabs; R8 needs the classes.
+        implementation("androidx.browser:browser:1.8.0")
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
 }

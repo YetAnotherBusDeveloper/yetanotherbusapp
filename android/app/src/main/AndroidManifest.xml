@@ -16,9 +16,18 @@
     <uses-permission android:name="${installPackagesPermission}" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <uses-feature android:name="com.samsung.feature.nowbar" android:required="false" />
+    <!-- Discord Social SDK: only Rich Presence is used, so drop what its
+         voice chat and sign-in screen bring in. FOREGROUND_SERVICE stays;
+         the trip monitor needs it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
 
     <application
-        android:label="YABus"
+        android:label="${appLabel}"
         android:name=".YABusApplication"
         android:icon="@mipmap/ic_launcher">
         <meta-data
@@ -155,6 +164,12 @@
                 <data android:scheme="wear" android:host="*" android:path="/wear/open_route" />
             </intent-filter>
         </service>
+        <service
+            android:name="com.discord.socialsdk.ForegroundService"
+            tools:node="remove" />
+        <activity
+            android:name="com.discord.socialsdk.AuthenticationActivity"
+            tools:node="remove" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

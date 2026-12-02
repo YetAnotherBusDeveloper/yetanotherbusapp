@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
+import '../core/discord_presence_status.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
@@ -101,7 +102,16 @@ class DatabaseSettingsScreen extends StatelessWidget {
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.linux ||
-            defaultTargetPlatform == TargetPlatform.macOS);
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            (defaultTargetPlatform == TargetPlatform.android &&
+                androidDiscordAppId.isNotEmpty));
+    // Android has its own toggle that starts off; see
+    // AppSettings.androidDiscordPresenceEnabled.
+    final usesAndroidDiscordToggle =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final discordPresenceEnabled = usesAndroidDiscordToggle
+        ? controller.settings.androidDiscordPresenceEnabled
+        : controller.settings.desktopDiscordPresenceEnabled;
 
     return SettingsScaffold(
       appBar: AppBar(title: Text(l10n.databaseDownloadsTitle)),
@@ -371,73 +381,96 @@ class DatabaseSettingsScreen extends StatelessWidget {
                             : const Icon(Icons.download_for_offline_outlined),
                         label: Text(l10n.databaseDownloadSelectedRegions),
                       ),
-                      if (supportsDesktopDiscordPresence) ...[
-                        const SizedBox(height: 20),
-                        const Divider(height: 1),
-                        const SizedBox(height: 18),
-                        Text(
-                          l10n.databaseDiscordPresenceSection,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        // const SizedBox(height: 8),
-                        // Text(
-                        //   '桌面版可把目前操作內容同步到 Discord 狀態，下面可以控制顯示哪些欄位。',
-                        //   style: theme.textTheme.bodyMedium,
-                        // ),
-                        const SizedBox(height: 8),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.databaseDiscordPresenceTitle),
-                          subtitle: Text(
-                            l10n.databaseDiscordPresenceDescription,
+                      if (supportsDesktopDiscordPresence)
+                        _DiscordPresenceGate(
+                          checkAndroidApp: usesAndroidDiscordToggle,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 20),
+                              const Divider(height: 1),
+                              const SizedBox(height: 18),
+                              Text(
+                                l10n.databaseDiscordPresenceSection,
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              // const SizedBox(height: 8),
+                              // Text(
+                              //   '桌面版可把目前操作內容同步到 Discord 狀態，下面可以控制顯示哪些欄位。',
+                              //   style: theme.textTheme.bodyMedium,
+                              // ),
+                              const SizedBox(height: 8),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(l10n.databaseDiscordPresenceTitle),
+                                subtitle: Text(
+                                  l10n.databaseDiscordPresenceDescription,
+                                ),
+                                value: discordPresenceEnabled,
+                                onChanged: usesAndroidDiscordToggle
+                                    ? controller
+                                          .updateAndroidDiscordPresenceEnabled
+                                    : controller
+                                          .updateDesktopDiscordPresenceEnabled,
+                              ),
+                              ValueListenableBuilder<String?>(
+                                valueListenable: discordPresenceError,
+                                builder: (context, error, _) => error == null
+                                    ? const SizedBox.shrink()
+                                    : Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 8,
+                                        ),
+                                        child: Text(
+                                          error,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme.colorScheme.error,
+                                              ),
+                                        ),
+                                      ),
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilterChip(
+                                    label: Text(
+                                      l10n.databasePresenceCurrentPage,
+                                    ),
+                                    selected: controller
+                                        .settings
+                                        .desktopDiscordShowScreen,
+                                    onSelected: discordPresenceEnabled
+                                        ? controller
+                                              .updateDesktopDiscordShowScreen
+                                        : null,
+                                  ),
+                                  FilterChip(
+                                    label: Text(l10n.databasePresenceRegion),
+                                    selected: controller
+                                        .settings
+                                        .desktopDiscordShowProvider,
+                                    onSelected: discordPresenceEnabled
+                                        ? controller
+                                              .updateDesktopDiscordShowProvider
+                                        : null,
+                                  ),
+                                  FilterChip(
+                                    label: Text(l10n.databasePresenceRouteName),
+                                    selected: controller
+                                        .settings
+                                        .desktopDiscordShowRouteName,
+                                    onSelected: discordPresenceEnabled
+                                        ? controller
+                                              .updateDesktopDiscordShowRouteName
+                                        : null,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                          value:
-                              controller.settings.desktopDiscordPresenceEnabled,
-                          onChanged:
-                              controller.updateDesktopDiscordPresenceEnabled,
                         ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilterChip(
-                              label: Text(l10n.databasePresenceCurrentPage),
-                              selected:
-                                  controller.settings.desktopDiscordShowScreen,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowScreen
-                                  : null,
-                            ),
-                            FilterChip(
-                              label: Text(l10n.databasePresenceRegion),
-                              selected: controller
-                                  .settings
-                                  .desktopDiscordShowProvider,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowProvider
-                                  : null,
-                            ),
-                            FilterChip(
-                              label: Text(l10n.databasePresenceRouteName),
-                              selected: controller
-                                  .settings
-                                  .desktopDiscordShowRouteName,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowRouteName
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -587,5 +620,63 @@ class DatabaseSettingsScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Shows [child] only where Discord presence can work. On Android that needs
+/// the Discord app, which the user may install or remove while this app is
+/// in the background, so the check runs again on resume.
+class _DiscordPresenceGate extends StatefulWidget {
+  const _DiscordPresenceGate({
+    required this.checkAndroidApp,
+    required this.child,
+  });
+
+  final bool checkAndroidApp;
+  final Widget child;
+
+  @override
+  State<_DiscordPresenceGate> createState() => _DiscordPresenceGateState();
+}
+
+class _DiscordPresenceGateState extends State<_DiscordPresenceGate>
+    with WidgetsBindingObserver {
+  bool _androidAppAvailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.checkAndroidApp) {
+      WidgetsBinding.instance.addObserver(this);
+      _checkAndroidApp();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkAndroidApp();
+    }
+  }
+
+  Future<void> _checkAndroidApp() async {
+    final available = await isAndroidDiscordPresenceAvailable();
+    if (mounted && available != _androidAppAvailable) {
+      setState(() => _androidAppAvailable = available);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.checkAndroidApp && !_androidAppAvailable) {
+      return const SizedBox.shrink();
+    }
+    return widget.child;
   }
 }

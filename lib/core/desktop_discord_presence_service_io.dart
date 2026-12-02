@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'android_discord_social_sdk.dart';
+import 'discord_presence_status.dart';
 import 'models.dart';
 
 final desktopDiscordPresenceService = DesktopDiscordPresenceService._();
@@ -29,7 +31,14 @@ class DesktopDiscordPresenceService {
   _DesktopPresencePayload? _lastPayload;
 
   bool get _supportsPlatform =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+      Platform.isWindows ||
+      Platform.isLinux ||
+      Platform.isMacOS ||
+      (Platform.isAndroid && androidDiscordAppId.isNotEmpty);
+
+  bool _isEnabled(AppSettings settings) => Platform.isAndroid
+      ? settings.androidDiscordPresenceEnabled
+      : settings.desktopDiscordPresenceEnabled;
 
   Future<void> updateScreen({
     required AppSettings settings,
@@ -66,7 +75,7 @@ class DesktopDiscordPresenceService {
     if (settings == null) {
       return;
     }
-    if (!settings.desktopDiscordPresenceEnabled) {
+    if (!_isEnabled(settings)) {
       await _disconnect();
       return;
     }
@@ -144,7 +153,7 @@ class DesktopDiscordPresenceService {
       await client.connect();
 
       final settings = _settings;
-      if (settings == null || !settings.desktopDiscordPresenceEnabled) {
+      if (settings == null || !_isEnabled(settings)) {
         await client.disconnect();
         return null;
       }
@@ -162,6 +171,9 @@ class DesktopDiscordPresenceService {
   }
 
   _DiscordRpcClient _createClient() {
+    if (Platform.isAndroid) {
+      return _AndroidSocialSdkRpcClient();
+    }
     // The package transport writes JSON frames from UTF-16 code units,
     // which breaks non-ASCII presence strings on desktop IPC transports.
     if (Platform.isWindows) {
@@ -175,7 +187,7 @@ class DesktopDiscordPresenceService {
       return;
     }
     final settings = _settings;
-    if (settings == null || !settings.desktopDiscordPresenceEnabled) {
+    if (settings == null || !_isEnabled(settings)) {
       return;
     }
     final nextReconnectAt = _nextReconnectAt;
@@ -238,7 +250,7 @@ class DesktopDiscordPresenceService {
     if (_client != client || settings == null) {
       return;
     }
-    if (!settings.desktopDiscordPresenceEnabled || _lastPayload != payload) {
+    if (!_isEnabled(settings) || _lastPayload != payload) {
       return;
     }
 
@@ -370,6 +382,41 @@ abstract class _DiscordRpcClient {
   Future<void> setActivity(_DiscordRpcActivity activity);
 
   Future<void> disconnect();
+}
+
+/// Android has no local IPC socket; the Discord Social SDK passes the
+/// activity to the Discord app instead.
+class _AndroidSocialSdkRpcClient implements _DiscordRpcClient {
+  AndroidDiscordSocialSdk? _sdk;
+
+  @override
+  Future<void> connect() async {
+    final sdk = await AndroidDiscordSocialSdk.load();
+    if (sdk == null) {
+      throw StateError('Discord Social SDK is unavailable.');
+    }
+    _sdk = sdk;
+  }
+
+  @override
+  Future<void> setActivity(_DiscordRpcActivity activity) async {
+    final sdk = _sdk;
+    if (sdk == null) {
+      throw StateError('Discord Social SDK is not loaded.');
+    }
+    sdk.update(
+      name: 'YetAnotherBusApp',
+      details: activity.details,
+      state: activity.state,
+      startedAt: activity.startedAt,
+    );
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _sdk?.clear();
+    _sdk = null;
+  }
 }
 
 // ignore: unused_element

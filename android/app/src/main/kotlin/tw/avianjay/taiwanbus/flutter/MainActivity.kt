@@ -137,6 +137,17 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            DISCORD_SOCIAL_SDK_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "init" -> result.success(initDiscordSocialSdk())
+                "isDiscordInstalled" -> result.success(isDiscordInstalled())
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             TRIP_MONITOR_CHANNEL,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -246,6 +257,45 @@ class MainActivity : FlutterActivity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         pendingNotificationPermissionResult?.success(granted)
         pendingNotificationPermissionResult = null
+    }
+
+    // Loads the Discord Social SDK's native library and gives it this
+    // activity, which the SDK binds Discord's RPC service through. Dart then
+    // calls the C API over FFI. Reflection keeps builds without the AAR
+    // compiling.
+    private fun initDiscordSocialSdk(): Boolean {
+        if (!BuildConfig.HAS_DISCORD_SDK) {
+            return false
+        }
+        return runCatching {
+            Class.forName("com.discord.socialsdk.DiscordSocialSdkInit")
+                .getMethod("setEngineActivity", android.app.Activity::class.java)
+                .invoke(null, this)
+            true
+        }.getOrElse { error ->
+            android.util.Log.w("YABusDiscord", "Discord Social SDK init failed", error)
+            false
+        }
+    }
+
+    // Presence on Android only works through the Discord app. The SDK's
+    // manifest already declares the com.discord package query.
+    private fun isDiscordInstalled(): Boolean {
+        if (!BuildConfig.HAS_DISCORD_SDK) {
+            return false
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    DISCORD_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(DISCORD_PACKAGE, 0)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     private fun canRequestPackageInstalls(): Boolean {
@@ -508,6 +558,9 @@ class MainActivity : FlutterActivity() {
             "tw.avianjay.taiwanbus.flutter/wear_os_events"
         private const val TRIP_MONITOR_CHANNEL =
             "tw.avianjay.taiwanbus.flutter/trip_monitor"
+        private const val DISCORD_SOCIAL_SDK_CHANNEL =
+            "tw.avianjay.taiwanbus.flutter/discord_social_sdk"
+        private const val DISCORD_PACKAGE = "com.discord"
         private const val REQUEST_CODE_BACKGROUND_LOCATION = 900
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 901
     }

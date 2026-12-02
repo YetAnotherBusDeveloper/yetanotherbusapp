@@ -346,6 +346,24 @@ void main() {
     );
   });
 
+  test('android discord presence stays off until the user turns it on', () {
+    // Android settings saved so far already hold the desktop toggle as true,
+    // although Android never showed it.
+    final saved = AppSettings.fromJson(const <String, dynamic>{
+      'desktopDiscordPresenceEnabled': true,
+    });
+    expect(saved.androidDiscordPresenceEnabled, isFalse);
+    expect(AppSettings.defaults().androidDiscordPresenceEnabled, isFalse);
+
+    final enabled = AppSettings.defaults().copyWith(
+      androidDiscordPresenceEnabled: true,
+    );
+    expect(
+      AppSettings.fromJson(enabled.toJson()).androidDiscordPresenceEnabled,
+      isTrue,
+    );
+  });
+
   test('app settings persist wear os sync preferences', () {
     final settings = AppSettings.defaults().copyWith(
       wearSyncEnabled: true,
