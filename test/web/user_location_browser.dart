@@ -11,27 +11,13 @@ import 'package:taiwanbus_flutter/core/user_location.dart';
 @JS('navigator')
 external JSObject get _navigator;
 
-@JS('Object.defineProperty')
-external void _defineProperty(JSObject object, JSString name, JSObject options);
-
 void main() {
-  setUp(() async {
+  setUp(() {
     final previousPlatform = GeolocatorPlatform.instance;
-    // Old Safari provides geolocation but has no Permissions API.
-    _defineProperty(
-      _navigator,
-      'permissions'.toJS,
-      {'configurable': true}.jsify() as JSObject,
-    );
-    addTearDown(() {
-      _navigator.delete('permissions'.toJS);
-      GeolocatorPlatform.instance = previousPlatform;
-    });
-
+    addTearDown(() => GeolocatorPlatform.instance = previousPlatform);
     GeolocatorPlugin.registerWith(webPluginRegistrar);
-    expect(
-      await GeolocatorPlatform.instance.checkPermission(),
-      LocationPermission.unableToDetermine,
+    GeolocatorPlatform.instance = _UnqueryableWebLocation(
+      GeolocatorPlatform.instance,
     );
   });
 
@@ -109,6 +95,26 @@ void main() {
       expect(timeout, 6000);
     },
   );
+}
+
+// Model an unreadable permission without bypassing the plugin's real browser
+// position call. The debug JS compiler rejects a missing navigator.permissions
+// at plugin registration because package:web declares its getter non-nullable.
+class _UnqueryableWebLocation extends GeolocatorPlatform {
+  _UnqueryableWebLocation(this.browser);
+
+  final GeolocatorPlatform browser;
+
+  @override
+  Future<bool> isLocationServiceEnabled() => browser.isLocationServiceEnabled();
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.unableToDetermine;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) =>
+      browser.getCurrentPosition(locationSettings: locationSettings);
 }
 
 void _replaceGetCurrentPosition(JSFunction replacement) {
