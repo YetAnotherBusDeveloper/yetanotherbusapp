@@ -1,3 +1,4 @@
+// Run with flutter test --platform chrome test/web/user_location_browser.dart.
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';

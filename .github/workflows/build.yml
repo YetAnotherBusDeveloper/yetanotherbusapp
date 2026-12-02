@@ -59,7 +59,7 @@ jobs:
         run: flutter test
 
       - name: Test route geometry and geolocation on Web
-        run: flutter test --platform chrome test/route_path_points_test.dart test_web/user_location_test.dart
+        run: flutter test --platform chrome test/route_path_points_test.dart test/web/user_location_browser.dart
 
   build-android:
     name: Build Android APK
