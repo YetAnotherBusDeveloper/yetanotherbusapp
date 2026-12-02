@@ -32,6 +32,7 @@ import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/eta_accuracy_sheet.dart';
@@ -5231,18 +5232,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         stopName: result.matchedStop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        final label = autoFavorited.stopName?.trim().isNotEmpty == true
-            ? autoFavorited.stopName!.trim()
-            : autoFavorited.routeName?.trim().isNotEmpty == true
-            ? autoFavorited.routeName!.trim()
-            : AppLocalizations.of(context).autoFavoriteFallback;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).autoFavoriteAdded(label),
-            ),
-          ),
-        );
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
 

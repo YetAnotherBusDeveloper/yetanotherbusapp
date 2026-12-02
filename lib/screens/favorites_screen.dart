@@ -18,6 +18,7 @@ import '../widgets/eta_badge.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/route_name_badge.dart';
 import 'favorite_groups_screen.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/app_content_transition.dart';
@@ -1325,7 +1326,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
                 stopName: item.reference.stopName ?? item.stop.stopName,
               );
               if (context.mounted && autoFavorited != null) {
-                showAutoFavoritedSnackBar(context, autoFavorited);
+                showAutoFavoritedSnackBar(context, controller, autoFavorited);
               }
             }());
             await openRouteDetailPage(

@@ -15,6 +15,7 @@ import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/route_name_badge.dart';
@@ -1274,7 +1275,7 @@ class _SearchScreenState extends State<SearchScreen> {
         stopId: initialStopId,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, busController, autoFavorited);
       }
     }());
     await openRouteDetailPage(
