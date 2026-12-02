@@ -16,9 +16,15 @@ void main() {
     final previousPlatform = GeolocatorPlatform.instance;
     addTearDown(() => GeolocatorPlatform.instance = previousPlatform);
     GeolocatorPlugin.registerWith(webPluginRegistrar);
-    GeolocatorPlatform.instance = _UnqueryableWebLocation(
-      GeolocatorPlatform.instance,
-    );
+
+    // Keep the Permissions object available for debug JS plugin registration,
+    // but simulate a browser where the permission cannot be queried.
+    final permissions = _navigator.getProperty<JSObject>('permissions'.toJS);
+    final query = 'query'.toJS;
+    JSPromise<JSAny?> rejectQuery(JSObject descriptor) =>
+        Future<JSAny?>.error(StateError('Permission unavailable')).toJS;
+    permissions.setProperty(query, rejectQuery.toJS);
+    addTearDown(() => permissions.delete(query));
   });
 
   test('allows a prompt to outlast the position timeout', () async {
@@ -63,7 +69,7 @@ void main() {
   });
 
   test(
-    'uses the normal acquisition timeout without the Permissions API',
+    'uses the normal acquisition timeout when permission cannot be queried',
     () async {
       int? timeout;
       _replaceGetCurrentPosition(
@@ -95,26 +101,6 @@ void main() {
       expect(timeout, 6000);
     },
   );
-}
-
-// Model an unreadable permission without bypassing the plugin's real browser
-// position call. The debug JS compiler rejects a missing navigator.permissions
-// at plugin registration because package:web declares its getter non-nullable.
-class _UnqueryableWebLocation extends GeolocatorPlatform {
-  _UnqueryableWebLocation(this.browser);
-
-  final GeolocatorPlatform browser;
-
-  @override
-  Future<bool> isLocationServiceEnabled() => browser.isLocationServiceEnabled();
-
-  @override
-  Future<LocationPermission> checkPermission() async =>
-      LocationPermission.unableToDetermine;
-
-  @override
-  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) =>
-      browser.getCurrentPosition(locationSettings: locationSettings);
 }
 
 void _replaceGetCurrentPosition(JSFunction replacement) {

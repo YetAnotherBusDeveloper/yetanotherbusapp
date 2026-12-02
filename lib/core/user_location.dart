@@ -49,7 +49,14 @@ Future<Position> resolveUserPosition({
     throw const LocationFailure('定位服務尚未開啟。', serviceDisabled: true);
   }
 
-  var permission = await Geolocator.checkPermission();
+  var permission = LocationPermission.unableToDetermine;
+  try {
+    permission = await Geolocator.checkPermission();
+  } catch (_) {
+    // The browser may expose geolocation without a usable Permissions API.
+    // In that case getCurrentPosition still enforces browser permission.
+    if (!isWeb) rethrow;
+  }
   if (permission == LocationPermission.denied && !isWeb) {
     permission = await Geolocator.requestPermission();
   }
