@@ -535,7 +535,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     for (final route in routes.take(6)) {
       final normalizedRouteName = _normalizeSearchText(
-        _displayRouteName(route),
+        route.searchableRouteName,
       );
       final normalizedRouteId = _normalizeSearchText(route.routeId);
       if (normalizedRouteName == normalizedQuery ||
@@ -550,18 +550,6 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     return false;
-  }
-
-  String _displayRouteName(RouteSummary route) {
-    final routeName = route.routeName.trim();
-    if (routeName.isNotEmpty) {
-      return routeName;
-    }
-    final officialRouteName = route.officialRouteName.trim();
-    if (officialRouteName.isNotEmpty) {
-      return officialRouteName;
-    }
-    return route.routeId.trim();
   }
 
   String _normalizeSearchText(String value) {

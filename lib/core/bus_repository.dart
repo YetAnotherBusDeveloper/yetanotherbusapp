@@ -2141,7 +2141,7 @@ class BusRepository {
       final lat = _toDouble(item['lat']);
       final distance = _toDouble(item['distance']);
 
-      final routeName = item['route_name']?.toString() ?? routeId;
+      final routeName = item['route_name']?.toString() ?? '';
       final pathName = item['path_name']?.toString() ?? '';
 
       results.add(
@@ -2533,9 +2533,7 @@ class BusRepository {
     required String pathName,
     String pathNameEn = '',
   }) {
-    final displayRouteName = routeName.trim().isEmpty
-        ? routeId
-        : routeName.trim();
+    final name = routeName.trim();
     final displayPathName = pathName.trim();
 
     return RouteSummary(
@@ -2543,7 +2541,8 @@ class BusRepository {
       hashMd5: '',
       routeKey: _routeKeyForRouteId(routeId),
       routeId: routeId,
-      routeName: displayRouteName,
+      routeName: name.isEmpty ? routeId : name,
+      usesRouteIdAsName: name.isEmpty,
       officialRouteName: routeNameEn,
       routeNameEn: _nonEmptyString(routeNameEn),
       description: displayPathName,
@@ -2709,6 +2708,7 @@ class BusRepository {
         routeKey: first.routeKey,
         routeId: first.routeId,
         routeName: first.routeName,
+        usesRouteIdAsName: first.usesRouteIdAsName,
         officialRouteName: first.officialRouteName,
         routeNameEn: first.routeNameEn,
         description: mergedDescription,
@@ -3055,7 +3055,7 @@ class BusRepository {
         final route = _routeSummaryFromPathRow(
           provider: routeProvider,
           routeId: routeId,
-          routeName: rawRoute['route_name']?.toString() ?? routeId,
+          routeName: rawRoute['route_name']?.toString() ?? '',
           routeNameEn: rawRoute['route_name_en']?.toString() ?? '',
           pathId: pathId,
           pathName: rawRoute['path_name']?.toString() ?? '',
@@ -3181,7 +3181,7 @@ class BusRepository {
       final route = _routeSummaryFromPathRow(
         provider: provider,
         routeId: routeId,
-        routeName: rawRoute['route_name']?.toString() ?? routeId,
+        routeName: rawRoute['route_name']?.toString() ?? '',
         routeNameEn: rawRoute['route_name_en']?.toString() ?? '',
         pathId: pathId,
         pathName: rawRoute['path_name']?.toString() ?? '',
