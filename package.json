@@ -8,7 +8,7 @@
     "preinstall": "node scripts/check-node-version.mjs",
     "preserve:web": "node scripts/check-node-version.mjs",
     "serve:web": "wrangler dev",
-    "test:web": "node --test workers/web/index.test.mjs",
+    "test:web": "node --test workers/web/*.test.mjs",
     "verify:web": "node scripts/verify-web-routing.mjs",
     "predeploy:web": "node scripts/stamp-web-build.mjs",
     "deploy:web": "wrangler deploy",

@@ -119,7 +119,7 @@
       }
 
       const target = legacyHash.substring(1);
-      if (!target.startsWith('/')) {
+      if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) {
         return;
       }
 
@@ -223,7 +223,7 @@
     }, { timeout: 3000 });
   </script>
 
-  <script src="flutter_bootstrap.js" async=""></script>
+  <script id="yabus-app-bootstrap" src="flutter_bootstrap.js" async=""></script>
 
   <!-- PWA Service Worker Registration -->
   <script>

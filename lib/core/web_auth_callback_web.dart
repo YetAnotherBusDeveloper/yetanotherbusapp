@@ -2,12 +2,14 @@
 
 import 'dart:html' as html;
 
+import 'app_routes.dart';
+
 Map<String, String>? takeWebAuthCallbackPayload() {
   final uri = Uri.parse(html.window.location.href);
   final normalizedPath = uri.path.isEmpty ? '/' : uri.path;
-  if (normalizedPath != '/' &&
+  if (normalizedPath != AppRoutes.home &&
       normalizedPath != '/app' &&
-      normalizedPath != '/app/') {
+      normalizedPath != AppRoutes.webHome) {
     return null;
   }
 
@@ -25,6 +27,9 @@ Map<String, String>? takeWebAuthCallbackPayload() {
     return null;
   }
 
-  html.window.history.replaceState(null, 'YABus', '/app/');
+  final home = normalizedPath == AppRoutes.home
+      ? AppRoutes.home
+      : AppRoutes.webHome;
+  html.window.history.replaceState(null, 'YABus', home);
   return {'target': 'auth_callback', ...params};
 }

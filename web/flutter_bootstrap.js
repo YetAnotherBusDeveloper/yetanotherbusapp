@@ -7,4 +7,5 @@
 // whenever one exists, and that worker unregisters itself on activation and
 // force-navigates every client – an extra reload on each visit and a race
 // against our own caching worker.
-_flutter.loader.load();
+// Use the CanvasKit files included in the precached web build for offline startup.
+_flutter.loader.load({ config: { canvasKitBaseUrl: 'canvaskit/' } });
