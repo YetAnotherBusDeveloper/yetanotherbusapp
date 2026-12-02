@@ -397,11 +397,12 @@ class _AutomaticBackgroundColorState extends State<_AutomaticBackgroundColor> {
   Widget build(BuildContext context) => widget.builder(_seedColor);
 }
 
-Route<dynamic> _buildHomeRoute(AppController controller) {
+Route<dynamic> _buildHomeRoute(
+  AppController controller, {
+  String location = AppRoutes.home,
+}) {
   return MaterialPageRoute<void>(
-    settings: RouteSettings(
-      name: kIsWeb ? AppRoutes.webHome : AppRoutes.home,
-    ),
+    settings: RouteSettings(name: location),
     builder: (_) => _AppHome(controller: controller),
   );
 }
@@ -413,7 +414,7 @@ Route<dynamic>? _buildAppRoute(
   final intent = parseAppRoute(settings.name);
   switch (intent.kind) {
     case AppRouteKind.home:
-      return _buildHomeRoute(controller);
+      return _buildHomeRoute(controller, location: intent.location);
     case AppRouteKind.search:
       return MaterialPageRoute<void>(
         settings: const RouteSettings(name: AppRoutes.search),
@@ -520,11 +521,11 @@ List<Route<dynamic>> _buildInitialRoutes(
   AppController controller,
 ) {
   final intent = parseAppRoute(initialRoute);
-  final homeRoute = _buildHomeRoute(controller);
   if (intent.kind == AppRouteKind.home) {
-    return [homeRoute];
+    return [_buildHomeRoute(controller, location: intent.location)];
   }
 
+  final homeRoute = _buildHomeRoute(controller);
   final leafRoute = _buildAppRoute(
     RouteSettings(name: intent.location),
     controller,

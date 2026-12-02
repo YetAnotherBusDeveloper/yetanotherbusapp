@@ -109,7 +109,6 @@ writeFileSync(swPath, sw.replace(swPattern, `const BUILD_VERSION = '${buildVersi
 // ── Generate app shell manifest ─────────────────────────────────
 const appShellRoots = ['assets', 'canvaskit', 'icons', 'splash'];
 const appShellRootFiles = [
-  'index.html',
   'favicon.png',
   'flutter.js',
   'flutter_bootstrap.js',

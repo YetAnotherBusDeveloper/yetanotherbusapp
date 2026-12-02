@@ -88,9 +88,12 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 
 ## 線上體驗
 
-宣傳首頁：https://busapp.avianjay.sbs/
+宣傳首頁：[bus.avianjay.sbs](https://bus.avianjay.sbs/)
 
-網頁版：https://busapp.avianjay.sbs/app/
+Flutter 網頁版：[busapp.avianjay.sbs](https://busapp.avianjay.sbs/)
+
+既有 PWA 可繼續從 `/` 或 `/app/` 啟動，`/app` 也可開啟網頁版。
+既有安裝會在連線取得新版 Service Worker 後換用新版離線快取。
 
 
 ## 下載
@@ -194,14 +197,18 @@ Web
 flutter build web
 ```
 
-本機預覽宣傳首頁與網頁版路由（直接執行 `flutter run -d chrome` 仍只會開 Flutter App）：
+本機預覽 Flutter Web、PWA 入口與深層連結。請先執行上方的 Web 建置，再執行：
 
 ```bash
 npm ci
+npm run test:web
 npm run predeploy:web
 npm run verify:web
 npm run serve:web
 ```
+
+宣傳首頁由 [BusAPI Server](https://github.com/YetAnotherBusDeveloper/busapiserver) 提供。
+上線順序為先更新 BusAPI Server 並確認宣傳首頁與素材可存取，接著發布 Flutter Web。
 
 Windows
 

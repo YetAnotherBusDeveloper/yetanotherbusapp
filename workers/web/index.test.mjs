@@ -8,15 +8,14 @@ import worker from './index.mjs';
 const origin = 'https://busapp.avianjay.sbs';
 
 function mockEnv() {
-  const paths = [];
+  const requests = [];
   return {
-    paths,
+    requests,
     env: {
       ASSETS: {
         async fetch(request) {
-          const path = new URL(request.url).pathname;
-          paths.push(path);
-          return new Response(path === '/landing' ? 'marketing' : 'flutter', {
+          requests.push(request);
+          return new Response(request.method === 'HEAD' ? null : 'flutter', {
             headers: { 'content-type': 'text/html' },
           });
         },
@@ -25,55 +24,58 @@ function mockEnv() {
   };
 }
 
-test('site root serves the landing asset; web entry and deep links keep the Flutter shell', async () => {
-  const { env, paths } = mockEnv();
-  for (const [path, expectedAsset] of [
-    ['/', '/landing'],
-    ['/?utm_source=share', '/landing'],
-    ['/app/', '/app/'],
-    ['/route/tpe/123?routeId=TPE123', '/route/tpe/123'],
-  ]) {
-    const response = await worker.fetch(new Request(`${origin}${path}`), env);
+test('web root, installed entry paths and deep links are passed to the asset router', async () => {
+  const { env, requests } = mockEnv();
+  for (const path of ['/', '/?utm_source=share', '/app', '/app/', '/route/tpe/123?routeId=TPE123']) {
+    const request = new Request(`${origin}${path}`);
+    const response = await worker.fetch(request, env);
     assert.equal(response.status, 200);
-    assert.equal(await response.text(), expectedAsset === '/landing' ? 'marketing' : 'flutter');
-    assert.equal(paths.at(-1), expectedAsset);
+    assert.equal(await response.text(), 'flutter');
+    assert.equal(requests.at(-1), request);
   }
 });
 
 test('Apple association is returned before static routing', async () => {
-  const { env, paths } = mockEnv();
-  const response = await worker.fetch(
+  const { env, requests } = mockEnv();
+  const association = await worker.fetch(
     new Request(`${origin}/.well-known/apple-app-site-association`),
     env,
   );
-  const payload = await response.json();
-  assert.equal(response.status, 200);
+  const payload = await association.json();
+  assert.equal(association.status, 200);
   assert.ok(payload.applinks.details[0].components.some((entry) => entry['/'] === '/route/*'));
-  assert.deepEqual(paths, []);
+  const clip = await worker.fetch(new Request(`${origin}/.well-known/appclip`), env);
+  const clipPayload = await clip.json();
+  assert.equal(clipPayload.invocationURL, `${origin}/route/`);
+  assert.ok(payload.appclips.apps.includes(clipPayload.appID));
+  assert.deepEqual(requests, []);
 });
 
-const landing = readFileSync(new URL('../../web/landing.html', import.meta.url), 'utf8');
-const compatibilityScript = landing.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-assert.ok(compatibilityScript, 'landing page must contain the legacy redirect script');
+const appHtml = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+const legacyLinkScript = [...appHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map(([, script]) => script)
+  .find((script) => script.includes('legacyHash'));
+assert.ok(legacyLinkScript, 'Flutter entry page must contain the legacy link handler');
 
-function redirectFromRoot(search, hash) {
+function rewrittenLocation(pathname, search, hash) {
   let target = null;
-  runInNewContext(compatibilityScript, {
-    URLSearchParams,
+  runInNewContext(legacyLinkScript, {
     window: {
-      location: {
-        search,
-        hash,
-        replace(value) { target = value; },
+      location: { pathname, search, hash },
+      history: {
+        replaceState(_state, _title, value) { target = value; },
       },
     },
   });
   return target;
 }
 
-test('legacy OAuth fragments reach the App without putting the token in the request path', () => {
-  assert.equal(redirectFromRoot('', '#token=secret&account_id=123'), '/app/#token=secret&account_id=123');
-  assert.equal(redirectFromRoot('', '#link_status=linked'), '/app/#link_status=linked');
-  assert.equal(redirectFromRoot('', '#/route/tpe/123'), '/route/tpe/123');
-  assert.equal(redirectFromRoot('?utm_source=friend', ''), null);
+test('the Flutter page restores legacy deep links and leaves OAuth payloads for Dart', () => {
+  for (const entry of ['/', '/app', '/app/']) {
+    assert.equal(rewrittenLocation(entry, '', '#/route/tpe/123?routeId=TPE123'), '/route/tpe/123?routeId=TPE123');
+    assert.equal(rewrittenLocation(entry, '', '#token=secret&account_id=123'), null);
+    assert.equal(rewrittenLocation(entry, '?link_status=linked', ''), null);
+  }
+  assert.equal(rewrittenLocation('/', '?utm_source=friend', ''), null);
+  assert.equal(rewrittenLocation('/', '', '#//example.com/'), null);
 });

@@ -32,25 +32,27 @@ try {
   }
   if (!started) throw new Error(`Wrangler did not start:\n${output}`);
 
-  for (const [path, content] of [
-    ['/', 'id="hero-title"'],
-    ['/?utm_source=share', 'id="hero-title"'],
-    ['/app', 'flutter_bootstrap.js'],
-    ['/app/', 'flutter_bootstrap.js'],
-    ['/route/tpe/123', 'flutter_bootstrap.js'],
-    ['/landing.css', '--ink:'],
-    ['/landing-assets/home.webp', null],
-    ['/landing-assets/arrival.webp', null],
-    ['/landing-assets/map.webp', null],
-    ['/landing-assets/modes.webp', null],
-    ['/landing-assets/metro.webp', null],
-    ['/landing-assets/share.png', null],
-    ['/manifest.json', '"start_url": "/app/"'],
-    ['/.well-known/apple-app-site-association', 'applinks'],
+  for (const path of [
+    '/', '/?utm_source=share', '/app', '/app/', '/app/?error=access_denied',
+    '/route/tpe/123?routeId=TPE123', '/station/tpe/test', '/search', '/map',
   ]) {
-    const response = await fetch(`${base}${path}`);
-    if (response.status !== 200 ||
-        (content && !(await response.text()).includes(content))) {
+    const response = await fetch(`${base}${path}`, { redirect: 'manual' });
+    if (response.status !== 200 || !(await response.text()).includes('id="yabus-app-bootstrap"')) {
+      throw new Error(`Unexpected response for ${path}: ${response.status}`);
+    }
+    console.log(`${response.status} ${path}`);
+  }
+
+  for (const [path, check] of [
+    ['/manifest.json', (manifest) => manifest.start_url === '/app/' && manifest.scope === '/' && !('id' in manifest)],
+    ['/app-shell.json', (assets) => assets.includes('/flutter_bootstrap.js') && !assets.includes('/index.html')],
+    ['/.well-known/assetlinks.json', (links) => links.some((link) => link.target.package_name === 'tw.avianjay.taiwanbus.flutter')],
+    ['/apple-app-site-association', (association) => Boolean(association.applinks && association.appclips)],
+    ['/.well-known/apple-app-site-association', (association) => Boolean(association.applinks && association.appclips)],
+    ['/.well-known/appclip', (clip) => clip.invocationURL === 'https://busapp.avianjay.sbs/route/'],
+  ]) {
+    const response = await fetch(`${base}${path}`, { redirect: 'manual' });
+    if (response.status !== 200 || !check(await response.json())) {
       throw new Error(`Unexpected response for ${path}: ${response.status}`);
     }
     console.log(`${response.status} ${path}`);

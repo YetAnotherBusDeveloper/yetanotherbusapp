@@ -42,6 +42,9 @@ jobs:
       - name: Test Node.js runtime requirements
         run: npm run test:node
 
+      - name: Test Web Worker and offline cache migration
+        run: npm run test:web
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -295,6 +298,11 @@ jobs:
           APP_BUILD_NUMBER: ${{ github.run_number }}
           APP_GIT_SHA: ${{ github.sha }}
         run: node scripts/stamp-web-build.mjs
+
+      - name: Verify Web routing with Wrangler
+        run: |
+          npm ci
+          npm run verify:web
 
       - name: Upload Web artifact
         uses: actions/upload-artifact@v6
