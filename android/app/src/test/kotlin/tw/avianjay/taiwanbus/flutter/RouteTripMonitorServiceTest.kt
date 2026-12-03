@@ -671,16 +671,20 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
-    fun theEtaRollingOverToAPlatedLaterBusStillRaisesTheQuestion() {
+    fun theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion() {
         // The bus at the stop has no position feed, so the ETA rolling over is
         // the only sign it left. The next bus is ten minutes out and its ETA
         // entry carries a plate, which used to read as "a bus is here".
         var stopFeed = stopFeed(eta = 0, plate = "AAA-001")
         backend = { path -> if (path.endsWith("/realtime")) stopFeed else "[]" }
-        val session = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1)
+        val session = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
         service.onStartCommand(startIntent(session), 0, 1)
-        fetchLiveData()
+        refreshAndDeliverAlerts()
         assertEquals(0L, ride(service).boardingCheckId)
+        assertEquals("準備上車", notifications.getNotification(6022).extras.getString(Notification.EXTRA_TITLE))
 
         stopFeed = stopFeed(eta = 600, plate = "BBB-002")
         ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
@@ -690,6 +694,14 @@ class RouteTripMonitorServiceTest {
             "the departure must be registered so the rider can be asked",
             ride(service).boardingCheckId != 0L,
         )
+        ReflectionHelpers.setField(
+            ReflectionHelpers.getField<Any>(service, "detector"),
+            "pendingCheckSinceMs",
+            System.currentTimeMillis() - 45_000L,
+        )
+        refreshAndDeliverAlerts()
+        assertEquals("你有上車嗎？", notifications.getNotification(6023).extras.getString(Notification.EXTRA_TITLE))
+        assertNull(notifications.getNotification(6022))
     }
 
     @Test

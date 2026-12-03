@@ -139,6 +139,14 @@ jobs:
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --tests '*YabusAppFunctionsTest' --console=plain
 
+      - name: Test Android trip notification updates
+        working-directory: android
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests '*TripNotificationTextTest'
+          --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
+          --console=plain
+
       - name: Verify packaged AppFunctions
         run: python3 scripts/verify_appfunctions_apk.py build/app/outputs/flutter-apk/app-release.apk
 

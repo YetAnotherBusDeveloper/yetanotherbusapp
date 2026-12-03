@@ -2039,6 +2039,10 @@ class RouteTripMonitorService : Service() {
         boardingCheckNotificationId = ride.boardingCheckId
         if (alerts) {
             boardingCheckAlertedId = ride.boardingCheckId
+            if (boardingAlertSent) {
+                // The bus has left; the earlier arrival reminder no longer applies.
+                notificationManager.cancel(ALERT_NOTIFICATION_ID)
+            }
         }
         notificationManager.notify(
             BOARDING_CHECK_NOTIFICATION_ID,
