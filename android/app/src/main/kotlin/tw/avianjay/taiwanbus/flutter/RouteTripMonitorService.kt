@@ -37,9 +37,6 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun buildOnboardTripSubText(nearestStopName: String): String =
-    "已上車 · 最近站牌 $nearestStopName"
-
 class RouteTripMonitorService : Service() {
     /** Works out what the detector now knows and what to show for it. Never waits for the network. */
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -1359,11 +1356,15 @@ class RouteTripMonitorService : Service() {
                 } else {
                     "${session.routeName} · ${waitingStop.stopName}"
                 },
-                content = if (destinationStop == null) {
-                    "${waitingStop.stopName} 約 ${displayEtaText(liveStops[waitingStop.stopId])}"
-                } else {
-                    "公車到 ${waitingStop.stopName} 約 $boardingEtaText"
-                },
+                content = buildWaitingTripContent(
+                    stopName = waitingStop.stopName,
+                    etaText = if (destinationStop == null) {
+                        displayEtaText(liveStops[waitingStop.stopId])
+                    } else {
+                        boardingEtaText
+                    },
+                    hasDestination = destinationStop != null,
+                ),
                 subText = if (destinationStop == null) {
                     buildNearestStatusText(
                         session = session,
