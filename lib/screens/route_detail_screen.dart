@@ -264,6 +264,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _boardingStopUsesCurrentLocation = false;
   int? _destinationStopId;
   String? _destinationStopName;
+
+  /// The rider's latest setting-up of the trip on this screen; null until
+  /// they choose a stop. See [TripMonitorSession.tripSessionId].
+  String? _tripSessionId;
+  int _tripSessionCount = 0;
   bool _hasExplicitDestinationRequest = false;
   bool _manualDestinationClearInSession = false;
   List<RouteAlert> _alerts = const <RouteAlert>[];
@@ -1525,6 +1530,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
     }
 
+    if (_launchNamesTheTripOnScreen(action)) {
+      // A tap on the trip's own notification. Taken as a new boarding stop,
+      // it reset the ride and cleared the destination before putting it
+      // back, and a monitor update in between started the trip over.
+      return true;
+    }
+
     await _applyLaunchFocus(
       requestedPathId: action.pathId,
       requestedStopId: action.stopId,
@@ -1532,6 +1544,30 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       requestedDestinationStopId: action.destinationStopId,
     );
     return true;
+  }
+
+  /// Whether [action] names the trip this screen already shows: the same
+  /// direction, the boarding stop in use (or none named), and the same
+  /// destination.
+  bool _launchNamesTheTripOnScreen(AppLaunchAction action) {
+    final destinationStopId = _destinationStopId;
+    if (_detail == null || destinationStopId == null) {
+      return false;
+    }
+    final pathId = _currentPathId;
+    final launchPathId = _resolveRequestedPathId(
+      requestedPathId: action.pathId,
+      requestedStopId: action.stopId,
+    );
+    if (pathId == null || launchPathId != pathId) {
+      return false;
+    }
+    final boardingStopId = action.stopId;
+    if (boardingStopId != null &&
+        boardingStopId != _resolvedBoardingStop()?.stopId) {
+      return false;
+    }
+    return action.destinationStopId == destinationStopId;
   }
 
   Future<void> _applyLaunchFocus({
@@ -2386,6 +2422,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       boardingStopName: _boardingStopName ?? fallbackBoardingStop?.stopName,
       destinationStopId: _destinationStopId,
       destinationStopName: _destinationStopName,
+      tripSessionId: _tripSessionId,
       initialLatitude: _lastPosition?.latitude,
       initialLongitude: _lastPosition?.longitude,
       initialLocationTimestampMs:
@@ -2960,8 +2997,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _boardingStopName = stop.stopName;
       _riderPickedBoardingStopId = stop.stopId;
       _boardingStopUsesCurrentLocation = false;
+      _tripSessionId = _newTripSessionId();
     });
     await _applyLearnedDestinationIfPossible();
+    if (_isAndroid && _backgroundTripMonitorPaused) {
+      // Set up afresh, the trip is not the one the monitor paused.
+      await _syncBackgroundTripMonitorPausedState();
+      if (!mounted) {
+        return;
+      }
+    }
     await _configureBackgroundTripMonitorIfNeeded();
     if (!mounted) {
       return;
@@ -2991,12 +3036,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _boardingStopName = boardingStop?.stopName;
       _destinationStopId = stop.stopId;
       _destinationStopName = stop.stopName;
+      _tripSessionId = _newTripSessionId();
     });
     if (_isAndroid && _backgroundTripMonitorPaused) {
-      // The service pauses a trip, not the screen: with a destination this is
-      // a different trip to it, and holding on to the old answer would leave
-      // the monitor off. That stranded the "you have boarded, choose where to
-      // get off" prompt — choosing never started anything again.
+      // The service pauses a trip, not the screen: set up afresh this is a
+      // different trip to it, even to the stops of the one that just ended,
+      // and holding on to the old answer would leave the monitor off. That
+      // stranded the "you have boarded, choose where to get off" prompt —
+      // choosing never started anything again.
       await _syncBackgroundTripMonitorPausedState();
       if (!mounted) {
         return;
@@ -3042,6 +3089,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       ),
     );
   }
+
+  /// Names a setting-up of the trip; see [TripMonitorSession.tripSessionId].
+  String _newTripSessionId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${++_tripSessionCount}';
 
   Future<void> _clearBoardingStop() async {
     if (_boardingStopId == null) {

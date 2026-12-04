@@ -67,6 +67,16 @@ class RouteTripMonitorService : Service() {
     @Volatile
     private var appInForeground = true
     private var foregroundStarted = false
+
+    /**
+     * The id of the latest start command delivered. Stopping goes by it, so
+     * a start the app has sent since — not yet delivered — keeps the service:
+     * one sent with startForegroundService() still owes startForeground(), and
+     * bringing the service down before then crashes the app. "Resume" followed
+     * at once by the trip did that (ForegroundServiceDidNotStartInTimeException).
+     */
+    @Volatile
+    private var latestStartId = 0
     @Volatile
     private var latestLocation: Location? = null
 
@@ -115,6 +125,8 @@ class RouteTripMonitorService : Service() {
      */
     private val stopObservationsTaken = HashMap<Pair<Int, String>, Long>()
     private var boardingAlertSent = false
+    /** The question about a departed bus the detector had open at the last refresh; 0 when none. */
+    private var openBoardingCheckId = 0L
     /** The question whose buttons the boarding prompt on screen carries; 0 when none is shown. */
     private var boardingCheckNotificationId = 0L
     /** The question the rider has been alerted to. */
@@ -183,6 +195,7 @@ class RouteTripMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         // Fulfil the foreground-service deadline before parsing the route,
         // reading preferences, initializing Play Services or building OEM extras.
         // A queued start can reach this instance after a stop, so do this for
@@ -237,8 +250,10 @@ class RouteTripMonitorService : Service() {
                 AppRuntimeStateStore.clearPausedTripMonitor(this)
                 if (session == null) {
                     // Started solely to clear the paused flag — nothing to keep
-                    // running until the next startOrUpdate arrives.
-                    stopSelf()
+                    // running until the next startOrUpdate arrives. The app
+                    // sends that straight after, so this must not stop the
+                    // service under it (see latestStartId).
+                    stopSelf(startId)
                 }
                 return START_NOT_STICKY
             }
@@ -329,10 +344,18 @@ class RouteTripMonitorService : Service() {
                     return START_NOT_STICKY
                 }
                 val startedAtMs = System.currentTimeMillis()
-                val resumedRide = AppRuntimeStateStore.loadPausedTripMonitor(this)?.takeIf { paused ->
+                val storedPause = AppRuntimeStateStore.loadPausedTripMonitor(this)
+                val resumedRide = storedPause?.takeIf { paused ->
                     !hadDetector && continuesBoardedRide(paused, parsedSession, startedAtMs)
                 }
                 val continuesBoardedRide = resumedRide != null
+                if (!continuesBoardedRide && storedPause?.matches(parsedSession) == true) {
+                    // The trip that pause was made on, set up again or a day
+                    // on, is being watched afresh. Left standing, it would hold
+                    // off this trip the next time the route screen sends it
+                    // without saying it was set up — opened again, say.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                }
                 appInForeground = parsedSession.appInForeground
                 // The route screen's display state: placeholders for stops
                 // with nothing to show, and the last data it had for as long
@@ -370,6 +393,7 @@ class RouteTripMonitorService : Service() {
                     !hadDetector
                 if (startsNewTrip) {
                     boardingAlertSent = false
+                    openBoardingCheckId = 0L
                     destinationSetupPromptSent = false
                     arrivalDetectedAtMs = 0L
                     destinationAlertStage = 0
@@ -388,7 +412,14 @@ class RouteTripMonitorService : Service() {
                 // step: a refresh still fetching for the previous trip looks
                 // for exactly this before it applies what it brought back.
                 synchronized(detectorLock) {
-                    session = parsedSession
+                    // Sent by a screen that did not set it up — opened again
+                    // on the trip being watched — this is still that trip, and
+                    // it keeps the setting-up a pause of it will belong to.
+                    session = if (!startsNewTrip && parsedSession.tripSessionId == null) {
+                        parsedSession.copy(tripSessionId = session?.tripSessionId)
+                    } else {
+                        parsedSession
+                    }
                     val tracking = if (startsNewTrip) {
                         createDetector(parsedSession).also { created ->
                             if (resumedRide != null) {
@@ -1450,6 +1481,10 @@ class RouteTripMonitorService : Service() {
             passedDestinationByStops = ride.passedDestinationByStops,
             nearestStopDistanceMeters = nearestStopDistanceMeters,
             hasRouteValidProgress = ride.hasRouteValidProgress,
+            ridingOnPastDestination = ride.ridingOnPastDestination,
+            carriedPastDestination = ride.carriedPastDestination,
+            alighted = ride.alightingEvidence != null,
+            canTellAlighting = ride.canTellAlighting,
         )
     }
 
@@ -1927,7 +1962,7 @@ class RouteTripMonitorService : Service() {
         session: TrackingSession,
         snapshot: TrackingSnapshot,
     ) {
-        if (snapshot.passedDestinationByStops != null) {
+        if (snapshot.passedDestinationByStops != null || snapshot.carriedPastDestination) {
             // Fixes can skip the destination entirely. Passing it is also an
             // arrival baseline, without restarting a countdown already running.
             if (arrivalDetectedAtMs == 0L) {
@@ -1936,7 +1971,7 @@ class RouteTripMonitorService : Service() {
             if (maybeSendOvershotAlert(session, snapshot)) {
                 return
             }
-            maybePauseAfterArrivalGrace()
+            maybePauseAfterArrivalGrace(session, snapshot)
             return
         }
         if (snapshot.hasBoarded && snapshot.destinationName == null) {
@@ -1955,13 +1990,29 @@ class RouteTripMonitorService : Service() {
             return
         }
         if (!snapshot.hasBoarded) {
+            rearmBoardingAlertOnceTheQuestionLapses()
             maybeSendBoardingAlert(session, snapshot)
             maybeSendBoardingCheckPrompt(session, snapshot)
             return
         }
         cancelBoardingCheckPrompt()
         maybeSendDestinationAlert(session, snapshot)
-        maybePauseAfterArrivalGrace()
+        maybePauseAfterArrivalGrace(session, snapshot)
+    }
+
+    /**
+     * The question about a bus that left, gone with no answer and no ride
+     * detected — the rider stayed, or never said — leaves them waiting for
+     * the next bus, which is told as the first one was: "準備上車" once it is
+     * near, as after "還沒上車". Until then a rider who did get on and has not
+     * been detected yet is not told to get ready for the bus behind theirs.
+     */
+    private fun rearmBoardingAlertOnceTheQuestionLapses() {
+        val checkId = currentRideSnapshot().boardingCheckId
+        if (openBoardingCheckId != 0L && checkId == 0L) {
+            boardingAlertSent = false
+        }
+        openBoardingCheckId = checkId
     }
 
     private fun maybeSendBoardingAlert(
@@ -2205,16 +2256,31 @@ class RouteTripMonitorService : Service() {
         if (arrivalDetectedAtMs == 0L) {
             return false
         }
-        if (System.currentTimeMillis() - arrivalDetectedAtMs < OVERSHOOT_CONFIRM_DELAY_MS) {
+        val sinceArrivalMs = System.currentTimeMillis() - arrivalDetectedAtMs
+        if (sinceArrivalMs < OVERSHOOT_CONFIRM_DELAY_MS) {
             return false
         }
         val destinationName = snapshot.destinationName ?: return false
-        val passedByStops = snapshot.passedDestinationByStops ?: return false
+        val passedByStops = snapshot.passedDestinationByStops
         val destinationDistanceMeters = snapshot.destinationDistanceMeters ?: return false
-        if (
-            destinationDistanceMeters <= DESTINATION_OVERSHOOT_DISTANCE_METERS ||
-                !snapshot.hasRouteValidProgress
-        ) {
+        if (destinationDistanceMeters <= DESTINATION_OVERSHOOT_DISTANCE_METERS) {
+            return false
+        }
+        // Reaching a later stop is checked against being near one, which a
+        // fix on another road is not. Being carried on past the destination
+        // is judged from fixes on the route, wherever between stops it is.
+        //
+        // Held open past the minute after arrival, a trip can see a rider
+        // who got off walk on as far as the next stop; then reaching it
+        // counts only at a vehicle's pace. Without fixes to tell walking by,
+        // nothing holds the trip open that long.
+        val passedAStop = passedByStops != null && snapshot.hasRouteValidProgress &&
+            (
+                sinceArrivalMs < ARRIVAL_AUTO_PAUSE_DELAY_MS ||
+                    !snapshot.canTellAlighting ||
+                    snapshot.ridingOnPastDestination
+                )
+        if (!passedAStop && !snapshot.carriedPastDestination) {
             return false
         }
 
@@ -2224,7 +2290,13 @@ class RouteTripMonitorService : Service() {
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_status_bus)
                 .setContentTitle("可能坐過站了")
-                .setContentText("你已超過 $destinationName ${passedByStops} 站")
+                .setContentText(
+                    if (passedAStop) {
+                        "你已超過 $destinationName $passedByStops 站"
+                    } else {
+                        "你已經過 $destinationName"
+                    },
+                )
                 .setSubText(session.pathName)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -2240,17 +2312,40 @@ class RouteTripMonitorService : Service() {
         return true
     }
 
-    private fun maybePauseAfterArrivalGrace() {
+    private fun maybePauseAfterArrivalGrace(session: TrackingSession, snapshot: TrackingSnapshot) {
         if (arrivalDetectedAtMs == 0L || overshootAlertSent) {
             return
         }
-        if (System.currentTimeMillis() - arrivalDetectedAtMs < ARRIVAL_AUTO_PAUSE_DELAY_MS) {
+        val sinceArrivalMs = System.currentTimeMillis() - arrivalDetectedAtMs
+        if (sinceArrivalMs < ARRIVAL_AUTO_PAUSE_DELAY_MS) {
+            return
+        }
+        if (awaitsSignOfGettingOff(session, snapshot) && sinceArrivalMs < ARRIVAL_MAX_HOLD_MS) {
+            // Ended now as "arrived", the trip could no longer tell a rider
+            // still on the bus that they had missed their stop, once it moved
+            // on from the stop, the lights or the queue it stood in.
             return
         }
         pauseTracking(
             PAUSE_REASON_ARRIVED,
             preserveAlertNotification = true,
         )
+    }
+
+    /**
+     * Whether the trip stays open past the minute after arrival, for want of
+     * anything to show the rider got off.
+     *
+     * Only the rider's own fixes can show it (see
+     * [RideSnapshot.alightingEvidence]), so without them it ends as before. A
+     * destination at the end of the line cannot be ridden past.
+     */
+    private fun awaitsSignOfGettingOff(session: TrackingSession, snapshot: TrackingSnapshot): Boolean {
+        if (!snapshot.canTellAlighting || snapshot.alighted) {
+            return false
+        }
+        val destinationIndex = session.stops.indexOfFirst { it.stopId == session.destinationStopId }
+        return destinationIndex in 0 until session.stops.lastIndex
     }
 
     private fun createTrackingNotificationChannel() {
@@ -2300,13 +2395,15 @@ class RouteTripMonitorService : Service() {
             // own stop models carry: a folded 高雄 id matches nothing there, so
             // tapping the notification would not select the stop.
             //
-            // With no destination it is the boarding stop, and nothing when
-            // that is not chosen either. A route screen opened by the tap
-            // takes this stop as where the rider boards, and "choose where to
-            // get off" is answered on that screen: sent the route's first
-            // stop, it came back with a trip from the first stop, which is not
-            // the ride that was paused, and the ride was dropped.
-            stopId = session.destinationLaunchStopId ?: session.boardingLaunchStopId,
+            // The route screen takes `stopId` as where the rider boards, so it
+            // is the boarding stop, and nothing when that is not chosen. Sent
+            // the destination there, a tap while waiting made the destination
+            // the boarding stop and dropped the destination; sent the route's
+            // first stop, the trip came back from the first stop, which is
+            // not the ride that was paused, and the ride was dropped.
+            stopId = session.boardingLaunchStopId,
+            destinationPathId = session.destinationLaunchStopId?.let { session.pathId },
+            destinationStopId = session.destinationLaunchStopId,
         )
         return PendingIntent.getActivity(
             this,
@@ -2401,11 +2498,14 @@ class RouteTripMonitorService : Service() {
 
     private fun stopTracking(cancelAlertNotification: Boolean = true) {
         // Release any pending start obligation before doing cleanup that may
-        // involve other processes (location and notification services).
-        stopSelf()
+        // involve other processes (location and notification services). Only
+        // up to the latest start delivered: a later one is still on its way,
+        // and the command it carries decides whether the service stays.
+        stopSelf(latestStartId)
         foregroundStarted = false
         latestLocation = null
         boardingAlertSent = false
+        openBoardingCheckId = 0L
         destinationSetupPromptSent = false
         arrivalDetectedAtMs = 0L
         destinationAlertStage = 0
@@ -2719,6 +2819,14 @@ class RouteTripMonitorService : Service() {
         private const val PROGRESS_POINT_COLOR = 0x80000000.toInt()
         private const val OVERSHOOT_CONFIRM_DELAY_MS = 45_000L
         private const val ARRIVAL_AUTO_PAUSE_DELAY_MS = 60_000L
+
+        /**
+         * The longest a trip stays open after arrival for want of a sign the
+         * rider got off. A bus can stand at the stop and at the lights after
+         * it for a few minutes; one that has stood longer than this is not
+         * waited on, and nothing tells a rider who stays on it.
+         */
+        private const val ARRIVAL_MAX_HOLD_MS = 300_000L
         private const val DESTINATION_OVERSHOOT_DISTANCE_METERS = 100.0
         private const val DESTINATION_ARRIVED_DISTANCE_METERS = 120.0
         private const val LIVE_UPDATE_SDK_INT = 36
@@ -2795,6 +2903,9 @@ class RouteTripMonitorService : Service() {
                         .takeIf { it > 0L },
                     destinationLaunchStopId = launchStopId(root.opt("destinationStopId"))
                         .takeIf { it > 0L },
+                    tripSessionId = root.optString("tripSessionId", "")
+                        .trim()
+                        .takeIf { it.isNotEmpty() && it != "null" },
                     stops = stops.sortedBy { stop -> stop.sequence },
                 )
             } catch (_: Exception) {
@@ -2889,6 +3000,13 @@ data class TrackingSession(
     val destinationLaunchStopId: Long? = null,
     /** Epoch milliseconds of the fix behind the initial position, when known. */
     val initialLocationTimestampMs: Long? = null,
+    /**
+     * Names the rider's setting-up of this trip on the route screen — choosing
+     * where to board or get off — and is new each time they do; null when
+     * the screen sends a trip it did not set up. A pause holds off only the
+     * setting-up it was made on: see [TripMonitorPauseState.holdsOff].
+     */
+    val tripSessionId: String? = null,
 ) {
     val realtimeRouteIds: List<String>
         get() = (listOfNotNull(routeId) + familyRouteIds).map { it.trim() }
@@ -3005,6 +3123,14 @@ data class TrackingSnapshot(
     val passedDestinationByStops: Int? = null,
     val nearestStopDistanceMeters: Double? = null,
     val hasRouteValidProgress: Boolean = false,
+    /** See [RideSnapshot.ridingOnPastDestination]. */
+    val ridingOnPastDestination: Boolean = false,
+    /** See [RideSnapshot.carriedPastDestination]. */
+    val carriedPastDestination: Boolean = false,
+    /** Something shows the rider got off; see [RideSnapshot.alightingEvidence]. */
+    val alighted: Boolean = false,
+    /** See [RideSnapshot.canTellAlighting]. */
+    val canTellAlighting: Boolean = false,
 )
 
 data class VehicleCandidate(

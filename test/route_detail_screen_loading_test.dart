@@ -332,6 +332,7 @@ void _screenTest(
   RouteDetailData? Function()? recentDetail,
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
+  int? initialDestinationStopId,
   RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
@@ -359,6 +360,10 @@ void _screenTest(
               routeNameHint: '標題提示',
               initialPathId: 1,
               initialStopId: initialStopId,
+              initialDestinationPathId: initialDestinationStopId == null
+                  ? null
+                  : 1,
+              initialDestinationStopId: initialDestinationStopId,
               initialTopologyFuture: initialTopology == null
                   ? null
                   : Future<RouteDetailData?>.value(initialTopology()),
@@ -1167,6 +1172,77 @@ void main() {
       expect(visit.stopId, 3);
     },
     initialStopId: 3,
+  );
+
+  _screenTest(
+    "a tap on the trip's own notification leaves the trip as it is",
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      GeolocatorPlatform.instance = _BackgroundLocation();
+      const channel = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/trip_monitor',
+      );
+      final sessions = <Map<Object?, Object?>>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'startOrUpdateTripMonitor') {
+          sessions.add((call.arguments as Map)['session'] as Map);
+        }
+        if (call.method == 'isTripMonitorPaused') return false;
+        return null;
+      });
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        );
+      });
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        repository.familyRequests.single.selected,
+      );
+      await _frames(tester);
+      expect(sessions.last['boardingStopId'], 3);
+      expect(sessions.last['destinationStopId'], 8);
+      final sentBeforeTap = sessions.length;
+
+      // What the trip's notifications open the route with: its boarding stop
+      // and its destination, each in its own place.
+      expect(
+        await RouteDetailLaunchBridge.instance.tryHandle(
+          const AppLaunchAction(
+            target: AppLaunchTarget.routeDetail,
+            provider: BusProvider.tpe,
+            routeKey: 500,
+            pathId: 1,
+            stopId: 3,
+            destinationPathId: 1,
+            destinationStopId: 8,
+          ),
+        ),
+        isTrue,
+      );
+      await _frames(tester, 8);
+
+      expect(
+        sessions.skip(sentBeforeTap),
+        isEmpty,
+        reason: 'the trip is the one being watched; nothing to start over',
+      );
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      expect(find.text('目前站點：返程站3'), findsOneWidget);
+      expect(find.text('目前站點：返程站8'), findsOneWidget);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
   );
 
   _screenTest('a new refresh rejects late family results', (
