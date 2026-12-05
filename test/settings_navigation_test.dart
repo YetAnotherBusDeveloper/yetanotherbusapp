@@ -251,7 +251,7 @@ void main() {
     });
 
     _settingsTest(
-      'compact ad descriptions follow enabled and locked states in $locale',
+      'compact mode keeps ad subtitles identical to full mode in $locale',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         final controller = await _pumpHost(
@@ -264,16 +264,21 @@ void main() {
         await tester.pumpAndSettle();
         await _openCategory(tester, l10n.usageAndUpdatesTitle);
         final ads = find.widgetWithText(SwitchListTile, l10n.showAdsTitle);
-        final pleas = RegExp(
-          [
-            l10n.adsPleaOne,
-            l10n.adsPleaTwo,
-            l10n.adsPleaThree,
-            l10n.adsPleaFour,
-          ].map(RegExp.escape).join('|'),
-        );
+        // 精簡模式不另外加說明，副標題要和一般模式一字不差。
+        String adSubtitle() {
+          final subtitle = tester.widget<SwitchListTile>(ads).subtitle! as Text;
+          return subtitle.data ??
+              subtitle.textSpan!.toPlainText(includePlaceholders: false);
+        }
+
+        final pleas = [
+          l10n.adsPleaOne,
+          l10n.adsPleaTwo,
+          l10n.adsPleaThree,
+          l10n.adsPleaFour,
+        ].map((plea) => ' $plea');
         expect(tester.widget<SwitchListTile>(ads).value, isTrue);
-        expect(find.text(l10n.adsEnabledDescription), findsOneWidget);
+        expect(adSubtitle(), l10n.adsEnabledDescription);
         expect(find.byType(AdDensitySetting), findsOneWidget);
         expect(find.text(l10n.adDensityTitle), findsOneWidget);
         expect(find.textContaining(l10n.adDensityThanksOne), findsOneWidget);
@@ -286,11 +291,7 @@ void main() {
         await tester.tap(find.text(l10n.adsDisableConfirm));
         await tester.pumpAndSettle();
         expect(tester.widget<SwitchListTile>(ads).value, isFalse);
-        expect(find.textContaining(l10n.adsDisabledStatus), findsOneWidget);
-        expect(
-          find.descendant(of: ads, matching: find.textContaining(pleas)),
-          findsOneWidget,
-        );
+        expect(pleas, contains(adSubtitle()));
         expect(
           find.descendant(of: ads, matching: find.byType(Image)),
           findsOneWidget,
@@ -301,8 +302,7 @@ void main() {
         await tester.tap(ads);
         await tester.pumpAndSettle();
         expect(tester.widget<SwitchListTile>(ads).value, isTrue);
-        expect(find.text(l10n.adsEnabledDescription), findsOneWidget);
-        expect(find.textContaining(l10n.adsDisabledStatus), findsNothing);
+        expect(adSubtitle(), l10n.adsEnabledDescription);
 
         for (var index = 0; index < 4; index++) {
           await tester.tap(ads);
@@ -310,22 +310,11 @@ void main() {
         }
         expect(controller.settings.enableAds, isTrue);
         expect(tester.widget<SwitchListTile>(ads).onChanged, isNull);
-        expect(
-          find.textContaining(l10n.adsLockedMessageCompact),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: ads,
-            matching: find.textContaining(l10n.adsLockedMessage.trim()),
-          ),
-          findsOneWidget,
-        );
+        expect(adSubtitle(), l10n.adsLockedMessage);
         expect(
           find.descendant(of: ads, matching: find.byType(Image)),
           findsOneWidget,
         );
-        expect(find.textContaining(l10n.adsDisabledStatus), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

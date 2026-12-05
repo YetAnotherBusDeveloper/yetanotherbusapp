@@ -357,18 +357,6 @@ abstract class AppLocalizations {
   /// **'Apply to all transit home tabs.'**
   String get personalizationGlobalHomeDescriptionCompact;
 
-  /// No description provided for @adsLockedMessageCompact.
-  ///
-  /// In en, this message translates to:
-  /// **'Too many toggles; ads are locked on.'**
-  String get adsLockedMessageCompact;
-
-  /// No description provided for @adsDisabledStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Ads are off.'**
-  String get adsDisabledStatus;
-
   /// No description provided for @personalizationAmoledDescriptionCompact.
   ///
   /// In en, this message translates to:
@@ -3838,6 +3826,60 @@ abstract class AppLocalizations {
   /// **'TWBusforum'**
   String get routeDetailSearchForum;
 
+  /// No description provided for @routeDetailPinBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin bus'**
+  String get routeDetailPinBus;
+
+  /// No description provided for @routeDetailUnpinBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin bus'**
+  String get routeDetailUnpinBus;
+
+  /// No description provided for @routeDetailPinnedBusShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get routeDetailPinnedBusShort;
+
+  /// No description provided for @routeDetailPinnedBusStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking'**
+  String get routeDetailPinnedBusStatus;
+
+  /// No description provided for @routeDetailPinnedBusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned · auto-clears in {minutes}m'**
+  String routeDetailPinnedBusActive(int minutes);
+
+  /// No description provided for @routeDetailPinnedBusPinnedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned {vehicleId} (auto-clears in 2 hours)'**
+  String routeDetailPinnedBusPinnedToast(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusUnpinnedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpinned {vehicleId}'**
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusBannerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned bus {vehicleId}'**
+  String routeDetailPinnedBusBannerTitle(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusNotOnPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Not currently shown on this direction'**
+  String get routeDetailPinnedBusNotOnPath;
+
   /// No description provided for @routeDetailVehicleElectricShort.
   ///
   /// In en, this message translates to:
@@ -4942,6 +4984,12 @@ abstract class AppLocalizations {
   /// **'Share the bus you are viewing with friends (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠'**
   String get databaseDiscordPresenceDescription;
 
+  /// No description provided for @androidDiscordPresenceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Shares your activity on Discord while a background trip alert is tracking. In Settings → Usage and updates, turn on Background trip alerts, then open a bus route and start or resume tracking. Pausing tracking also pauses sharing.'**
+  String get androidDiscordPresenceDescription;
+
   /// No description provided for @databasePresenceCurrentPage.
   ///
   /// In en, this message translates to:
@@ -5775,6 +5823,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Toward {destination}'**
   String metroDestination(String destination);
+
+  /// No description provided for @metroLocateNearest.
+  ///
+  /// In en, this message translates to:
+  /// **'Find nearest station'**
+  String get metroLocateNearest;
+
+  /// No description provided for @metroLocating.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding nearest station…'**
+  String get metroLocating;
+
+  /// No description provided for @metroNearbyPartial.
+  ///
+  /// In en, this message translates to:
+  /// **'Some metro systems could not be checked. Showing the nearest station from the available data.'**
+  String get metroNearbyPartial;
+
+  /// No description provided for @metroStationLookupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load metro stations. Please try again.'**
+  String get metroStationLookupFailed;
 
   /// No description provided for @railOperatingNotices.
   ///

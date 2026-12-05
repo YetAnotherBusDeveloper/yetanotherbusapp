@@ -57,6 +57,12 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 - 快速查看常用公車
 - 個人化首頁
 
+### 捷運最近車站
+
+- 在捷運分頁點選「定位最近的車站」，跨系統尋找最近站點，自動選擇系統、路線與車站並開啟地圖及到站資訊。
+- 定位僅在點選後使用，距離在裝置端計算；若部分系統沒有可定位的站點或暫時無法取得資料，仍顯示可用結果並提示查詢範圍不完整。
+- 定位失敗時保留目前選擇，仍可手動切換系統與路線。
+
 ### Android AI 助理整合
 
 - 透過 AppFunctions 提供本機收藏與分類查詢，以及開啟收藏路線、站點的操作。
@@ -82,9 +88,12 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 
 ## 線上體驗
 
-宣傳首頁：https://busapp.avianjay.sbs/
+宣傳首頁：[bus.avianjay.sbs](https://bus.avianjay.sbs/)
 
-網頁版：https://busapp.avianjay.sbs/app/
+Flutter 網頁版：[busapp.avianjay.sbs](https://busapp.avianjay.sbs/)
+
+既有 PWA 可繼續從 `/` 或 `/app/` 啟動，`/app` 也可開啟網頁版。
+既有安裝會在連線取得新版 Service Worker 後換用新版離線快取。
 
 
 ## 下載
@@ -182,20 +191,37 @@ Android
 flutter build apk
 ```
 
+Android Discord 測試版可與商店版並存：
+
+```bash
+APP_ID_SUFFIX=.discordexp DISCORD_SDK_AAR=/path/to/discord.aar \
+  flutter build apk --dart-define=DISCORD_APP_ID=YOUR_DISCORD_APP_ID
+```
+
+並存版預設停用 Firebase。需要測試 Firebase 時，請為
+`tw.avianjay.taiwanbus.flutter.discordexp` 註冊 Android App，將對應的
+`google-services.json` 放入 `android/app/src/release/`，再以
+`-PfirebaseForSuffixedBuild=true` 執行 Gradle，或在本機 Gradle 使用者設定中
+設定 `firebaseForSuffixedBuild=true` 後執行上述 Flutter 指令。
+
 Web
 
 ```bash
 flutter build web
 ```
 
-本機預覽宣傳首頁與網頁版路由（直接執行 `flutter run -d chrome` 仍只會開 Flutter App）：
+本機預覽 Flutter Web、PWA 入口與深層連結。請先執行上方的 Web 建置，再執行：
 
 ```bash
 npm ci
+npm run test:web
 npm run predeploy:web
 npm run verify:web
 npm run serve:web
 ```
+
+宣傳首頁由 [BusAPI Server](https://github.com/YetAnotherBusDeveloper/busapiserver) 提供。
+上線順序為先更新 BusAPI Server 並確認宣傳首頁與素材可存取，接著發布 Flutter Web。
 
 Windows
 

@@ -257,4 +257,18 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(payload["provider"] as? String, "tpe")
     XCTAssertEqual(payload["stationId"] as? String, "TPE-STATION-1")
   }
+
+  func testLiveActivityDeepLinkPreservesSourceFlag() throws {
+    let url = try XCTUnwrap(
+      URL(string: "yabus://route?provider=txg&routeKey=300&pathId=1&stopId=42&source=live_activity")
+    )
+    let payload = try XCTUnwrap(AppLaunchBridge.shared.payloadForTesting(url: url))
+
+    XCTAssertEqual(payload["target"] as? String, "route_detail")
+    XCTAssertEqual(payload["provider"] as? String, "txg")
+    XCTAssertEqual(payload["routeKey"] as? Int, 300)
+    XCTAssertEqual(payload["pathId"] as? Int, 1)
+    XCTAssertEqual(payload["stopId"] as? Int, 42)
+    XCTAssertEqual(payload["source"] as? String, "live_activity")
+  }
 }

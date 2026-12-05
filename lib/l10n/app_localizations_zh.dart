@@ -139,12 +139,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get personalizationGlobalHomeDescriptionCompact => '套用至所有交通首頁分頁。';
 
   @override
-  String get adsLockedMessageCompact => '切換過於頻繁，已鎖定為開啟。';
-
-  @override
-  String get adsDisabledStatus => '已關閉廣告。';
-
-  @override
   String get personalizationAmoledDescriptionCompact => '深色模式使用純黑背景。';
 
   @override
@@ -2163,6 +2157,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailSearchForum => '搜尋 TWBusforum';
 
   @override
+  String get routeDetailPinBus => '釘選追蹤此公車';
+
+  @override
+  String get routeDetailUnpinBus => '取消釘選公車';
+
+  @override
+  String get routeDetailPinnedBusShort => '已釘選';
+
+  @override
+  String get routeDetailPinnedBusStatus => '追蹤狀態';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return '已釘選 · $minutes 分鐘後自動清除';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return '已釘選追蹤 $vehicleId（2 小時後自動清除）';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return '已取消釘選 $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return '已釘選公車 $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath => '此方向目前未顯示這班車';
+
+  @override
   String get routeDetailVehicleElectricShort => '電動車';
 
   @override
@@ -2770,6 +2799,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '分享你正在看的公車給朋友 (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
 
   @override
+  String get androidDiscordPresenceDescription =>
+      '背景乘車提醒追蹤期間，會把你選擇的資訊分享到 Discord。請先到「設定 → 使用與更新」開啟「背景乘車提醒」，再開啟公車路線並開始或恢復追蹤。暫停追蹤時也會停止分享。';
+
+  @override
   String get databasePresenceCurrentPage => '目前頁面';
 
   @override
@@ -3236,6 +3269,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String metroDestination(String destination) {
     return '往 $destination';
   }
+
+  @override
+  String get metroLocateNearest => '定位最近的車站';
+
+  @override
+  String get metroLocating => '正在尋找最近的車站…';
+
+  @override
+  String get metroNearbyPartial => '部分捷運系統暫時無法查詢，已選擇目前可取得資料中最近的車站。';
+
+  @override
+  String get metroStationLookupFailed => '無法載入捷運站資料，請稍後再試。';
 
   @override
   String get railOperatingNotices => '營運公告';
@@ -3756,12 +3801,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get personalizationGlobalHomeDescriptionCompact => '套用至所有交通首頁分頁。';
-
-  @override
-  String get adsLockedMessageCompact => '切換過於頻繁，已鎖定為開啟。';
-
-  @override
-  String get adsDisabledStatus => '已關閉廣告。';
 
   @override
   String get personalizationAmoledDescriptionCompact => '深色模式使用純黑背景。';
@@ -5782,6 +5821,41 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailSearchForum => '搜尋 TWBusforum';
 
   @override
+  String get routeDetailPinBus => '釘選追蹤此公車';
+
+  @override
+  String get routeDetailUnpinBus => '取消釘選公車';
+
+  @override
+  String get routeDetailPinnedBusShort => '已釘選';
+
+  @override
+  String get routeDetailPinnedBusStatus => '追蹤狀態';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return '已釘選 · $minutes 分鐘後自動清除';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return '已釘選追蹤 $vehicleId（2 小時後自動清除）';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return '已取消釘選 $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return '已釘選公車 $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath => '此方向目前未顯示這班車';
+
+  @override
   String get routeDetailVehicleElectricShort => '電動車';
 
   @override
@@ -6389,6 +6463,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '分享你正在看的公車給朋友 (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
 
   @override
+  String get androidDiscordPresenceDescription =>
+      '背景乘車提醒追蹤期間，會把你選擇的資訊分享到 Discord。請先到「設定 → 使用與更新」開啟「背景乘車提醒」，再開啟公車路線並開始或恢復追蹤。暫停追蹤時也會停止分享。';
+
+  @override
   String get databasePresenceCurrentPage => '目前頁面';
 
   @override
@@ -6855,6 +6933,18 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String metroDestination(String destination) {
     return '往 $destination';
   }
+
+  @override
+  String get metroLocateNearest => '定位最近的車站';
+
+  @override
+  String get metroLocating => '正在尋找最近的車站…';
+
+  @override
+  String get metroNearbyPartial => '部分捷運系統暫時無法查詢，已選擇目前可取得資料中最近的車站。';
+
+  @override
+  String get metroStationLookupFailed => '無法載入捷運站資料，請稍後再試。';
 
   @override
   String get railOperatingNotices => '營運公告';

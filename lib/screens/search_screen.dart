@@ -15,6 +15,7 @@ import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/route_name_badge.dart';
@@ -535,7 +536,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     for (final route in routes.take(6)) {
       final normalizedRouteName = _normalizeSearchText(
-        _displayRouteName(route),
+        route.searchableRouteName,
       );
       final normalizedRouteId = _normalizeSearchText(route.routeId);
       if (normalizedRouteName == normalizedQuery ||
@@ -550,18 +551,6 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     return false;
-  }
-
-  String _displayRouteName(RouteSummary route) {
-    final routeName = route.routeName.trim();
-    if (routeName.isNotEmpty) {
-      return routeName;
-    }
-    final officialRouteName = route.officialRouteName.trim();
-    if (officialRouteName.isNotEmpty) {
-      return officialRouteName;
-    }
-    return route.routeId.trim();
   }
 
   String _normalizeSearchText(String value) {
@@ -1286,7 +1275,7 @@ class _SearchScreenState extends State<SearchScreen> {
         stopId: initialStopId,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, busController, autoFavorited);
       }
     }());
     await openRouteDetailPage(

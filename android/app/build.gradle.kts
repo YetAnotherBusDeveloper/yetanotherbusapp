@@ -2,7 +2,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
     id("kotlin-android")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
@@ -36,6 +36,14 @@ val discordSdkAar = ((findProperty("discordSdkAar") as String?) ?: System.getenv
 // Lets a test build install next to the store build: -PappIdSuffix=.discordexp
 val appIdSuffixOverride = ((findProperty("appIdSuffix") as String?) ?: System.getenv("APP_ID_SUFFIX"))
     ?.takeIf { it.isNotBlank() }
+
+// The checked-in Firebase client only matches the store application ID.
+// A parallel test install may opt in with a separately registered client.
+if (appIdSuffixOverride == null ||
+    providers.gradleProperty("firebaseForSuffixedBuild").orNull == "true"
+) {
+    pluginManager.apply("com.google.gms.google-services")
+}
 
 android {
     namespace = "tw.avianjay.taiwanbus.flutter"

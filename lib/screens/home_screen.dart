@@ -16,6 +16,7 @@ import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
@@ -881,7 +882,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: suggestion.recommendedStop?.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -931,7 +932,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: nearby.result.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -1568,7 +1569,7 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
         stopName: selected.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, widget.controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(

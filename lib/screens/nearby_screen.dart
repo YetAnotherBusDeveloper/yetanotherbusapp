@@ -13,6 +13,7 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_station_name.dart';
@@ -452,7 +453,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
         stopName: item.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(

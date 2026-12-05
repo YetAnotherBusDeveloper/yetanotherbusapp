@@ -178,12 +178,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Apply to all transit home tabs.';
 
   @override
-  String get adsLockedMessageCompact => 'Too many toggles; ads are locked on.';
-
-  @override
-  String get adsDisabledStatus => 'Ads are off.';
-
-  @override
   String get personalizationAmoledDescriptionCompact =>
       'Use a black background in dark mode.';
 
@@ -2421,6 +2415,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeDetailSearchForum => 'TWBusforum';
 
   @override
+  String get routeDetailPinBus => 'Pin bus';
+
+  @override
+  String get routeDetailUnpinBus => 'Unpin bus';
+
+  @override
+  String get routeDetailPinnedBusShort => 'Pinned';
+
+  @override
+  String get routeDetailPinnedBusStatus => 'Tracking';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return 'Pinned · auto-clears in ${minutes}m';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return 'Pinned $vehicleId (auto-clears in 2 hours)';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return 'Unpinned $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return 'Pinned bus $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath =>
+      'Not currently shown on this direction';
+
+  @override
   String get routeDetailVehicleElectricShort => 'Electric';
 
   @override
@@ -3067,6 +3097,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Share the bus you are viewing with friends (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
 
   @override
+  String get androidDiscordPresenceDescription =>
+      'Shares your activity on Discord while a background trip alert is tracking. In Settings → Usage and updates, turn on Background trip alerts, then open a bus route and start or resume tracking. Pausing tracking also pauses sharing.';
+
+  @override
   String get databasePresenceCurrentPage => 'Current page';
 
   @override
@@ -3557,6 +3591,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String metroDestination(String destination) {
     return 'Toward $destination';
   }
+
+  @override
+  String get metroLocateNearest => 'Find nearest station';
+
+  @override
+  String get metroLocating => 'Finding nearest station…';
+
+  @override
+  String get metroNearbyPartial =>
+      'Some metro systems could not be checked. Showing the nearest station from the available data.';
+
+  @override
+  String get metroStationLookupFailed =>
+      'Could not load metro stations. Please try again.';
 
   @override
   String get railOperatingNotices => 'Service notices';

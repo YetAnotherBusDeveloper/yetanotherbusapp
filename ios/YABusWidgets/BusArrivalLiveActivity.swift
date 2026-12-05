@@ -20,7 +20,7 @@ struct BusArrivalLiveActivity: Widget {
         DynamicIslandExpandedRegion(.bottom) {
           expandedBottom(context: context)
             .padding(.horizontal, 10)
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
         }
       } compactLeading: {
         compactLeadingView(context: context)
@@ -29,6 +29,14 @@ struct BusArrivalLiveActivity: Widget {
       } minimal: {
         minimalView(context: context)
       }
+      .widgetURL(
+        BusArrivalDeepLink.route(
+          provider: context.attributes.provider,
+          routeKey: context.attributes.routeKey,
+          pathId: context.attributes.pathId,
+          stopId: context.state.displayStopId
+        )
+      )
       .keylineTint(etaColor(context.state))
     }
   }
@@ -146,16 +154,19 @@ struct BusArrivalLiveActivity: Widget {
   private func expandedBottom(
     context: ActivityViewContext<BusArrivalAttributes>
   ) -> some View {
-    VStack(spacing: 5) {
-      stopLineView(context.state, surface: .dynamicIsland)
+    VStack(spacing: 3) {
+      BusProgressBarView(
+        state: context.state,
+        isDark: true
+      )
 
       HStack {
         if let statusText = trimmedText(context.state.statusText) {
           Text(dynamicIslandStatusText(statusText))
             .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(.primary.opacity(0.78))
+            .foregroundStyle(.primary.opacity(0.75))
             .lineLimit(1)
-            .minimumScaleFactor(0.72)
+            .minimumScaleFactor(0.75)
             .allowsTightening(true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -197,15 +208,42 @@ struct BusArrivalLiveActivity: Widget {
 
   @ViewBuilder
   private func modePill(_ label: String, surface: ActivitySurface, colorScheme: ColorScheme = .dark) -> some View {
-    Text(label)
-      .font(.system(size: 11, weight: .semibold))
-      .foregroundStyle(modePillTextColor(surface: surface, colorScheme: colorScheme))
-      .padding(.horizontal, 8)
-      .padding(.vertical, 3)
-      .background(
-        Capsule(style: .continuous)
-          .fill(modePillBackgroundColor(surface: surface, colorScheme: colorScheme))
-      )
+    let accent = modePillAccentColor(label)
+    HStack(spacing: 4) {
+      if let accent {
+        Circle()
+          .fill(accent)
+          .frame(width: 5.5, height: 5.5)
+      }
+      Text(label)
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(accent ?? modePillTextColor(surface: surface, colorScheme: colorScheme))
+    }
+    .padding(.horizontal, 8)
+    .padding(.vertical, 3)
+    .background(
+      Capsule(style: .continuous)
+        .fill(
+          accent?.opacity(0.18)
+            ?? modePillBackgroundColor(surface: surface, colorScheme: colorScheme)
+        )
+    )
+  }
+
+  private func modePillAccentColor(_ label: String) -> Color? {
+    if label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+    {
+      return Color(red: 0.22, green: 0.84, blue: 0.56)
+    }
+    if label.contains("等待")
+      || label.contains("尚未")
+      || label.localizedCaseInsensitiveContains("waiting")
+    {
+      return Color(red: 0.25, green: 0.82, blue: 0.92)
+    }
+    return nil
   }
 
   @ViewBuilder
@@ -347,10 +385,15 @@ struct BusArrivalLiveActivity: Widget {
 
   @ViewBuilder
   private func stopConnector(intensity: Double, surface: ActivitySurface, colorScheme: ColorScheme = .dark) -> some View {
+    let passed = intensity >= 0.4
     Capsule(style: .continuous)
-      .fill(stopConnectorColor(surface: surface, intensity: intensity, colorScheme: colorScheme))
+      .fill(
+        passed
+          ? Color(red: 0.0, green: 0.74, blue: 0.83).opacity(surface == .dynamicIsland ? 0.65 : 0.72)
+          : stopConnectorColor(surface: surface, intensity: intensity, colorScheme: colorScheme)
+      )
       .frame(maxWidth: .infinity)
-      .frame(height: 2)
+      .frame(height: passed ? 2.5 : 2)
       .padding(.horizontal, 4)
   }
 
@@ -710,9 +753,9 @@ private struct LockScreenActivityView: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
           HStack(spacing: 8) {
             lsRouteBadge(context.attributes.routeName)
             Text(context.attributes.pathName)
@@ -731,7 +774,7 @@ private struct LockScreenActivityView: View {
               .font(.system(size: 14))
               .foregroundStyle(lsHighlightTextColor)
             Text(lsDisplayStopName(context.state))
-              .font(.system(size: 16, weight: .semibold))
+              .font(.system(size: 15, weight: .semibold))
               .foregroundStyle(lsPrimaryTextColor)
               .lineLimit(1)
               .minimumScaleFactor(0.82)
@@ -739,36 +782,31 @@ private struct LockScreenActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        VStack(alignment: .trailing, spacing: 5) {
+        VStack(alignment: .trailing, spacing: 3) {
           lsCountdownText(
             context.state,
-            font: .system(size: 30, weight: .bold, design: .rounded)
+            font: .system(size: 34, weight: .bold, design: .rounded)
           )
           .foregroundStyle(lsEtaColor(context.state))
           .lineLimit(1)
-          .minimumScaleFactor(0.48)
+          .minimumScaleFactor(0.75)
           .monospacedDigit()
-          .padding(.horizontal, 12)
-          .padding(.vertical, 5)
-          .frame(minWidth: 108, alignment: .trailing)
-          .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-              .fill(lsEtaColor(context.state).opacity(colorScheme == .dark ? 0.18 : 0.16))
-          )
+          .multilineTextAlignment(.trailing)
+          .frame(maxWidth: 132, alignment: .trailing)
 
           if let vehicleId = lsTrimmed(context.state.vehicleId) {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
               Image(systemName: "bus")
-                .font(.system(size: 10))
+                .font(.system(size: 11, weight: .semibold))
               Text(vehicleId)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .lineLimit(1)
             }
             .foregroundStyle(lsSecondaryTextColor)
           }
 
           Text(context.state.updatedAt, style: .time)
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
             .foregroundStyle(lsTimestampTextColor)
         }
       }
@@ -777,16 +815,19 @@ private struct LockScreenActivityView: View {
         Text(statusText)
           .font(.system(size: 12, weight: .medium))
           .foregroundStyle(lsSecondaryTextColor)
-          .lineLimit(2)
-          .minimumScaleFactor(0.82)
-          .fixedSize(horizontal: false, vertical: true)
+          .lineLimit(1)
+          .minimumScaleFactor(0.78)
+          .truncationMode(.tail)
       }
 
-      lsStopLineView(context.state)
-        .padding(.top, 2)
+      BusProgressBarView(
+        state: context.state,
+        isDark: colorScheme == .dark
+      )
+      .padding(.top, 2)
     }
-    .padding(.horizontal, 20)
-    .padding(.vertical, 16)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
     .widgetURL(
       BusArrivalDeepLink.route(
         provider: context.attributes.provider,
@@ -887,15 +928,46 @@ private struct LockScreenActivityView: View {
 
   @ViewBuilder
   private func lsModePill(_ label: String) -> some View {
-    Text(label)
-      .font(.system(size: 11, weight: .semibold))
-      .foregroundStyle(lsPrimaryTextColor.opacity(0.92))
-      .padding(.horizontal, 8)
-      .padding(.vertical, 3)
-      .background(
-        Capsule(style: .continuous)
-          .fill(lsModePillBackgroundColor)
-      )
+    let accent = lsModePillAccentColor(label)
+    HStack(spacing: 5) {
+      if let accent {
+        Circle()
+          .fill(accent)
+          .frame(width: 6, height: 6)
+      }
+      Text(label)
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(accent ?? lsPrimaryTextColor.opacity(0.92))
+    }
+    .padding(.horizontal, 9)
+    .padding(.vertical, 3.5)
+    .background(
+      Capsule(style: .continuous)
+        .fill(
+          accent?.opacity(colorScheme == .dark ? 0.18 : 0.14)
+            ?? lsModePillBackgroundColor
+        )
+    )
+  }
+
+  private func lsModePillAccentColor(_ label: String) -> Color? {
+    if label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+    {
+      return colorScheme == .dark
+        ? Color(red: 0.22, green: 0.84, blue: 0.56)
+        : Color(red: 0.05, green: 0.56, blue: 0.34)
+    }
+    if label.contains("等待")
+      || label.contains("尚未")
+      || label.localizedCaseInsensitiveContains("waiting")
+    {
+      return colorScheme == .dark
+        ? Color(red: 0.32, green: 0.84, blue: 0.94)
+        : Color(red: 0.0, green: 0.5, blue: 0.62)
+    }
+    return nil
   }
 
   @ViewBuilder
@@ -1010,10 +1082,15 @@ private struct LockScreenActivityView: View {
 
   @ViewBuilder
   private func lsStopConnector(intensity: Double) -> some View {
+    let passed = intensity >= 0.4
     Capsule(style: .continuous)
-      .fill(lsSecondaryTextColor.opacity(max(intensity, 0.12)))
+      .fill(
+        passed
+          ? Color(red: 0.0, green: 0.74, blue: 0.83).opacity(colorScheme == .dark ? 0.72 : 0.65)
+          : lsSecondaryTextColor.opacity(max(intensity, 0.12))
+      )
       .frame(maxWidth: .infinity)
-      .frame(height: 2)
+      .frame(height: passed ? 2.5 : 2)
       .padding(.horizontal, 4)
   }
 
@@ -1031,7 +1108,7 @@ private struct LockScreenActivityView: View {
       .minimumScaleFactor(0.7)
       .lineSpacing(-1)
       .multilineTextAlignment(.center)
-      .frame(maxWidth: .infinity, minHeight: 28, alignment: .top)
+      .frame(maxWidth: .infinity, minHeight: 20, alignment: .top)
   }
 
   private func lsCompactStopLabel(_ text: String) -> String {
@@ -1045,6 +1122,207 @@ private struct LockScreenActivityView: View {
       }
     }
     return candidate.count <= 4 ? candidate : String(candidate.prefix(4)) + "…"
+  }
+}
+
+private struct BusProgressBarView: View {
+  let state: BusArrivalAttributes.ContentState
+  let isDark: Bool
+
+  private var isBoarded: Bool {
+    guard let label = state.modeLabel else { return false }
+    return label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+  }
+
+  private var remainingStops: Int? {
+    if let total = state.progressTotal, total > 0,
+      let value = state.progressValue, value > 0
+    {
+      return max(total - min(value, total), 0)
+    }
+    if let current = state.lineCurrentStopIndex,
+      let target = state.lineHighlightedStopIndex,
+      !state.lineStopNames.isEmpty
+    {
+      return max(target - current, 0)
+    }
+    return nil
+  }
+
+  private var isArriving: Bool {
+    if let message = state.etaMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !message.isEmpty,
+      message.contains("進站") || message.contains("即將") || message.contains("到站")
+    {
+      return true
+    }
+    if let eta = state.etaSeconds, eta <= 60 {
+      return true
+    }
+    if let remaining = remainingStops, remaining == 0 {
+      return true
+    }
+    return false
+  }
+
+  private var progressFraction: Double {
+    if isArriving {
+      return 0.96
+    }
+    if let total = state.progressTotal, total > 0,
+      let value = state.progressValue
+    {
+      let clamped = min(max(value, 0), total)
+      return min(max(Double(clamped) / Double(total), 0.06), 0.96)
+    }
+    if !state.lineStopNames.isEmpty, let current = state.lineCurrentStopIndex {
+      let denom = max(state.lineStopNames.count - 1, 1)
+      let clamped = min(max(current, 0), denom)
+      return min(max(Double(clamped) / Double(denom), 0.08), 0.96)
+    }
+    return 0.12
+  }
+
+  private var accentStartColor: Color {
+    if isArriving {
+      return Color(red: 1.0, green: 0.56, blue: 0.16)
+    }
+    if isBoarded {
+      return Color(red: 0.06, green: 0.72, blue: 0.51)
+    }
+    return Color(red: 0.0, green: 0.68, blue: 0.82)
+  }
+
+  private var accentEndColor: Color {
+    if isArriving {
+      return Color(red: 1.0, green: 0.42, blue: 0.12)
+    }
+    if isBoarded {
+      return Color(red: 0.22, green: 0.85, blue: 0.60)
+    }
+    return Color(red: 0.18, green: 0.84, blue: 0.94)
+  }
+
+  private var trackBackgroundColor: Color {
+    isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.11)
+  }
+
+  private var primaryLabelColor: Color {
+    isDark ? Color.white.opacity(0.88) : Color.black.opacity(0.82)
+  }
+
+  private var currentBusStopLabel: String? {
+    if let idx = state.lineCurrentStopIndex,
+      idx >= 0,
+      idx < state.lineStopNames.count
+    {
+      let trimmed = state.lineStopNames[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
+    }
+    if let prev = state.previousStopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !prev.isEmpty
+    {
+      return prev
+    }
+    return nil
+  }
+
+  private var remainingLabel: String {
+    if let remaining = remainingStops {
+      if remaining == 0 {
+        return isBoarded ? "即將抵達" : "即將進站"
+      }
+      return "還有 \(remaining) 站"
+    }
+    if isArriving {
+      return isBoarded ? "即將抵達" : "即將進站"
+    }
+    return state.displayStopName
+  }
+
+  var body: some View {
+    VStack(spacing: 3) {
+      GeometryReader { geo in
+        let width = max(geo.size.width, 1)
+        let thumbSize: CGFloat = 18
+        let thumbRadius = thumbSize / 2
+        let usableWidth = max(width - thumbSize, 1)
+        let thumbCenterX = thumbRadius + usableWidth * CGFloat(progressFraction)
+        let fillWidth = max(thumbRadius, thumbCenterX)
+
+        ZStack(alignment: .leading) {
+          Capsule(style: .continuous)
+            .fill(trackBackgroundColor)
+            .frame(height: 6)
+
+          Capsule(style: .continuous)
+            .fill(
+              LinearGradient(
+                colors: [accentStartColor, accentEndColor],
+                startPoint: .leading,
+                endPoint: .trailing
+              )
+            )
+            .frame(width: fillWidth, height: 6)
+
+          Circle()
+            .fill(isDark ? Color(red: 0.08, green: 0.11, blue: 0.16) : Color.white)
+            .overlay(
+              Circle()
+                .strokeBorder(accentEndColor, lineWidth: 2)
+            )
+            .frame(width: 10, height: 10)
+            .position(x: width - 5, y: 9)
+
+          ZStack {
+            Circle()
+              .fill(accentEndColor)
+              .overlay(
+                Circle()
+                  .strokeBorder(
+                    isDark ? Color.white.opacity(0.92) : Color.white,
+                    lineWidth: 1.5
+                  )
+              )
+              .frame(width: thumbSize, height: thumbSize)
+            Image(systemName: "bus.fill")
+              .font(.system(size: 8.5, weight: .bold))
+              .foregroundStyle(.white)
+          }
+          .position(x: thumbCenterX, y: 9)
+        }
+      }
+      .frame(height: 18)
+
+      HStack(spacing: 8) {
+        if let busStop = currentBusStopLabel {
+          HStack(spacing: 4) {
+            Image(systemName: "bus.fill")
+              .font(.system(size: 9.5, weight: .semibold))
+              .foregroundStyle(accentEndColor)
+            Text(busStop)
+              .font(.system(size: 11, weight: .medium))
+              .foregroundStyle(primaryLabelColor)
+              .lineLimit(1)
+              .truncationMode(.tail)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          Spacer(minLength: 0)
+        }
+
+        Text(remainingLabel)
+          .font(.system(size: 11, weight: .bold))
+          .foregroundStyle(accentEndColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+          .layoutPriority(1)
+      }
+    }
   }
 }
 
@@ -1080,6 +1358,7 @@ private enum BusArrivalDeepLink {
       URLQueryItem(name: "routeKey", value: String(routeKey)),
       URLQueryItem(name: "pathId", value: String(pathId)),
       URLQueryItem(name: "stopId", value: String(stopId)),
+      URLQueryItem(name: "source", value: "live_activity"),
     ]
     return components.url
   }

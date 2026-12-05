@@ -21,8 +21,10 @@ import '../core/app_routes.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../core/eta_accuracy.dart';
+import '../core/ios_live_activity_ride_tracker.dart';
 import '../core/live_activity_service.dart';
 import '../core/models.dart';
+import '../core/pinned_bus_service.dart';
 import '../core/refresh_backoff.dart';
 import '../core/route_detail_launch_bridge.dart';
 import '../core/samsung_live_notification_prompt_service.dart';
@@ -32,6 +34,7 @@ import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/eta_accuracy_sheet.dart';
@@ -232,17 +235,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _liveActivityRouteKey;
   String? _liveActivityProviderName;
   String? _liveActivityId;
-  String? _liveActivityRidingVehicleId;
-  bool _liveActivityBoardingWindowOpen = false;
-  bool _liveActivityRideConfirmed = false;
-  DateTime? _liveActivityBoardingWindowOpenedAt;
+  final IosLiveActivityRideTracker _liveActivityRideTracker =
+      IosLiveActivityRideTracker();
+  Timer? _iosBackgroundRefreshTimer;
   bool _liveActivityBoardingArrivalAlertSent = false;
   bool _liveActivityDestinationSetupAlertSent = false;
   int _liveActivityDestinationAlertStage = 0;
   bool _iosBoardingCheckPromptSent = false;
   bool _locationTrackingConfiguredForBackground = false;
   bool _backgroundLocationAlwaysGranted = false;
-  int? _liveActivityLastNearestStopIndex;
   DateTime? _lastBackgroundDataRefreshAt;
   int? _requestedPathId;
   int? _requestedStopId;
@@ -263,6 +264,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _boardingStopUsesCurrentLocation = false;
   int? _destinationStopId;
   String? _destinationStopName;
+
+  /// The rider's latest setting-up of the trip on this screen; null until
+  /// they choose a stop. See [TripMonitorSession.tripSessionId].
+  String? _tripSessionId;
+  int _tripSessionCount = 0;
   bool _hasExplicitDestinationRequest = false;
   bool _manualDestinationClearInSession = false;
   List<RouteAlert> _alerts = const <RouteAlert>[];
@@ -280,6 +286,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final Map<int, GlobalKey> _stopKeys = <int, GlobalKey>{};
   final Map<int, ScrollController> _scrollControllers =
       <int, ScrollController>{};
+  final PinnedBusService _pinnedBusService = const PinnedBusService();
+  List<PinnedBus> _pinnedBuses = const <PinnedBus>[];
+  Timer? _pinnedBusExpiryTimer;
 
   @override
   void initState() {
@@ -312,6 +321,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _requestedDestinationStopId = widget.initialDestinationStopId;
     _boardingStopId = widget.initialStopId;
     _hasExplicitDestinationRequest = widget.initialDestinationStopId != null;
+    unawaited(_loadPinnedBuses());
   }
 
   @override
@@ -389,6 +399,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     WidgetsBinding.instance.removeObserver(this);
     RouteDetailLaunchBridge.instance.detach(_launchHandler);
     _countdownTimer?.cancel();
+    _iosBackgroundRefreshTimer?.cancel();
+    _pinnedBusExpiryTimer?.cancel();
     _routeVisitTimer?.cancel();
     _etaAccuracyRetryTimer?.cancel();
     _initialStopsRevealTimer?.cancel();
@@ -428,11 +440,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _pauseForegroundRefreshLoop(invalidateRequest: true);
       if (!_locationTrackingConfiguredForBackground) {
         _pauseForegroundLocationTracking();
+      } else if (_isIOS && _liveActivityActive) {
+        _startIOSBackgroundRefreshTimer();
       }
       if (_isAndroid) {
         unawaited(AndroidTripMonitor.setAppInForeground(false));
       }
       return;
+    }
+
+    _stopIOSBackgroundRefreshTimer();
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadPinnedBuses());
     }
 
     if (state == AppLifecycleState.resumed &&
@@ -1524,13 +1543,59 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
     }
 
+    if (_launchNamesTheTripOnScreen(action)) {
+      // A tap on the trip's own notification. Taken as a new boarding stop,
+      // it reset the ride and cleared the destination before putting it
+      // back, and a monitor update in between started the trip over. The
+      // trip stays as it is; the stop the launch names is still brought
+      // into view.
+      final pathId = _currentPathId;
+      final stopId = action.stopId;
+      if (pathId != null && stopId != null) {
+        unawaited(_scrollToStop(pathId, stopId));
+      }
+      return true;
+    }
+
     await _applyLaunchFocus(
       requestedPathId: action.pathId,
       requestedStopId: action.stopId,
       requestedDestinationPathId: action.destinationPathId,
       requestedDestinationStopId: action.destinationStopId,
+      isLiveActivityLaunch: action.isLiveActivityLaunch,
     );
     return true;
+  }
+
+  /// Whether [action] names the trip this screen already shows: the same
+  /// direction, the boarding stop in use (or none named), and the same
+  /// destination in that direction.
+  bool _launchNamesTheTripOnScreen(AppLaunchAction action) {
+    final destinationStopId = _destinationStopId;
+    if (_detail == null || destinationStopId == null) {
+      return false;
+    }
+    final pathId = _currentPathId;
+    final launchPathId = _resolveRequestedPathId(
+      requestedPathId: action.pathId,
+      requestedStopId: action.stopId,
+    );
+    if (pathId == null || launchPathId != pathId) {
+      return false;
+    }
+    final boardingStopId = action.stopId;
+    if (boardingStopId != null &&
+        boardingStopId != _resolvedBoardingStop()?.stopId) {
+      return false;
+    }
+    // Both directions can call at a stop with the same ID; the destination
+    // is resolved as applying it would, which may switch direction.
+    final destinationPathId = _resolveRequestedPathId(
+      requestedPathId: action.destinationPathId,
+      requestedStopId: action.destinationStopId,
+    );
+    return destinationPathId == pathId &&
+        action.destinationStopId == destinationStopId;
   }
 
   Future<void> _applyLaunchFocus({
@@ -1538,19 +1603,60 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required int? requestedStopId,
     required int? requestedDestinationPathId,
     required int? requestedDestinationStopId,
+    bool isLiveActivityLaunch = false,
   }) async {
     final detail = _detail;
     final resolvedPathId = _resolveRequestedPathId(
       requestedPathId: requestedPathId,
       requestedStopId: requestedStopId,
     );
+    final matchesActiveLiveActivity =
+        _liveActivityActive &&
+        (_liveActivityPathId == null || _liveActivityPathId == resolvedPathId);
+    final preserveActiveLiveActivityRide =
+        (isLiveActivityLaunch &&
+            (matchesActiveLiveActivity ||
+                _liveActivityRideTracker.rideConfirmed ||
+                _destinationStopId != null)) ||
+        (matchesActiveLiveActivity &&
+            requestedDestinationStopId == null &&
+            requestedStopId != null &&
+            requestedStopId == _liveActivityStopId &&
+            (_liveActivityRideTracker.rideConfirmed ||
+                _destinationStopId != null));
+    if (preserveActiveLiveActivityRide) {
+      if (detail != null && _tabController != null && resolvedPathId != null) {
+        final targetIndex = detail.paths.indexWhere(
+          (path) => path.pathId == resolvedPathId,
+        );
+        if (targetIndex != -1 && _tabController!.index != targetIndex) {
+          _tabController!.animateTo(
+            targetIndex,
+            duration: AppMotion.duration(context),
+            curve: AppMotion.curve,
+          );
+          for (var attempt = 0; attempt < 12; attempt++) {
+            await WidgetsBinding.instance.endOfFrame;
+            if (!mounted ||
+                _tabController == null ||
+                !_tabController!.indexIsChanging) {
+              break;
+            }
+          }
+        }
+      }
+      unawaited(_configureBackgroundTripMonitorIfNeeded());
+      unawaited(_refresh());
+      return;
+    }
     final requestedBoardingStop = detail == null || resolvedPathId == null
         ? null
         : _findStopById(
             detail.stopsByPath[resolvedPathId] ?? const <StopInfo>[],
             requestedStopId,
           );
-    final replacesBoardingSource = requestedStopId != null &&
+    final replacesBoardingSource =
+        requestedStopId != null &&
         (detail == null || requestedBoardingStop != null);
 
     setState(() {
@@ -1584,8 +1690,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1658,8 +1764,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (targetIndex != -1 && _tabController!.index != targetIndex) {
         _tabController!.animateTo(
           targetIndex,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: AppMotion.duration(context),
+          curve: AppMotion.curve,
         );
         for (var attempt = 0; attempt < 12; attempt++) {
           await WidgetsBinding.instance.endOfFrame;
@@ -1688,10 +1794,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final requestedBoardingStop = _findStopById(
-      pathStops,
-      _requestedStopId,
-    );
+    final requestedBoardingStop = _findStopById(pathStops, _requestedStopId);
     final boardingStop =
         requestedBoardingStop ??
         _findStopById(pathStops, _boardingStopId) ??
@@ -1866,8 +1969,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
       await Scrollable.ensureVisible(
         targetContext,
-        duration: duration,
-        curve: Curves.easeOutCubic,
+        duration: AppMotion.duration(targetContext, duration),
+        curve: AppMotion.curve,
         alignment: alignment,
       );
       return true;
@@ -2015,8 +2118,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     tabController.animateTo(
       targetIndex,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.duration(context),
+      curve: AppMotion.curve,
     );
   }
 
@@ -2385,6 +2488,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       boardingStopName: _boardingStopName ?? fallbackBoardingStop?.stopName,
       destinationStopId: _destinationStopId,
       destinationStopName: _destinationStopName,
+      tripSessionId: _tripSessionId,
       initialLatitude: _lastPosition?.latitude,
       initialLongitude: _lastPosition?.longitude,
       initialLocationTimestampMs:
@@ -2959,8 +3063,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _boardingStopName = stop.stopName;
       _riderPickedBoardingStopId = stop.stopId;
       _boardingStopUsesCurrentLocation = false;
+      _tripSessionId = _newTripSessionId();
     });
     await _applyLearnedDestinationIfPossible();
+    if (_isAndroid && _backgroundTripMonitorPaused) {
+      // Set up afresh, the trip is not the one the monitor paused.
+      await _syncBackgroundTripMonitorPausedState();
+      if (!mounted) {
+        return;
+      }
+    }
     await _configureBackgroundTripMonitorIfNeeded();
     if (!mounted) {
       return;
@@ -2990,12 +3102,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _boardingStopName = boardingStop?.stopName;
       _destinationStopId = stop.stopId;
       _destinationStopName = stop.stopName;
+      _tripSessionId = _newTripSessionId();
     });
     if (_isAndroid && _backgroundTripMonitorPaused) {
-      // The service pauses a trip, not the screen: with a destination this is
-      // a different trip to it, and holding on to the old answer would leave
-      // the monitor off. That stranded the "you have boarded, choose where to
-      // get off" prompt — choosing never started anything again.
+      // The service pauses a trip, not the screen: set up afresh this is a
+      // different trip to it, even to the stops of the one that just ended,
+      // and holding on to the old answer would leave the monitor off. That
+      // stranded the "you have boarded, choose where to get off" prompt —
+      // choosing never started anything again.
       await _syncBackgroundTripMonitorPausedState();
       if (!mounted) {
         return;
@@ -3042,6 +3156,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  /// Names a setting-up of the trip; see [TripMonitorSession.tripSessionId].
+  String _newTripSessionId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${++_tripSessionCount}';
+
   Future<void> _clearBoardingStop() async {
     if (_boardingStopId == null) {
       return;
@@ -3078,7 +3196,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _manualDestinationClearInSession = true;
       _requestedDestinationPathId = null;
       _requestedDestinationStopId = null;
-      _resetLiveActivityRideState();
+      _resetLiveActivityDestinationState();
       if (_isIOS) {
         _backgroundTripMonitorPaused = false;
       }
@@ -3373,6 +3491,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ).settings.enableRouteBackgroundMonitor) {
       unawaited(_configureBackgroundTripMonitorIfNeeded());
     }
+    if (_isIOS && !_appIsForeground && _liveActivityActive) {
+      final currentPath = _currentPathInfo;
+      if (currentPath != null) {
+        unawaited(_syncLiveActivityForBackgroundMonitor(detail, currentPath));
+      }
+    }
     unawaited(_maybeRefreshBackgroundTripMonitor());
   }
 
@@ -3493,15 +3617,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   void _resetLiveActivityRideState() {
-    _liveActivityBoardingWindowOpen = false;
-    _liveActivityRideConfirmed = false;
-    _liveActivityBoardingWindowOpenedAt = null;
+    _liveActivityRideTracker.reset();
     _liveActivityBoardingArrivalAlertSent = false;
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
     _iosBoardingCheckPromptSent = false;
-    _liveActivityLastNearestStopIndex = null;
-    _liveActivityRidingVehicleId = null;
+  }
+
+  void _startIOSBackgroundRefreshTimer() {
+    if (!_isIOS || _iosBackgroundRefreshTimer != null) {
+      return;
+    }
+    final controller = AppControllerScope.read(context);
+    final intervalSeconds = math.max(controller.settings.busUpdateTime, 15);
+    _iosBackgroundRefreshTimer = Timer.periodic(
+      Duration(seconds: intervalSeconds),
+      (_) {
+        if (!mounted || _appIsForeground || !_liveActivityActive) {
+          _stopIOSBackgroundRefreshTimer();
+          return;
+        }
+        unawaited(_maybeRefreshBackgroundTripMonitor());
+      },
+    );
+  }
+
+  void _stopIOSBackgroundRefreshTimer() {
+    _iosBackgroundRefreshTimer?.cancel();
+    _iosBackgroundRefreshTimer = null;
   }
 
   void _resetLiveActivityDestinationState() {
@@ -3549,6 +3692,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   Future<void> _stopLiveActivity() async {
+    _stopIOSBackgroundRefreshTimer();
     await TripMonitorNotifications.cancelBoardingCheckPrompt();
     // Only end the activity this screen started; another route screen may
     // own the currently visible Live Activity.
@@ -3656,32 +3800,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         value.contains('即將');
   }
 
-  bool _isBusApproachingStop(StopInfo stop) {
-    final message = stop.msg?.trim() ?? '';
-    final seconds = effectiveStopEtaSeconds(stop);
-    return stop.buses.isNotEmpty ||
-        stop.etas.any((eta) => normalizeBusVehicleId(eta.vehicleId) != null) ||
-        (seconds != null && seconds <= 0) ||
-        message.contains('進站') ||
-        message.contains('到站');
-  }
-
-  int? _findClosestBusIndex(List<StopInfo> stops, int nearestIndex) {
-    final busIndexes = <int>[];
-    for (var index = 0; index < stops.length; index++) {
-      if (_isBusApproachingStop(stops[index])) {
-        busIndexes.add(index);
-      }
-    }
-    if (busIndexes.isEmpty) {
-      return null;
-    }
-
-    final behindOrAtUser = busIndexes.where((index) => index <= nearestIndex);
-    if (behindOrAtUser.isNotEmpty) {
-      return behindOrAtUser.reduce(math.max);
-    }
-    return busIndexes.reduce(math.min);
+  int? _findClosestBusIndex(List<StopInfo> stops, int targetIndex) {
+    return findClosestLiveActivityBusIndex(stops, targetIndex);
   }
 
   int _resolveBoardingIndex(
@@ -3718,38 +3838,25 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required int? busStopsUntilBoarding,
     required String boardingEtaText,
     required double? boardingDistanceMeters,
-    required int? busIndex,
-    required String? busVehicleId,
+    required int? busIndexNearUser,
+    required String? busVehicleIdNearUser,
   }) {
-    final userNearBoardingStop =
-        (boardingDistanceMeters != null && boardingDistanceMeters <= 180.0) ||
-        nearestIndex == boardingIndex;
-    final busNearBoardingStop =
-        (busStopsUntilBoarding != null && busStopsUntilBoarding <= 1) ||
-        _isImmediateEtaText(boardingEtaText);
-    if (userNearBoardingStop && busNearBoardingStop) {
-      _liveActivityBoardingWindowOpenedAt ??= DateTime.now();
-      _liveActivityBoardingWindowOpen = true;
-    }
-
-    final previousNearest = _liveActivityLastNearestStopIndex;
-    _liveActivityLastNearestStopIndex = nearestIndex;
-    final movedForward =
-        previousNearest != null && nearestIndex > previousNearest;
-    final busNearUser =
-        busIndex != null && (nearestIndex - busIndex).abs() <= 1;
-
-    if (!_liveActivityRideConfirmed &&
-        _liveActivityBoardingWindowOpen &&
-        movedForward &&
-        nearestIndex >= boardingIndex &&
-        busNearUser) {
-      _liveActivityRideConfirmed = true;
-      _liveActivityRidingVehicleId = normalizeBusVehicleId(busVehicleId);
+    final rawSpeed = _lastPosition?.speed;
+    final userSpeed = rawSpeed != null && rawSpeed >= 0 ? rawSpeed : null;
+    final confirmed = _liveActivityRideTracker.update(
+      nearestIndex: nearestIndex,
+      boardingIndex: boardingIndex,
+      busStopsUntilBoarding: busStopsUntilBoarding,
+      isBoardingEtaImmediate: _isImmediateEtaText(boardingEtaText),
+      boardingDistanceMeters: boardingDistanceMeters,
+      busIndexNearUser: busIndexNearUser,
+      busVehicleIdNearUser: busVehicleIdNearUser,
+      userSpeedMetersPerSecond: userSpeed,
+    );
+    if (confirmed) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
-
-    return _liveActivityRideConfirmed;
+    return confirmed;
   }
 
   String _pathStatusPrefix(String pathName) {
@@ -3792,22 +3899,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return parts.join(' · ');
   }
 
-  String _buildWaitingBoardingText({
-    required String pathName,
+  String? _buildWaitingBoardingText({
     required StopInfo boardingStop,
     StopInfo? destinationStop,
-    required String boardingEtaText,
     required int? busStopsUntilBoarding,
   }) {
-    final parts = <String>[
-      _pathStatusPrefix(pathName),
-      AppLocalizations.of(context).routeDetailNotBoarded,
-      AppLocalizations.of(
-        context,
-      ).routeDetailBoardingStopValue(_displayStopName(context, boardingStop)),
-    ];
-    if (boardingEtaText != '--') {
-      parts.add(boardingEtaText);
+    final parts = <String>[];
+    final busDistanceSummary = _buildBusDistanceSummary(busStopsUntilBoarding);
+    if (busDistanceSummary != null) {
+      parts.add(busDistanceSummary);
     }
     if (destinationStop != null &&
         destinationStop.stopId != boardingStop.stopId) {
@@ -3817,61 +3917,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ),
       );
     }
-    final busDistanceSummary = _buildBusDistanceSummary(busStopsUntilBoarding);
-    if (busDistanceSummary != null) {
-      parts.add(busDistanceSummary);
+    if (parts.isEmpty) {
+      return null;
     }
     return parts.join(' · ');
   }
 
   String? _vehicleIdForStop(StopInfo stop, {String? preferredVehicleId}) {
-    final preferred = normalizeBusVehicleId(preferredVehicleId);
-    if (preferred != null &&
-        (stop.buses.any(
-              (vehicle) => normalizeBusVehicleId(vehicle.id) == preferred,
-            ) ||
-            stop.etas.any(
-              (eta) => normalizeBusVehicleId(eta.vehicleId) == preferred,
-            ))) {
-      return preferred;
-    }
-
-    for (final vehicle in stop.buses) {
-      final vehicleId = normalizeBusVehicleId(vehicle.id);
-      if (vehicleId != null) {
-        return vehicleId;
-      }
-    }
-    for (final eta in stop.etas) {
-      final vehicleId = normalizeBusVehicleId(eta.vehicleId);
-      if (vehicleId != null) {
-        return vehicleId;
-      }
-    }
-    return null;
+    return resolveLiveActivityVehicleIdForStop(
+      stop,
+      preferredVehicleId: preferredVehicleId,
+    );
   }
 
   int? _findStopIndexForVehicleId(List<StopInfo> stops, String? vehicleId) {
-    final normalizedVehicleId = normalizeBusVehicleId(vehicleId);
-    if (normalizedVehicleId == null) {
-      return null;
-    }
-    for (var index = 0; index < stops.length; index++) {
-      final stop = stops[index];
-      final vehicleSeenAtStop =
-          stop.buses.any(
-            (vehicle) =>
-                normalizeBusVehicleId(vehicle.id) == normalizedVehicleId,
-          ) ||
-          stop.etas.any(
-            (eta) =>
-                normalizeBusVehicleId(eta.vehicleId) == normalizedVehicleId,
-          );
-      if (vehicleSeenAtStop) {
-        return index;
-      }
-    }
-    return null;
+    return findLiveActivityStopIndexForVehicleId(stops, vehicleId);
   }
 
   String? _vehicleIdAtStop(StopInfo stop, String? preferredVehicleId) {
@@ -3986,7 +4046,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     final nearestIndex = _resolveNearestStopIndex(pathStops);
     if (nearestIndex == null) {
-      _resetLiveActivityRideState();
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
         anchorIndex: _findClosestBusIndex(pathStops, pathStops.length - 1) ?? 0,
@@ -4003,7 +4062,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final nearestStop = pathStops[nearestIndex];
-    final busIndex = _findClosestBusIndex(pathStops, nearestIndex);
+    final busIndexNearUser = _findClosestBusIndex(pathStops, nearestIndex);
+    final busVehicleIdNearUser = busIndexNearUser == null
+        ? null
+        : _vehicleIdForStop(pathStops[busIndexNearUser]);
     final destinationIndex = _destinationStopId == null
         ? null
         : pathStops.indexWhere((stop) => stop.stopId == _destinationStopId);
@@ -4016,34 +4078,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           ? explicitBoardingIndex
           : nearestIndex;
       final boardingStop = pathStops[boardingIndex];
+      final busIndexForBoarding = _findClosestBusIndex(
+        pathStops,
+        boardingIndex,
+      );
       final boardingEtaText = _displayEtaText(boardingStop);
-      final busStopsUntilBoarding = busIndex == null
+      final busStopsUntilBoarding = busIndexForBoarding == null
           ? null
-          : math.max(boardingIndex - busIndex, 0);
+          : math.max(boardingIndex - busIndexForBoarding, 0);
       final hasBoarded = _updateLiveActivityRideState(
         nearestIndex: nearestIndex,
         boardingIndex: boardingIndex,
         busStopsUntilBoarding: busStopsUntilBoarding,
         boardingEtaText: boardingEtaText,
         boardingDistanceMeters: _distanceToStop(boardingStop),
-        busIndex: busIndex,
-        busVehicleId: busIndex == null
-            ? null
-            : _vehicleIdForStop(pathStops[busIndex]),
+        busIndexNearUser: busIndexNearUser,
+        busVehicleIdNearUser: busVehicleIdNearUser,
       );
       if (!hasBoarded) {
-        final boardingProgressValue = busIndex == null
+        final boardingProgressValue = busIndexForBoarding == null
             ? 0
-            : math.min(busIndex + 1, boardingIndex + 1);
+            : math.min(busIndexForBoarding + 1, boardingIndex + 1);
         final stopLine = _buildLiveActivityStopLine(
           pathStops,
-          anchorIndex: busIndex ?? boardingIndex,
+          anchorIndex: busIndexForBoarding ?? boardingIndex,
           highlightedIndex: boardingIndex,
         );
         final adjacentStops = _adjacentStopNames(
           pathStops,
           boardingStop.stopId,
         );
+        final boardingVehicleId = busIndexForBoarding == null
+            ? _vehicleIdForStop(boardingStop)
+            : _vehicleIdForStop(pathStops[busIndexForBoarding]) ??
+                  _vehicleIdForStop(boardingStop);
         return LiveActivityDisplayState(
           stopId: boardingStop.stopId,
           stopName: _displayStopName(context, boardingStop),
@@ -4054,14 +4122,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           lineHighlightedStopIndex: stopLine.highlightedStopIndex,
           modeLabel: AppLocalizations.of(context).routeDetailWaitingToBoard,
           statusText: _buildWaitingBoardingText(
-            pathName: _displayPathName(context, pathInfo),
             boardingStop: boardingStop,
-            boardingEtaText: boardingEtaText,
             busStopsUntilBoarding: busStopsUntilBoarding,
           ),
-          etaSeconds: effectiveStopEtaSeconds(boardingStop),
-          etaMessage: boardingStop.msg,
-          vehicleId: _vehicleIdForStop(boardingStop),
+          etaSeconds: effectiveStopEtaSecondsForVehicle(
+            boardingStop,
+            boardingVehicleId,
+          ),
+          etaMessage: effectiveStopEtaMessageForVehicle(
+            boardingStop,
+            boardingVehicleId,
+          ),
+          vehicleId: boardingVehicleId,
           progressValue: boardingProgressValue,
           progressTotal: boardingIndex + 1,
           alertKind: _maybeIssueLiveActivityBoardingAlert(
@@ -4071,13 +4143,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         );
       }
 
-      final currentProgress = math.min(
-        (busIndex ?? nearestIndex) + 1,
-        pathStops.length,
+      final preferredRidingVehicleId = normalizeBusVehicleId(
+        _liveActivityRideTracker.ridingVehicleId,
       );
+      final ridingVehicleIndex = _findStopIndexForVehicleId(
+        pathStops,
+        preferredRidingVehicleId,
+      );
+      final displayIndex =
+          ridingVehicleIndex ?? busIndexNearUser ?? nearestIndex;
+      final displayStop = pathStops[displayIndex];
+      final displayVehicleId =
+          _vehicleIdAtStop(displayStop, preferredRidingVehicleId) ??
+          preferredRidingVehicleId;
+      if (displayVehicleId != null) {
+        _liveActivityRideTracker.ridingVehicleId = displayVehicleId;
+      }
+      final currentProgress = math.min(displayIndex + 1, pathStops.length);
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
-        anchorIndex: busIndex ?? nearestIndex,
+        anchorIndex: displayIndex,
         highlightedIndex: nearestIndex,
       );
       final adjacentStops = _adjacentStopNames(pathStops, nearestStop.stopId);
@@ -4089,11 +4174,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         lineStopNames: stopLine.stopNames,
         lineCurrentStopIndex: stopLine.currentStopIndex,
         lineHighlightedStopIndex: stopLine.highlightedStopIndex,
-        modeLabel: AppLocalizations.of(context).routeDetailNearestStop,
+        modeLabel: AppLocalizations.of(context).routeDetailBoarded,
         statusText: AppLocalizations.of(context).routeDetailDestinationNotSet,
-        etaSeconds: effectiveStopEtaSeconds(nearestStop),
-        etaMessage: nearestStop.msg,
-        vehicleId: _vehicleIdForStop(nearestStop),
+        etaSeconds: effectiveStopEtaSecondsForVehicle(
+          nearestStop,
+          displayVehicleId,
+        ),
+        etaMessage: effectiveStopEtaMessageForVehicle(
+          nearestStop,
+          displayVehicleId,
+        ),
+        vehicleId: displayVehicleId,
         progressValue: currentProgress,
         progressTotal: pathStops.length,
         alertKind: _maybeIssueLiveActivityDestinationSetupAlert(),
@@ -4107,33 +4198,35 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       destinationIndex,
     );
     final boardingStop = pathStops[boardingIndex];
-    final boardingVehicleId = busIndex == null
+    final busIndexForBoarding = _findClosestBusIndex(pathStops, boardingIndex);
+    final boardingVehicleId = busIndexForBoarding == null
         ? _vehicleIdForStop(boardingStop)
-        : _vehicleIdForStop(pathStops[busIndex]);
+        : _vehicleIdForStop(pathStops[busIndexForBoarding]) ??
+              _vehicleIdForStop(boardingStop);
     final boardingEtaText = _displayEtaText(
       boardingStop,
       vehicleId: boardingVehicleId,
     );
-    final busStopsUntilBoarding = busIndex == null
+    final busStopsUntilBoarding = busIndexForBoarding == null
         ? null
-        : math.max(boardingIndex - busIndex, 0);
+        : math.max(boardingIndex - busIndexForBoarding, 0);
     final hasBoarded = _updateLiveActivityRideState(
       nearestIndex: nearestIndex,
       boardingIndex: boardingIndex,
       busStopsUntilBoarding: busStopsUntilBoarding,
       boardingEtaText: boardingEtaText,
       boardingDistanceMeters: _distanceToStop(boardingStop),
-      busIndex: busIndex,
-      busVehicleId: boardingVehicleId,
+      busIndexNearUser: busIndexNearUser,
+      busVehicleIdNearUser: busVehicleIdNearUser ?? boardingVehicleId,
     );
 
     if (!hasBoarded) {
-      final boardingProgressValue = busIndex == null
+      final boardingProgressValue = busIndexForBoarding == null
           ? 0
-          : math.min(busIndex + 1, boardingIndex + 1);
+          : math.min(busIndexForBoarding + 1, boardingIndex + 1);
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
-        anchorIndex: busIndex ?? boardingIndex,
+        anchorIndex: busIndexForBoarding ?? boardingIndex,
         highlightedIndex: boardingIndex,
       );
       final adjacentStops = _adjacentStopNames(pathStops, boardingStop.stopId);
@@ -4145,12 +4238,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         lineStopNames: stopLine.stopNames,
         lineCurrentStopIndex: stopLine.currentStopIndex,
         lineHighlightedStopIndex: stopLine.highlightedStopIndex,
-        modeLabel: AppLocalizations.of(context).routeDetailNotBoarded,
+        modeLabel: AppLocalizations.of(context).routeDetailWaitingToBoard,
         statusText: _buildWaitingBoardingText(
-          pathName: _displayPathName(context, pathInfo),
           boardingStop: boardingStop,
           destinationStop: destinationStop,
-          boardingEtaText: boardingEtaText,
           busStopsUntilBoarding: busStopsUntilBoarding,
         ),
         etaSeconds: effectiveStopEtaSecondsForVehicle(
@@ -4164,12 +4255,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         vehicleId: boardingVehicleId,
         progressValue: boardingProgressValue,
         progressTotal: boardingIndex + 1,
+        alertKind: _maybeIssueLiveActivityBoardingAlert(
+          busStopsUntilBoarding: busStopsUntilBoarding,
+          boardingEtaText: boardingEtaText,
+        ),
       );
     }
 
     final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
     final preferredRidingVehicleId = normalizeBusVehicleId(
-      _liveActivityRidingVehicleId,
+      _liveActivityRideTracker.ridingVehicleId,
     );
     final hasPreferredRidingVehicleId = preferredRidingVehicleId != null;
     final ridingVehicleIndex = _findStopIndexForVehicleId(
@@ -4178,14 +4273,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
     final displayIndex =
         ridingVehicleIndex ??
-        (hasPreferredRidingVehicleId ? nearestIndex : busIndex ?? nearestIndex);
+        (hasPreferredRidingVehicleId
+            ? nearestIndex
+            : busIndexNearUser ?? nearestIndex);
     final displayStop = pathStops[displayIndex];
     final displayVehicleId =
         ridingVehicleIndex != null || !hasPreferredRidingVehicleId
         ? _vehicleIdAtStop(displayStop, preferredRidingVehicleId)
         : null;
     if (displayVehicleId != null) {
-      _liveActivityRidingVehicleId = displayVehicleId;
+      _liveActivityRideTracker.ridingVehicleId = displayVehicleId;
     }
     final stopLine = _buildLiveActivityStopLine(
       pathStops,
@@ -4194,24 +4291,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
     final adjacentStops = _adjacentStopNames(pathStops, destinationStop.stopId);
     final etaVehicleId = displayVehicleId ?? preferredRidingVehicleId;
-    final destinationEtaText = _displayEtaText(
-      destinationStop,
-      vehicleId: etaVehicleId,
-    );
+    final remainingStops = math.max(destinationIndex - nearestIndex, 0);
     final onboardStatusParts = <String>[
-      AppLocalizations.of(context).routeDetailBoarded,
-      AppLocalizations.of(
-        context,
-      ).routeDetailDestinationValue(_displayStopName(context, destinationStop)),
-    ];
-    if (destinationEtaText != '--') {
-      onboardStatusParts.add(destinationEtaText);
-    }
-    onboardStatusParts.add(
       AppLocalizations.of(
         context,
       ).routeDetailNearestStopValue(_displayStopName(context, nearestStop)),
-    );
+    ];
+    final remainingSummary = _buildBusDistanceSummary(remainingStops);
+    if (remainingSummary != null) {
+      onboardStatusParts.add(remainingSummary);
+    }
 
     return LiveActivityDisplayState(
       stopId: destinationStop.stopId,
@@ -4232,11 +4321,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         destinationStop,
         etaVehicleId,
       ),
-      vehicleId: displayVehicleId,
+      vehicleId: displayVehicleId ?? preferredRidingVehicleId,
       progressValue: currentProgress,
       progressTotal: destinationIndex + 1,
       alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(
-        remainingStops: destinationIndex - nearestIndex,
+        remainingStops: remainingStops,
         destinationDistanceMeters: _distanceToStop(destinationStop),
       ),
     );
@@ -4322,14 +4411,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await TripMonitorNotifications.cancelBoardingCheckPrompt();
       return;
     }
-    if (_liveActivityRideConfirmed) {
+    if (_liveActivityRideTracker.rideConfirmed) {
       await TripMonitorNotifications.cancelBoardingCheckPrompt();
       return;
     }
-    if (!_liveActivityBoardingWindowOpen || _iosBoardingCheckPromptSent) {
+    if (!_liveActivityRideTracker.boardingWindowOpen ||
+        _iosBoardingCheckPromptSent) {
       return;
     }
-    final openedAt = _liveActivityBoardingWindowOpenedAt;
+    final openedAt = _liveActivityRideTracker.boardingWindowOpenedAt;
     if (openedAt == null ||
         DateTime.now().difference(openedAt) < const Duration(seconds: 45)) {
       return;
@@ -5231,18 +5321,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         stopName: result.matchedStop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        final label = autoFavorited.stopName?.trim().isNotEmpty == true
-            ? autoFavorited.stopName!.trim()
-            : autoFavorited.routeName?.trim().isNotEmpty == true
-            ? autoFavorited.routeName!.trim()
-            : AppLocalizations.of(context).autoFavoriteFallback;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).autoFavoriteAdded(label),
-            ),
-          ),
-        );
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
 
@@ -5661,6 +5740,262 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         : l10n.routeDetailVehicleRealtime;
   }
 
+  Future<void> _loadPinnedBuses() async {
+    final active = await _pinnedBusService.loadForRoute(
+      provider: widget.provider.name,
+      routeKey: widget.routeKey,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _pinnedBuses = active;
+    });
+    _schedulePinnedBusExpiryTimer();
+  }
+
+  void _schedulePinnedBusExpiryTimer() {
+    _pinnedBusExpiryTimer?.cancel();
+    _pinnedBusExpiryTimer = null;
+    if (_pinnedBuses.isEmpty) {
+      return;
+    }
+    final now = DateTime.now();
+    Duration? soonest;
+    for (final pinned in _pinnedBuses) {
+      final remaining = pinned.remainingAt(now);
+      if (soonest == null || remaining < soonest) {
+        soonest = remaining;
+      }
+    }
+    if (soonest == null) {
+      return;
+    }
+    final delay = soonest <= Duration.zero
+        ? const Duration(milliseconds: 50)
+        : soonest + const Duration(seconds: 1);
+    _pinnedBusExpiryTimer = Timer(delay, () {
+      if (!mounted) {
+        return;
+      }
+      unawaited(_loadPinnedBuses());
+    });
+  }
+
+  List<PinnedBus> _activePinnedBusesNow() {
+    if (_pinnedBuses.isEmpty) {
+      return const <PinnedBus>[];
+    }
+    final now = DateTime.now();
+    return _pinnedBuses.where((entry) => !entry.isExpiredAt(now)).toList();
+  }
+
+  PinnedBus? _pinnedBusForVehicleId(String vehicleId) {
+    final normalized = normalizeBusVehicleId(vehicleId);
+    if (normalized == null || normalized.isEmpty) {
+      return null;
+    }
+    final now = DateTime.now();
+    for (final entry in _pinnedBuses) {
+      if (!entry.isExpiredAt(now) && entry.normalizedVehicleId == normalized) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  bool _isPinnedVehicle(BusVehicle vehicle) {
+    return _pinnedBusForVehicleId(vehicle.id) != null;
+  }
+
+  bool _stopHasPinnedBus(StopInfo stop) {
+    return stop.buses.any(_isPinnedVehicle);
+  }
+
+  Future<void> _togglePinBus(StopInfo stop, BusVehicle vehicle) async {
+    final l10n = AppLocalizations.of(context);
+    final wasPinned = _isPinnedVehicle(vehicle);
+    if (wasPinned) {
+      await _pinnedBusService.unpinBus(
+        provider: widget.provider.name,
+        routeKey: widget.routeKey,
+        vehicleId: vehicle.id,
+      );
+    } else {
+      await _pinnedBusService.pinBus(
+        provider: widget.provider.name,
+        routeKey: widget.routeKey,
+        vehicleId: vehicle.id,
+        pathId: stop.pathId,
+        routeName: _detail?.route.routeName ?? widget.routeNameHint,
+      );
+    }
+    await _loadPinnedBuses();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            wasPinned
+                ? l10n.routeDetailPinnedBusUnpinnedToast(vehicle.id)
+                : l10n.routeDetailPinnedBusPinnedToast(vehicle.id),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _unpinBusByRecord(PinnedBus pinned) async {
+    final l10n = AppLocalizations.of(context);
+    await _pinnedBusService.unpinBus(
+      provider: widget.provider.name,
+      routeKey: widget.routeKey,
+      vehicleId: pinned.vehicleId,
+    );
+    await _loadPinnedBuses();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            l10n.routeDetailPinnedBusUnpinnedToast(pinned.vehicleId),
+          ),
+        ),
+      );
+  }
+
+  Widget? _buildPinnedBusBanner(
+    BuildContext context,
+    ThemeData theme,
+    int pathId,
+    List<StopInfo> pathStops,
+  ) {
+    final activePins = _activePinnedBusesNow();
+    if (activePins.isEmpty) {
+      return null;
+    }
+    final l10n = AppLocalizations.of(context);
+    final now = DateTime.now();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final pinned in activePins)
+          Builder(
+            builder: (context) {
+              StopInfo? matchedStop;
+              for (final stop in pathStops) {
+                if (stop.buses.any(
+                  (bus) =>
+                      normalizeBusVehicleId(bus.id) ==
+                      pinned.normalizedVehicleId,
+                )) {
+                  matchedStop = stop;
+                  break;
+                }
+              }
+              final remainingMinutes = math.max(
+                1,
+                pinned.remainingAt(now).inMinutes,
+              );
+              final subtitleParts = <String>[
+                if (matchedStop != null)
+                  _displayStopName(context, matchedStop)
+                else
+                  l10n.routeDetailPinnedBusNotOnPath,
+                l10n.routeDetailPinnedBusActive(remainingMinutes),
+              ];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  key: ValueKey(
+                    'route-detail-pinned-bus-banner-${pinned.normalizedVehicleId}',
+                  ),
+                  color: theme.colorScheme.primaryContainer.withValues(
+                    alpha: 0.72,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: matchedStop == null
+                        ? null
+                        : () {
+                            _playSelectionHaptic();
+                            unawaited(
+                              _scrollToStop(pathId, matchedStop!.stopId),
+                            );
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.push_pin_rounded,
+                            size: 18,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  l10n.routeDetailPinnedBusBannerTitle(
+                                    pinned.vehicleId,
+                                  ),
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  subtitleParts.join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onPrimaryContainer
+                                        .withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            key: ValueKey(
+                              'route-detail-unpin-bus-banner-${pinned.normalizedVehicleId}',
+                            ),
+                            tooltip: l10n.routeDetailUnpinBus,
+                            onPressed: () {
+                              _playSelectionHaptic();
+                              unawaited(_unpinBusByRecord(pinned));
+                            },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   Future<void> _showVehicleDetails(
     StopInfo stop,
     BusVehicle vehicle, {
@@ -5676,7 +6011,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
     final etaSeconds = effectiveStopEtaSecondsForVehicle(stop, vehicle.id);
     final etaMessage = effectiveStopEtaMessageForVehicle(stop, vehicle.id);
+    final pinnedBus = _pinnedBusForVehicleId(vehicle.id);
+    final isPinned = pinnedBus != null;
     final detailRows = <({String label, String value})>[
+      if (pinnedBus != null)
+        (
+          label: l10n.routeDetailPinnedBusStatus,
+          value: l10n.routeDetailPinnedBusActive(
+            math.max(1, pinnedBus.remainingAt(DateTime.now()).inMinutes),
+          ),
+        ),
       (
         label: l10n.routeDetailVehicleSource,
         value: _vehicleSourceLabel(vehicle),
@@ -5804,6 +6148,28 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonalIcon(
+                    key: const ValueKey('route-detail-pin-bus-button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      _playSelectionHaptic();
+                      unawaited(_togglePinBus(stop, vehicle));
+                    },
+                    icon: Icon(
+                      isPinned
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                    ),
+                    label: Text(
+                      isPinned
+                          ? l10n.routeDetailUnpinBus
+                          : l10n.routeDetailPinBus,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
                       _playSelectionHaptic();
@@ -5891,6 +6257,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final l10n = AppLocalizations.of(context);
     final ids = localizedList(l10n, stop.buses.map((vehicle) => vehicle.id));
     final flags = <String>[
+      if (_stopHasPinnedBus(stop)) l10n.routeDetailPinnedBusShort,
       if (stop.buses.any((vehicle) => vehicle.carOnStop)) l10n.etaArriving,
       if (stop.buses.any((vehicle) => vehicle.full))
         l10n.routeDetailVehicleFullShort,
@@ -6218,7 +6585,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Widget _buildVehicleMenuItem(BuildContext context, BusVehicle vehicle) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final isPinned = _isPinnedVehicle(vehicle);
     final details = <String>[
+      if (isPinned) l10n.routeDetailPinnedBusShort,
       if (vehicle.note.trim().isNotEmpty) vehicle.note.trim(),
       if (vehicle.full) l10n.routeDetailVehicleFull,
       if (vehicle.carOnStop) l10n.etaArriving,
@@ -6229,7 +6598,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          vehicle.type == '1'
+          isPinned
+              ? Icons.push_pin_rounded
+              : vehicle.type == '1'
               ? Icons.accessible_rounded
               : Icons.directions_bus_rounded,
           size: 18,
@@ -6311,6 +6682,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         isNearest: isNearest,
       );
       final primaryVehicle = stop.buses.first;
+      final isPinned = _stopHasPinnedBus(stop);
       final pill = _RouteStatusPill(
         key: ValueKey(
           'route-detail-trailing-status-${stop.pathId}-${stop.stopId}',
@@ -6319,10 +6691,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         label: null,
         backgroundColor: statusStyle.backgroundColor,
         foregroundColor: statusStyle.foregroundColor,
-        borderColor: statusStyle.borderColor,
-        glowColor: statusStyle.glowColor,
+        borderColor: isPinned
+            ? theme.colorScheme.primary
+            : statusStyle.borderColor,
+        glowColor: isPinned
+            ? theme.colorScheme.primary.withValues(alpha: 0.45)
+            : statusStyle.glowColor,
         showStackedBuses: statusStyle.showStackedBuses,
         stackCount: stop.buses.length,
+        isPinned: isPinned,
       );
 
       if (stop.buses.length == 1) {
@@ -6393,15 +6770,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       height: 1.15,
     );
     final hasAlert = _stopHasAlert(stop);
+    final hasPinnedBus = _stopHasPinnedBus(stop);
 
     return Material(
       key: ValueKey('route-detail-stop-${stop.pathId}-${stop.stopId}'),
-      color: isHighlighted
+      color: hasPinnedBus
+          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.34)
+          : isHighlighted
           ? theme.colorScheme.secondaryContainer.withValues(alpha: 0.45)
           : isDestination
           ? theme.colorScheme.tertiaryContainer.withValues(alpha: 0.22)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: hasPinnedBus
+            ? BorderSide(
+                color: theme.colorScheme.primary.withValues(alpha: 0.5),
+                width: 1.2,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () {
@@ -6686,6 +7074,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               detail,
                               path.pathId,
                             );
+                            final pinnedBanner = _buildPinnedBusBanner(
+                              context,
+                              theme,
+                              path.pathId,
+                              pathStops,
+                            );
                             // The notice arrives after the list is on screen.
                             // The banner keeps its place in the tree, so the
                             // notice appearing does not load a second ad.
@@ -6693,6 +7087,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                ?pinnedBanner,
                                 AnimatedSize(
                                   duration: AppMotion.duration(context),
                                   curve: AppMotion.curve,
@@ -7210,6 +7605,7 @@ class _RouteStatusPill extends StatelessWidget {
     this.glowColor,
     this.showStackedBuses = false,
     this.stackCount,
+    this.isPinned = false,
   });
 
   final IconData icon;
@@ -7220,9 +7616,10 @@ class _RouteStatusPill extends StatelessWidget {
   final Color? glowColor;
   final bool showStackedBuses;
   final int? stackCount;
+  final bool isPinned;
 
   Widget _buildIcon() {
-    if (!showStackedBuses) {
+    if (!showStackedBuses && !isPinned) {
       return Icon(icon, size: 18, color: foregroundColor);
     }
 
@@ -7235,30 +7632,52 @@ class _RouteStatusPill extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Icon(icon, size: 18, color: foregroundColor),
-          Positioned(
-            right: -2,
-            bottom: -2,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: foregroundColor,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: backgroundColor, width: 1.5),
-              ),
-              child: Text(
-                badgeText,
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: backgroundColor,
-                  height: 1,
+          Center(child: Icon(icon, size: 18, color: foregroundColor)),
+          if (showStackedBuses)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: foregroundColor,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: backgroundColor, width: 1.5),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: backgroundColor,
+                    height: 1,
+                  ),
                 ),
               ),
             ),
-          ),
+          if (isPinned)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                key: const ValueKey('route-detail-pinned-bus-badge'),
+                width: 15,
+                height: 15,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade700,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: const Icon(
+                  Icons.push_pin_rounded,
+                  size: 9,
+                  color: Colors.white,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -7317,9 +7736,9 @@ String _routeAlertTimeText(BuildContext context, RouteAlert alert) {
   final values = <String>[];
   String format(DateTime value) {
     final date = MaterialLocalizations.of(context).formatMediumDate(value);
-    final time = MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(value),
-    );
+    final time = MaterialLocalizations.of(
+      context,
+    ).formatTimeOfDay(TimeOfDay.fromDateTime(value));
     return '$date $time';
   }
 
@@ -7362,9 +7781,10 @@ Widget _buildRouteAlertMetadata({
   addRow(l10n.routeAlertAffectedRoute, routeName?.trim() ?? '');
   addRow(
     l10n.routeAlertType,
-    [alert.effectText, alert.causeText]
-        .where((value) => value.isNotEmpty)
-        .join(' · '),
+    [
+      alert.effectText,
+      alert.causeText,
+    ].where((value) => value.isNotEmpty).join(' · '),
   );
   addRow(l10n.routeAlertTime, time);
   addRow(l10n.routeAlertImpact, alert.scope?.trim() ?? '');
@@ -7388,10 +7808,7 @@ Widget _buildRouteAlertMetadata({
   if (rows.isEmpty) {
     return const SizedBox.shrink();
   }
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: rows,
-  );
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
 }
 
 class _RouteInfoDialog extends StatefulWidget {

@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/route_search_ranking.dart';
 
 http.Response jsonResponse(Object value, [int status = 200]) => http.Response(
   jsonEncode(value),
@@ -613,6 +614,39 @@ void main() {
     );
     expect(exactId.single.routeName, '其他');
   });
+
+  test(
+    'search distinguishes display fallback IDs from supplied names',
+    () async {
+      final repository = BusRepository(
+        client: MockClient(
+          (_) async => jsonResponse([
+            {'routeid': 'TXG41', 'route_name': '  ', 'pathid': 0},
+            {'routeid': 'TXG41', 'pathid': 1},
+            {'routeid': 'TXG410', 'route_name': 'TXG410'},
+            {'routeid': 'TXG1', 'route_name': '藍41'},
+            {'routeid': 'TXG2', 'route_name_en': 'Blue 41'},
+          ]),
+        ),
+      );
+
+      for (final search in [
+        (String query) =>
+            repository.searchRoutesFromApi(query, provider: BusProvider.txg),
+        (String query) => repository.searchRoutesAcrossApi(query),
+      ]) {
+        final partial = await search('41');
+        expect(
+          partial.map((route) => route.routeId),
+          unorderedEquals(['TXG410', 'TXG1', 'TXG2']),
+        );
+        final results = await search('txg41');
+        final exact = results.singleWhere((route) => route.routeId == 'TXG41');
+        expect(exact.routeName, 'TXG41');
+        expect(routeSummaryMatchesQuery(exact, '41'), isFalse);
+      }
+    },
+  );
 
   test('local route search excludes partial route ID-only matches', () async {
     final folder = await Directory('${directory.path}/.yabus_backend').create();

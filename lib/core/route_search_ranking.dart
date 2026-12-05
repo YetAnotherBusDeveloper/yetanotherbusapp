@@ -104,7 +104,7 @@ class _RouteSearchRank {
     RouteSummary route,
     String normalizedQuery,
   ) {
-    final routeName = _normalizeRouteSearchText(_displayRouteName(route));
+    final routeName = _normalizeRouteSearchText(route.searchableRouteName);
     final routeNameEn = _normalizeRouteSearchText(
       route.routeNameEn ?? route.officialRouteName,
     );
@@ -170,18 +170,6 @@ class _RouteSearchRank {
     }
     return _unmatchedRouteSearchTier;
   }
-}
-
-String _displayRouteName(RouteSummary route) {
-  final routeName = route.routeName.trim();
-  if (routeName.isNotEmpty) {
-    return routeName;
-  }
-  final officialRouteName = route.officialRouteName.trim();
-  if (officialRouteName.isNotEmpty) {
-    return officialRouteName;
-  }
-  return route.routeId.trim();
 }
 
 String _normalizeRouteSearchText(String value) {

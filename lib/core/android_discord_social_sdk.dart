@@ -44,12 +44,13 @@ typedef _BoolC = ffi.Bool Function(ffi.Pointer<_Handle>);
 typedef _BoolDart = bool Function(ffi.Pointer<_Handle>);
 typedef _ResultCallbackC =
     ffi.Void Function(ffi.Pointer<_Handle>, ffi.Pointer<ffi.Void>);
+typedef _FreeUserDataC = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _UpdatePresenceC =
     ffi.Void Function(
       ffi.Pointer<_Handle>,
       ffi.Pointer<_Handle>,
       ffi.Pointer<ffi.NativeFunction<_ResultCallbackC>>,
-      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.NativeFunction<_FreeUserDataC>>,
       ffi.Pointer<ffi.Void>,
     );
 typedef _UpdatePresenceDart =
@@ -57,7 +58,7 @@ typedef _UpdatePresenceDart =
       ffi.Pointer<_Handle>,
       ffi.Pointer<_Handle>,
       ffi.Pointer<ffi.NativeFunction<_ResultCallbackC>>,
-      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.NativeFunction<_FreeUserDataC>>,
       ffi.Pointer<ffi.Void>,
     );
 typedef _VersionC = ffi.Int32 Function();
@@ -152,6 +153,7 @@ class AndroidDiscordSocialSdk {
   }
 
   static Future<AndroidDiscordSocialSdk?>? _loading;
+  static const _updateTimeout = Duration(seconds: 5);
 
   /// Loads the SDK once. Completes with null when this build has no SDK or
   /// no application ID.
@@ -184,6 +186,8 @@ class AndroidDiscordSocialSdk {
 
   final ffi.Pointer<_Handle> _client = calloc<_Handle>();
   late final ffi.NativeCallable<_ResultCallbackC> _onPresenceResult;
+  final _pendingUpdates = <int, Completer<void>>{};
+  int _nextUpdateId = 0;
   // Kept so the pump lives as long as the native client.
   // ignore: unused_field
   late final Timer _pump;
@@ -206,45 +210,64 @@ class AndroidDiscordSocialSdk {
   final _SetStrPtrDart _resultToString;
   final _HandleDart _resultDrop;
 
-  /// Sends a "Playing" activity. The SDK copies what it is given, so the
-  /// native objects are released before this returns.
-  void update({
+  /// Sends a "Playing" activity and waits for its native result. The SDK
+  /// copies the activity before the temporary native objects are released.
+  Future<void> update({
     required String name,
     required String details,
     String? state,
     required DateTime startedAt,
-  }) {
-    using((arena) {
-      final activity = arena<_Handle>();
-      final timestamps = arena<_Handle>();
-      _activityInit(activity);
-      _timestampsInit(timestamps);
-      try {
-        _activitySetType(activity, 0); // Discord_ActivityTypes_Playing
-        _activitySetName(activity, _string(arena, name).ref);
-        _activitySetDetails(activity, _string(arena, details));
-        if (state != null) {
-          _activitySetState(activity, _string(arena, state));
+  }) async {
+    final updateId = ++_nextUpdateId;
+    final completion = Completer<void>();
+    _pendingUpdates[updateId] = completion;
+    try {
+      using((arena) {
+        final activity = arena<_Handle>();
+        final timestamps = arena<_Handle>();
+        _activityInit(activity);
+        _timestampsInit(timestamps);
+        try {
+          _activitySetType(activity, 0); // Discord_ActivityTypes_Playing
+          _activitySetName(activity, _string(arena, name).ref);
+          _activitySetDetails(activity, _string(arena, details));
+          if (state != null) {
+            _activitySetState(activity, _string(arena, state));
+          }
+          _timestampsSetStart(
+            timestamps,
+            startedAt.millisecondsSinceEpoch ~/ Duration.millisecondsPerSecond,
+          );
+          _activitySetTimestamps(activity, timestamps);
+          _updateRichPresence(
+            _client,
+            activity,
+            _onPresenceResult.nativeFunction,
+            ffi.nullptr,
+            // The SDK echoes this opaque ID back without dereferencing it.
+            ffi.Pointer<ffi.Void>.fromAddress(updateId),
+          );
+        } finally {
+          _timestampsDrop(timestamps);
+          _activityDrop(activity);
         }
-        _timestampsSetStart(timestamps, startedAt.millisecondsSinceEpoch);
-        _activitySetTimestamps(activity, timestamps);
-        _updateRichPresence(
-          _client,
-          activity,
-          _onPresenceResult.nativeFunction,
-          ffi.nullptr,
-          ffi.nullptr,
-        );
-      } finally {
-        _timestampsDrop(timestamps);
-        _activityDrop(activity);
-      }
-    });
+      });
+      await completion.future.timeout(_updateTimeout);
+    } on TimeoutException {
+      throw StateError(
+        'Discord Social SDK $version: presence update timed out.',
+      );
+    } finally {
+      _pendingUpdates.remove(updateId);
+    }
   }
 
   void clear() {
+    for (final completion in _pendingUpdates.values) {
+      completion.completeError(StateError('Discord presence was cleared.'));
+    }
+    _pendingUpdates.clear();
     _clearRichPresence(_client);
-    discordPresenceError.value = null;
   }
 
   ffi.Pointer<_DiscordString> _string(Arena arena, String value) {
@@ -264,8 +287,12 @@ class AndroidDiscordSocialSdk {
   ) {
     // The callback owns the result and has to drop it.
     try {
+      final completion = _pendingUpdates.remove(userData.address);
+      if (completion == null) {
+        return;
+      }
       if (_resultSuccessful(result)) {
-        discordPresenceError.value = null;
+        completion.complete();
         return;
       }
       final text = calloc<_DiscordString>();
@@ -276,7 +303,9 @@ class AndroidDiscordSocialSdk {
           allowMalformed: true,
         );
         _free(text.ref.ptr.cast());
-        discordPresenceError.value = 'Discord Social SDK $version: $message';
+        completion.completeError(
+          StateError('Discord Social SDK $version: $message'),
+        );
       } finally {
         calloc.free(text);
       }

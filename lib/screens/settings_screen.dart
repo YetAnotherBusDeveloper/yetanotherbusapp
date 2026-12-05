@@ -935,10 +935,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 height: 20,
                               ),
                             ),
-                            if (_compactMode)
-                              TextSpan(
-                                text: ' ${l10n.adsLockedMessageCompact}',
-                              ),
                             TextSpan(text: l10n.adsLockedMessage),
                           ],
                         ),
@@ -959,8 +955,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 height: 20,
                               ),
                             ),
-                            if (_compactMode)
-                              TextSpan(text: ' ${l10n.adsDisabledStatus}'),
                             TextSpan(
                               text:
                                   ' ${[l10n.adsPleaOne, l10n.adsPleaTwo, l10n.adsPleaThree, l10n.adsPleaFour][Random().nextInt(4)]}',

@@ -19,6 +19,7 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/bus_map_geometry.dart';
 import '../widgets/bus_map_markers.dart';
 import '../widgets/bus_map_motion.dart';
@@ -575,7 +576,7 @@ class _BusMapScreenState extends State<BusMapScreen>
         stopName: stop?.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(

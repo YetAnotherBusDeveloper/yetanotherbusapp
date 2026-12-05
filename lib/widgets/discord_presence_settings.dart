@@ -79,7 +79,11 @@ class _DiscordPresenceSettingsState extends State<DiscordPresenceSettings> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.databaseDiscordPresenceTitle),
-          subtitle: Text(l10n.databaseDiscordPresenceDescription),
+          subtitle: Text(
+            isAndroid
+                ? l10n.androidDiscordPresenceDescription
+                : l10n.databaseDiscordPresenceDescription,
+          ),
           value: enabled,
           onChanged: isAndroid
               ? controller.updateAndroidDiscordPresenceEnabled

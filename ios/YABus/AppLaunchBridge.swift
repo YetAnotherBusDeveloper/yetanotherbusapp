@@ -208,7 +208,8 @@ final class AppLaunchBridge {
       pathId: queryInt("pathId", from: components) ?? intValue(at: 2, in: pathSegments),
       stopId: queryInt("stopId", from: components) ?? intValue(at: 3, in: pathSegments),
       destinationPathId: queryInt("destinationPathId", from: components),
-      destinationStopId: queryInt("destinationStopId", from: components)
+      destinationStopId: queryInt("destinationStopId", from: components),
+      source: queryValue("source", from: components)
     )
   }
 
@@ -219,7 +220,8 @@ final class AppLaunchBridge {
     pathId: Int?,
     stopId: Int?,
     destinationPathId: Int?,
-    destinationStopId: Int?
+    destinationStopId: Int?,
+    source: String? = nil
   ) -> [String: Any]? {
     guard let provider, !provider.isEmpty, let routeKey else {
       return nil
@@ -244,6 +246,9 @@ final class AppLaunchBridge {
     }
     if let destinationStopId {
       payload["destinationStopId"] = destinationStopId
+    }
+    if let source, !source.isEmpty {
+      payload["source"] = source
     }
     return payload
   }

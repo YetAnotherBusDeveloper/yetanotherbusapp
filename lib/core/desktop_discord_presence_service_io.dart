@@ -6,6 +6,7 @@ import 'dart:ffi' as ffi;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 
 import 'android_discord_social_sdk.dart';
 import 'discord_presence_status.dart';
@@ -28,7 +29,8 @@ class DesktopDiscordPresenceService {
   DateTime? _nextReconnectAt;
   AppSettings? _settings;
   _DesktopPresenceView _view = const _DesktopPresenceView(screenLabel: '公車首頁');
-  _DesktopPresencePayload? _lastPayload;
+  DiscordPresencePayload? _lastPayload;
+  DiscordPresencePayload? _pendingPayload;
 
   bool get _supportsPlatform =>
       Platform.isWindows ||
@@ -49,16 +51,13 @@ class DesktopDiscordPresenceService {
     if (!Platform.isAndroid || _androidTripSubscription != null) {
       return;
     }
-    _androidTripSubscription = androidTripMonitorTracking().listen(
-      (tracking) {
-        if (tracking == _androidTripTracking) {
-          return;
-        }
-        _androidTripTracking = tracking;
-        unawaited(_apply());
-      },
-      onError: (Object _) {},
-    );
+    _androidTripSubscription = androidTripMonitorTracking().listen((tracking) {
+      if (tracking == _androidTripTracking) {
+        return;
+      }
+      _androidTripTracking = tracking;
+      unawaited(_apply());
+    }, onError: (Object _) {});
   }
 
   Future<void> updateScreen({
@@ -98,12 +97,11 @@ class DesktopDiscordPresenceService {
     }
     _watchAndroidTripMonitor();
     if (!_isEnabled(settings)) {
+      if (Platform.isAndroid) {
+        discordPresenceError.value = null;
+        _nextReconnectAt = null;
+      }
       await _disconnect();
-      return;
-    }
-
-    final payload = _buildPayload(settings, _view);
-    if (_client != null && payload == _lastPayload) {
       return;
     }
 
@@ -112,22 +110,67 @@ class DesktopDiscordPresenceService {
       _scheduleReconnect();
       return;
     }
+    // Connection setup can outlive a screen or privacy setting change.
+    final currentSettings = _settings;
+    if (_client != connection.client ||
+        currentSettings == null ||
+        !_isEnabled(currentSettings)) {
+      return;
+    }
+    final payload = buildDiscordPresencePayload(
+      settings: currentSettings,
+      screenLabel: _view.screenLabel,
+      provider: _view.provider,
+      routeName: _view.routeName,
+      stateLabel: _view.stateLabel,
+      isAndroid: Platform.isAndroid,
+    );
+    if (payload == (_pendingPayload ?? _lastPayload)) {
+      return;
+    }
 
     final activity = _activityFromPayload(payload);
-    try {
-      await connection.client.setActivity(activity);
-      _lastPayload = payload;
-      if (connection.isFreshConnection) {
-        _schedulePostConnectReplay(
-          client: connection.client,
-          payload: payload,
-          activity: activity,
-        );
-      }
-    } catch (_) {
-      await _disconnect();
-      _scheduleReconnect();
+    final sent = await _sendActivity(connection.client, payload, activity);
+    if (sent && connection.isFreshConnection && !Platform.isAndroid) {
+      _schedulePostConnectReplay(
+        client: connection.client,
+        payload: payload,
+        activity: activity,
+      );
     }
+  }
+
+  Future<bool> _sendActivity(
+    _DiscordRpcClient client,
+    DiscordPresencePayload payload,
+    _DiscordRpcActivity activity,
+  ) async {
+    _pendingPayload = payload;
+    try {
+      await client.setActivity(activity);
+    } catch (error) {
+      if (identical(_pendingPayload, payload)) {
+        if (Platform.isAndroid) {
+          discordPresenceError.value = error is StateError
+              ? error.message
+              : error.toString();
+          _nextReconnectAt = DateTime.now().add(_reconnectDelay);
+        }
+        await _disconnect();
+        _scheduleReconnect();
+      }
+      return false;
+    }
+    // A newer activity or a stopped trip can supersede this callback.
+    if (!identical(_pendingPayload, payload)) {
+      return false;
+    }
+    _pendingPayload = null;
+    _lastPayload = payload;
+    if (Platform.isAndroid) {
+      discordPresenceError.value = null;
+    }
+    return true;
   }
 
   Future<_DiscordRpcConnection?> _ensureConnected() async {
@@ -228,6 +271,7 @@ class DesktopDiscordPresenceService {
     final client = _client;
     _client = null;
     _lastPayload = null;
+    _pendingPayload = null;
     if (client == null) {
       return;
     }
@@ -238,7 +282,7 @@ class DesktopDiscordPresenceService {
     }
   }
 
-  _DiscordRpcActivity _activityFromPayload(_DesktopPresencePayload payload) {
+  _DiscordRpcActivity _activityFromPayload(DiscordPresencePayload payload) {
     return _DiscordRpcActivity(
       details: payload.details,
       state: payload.state,
@@ -249,7 +293,7 @@ class DesktopDiscordPresenceService {
 
   void _schedulePostConnectReplay({
     required _DiscordRpcClient client,
-    required _DesktopPresencePayload payload,
+    required DiscordPresencePayload payload,
     required _DiscordRpcActivity activity,
   }) {
     unawaited(
@@ -263,7 +307,7 @@ class DesktopDiscordPresenceService {
 
   Future<void> _replayPostConnectActivity({
     required _DiscordRpcClient client,
-    required _DesktopPresencePayload payload,
+    required DiscordPresencePayload payload,
     required _DiscordRpcActivity activity,
   }) async {
     await Future<void>.delayed(_postConnectReplayDelay);
@@ -272,66 +316,59 @@ class DesktopDiscordPresenceService {
     if (_client != client || settings == null) {
       return;
     }
-    if (!_isEnabled(settings) || _lastPayload != payload) {
+    if (!_isEnabled(settings) ||
+        _pendingPayload != null ||
+        !identical(_lastPayload, payload)) {
       return;
     }
 
-    try {
-      await client.setActivity(activity);
-    } catch (_) {
-      await _disconnect();
-      _scheduleReconnect();
-    }
+    await _sendActivity(client, payload, activity);
   }
+}
 
-  _DesktopPresencePayload _buildPayload(
-    AppSettings settings,
-    _DesktopPresenceView view,
-  ) {
-    final routeName = view.routeName?.trim();
-    final showRouteName =
-        settings.desktopDiscordShowRouteName &&
-        routeName != null &&
-        routeName.isNotEmpty;
+@visibleForTesting
+DiscordPresencePayload buildDiscordPresencePayload({
+  required AppSettings settings,
+  required String screenLabel,
+  required bool isAndroid,
+  String? routeName,
+  String? stateLabel,
+  BusProvider? provider,
+}) {
+  final trimmedRouteName = routeName?.trim();
+  final showRouteName =
+      settings.desktopDiscordShowRouteName &&
+      trimmedRouteName != null &&
+      trimmedRouteName.isNotEmpty;
+  final region = settings.desktopDiscordShowProvider ? provider?.label : null;
 
-    final iconName = settings.desktopDiscordShowProvider && view.provider != null
-        ? _limitField(view.provider!.label)
-        : null;
-
-    String details;
-    String? state;
-    switch (view.screenLabel) {
-      case '查看路線':
-        details = '正在查看公車路線';
-        if (showRouteName) {
-          details = '$details $routeName';
+  final details = settings.desktopDiscordShowScreen
+      ? switch (screenLabel) {
+          '查看路線' when showRouteName => '正在查看公車路線 $trimmedRouteName',
+          '查看路線' => '正在查看公車路線',
+          'YouBike' => '正在尋找 YouBike 站點',
+          _ => showRouteName ? trimmedRouteName : screenLabel,
         }
-        state = settings.desktopDiscordShowScreen ? view.stateLabel : null;
-        break;
-      case 'YouBike':
-        details = '正在尋找 YouBike 站點';
-        state = settings.desktopDiscordShowScreen ? view.stateLabel : null;
-        break;
-      default:
-        details = showRouteName ? routeName : view.screenLabel;
-        state = settings.desktopDiscordShowScreen ? view.stateLabel : null;
-        break;
-    }
+      : (showRouteName ? trimmedRouteName : '使用中');
+  final pageState = settings.desktopDiscordShowScreen ? stateLabel : null;
+  // Android exposes the region as text; desktop uses its existing asset field.
+  final state = isAndroid && region != null
+      ? [region, ?pageState].join(' · ')
+      : pageState;
 
-    return _DesktopPresencePayload(
-      details: _limitField(details.isEmpty ? '使用中' : details),
-      state: state == null ? null : _limitField(state),
-      iconName: iconName,
-    );
-  }
+  return DiscordPresencePayload(
+    details: _limitField(details.isEmpty ? '使用中' : details),
+    state: state == null ? null : _limitField(state),
+    iconName: isAndroid || region == null ? null : _limitField(region),
+  );
+}
 
-  String _limitField(String value) {
-    final normalized = value.trim();
-    if (normalized.length <= 120) {
-      return normalized;
-    }
-    return '${normalized.substring(0, 117)}...';
+String _limitField(String value) {
+  final normalized = value.trim();
+  if (normalized.length <= 120) {
+    return normalized;
   }
+  return '${normalized.substring(0, 117)}...';
 }
 
 class _DesktopPresenceView {
@@ -348,8 +385,8 @@ class _DesktopPresenceView {
   final String? stateLabel;
 }
 
-class _DesktopPresencePayload {
-  const _DesktopPresencePayload({
+class DiscordPresencePayload {
+  const DiscordPresencePayload({
     required this.details,
     this.state,
     this.iconName,
@@ -364,7 +401,7 @@ class _DesktopPresencePayload {
     if (identical(this, other)) {
       return true;
     }
-    return other is _DesktopPresencePayload &&
+    return other is DiscordPresencePayload &&
         other.details == details &&
         other.state == state &&
         other.iconName == iconName;
@@ -426,7 +463,7 @@ class _AndroidSocialSdkRpcClient implements _DiscordRpcClient {
     if (sdk == null) {
       throw StateError('Discord Social SDK is not loaded.');
     }
-    sdk.update(
+    await sdk.update(
       name: 'YetAnotherBusApp',
       details: activity.details,
       state: activity.state,

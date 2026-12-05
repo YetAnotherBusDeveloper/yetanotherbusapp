@@ -42,6 +42,9 @@ jobs:
       - name: Test Node.js runtime requirements
         run: npm run test:node
 
+      - name: Test Web Worker and offline cache migration
+        run: npm run test:web
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -58,8 +61,8 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: Test route geometry on Web
-        run: flutter test --platform chrome test/route_path_points_test.dart
+      - name: Test route geometry and geolocation on Web
+        run: flutter test --platform chrome test/route_path_points_test.dart test/web/user_location_browser.dart
 
   build-android:
     name: Build Android APK
@@ -155,9 +158,21 @@ jobs:
           --dart-define=APP_NIGHTLY_ARTIFACT=android-apk-release
           --dart-define=DISCORD_APP_ID=${{ steps.discord_sdk.outputs.enabled == 'true' && secrets.DISCORD_APP_ID || '' }}
 
+      - name: Test Android widget ETA and rendering
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --tests 'tw.avianjay.taiwanbus.flutter.*Widget*Test'
       - name: Test Android AppFunctions
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --tests '*YabusAppFunctionsTest' --console=plain
+
+      - name: Test Android trip notification updates
+        working-directory: android
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests '*TripNotificationTextTest'
+          --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
+          --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
+          --console=plain
 
       - name: Verify packaged AppFunctions
         run: python3 scripts/verify_appfunctions_apk.py build/app/outputs/flutter-apk/app-release.apk
@@ -192,6 +207,13 @@ jobs:
         with:
           name: android-aab-release
           path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Verify parallel-install Android resources
+        working-directory: android
+        env:
+          APP_ID_SUFFIX: .discordexp
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
+        run: ./gradlew :app:processReleaseResources --console=plain
 
   build-wearos:
     name: Build Wear OS APK
@@ -320,6 +342,11 @@ jobs:
           APP_BUILD_NUMBER: ${{ github.run_number }}
           APP_GIT_SHA: ${{ github.sha }}
         run: node scripts/stamp-web-build.mjs
+
+      - name: Verify Web routing with Wrangler
+        run: |
+          npm ci
+          npm run verify:web
 
       - name: Upload Web artifact
         uses: actions/upload-artifact@v6
