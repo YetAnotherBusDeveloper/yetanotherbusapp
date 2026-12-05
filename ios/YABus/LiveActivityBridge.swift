@@ -195,7 +195,10 @@ final class LiveActivityBridge {
       }
 
       let activities = Activity<BusArrivalAttributes>.activities
-      guard let activity = activities.first(where: { $0.id == activityId }) else {
+      guard
+        let activity = activities.first(where: { $0.id == activityId }),
+        activity.activityState != .ended && activity.activityState != .dismissed
+      else {
         // The activity was dismissed or replaced; let Dart know so it can
         // restart instead of assuming the update succeeded.
         currentActivityId = nil

@@ -2415,6 +2415,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeDetailSearchForum => 'TWBusforum';
 
   @override
+  String get routeDetailPinBus => 'Pin bus';
+
+  @override
+  String get routeDetailUnpinBus => 'Unpin bus';
+
+  @override
+  String get routeDetailPinnedBusShort => 'Pinned';
+
+  @override
+  String get routeDetailPinnedBusStatus => 'Tracking';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return 'Pinned · auto-clears in ${minutes}m';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return 'Pinned $vehicleId (auto-clears in 2 hours)';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return 'Unpinned $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return 'Pinned bus $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath =>
+      'Not currently shown on this direction';
+
+  @override
   String get routeDetailVehicleElectricShort => 'Electric';
 
   @override

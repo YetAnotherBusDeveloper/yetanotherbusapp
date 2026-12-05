@@ -25,6 +25,7 @@ class AppLaunchAction {
     this.stopId,
     this.destinationPathId,
     this.destinationStopId,
+    this.source,
     this.groupName,
     this.stationId,
     this.location,
@@ -78,6 +79,7 @@ class AppLaunchAction {
       stopId: (map['stopId'] as num?)?.toInt(),
       destinationPathId: (map['destinationPathId'] as num?)?.toInt(),
       destinationStopId: (map['destinationStopId'] as num?)?.toInt(),
+      source: map['source']?.toString(),
       groupName: map['groupName'] as String?,
       stationId: map['stationId']?.toString(),
     );
@@ -91,8 +93,11 @@ class AppLaunchAction {
   final int? stopId;
   final int? destinationPathId;
   final int? destinationStopId;
+  final String? source;
   final String? groupName;
   final String? stationId;
+
+  bool get isLiveActivityLaunch => source == 'live_activity';
   final String? location;
   final String? authToken;
   final String? authAccountId;
