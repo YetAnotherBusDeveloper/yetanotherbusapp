@@ -150,6 +150,7 @@ class TripMonitorSession {
     this.boardingStopName,
     this.destinationStopId,
     this.destinationStopName,
+    this.tripSessionId,
   });
 
   final String providerName;
@@ -174,6 +175,12 @@ class TripMonitorSession {
   final int? destinationStopId;
   final String? destinationStopName;
 
+  /// New each time the rider sets the trip up on the route screen, by
+  /// choosing where to board or get off; null for a trip the screen did not
+  /// set up, such as one it is opened on again. A pause the monitor made on
+  /// one setting-up does not hold off the next, even to the same stops.
+  final String? tripSessionId;
+
   Map<String, Object?> toMap() {
     return {
       'provider': providerName,
@@ -192,6 +199,7 @@ class TripMonitorSession {
       'boardingStopName': boardingStopName,
       'destinationStopId': destinationStopId,
       'destinationStopName': destinationStopName,
+      'tripSessionId': tripSessionId,
       'stops': stops.map((stop) => stop.toMap()).toList(),
     };
   }

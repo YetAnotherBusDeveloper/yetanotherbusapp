@@ -90,6 +90,18 @@ internal enum class BoardingEvidence {
     USER_CONFIRMED,
 }
 
+/** What shows a rider at their destination has got off the bus. */
+internal enum class AlightingEvidence {
+    /** Their fixes have left the road the route takes. */
+    LEFT_THE_ROUTE,
+
+    /** The bus they were on drove on, and they stayed behind. */
+    BUS_WENT_ON,
+
+    /** They have been moving at a walking pace, and at no point at a vehicle's. */
+    WALKING,
+}
+
 internal data class RideSnapshot(
     val hasBoarded: Boolean = false,
     val evidence: BoardingEvidence = BoardingEvidence.NONE,
@@ -111,6 +123,28 @@ internal data class RideSnapshot(
     val destinationDistanceMeters: Double? = null,
     /** Validity of the same fresh phone/bus sample that supplied the progress. */
     val hasRouteValidProgress: Boolean = false,
+    /**
+     * The rider's own fixes have them beyond the destination and still going
+     * on along the route at a vehicle's pace: on the bus, not walking off it.
+     */
+    val ridingOnPastDestination: Boolean = false,
+    /**
+     * Seen riding on far enough past the destination to have missed it. Once
+     * seen it stands: the bus stopping after that, at the lights or in a
+     * queue, does not put the rider back before the stop.
+     */
+    val carriedPastDestination: Boolean = false,
+    /**
+     * What shows the rider has got off, on board with a destination; null
+     * while nothing does, or while they are riding on past it.
+     */
+    val alightingEvidence: AlightingEvidence? = null,
+    /**
+     * Whether the rider's own fixes are recent and close enough to tell
+     * getting off from staying on. Without them, standing still at the stop
+     * and sitting in the bus at it look the same.
+     */
+    val canTellAlighting: Boolean = false,
 )
 
 /**
@@ -159,6 +193,15 @@ internal class TripRideDetector(
     private var destinationIndex = indexOfStop(destinationStopId)
 
     private var userAlongHint: Double? = null
+
+    /**
+     * When the bus the ride was on was seen gone on past the destination,
+     * with the rider left behind near it; 0 until then. See
+     * [noteTheBusGoingOnWithoutTheRider].
+     */
+    private var busWentOnWithoutRiderAtMs = 0L
+    /** See [RideSnapshot.carriedPastDestination]. */
+    private var carriedPastDestinationSeen = false
     private var boarded = false
     private var evidence = BoardingEvidence.NONE
     private var trackedVehicleId: String? = null
@@ -221,7 +264,14 @@ internal class TripRideDetector(
 
     /** Choosing a destination mid-ride must not disturb what is already known about the ride. */
     fun updateDestination(destinationStopId: Int?) {
-        destinationIndex = indexOfStop(destinationStopId)
+        val updated = indexOfStop(destinationStopId)
+        if (updated != destinationIndex) {
+            // Left behind at one stop, or carried past it, says nothing of
+            // getting off at another.
+            busWentOnWithoutRiderAtMs = 0L
+            carriedPastDestinationSeen = false
+        }
+        destinationIndex = updated
     }
 
     /** Feeds one user fix. Returns false when the fix was rejected as unusable. */
@@ -703,6 +753,7 @@ internal class TripRideDetector(
             askedAbout.mapNotNull { it.vehicleId }
         }
         boarded = false
+        carriedPastDestinationSeen = false
         evidence = BoardingEvidence.NONE
         trackedVehicleId = null
         manualConfirmationAtMs = null
@@ -761,6 +812,9 @@ internal class TripRideDetector(
                 markBoarded(BoardingEvidence.SELF_PROGRESS, vehicleId = null)
             }
         }
+        // The bus the ride was on until now: resolving may let it go, and
+        // whether it went on without the rider is told against it.
+        val rideVehicleId = trackedVehicleId.takeIf { boarded }
         trackedVehicleId = resolveTrackedVehicle(vehicles, usableUser, nowMs)
         val trackedVehicle = vehicles.firstOrNull {
             it.vehicleId == trackedVehicleId && it.samePath && it.onRoute && !it.positionUnconfirmed
@@ -791,6 +845,25 @@ internal class TripRideDetector(
             usableUser != null -> line.metersToStop(usableUser.latitude, usableUser.longitude, destinationStop)
             progressAlong != null -> abs(line.alongOfStop(destinationStop) - progressAlong)
             else -> null
+        }
+        val metersRiddenPastDestination = if (boarded && destinationStop >= 0 && usableUser != null) {
+            metersRiddenPastDestination(usableUser, destinationStop)
+        } else {
+            null
+        }
+        val headingForDestination = boarded && destinationStop >= 0
+        if (metersRiddenPastDestination != null &&
+            metersRiddenPastDestination >= CARRIED_PAST_DESTINATION_METERS
+        ) {
+            carriedPastDestinationSeen = true
+        }
+        if (headingForDestination && rideVehicleId != null) {
+            noteTheBusGoingOnWithoutTheRider(vehicles, rideVehicleId, destinationStop, nowMs)
+        }
+        val alightingEvidence = if (headingForDestination && metersRiddenPastDestination == null) {
+            alightingEvidence(nowMs)
+        } else {
+            null
         }
         // Resolved before the snapshot is assembled: it may retire the pending
         // question, and the id reported alongside must agree with it.
@@ -832,7 +905,151 @@ internal class TripRideDetector(
                 trackedVehicle != null -> trackedVehicle.samePath && trackedVehicle.onRoute
                 else -> false
             },
+            ridingOnPastDestination = metersRiddenPastDestination != null,
+            carriedPastDestination = headingForDestination && carriedPastDestinationSeen,
+            alightingEvidence = alightingEvidence,
+            canTellAlighting = headingForDestination && userTrack.any { sample ->
+                nowMs - sample.timestampMs <= LOCATION_STALE_MS &&
+                    sample.accuracyMeters <= SELF_PROGRESS_MAX_ACCURACY_METERS
+            },
         )
+    }
+
+    /**
+     * Whether anything shows the rider has got off, once at the destination.
+     *
+     * Standing still is not it. A bus stands at a stop while people get on
+     * and off, at the lights beyond it, and in traffic, a minute and more at
+     * a time, with everyone on it standing still too; taken for getting off,
+     * the trip ended as arrived and the rider still on the bus when it moved
+     * off was never told they had missed their stop. What a rider on the bus
+     * cannot do is leave the road the bus takes, see the bus drive off
+     * without them, or keep on moving at a walking pace and never once at a
+     * vehicle's.
+     */
+    private fun alightingEvidence(nowMs: Long): AlightingEvidence? = when {
+        busWentOnWithoutRiderAtMs != 0L -> AlightingEvidence.BUS_WENT_ON
+        leftTheRoute(nowMs) -> AlightingEvidence.LEFT_THE_ROUTE
+        walkedOff(nowMs) -> AlightingEvidence.WALKING
+        else -> null
+    }
+
+    /**
+     * Notes the bus the ride was on gone on past the destination with the
+     * rider left [LEFT_BEHIND_METERS] behind it, near the destination.
+     *
+     * Both are placed at the moment the bus made its report, so the half a
+     * minute the feed runs behind does not read as a gap between them. A
+     * rider still on board is level with their bus at every moment it reports.
+     */
+    private fun noteTheBusGoingOnWithoutTheRider(
+        vehicles: List<LiveVehicle>,
+        rideVehicleId: String,
+        destinationStop: Int,
+        nowMs: Long,
+    ) {
+        if (busWentOnWithoutRiderAtMs != 0L) {
+            return
+        }
+        val bus = vehicles.firstOrNull {
+            it.vehicleId == rideVehicleId && it.samePath && it.onRoute && !it.positionUnconfirmed
+        } ?: return
+        val rider = userAt(bus.gpsTimeMs)?.takeIf { it.onRoute } ?: return
+        val destinationAlong = line.alongOfStop(destinationStop)
+        if (bus.alongMeters >= destinationAlong + AT_STOP_MARGIN_METERS &&
+            abs(rider.alongMeters - destinationAlong) <= CARRIED_PAST_DESTINATION_METERS &&
+            bus.alongMeters - rider.alongMeters >= LEFT_BEHIND_METERS
+        ) {
+            busWentOnWithoutRiderAtMs = nowMs
+        }
+    }
+
+    /**
+     * The last two close fixes are both off the route. One alone can be a
+     * fix thrown wide among tall buildings.
+     */
+    private fun leftTheRoute(nowMs: Long): Boolean {
+        val latest = userTrack.filter { sample ->
+            nowMs - sample.timestampMs <= LOCATION_STALE_MS &&
+                sample.accuracyMeters <= SELF_PROGRESS_MAX_ACCURACY_METERS
+        }.takeLast(2)
+        return latest.size == 2 && latest.none { it.onRoute }
+    }
+
+    /**
+     * Over the last [WALKING_WINDOW_MS], close fixes show the rider moving
+     * on, [WALKING_MIN_METERS] or more in any direction, at no point at a
+     * vehicle's pace: not by the phone's own measure of its speed, nor over
+     * any [WALKING_PACE_SPAN_MS] stretch between two fixes. A bus moving off
+     * in stop-and-go traffic still reaches a vehicle's pace in its bursts; a
+     * window reaching back to the ride itself does too, so this is not said
+     * until the rider has been off the bus for a while.
+     */
+    private fun walkedOff(nowMs: Long): Boolean {
+        val window = userTrack.filter { sample ->
+            nowMs - sample.timestampMs <= WALKING_WINDOW_MS &&
+                sample.accuracyMeters <= SELF_PROGRESS_MAX_ACCURACY_METERS
+        }
+        if (window.size < WALKING_MIN_FIXES) {
+            return false
+        }
+        val first = window.first()
+        val last = window.last()
+        if (last.timestampMs - first.timestampMs < WALKING_MIN_SPAN_MS ||
+            line.metersBetween(first.latitude, first.longitude, last.latitude, last.longitude) <
+            WALKING_MIN_METERS
+        ) {
+            return false
+        }
+        if (window.any { (it.speedMetersPerSecond ?: 0f) >= VEHICLE_SPEED_MPS }) {
+            return false
+        }
+        window.forEachIndexed { index, from ->
+            val to = window.subList(index + 1, window.size)
+                .firstOrNull { it.timestampMs - from.timestampMs >= WALKING_PACE_SPAN_MS }
+                ?: return@forEachIndexed
+            val pace = line.metersBetween(from.latitude, from.longitude, to.latitude, to.longitude) /
+                ((to.timestampMs - from.timestampMs) / 1000.0)
+            if (pace >= VEHICLE_SPEED_MPS) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * How far beyond the destination [user] is, when their fixes show them
+     * still going on along the route at a vehicle's pace; null otherwise.
+     *
+     * Passing the destination is otherwise told only by reaching the stop
+     * after it, and the ride is taken as over a minute after arriving. Where
+     * the next stop is a few hundred metres on, a rider still on the bus is
+     * not there by then, and was never told they had missed their stop.
+     * Getting off and walking on along the road takes the phone past the
+     * stop as well, but at a walking pace.
+     */
+    private fun metersRiddenPastDestination(user: UserSample, destinationStop: Int): Double? {
+        if (!user.onRoute || user.accuracyMeters > SELF_PROGRESS_MAX_ACCURACY_METERS) {
+            return null
+        }
+        val past = user.alongMeters - line.alongOfStop(destinationStop)
+        if (past <= AT_STOP_MARGIN_METERS) {
+            return null
+        }
+        val from = userTrack.firstOrNull { it.timestampMs >= user.timestampMs - RIDING_ON_WINDOW_MS }
+            ?: return null
+        val spanMs = user.timestampMs - from.timestampMs
+        if (spanMs < RIDING_ON_MIN_SPAN_MS) {
+            return null
+        }
+        if (userTrack.any { it.timestampMs >= from.timestampMs && !it.onRoute }) {
+            return null
+        }
+        val pace = (user.alongMeters - from.alongMeters) / (spanMs / 1000.0)
+        if (pace < SELF_PROGRESS_MIN_SPEED_MPS || !movedAtVehicleSpeed(from.timestampMs, user.timestampMs)) {
+            return null
+        }
+        return past
     }
 
     private fun markBoarded(evidence: BoardingEvidence, vehicleId: String?) {
@@ -1636,6 +1853,38 @@ internal class TripRideDetector(
          */
         const val SELF_PROGRESS_MAX_STRETCH = 2.0
         const val SELF_PROGRESS_STRETCH_ALLOWANCE_METERS = 100.0
+
+        /**
+         * The stretch of fixes the pace past the destination is judged over.
+         * Long enough to span a few fixes at the monitor's 12 s interval;
+         * short enough that a bus that stood at the stop a while ago, or a
+         * rider who rode up to it and then walked on, is judged by what they
+         * are doing now.
+         */
+        const val RIDING_ON_WINDOW_MS = 45_000L
+        const val RIDING_ON_MIN_SPAN_MS = 10_000L
+
+        /**
+         * Past the destination by this much, at a vehicle's pace, is a missed
+         * stop. Beyond the spread of a usable fix (60 m), and short of the
+         * next stop wherever stops are far enough apart for this to matter.
+         */
+        const val CARRIED_PAST_DESTINATION_METERS = 150.0
+
+        /**
+         * The bus the ride was on this far ahead of the rider, at the same
+         * moment, has gone on without them: well beyond the spread of a usable
+         * fix, and short of the 250 m at which the ride stops being held to
+         * that bus at all.
+         */
+        const val LEFT_BEHIND_METERS = 200.0
+
+        /** See [walkedOff]. A minute and a half of fixes at the 12 s interval. */
+        const val WALKING_WINDOW_MS = 90_000L
+        const val WALKING_MIN_SPAN_MS = 60_000L
+        const val WALKING_MIN_FIXES = 4
+        const val WALKING_MIN_METERS = 50.0
+        const val WALKING_PACE_SPAN_MS = 10_000L
 
         const val VEHICLE_SPEED_MPS = 3f
         const val MIN_SPEED_SAMPLES = 3

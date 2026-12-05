@@ -16,6 +16,7 @@ object AppRuntimeStateStore {
     private const val KEY_PAUSED_REASON = "trip_monitor_paused_reason"
     private const val KEY_PAUSED_AT_MS = "trip_monitor_paused_at_ms"
     private const val KEY_PAUSED_VEHICLE_ID = "trip_monitor_paused_vehicle_id"
+    private const val KEY_PAUSED_TRIP_SESSION_ID = "trip_monitor_paused_trip_session_id"
 
     fun setAppInForeground(context: Context, value: Boolean) {
         preferences(context).edit()
@@ -48,6 +49,7 @@ object AppRuntimeStateStore {
             .putString(KEY_PAUSED_REASON, reason)
             .putLong(KEY_PAUSED_AT_MS, System.currentTimeMillis())
             .putString(KEY_PAUSED_VEHICLE_ID, rideVehicleId)
+            .putString(KEY_PAUSED_TRIP_SESSION_ID, session.tripSessionId)
             .apply()
     }
 
@@ -61,6 +63,7 @@ object AppRuntimeStateStore {
             .remove(KEY_PAUSED_REASON)
             .remove(KEY_PAUSED_AT_MS)
             .remove(KEY_PAUSED_VEHICLE_ID)
+            .remove(KEY_PAUSED_TRIP_SESSION_ID)
             .apply()
     }
 
@@ -90,14 +93,19 @@ object AppRuntimeStateStore {
             rideVehicleId = preferences.getString(KEY_PAUSED_VEHICLE_ID, null)
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() },
+            tripSessionId = preferences.getString(KEY_PAUSED_TRIP_SESSION_ID, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
         )
     }
 
     fun isTripMonitorPausedFor(
         context: Context,
         session: TrackingSession,
+        nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
-        return loadPausedTripMonitor(context)?.matches(session) == true
+        val paused = loadPausedTripMonitor(context) ?: return false
+        return paused.holdsOff(session, nowMs)
     }
 
     private fun preferences(context: Context) = context.getSharedPreferences(
@@ -116,6 +124,8 @@ data class TripMonitorPauseState(
     val pausedAtMs: Long,
     /** The bus the paused ride was identified as being on; null when it was not. */
     val rideVehicleId: String? = null,
+    /** The setting-up of the trip that was paused; see [TrackingSession.tripSessionId]. */
+    val tripSessionId: String? = null,
 ) {
     /**
      * Whether [session] is the trip that was paused.
@@ -137,6 +147,39 @@ data class TripMonitorPauseState(
 
     private val awaitsADestinationFromAnyStop: Boolean
         get() = reason == PAUSE_REASON_BOARDED_NO_DESTINATION && boardingStopId == null
+
+    /**
+     * Whether the pause still keeps [session] from being watched.
+     *
+     * A pause belongs to the trip it was made on. Setting a trip up — choosing
+     * where to board or get off — starts a trip of its own, even one to the
+     * same stops as the trip that ended an hour ago, and that ending is not
+     * this trip's: a pause made on any other setting-up, or saved before they
+     * were told apart, holds nothing off. A session that names no setting-up
+     * is the route screen picking up a trip it did not set up — opened again,
+     * or put back as it was — and only for that do the stops say which trip
+     * it is. [hasLapsed] is the backstop for those.
+     */
+    fun holdsOff(session: TrackingSession, nowMs: Long): Boolean =
+        matches(session) &&
+            (session.tripSessionId == null || session.tripSessionId == tripSessionId) &&
+            !hasLapsed(nowMs)
+
+    /**
+     * Whether the pause is too old to hold the trip off any more.
+     *
+     * A pause is for the trip at hand: it keeps a route screen still open from
+     * starting the ride over just after it ended, or after the rider stopped
+     * it. Kept for good, it kept the same trip the next day — a commute, its
+     * destination filled in from the last time — from being watched at all.
+     * A pause saved before its time was recorded counts as lapsed.
+     */
+    fun hasLapsed(nowMs: Long): Boolean = nowMs - pausedAtMs > PAUSE_MAX_AGE_MS
+
+    private companion object {
+        /** Long enough to see out the day's trip, short of the same trip the next day. */
+        const val PAUSE_MAX_AGE_MS = 12 * 60 * 60 * 1000L
+    }
 
     fun toMap(): Map<String, Any?> {
         return mapOf(

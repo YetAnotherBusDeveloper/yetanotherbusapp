@@ -51,12 +51,29 @@ void main() {
       stops: [stop],
     ).toMap();
     expect(map['familyRouteIds'], ['TXG500', 'TXG501']);
+    expect(map['tripSessionId'], isNull);
     final saved = (map['stops'] as List).single as Map;
     expect(saved['rawStopId'], 'MAIN-STOP');
     expect((saved['liveData'] as Map)['eta'], 60);
     expect((saved['liveData'] as Map)['buses'], [
       {'id': 'FAMILY-001'},
     ]);
+  });
+
+  test('a setting-up of the trip reaches the monitor by its id', () {
+    final map = const TripMonitorSession(
+      providerName: 'txg',
+      routeKey: 500,
+      routeId: 'TXG500',
+      routeName: '500',
+      pathId: 0,
+      pathName: '去程',
+      appInForeground: true,
+      backgroundLocationAlwaysGranted: true,
+      stops: [],
+      tripSessionId: '1733280000000000-1',
+    ).toMap();
+    expect(map['tripSessionId'], '1733280000000000-1');
   });
 
   test('stop entries reach the monitor as the feed has them', () {
