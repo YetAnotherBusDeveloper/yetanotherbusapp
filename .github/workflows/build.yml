@@ -145,6 +145,7 @@ jobs:
           ./gradlew :app:testDebugUnitTest
           --tests '*TripNotificationTextTest'
           --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
+          --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
           --console=plain
 
       - name: Verify packaged AppFunctions

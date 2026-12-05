@@ -705,6 +705,44 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp() {
+        // Bus A leaves while the trip has no destination yet, so no reminder
+        // announced it; the rider is to be asked about it in a while.
+        var stopFeed = stopFeed(eta = 0, plate = "AAA-001")
+        backend = { path -> if (path.endsWith("/realtime")) stopFeed else "[]" }
+        val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1)
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertNull(notifications.getNotification(6022))
+        stopFeed = stopFeed(eta = 600, plate = "BBB-002")
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        val question = ride(service).boardingCheckId
+        assertTrue("A's departure must be registered", question != 0L)
+        assertNull("and not asked about yet", notifications.getNotification(6023))
+
+        // A destination is chosen as bus B pulls in, and B's reminder goes up.
+        service.onStartCommand(startIntent(trip + mapOf("destinationStopId" to 3)), 0, 2)
+        stopFeed = stopFeed(eta = 0, plate = "BBB-002")
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        assertEquals("準備上車", notifications.getNotification(6022)?.extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("the question is still about A", question, ride(service).boardingCheckId)
+
+        // A's question falls due. A left before B's reminder went up, so the
+        // reminder is about B, which is still here.
+        ReflectionHelpers.setField(
+            ReflectionHelpers.getField<Any>(service, "detector"),
+            "pendingCheckSinceMs",
+            System.currentTimeMillis() - 45_000L,
+        )
+        refreshAndDeliverAlerts()
+        assertEquals("你有上車嗎？", notifications.getNotification(6023)?.extras?.getString(Notification.EXTRA_TITLE))
+        assertEquals("準備上車", notifications.getNotification(6022)?.extras?.getString(Notification.EXTRA_TITLE))
+    }
+
+    @Test
     fun onlyTheQuestionsOwnButtonsAnswerTheQuestion() {
         val trip = threeStopSession() + mapOf(
             "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
