@@ -819,6 +819,11 @@ class RouteTripMonitorServiceTest {
         assertEquals("準備上車", notifications.getNotification(6022).extras.getString(Notification.EXTRA_TITLE))
 
         stopFeed = stopFeed(eta = 600, plate = "BBB-002")
+        // Advancing Android uptime makes the feed due, but the reminder and
+        // departure use JVM wall time. Keep them ordered even on a fast runner.
+        val postedAtMs = ReflectionHelpers.getField<Long>(service, "boardingAlertPostedAtMs")
+        assertTrue("the reminder records when it was posted", postedAtMs > 0L)
+        ReflectionHelpers.setField(service, "boardingAlertPostedAtMs", postedAtMs - 30_000L)
         ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
         fetchLiveData()
 
