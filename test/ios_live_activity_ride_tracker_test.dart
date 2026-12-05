@@ -95,6 +95,155 @@ void main() {
       expect(findClosestLiveActivityBusIndex(stops, 2), 1);
       expect(findLiveActivityStopIndexForVehicleId(stops, 'EAL-6059'), 1);
     });
+
+    test(
+      'a bus past the boarding stop is ineligible for boarding progress',
+      () {
+        final stops = [
+          _stop(1, '前一站'),
+          _stop(2, '上車站'),
+          _stop(3, '下一站', buses: [_bus('EAL-6059')]),
+        ];
+
+        expect(findClosestLiveActivityBusIndex(stops, 1), 2);
+        expect(
+          findClosestLiveActivityBusIndex(stops, 1, allowAhead: false),
+          isNull,
+        );
+        stops[0] = _stop(1, '前一站', buses: [_bus('EAL-6060')]);
+        expect(findClosestLiveActivityBusIndex(stops, 1, allowAhead: false), 0);
+      },
+    );
+  });
+
+  group('boarding window and vehicle identity', () {
+    late IosLiveActivityRideTracker tracker;
+    final start = DateTime(2026, 12, 4, 22, 10);
+
+    bool poll({
+      required int elapsedSeconds,
+      required int riderIndex,
+      int? busIndex,
+      String? vehicleId,
+      double? speed,
+    }) {
+      return tracker.update(
+        nearestIndex: riderIndex,
+        boardingIndex: 5,
+        busStopsUntilBoarding: busIndex == 5 ? 0 : null,
+        isBoardingEtaImmediate: false,
+        boardingDistanceMeters: riderIndex == 5 ? 15 : 250,
+        busIndexNearUser: busIndex,
+        busVehicleIdNearUser: vehicleId,
+        userSpeedMetersPerSecond: speed,
+        now: start.add(Duration(seconds: elapsedSeconds)),
+      );
+    }
+
+    setUp(() {
+      tracker = IosLiveActivityRideTracker();
+      expect(
+        poll(
+          elapsedSeconds: 0,
+          riderIndex: 5,
+          busIndex: 5,
+          vehicleId: 'EAL-6059',
+        ),
+        isFalse,
+      );
+    });
+
+    test('walking two stops does not confirm boarding during a feed gap', () {
+      expect(poll(elapsedSeconds: 90, riderIndex: 7, speed: 1.2), isFalse);
+      expect(tracker.boardingWindowOpen, isTrue);
+    });
+
+    test('an expired arrival cannot confirm boarding even at bus speed', () {
+      expect(poll(elapsedSeconds: 121, riderIndex: 7, speed: 5), isFalse);
+      expect(tracker.boardingWindowOpen, isFalse);
+      expect(tracker.boardingWindowCandidateVehicleId, isNull);
+    });
+
+    test('a bus one stop ahead cannot open a boarding window', () {
+      expect(
+        poll(
+          elapsedSeconds: 121,
+          riderIndex: 5,
+          busIndex: 6,
+          vehicleId: 'EAL-6059',
+        ),
+        isFalse,
+      );
+      expect(tracker.boardingWindowOpen, isFalse);
+    });
+
+    test('accepts a new candidate after an expired arrival', () {
+      expect(
+        poll(
+          elapsedSeconds: 121,
+          riderIndex: 5,
+          busIndex: 5,
+          vehicleId: 'EAL-6060',
+        ),
+        isFalse,
+      );
+      expect(poll(elapsedSeconds: 150, riderIndex: 6, speed: 5), isTrue);
+      expect(tracker.ridingVehicleId, 'EAL-6060');
+    });
+
+    test('keeps the boarded vehicle when the feed only shows another bus', () {
+      expect(
+        poll(
+          elapsedSeconds: 30,
+          riderIndex: 6,
+          busIndex: 1,
+          vehicleId: 'EAL-6060',
+          speed: 5,
+        ),
+        isTrue,
+      );
+      expect(tracker.ridingVehicleId, 'EAL-6059');
+      expect(
+        poll(
+          elapsedSeconds: 45,
+          riderIndex: 7,
+          busIndex: 6,
+          vehicleId: 'EAL-6060',
+        ),
+        isTrue,
+      );
+      expect(tracker.ridingVehicleId, 'EAL-6059');
+    });
+
+    test('does not treat two different buses as a single moving vehicle', () {
+      expect(
+        poll(
+          elapsedSeconds: 45,
+          riderIndex: 6,
+          busIndex: 6,
+          vehicleId: 'EAL-6060',
+          speed: 1.2,
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'can confirm a slow ride when the same bus advances with the rider',
+      () {
+        expect(
+          poll(
+            elapsedSeconds: 45,
+            riderIndex: 6,
+            busIndex: 6,
+            vehicleId: 'EAL-6059',
+            speed: 1.2,
+          ),
+          isTrue,
+        );
+        expect(tracker.ridingVehicleId, 'EAL-6059');
+      },
+    );
   });
 
   group('IosLiveActivityRideTracker', () {
