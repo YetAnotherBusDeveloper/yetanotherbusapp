@@ -115,6 +115,8 @@ internal data class RideSnapshot(
     val busStopsUntilBoarding: Int? = null,
     /** Identifies the pending "did you get on?" question; 0 when there is none. */
     val boardingCheckId: Long = 0L,
+    /** When the last bus the pending question is about left; 0 when there is no question. */
+    val boardingCheckLastDepartureMs: Long = 0L,
     val boardingPromptDue: Boolean = false,
     val remainingStops: Int? = null,
     val passedDestinationByStops: Int? = null,
@@ -884,6 +886,11 @@ internal class TripRideDetector(
                 (boardingStop - line.stopIndexAt(it.alongMeters)).coerceAtLeast(0)
             },
             boardingCheckId = pendingCheckSinceMs,
+            boardingCheckLastDepartureMs = if (pendingCheckSinceMs == 0L) {
+                0L
+            } else {
+                departuresTheQuestionCovers(nowMs).maxOfOrNull { it.atMs } ?: pendingCheckSinceMs
+            },
             boardingPromptDue = boardingPromptDue,
             remainingStops = stopsToGo?.coerceAtLeast(0),
             passedDestinationByStops = stopsToGo?.let { -it }?.takeIf { it > 0 },
