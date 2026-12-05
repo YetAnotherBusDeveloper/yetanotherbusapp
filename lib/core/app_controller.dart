@@ -2519,36 +2519,36 @@ class AppController extends ChangeNotifier {
   Future<void> updateDesktopDiscordPresenceEnabled(bool value) async {
     _settings = _settings.copyWith(desktopDiscordPresenceEnabled: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateAndroidDiscordPresenceEnabled(bool value) async {
     _settings = _settings.copyWith(androidDiscordPresenceEnabled: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowProvider(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowProvider: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowScreen(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowScreen: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowRouteName(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowRouteName: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> completeOnboarding() async {
