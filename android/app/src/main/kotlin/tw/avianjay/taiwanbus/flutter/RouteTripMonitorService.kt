@@ -37,9 +37,6 @@ import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal fun buildOnboardTripSubText(nearestStopName: String): String =
-    "已上車 · 最近站牌 $nearestStopName"
-
 class RouteTripMonitorService : Service() {
     /** Works out what the detector now knows and what to show for it. Never waits for the network. */
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -115,6 +112,8 @@ class RouteTripMonitorService : Service() {
      */
     private val stopObservationsTaken = HashMap<Pair<Int, String>, Long>()
     private var boardingAlertSent = false
+    /** When the "準備上車" reminder now up was posted; 0 when this trip has not posted one. */
+    private var boardingAlertPostedAtMs = 0L
     /** The question whose buttons the boarding prompt on screen carries; 0 when none is shown. */
     private var boardingCheckNotificationId = 0L
     /** The question the rider has been alerted to. */
@@ -297,6 +296,7 @@ class RouteTripMonitorService : Service() {
                     return START_STICKY
                 }
                 boardingAlertSent = false
+                boardingAlertPostedAtMs = 0L
                 destinationSetupPromptSent = false
                 arrivalDetectedAtMs = 0L
                 destinationAlertStage = 0
@@ -370,6 +370,7 @@ class RouteTripMonitorService : Service() {
                     !hadDetector
                 if (startsNewTrip) {
                     boardingAlertSent = false
+                    boardingAlertPostedAtMs = 0L
                     destinationSetupPromptSent = false
                     arrivalDetectedAtMs = 0L
                     destinationAlertStage = 0
@@ -1359,11 +1360,15 @@ class RouteTripMonitorService : Service() {
                 } else {
                     "${session.routeName} · ${waitingStop.stopName}"
                 },
-                content = if (destinationStop == null) {
-                    "${waitingStop.stopName} 約 ${displayEtaText(liveStops[waitingStop.stopId])}"
-                } else {
-                    "公車到 ${waitingStop.stopName} 約 $boardingEtaText"
-                },
+                content = buildWaitingTripContent(
+                    stopName = waitingStop.stopName,
+                    etaText = if (destinationStop == null) {
+                        displayEtaText(liveStops[waitingStop.stopId])
+                    } else {
+                        boardingEtaText
+                    },
+                    hasDestination = destinationStop != null,
+                ),
                 subText = if (destinationStop == null) {
                     buildNearestStatusText(
                         session = session,
@@ -1981,6 +1986,7 @@ class RouteTripMonitorService : Service() {
         }
 
         boardingAlertSent = true
+        boardingAlertPostedAtMs = System.currentTimeMillis()
         notificationManager.notify(
             ALERT_NOTIFICATION_ID,
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
@@ -2038,6 +2044,16 @@ class RouteTripMonitorService : Service() {
         boardingCheckNotificationId = ride.boardingCheckId
         if (alerts) {
             boardingCheckAlertedId = ride.boardingCheckId
+            // A bus that left after the reminder went up may be the one it
+            // announced, so the reminder no longer applies. One posted after
+            // every bus asked about had left is about a later bus, still on
+            // its way, and stays.
+            if (boardingAlertPostedAtMs != 0L &&
+                ride.boardingCheckLastDepartureMs > boardingAlertPostedAtMs
+            ) {
+                notificationManager.cancel(ALERT_NOTIFICATION_ID)
+                boardingAlertPostedAtMs = 0L
+            }
         }
         notificationManager.notify(
             BOARDING_CHECK_NOTIFICATION_ID,
@@ -2406,6 +2422,7 @@ class RouteTripMonitorService : Service() {
         foregroundStarted = false
         latestLocation = null
         boardingAlertSent = false
+        boardingAlertPostedAtMs = 0L
         destinationSetupPromptSent = false
         arrivalDetectedAtMs = 0L
         destinationAlertStage = 0
