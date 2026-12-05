@@ -2477,6 +2477,58 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun beingCarriedPastTheDestinationStandsThroughTheConfirmationDelay() {
+        // The first fixes past the destination already have the rider carried
+        // 200 m on, between stops, and the countdown starts from them. Then
+        // the bus stops at the lights: by the time the warning is due, the
+        // fixes the riding-on window holds are all standing still.
+        boardHeadingForTheSecondStop()
+        feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 80)
+        feedFixPast(destinationStop = 1, meters = 100.0, ageSeconds = 68)
+        feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 56)
+        assertTrue(ride(service).carriedPastDestination)
+        refreshAndDeliverAlerts()
+        assertTrue(
+            "the countdown starts from being carried past",
+            ReflectionHelpers.getField<Long>(service, "arrivalDetectedAtMs") != 0L,
+        )
+        assertNull("not confirmed yet", AppRuntimeStateStore.loadPausedTripMonitor(service))
+
+        for (age in 44L downTo 8L step 12) {
+            feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = age)
+        }
+        assertFalse("no longer riding on", ride(service).ridingOnPastDestination)
+        assertNull("the next stop is not reached", ride(service).passedDestinationByStops)
+        // The countdown started with the fix of 56 s ago; the clock the fixes
+        // are stamped by does not move on here.
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 56_000L)
+        refreshAndDeliverAlerts()
+
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        val alert = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6022 }.notification
+        assertEquals("可能坐過站了", alert.extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    @Test
+    fun beingCarriedPastOneDestinationSaysNothingOfTheNext() {
+        boardHeadingForTheSecondStop()
+        feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 28)
+        feedFixPast(destinationStop = 1, meters = 100.0, ageSeconds = 16)
+        feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 4)
+        assertTrue(ride(service).carriedPastDestination)
+
+        // The rider moves the destination on to the third stop, still ahead.
+        val trip = stopSession(THREE_STOPS) + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        refreshRide()
+
+        assertTrue("the same ride goes on", ride(service).hasBoarded)
+        assertFalse(ride(service).carriedPastDestination)
+    }
+
+    @Test
     fun ridingOnPastTheDestinationHoldsTheTripOpenUntilItIsClear() {
         boardHeadingForTheSecondStop()
         feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 30)

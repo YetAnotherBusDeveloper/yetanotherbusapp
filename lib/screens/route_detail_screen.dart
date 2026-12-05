@@ -1533,7 +1533,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (_launchNamesTheTripOnScreen(action)) {
       // A tap on the trip's own notification. Taken as a new boarding stop,
       // it reset the ride and cleared the destination before putting it
-      // back, and a monitor update in between started the trip over.
+      // back, and a monitor update in between started the trip over. The
+      // trip stays as it is; the stop the launch names is still brought
+      // into view.
+      final pathId = _currentPathId;
+      final stopId = action.stopId;
+      if (pathId != null && stopId != null) {
+        unawaited(_scrollToStop(pathId, stopId));
+      }
       return true;
     }
 
@@ -1548,7 +1555,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   /// Whether [action] names the trip this screen already shows: the same
   /// direction, the boarding stop in use (or none named), and the same
-  /// destination.
+  /// destination in that direction.
   bool _launchNamesTheTripOnScreen(AppLaunchAction action) {
     final destinationStopId = _destinationStopId;
     if (_detail == null || destinationStopId == null) {
@@ -1567,7 +1574,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         boardingStopId != _resolvedBoardingStop()?.stopId) {
       return false;
     }
-    return action.destinationStopId == destinationStopId;
+    // Both directions can call at a stop with the same ID; the destination
+    // is resolved as applying it would, which may switch direction.
+    final destinationPathId = _resolveRequestedPathId(
+      requestedPathId: action.destinationPathId,
+      requestedStopId: action.destinationStopId,
+    );
+    return destinationPathId == pathId &&
+        action.destinationStopId == destinationStopId;
   }
 
   Future<void> _applyLaunchFocus({

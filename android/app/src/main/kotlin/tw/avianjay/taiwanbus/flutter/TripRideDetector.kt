@@ -126,7 +126,11 @@ internal data class RideSnapshot(
      * on along the route at a vehicle's pace: on the bus, not walking off it.
      */
     val ridingOnPastDestination: Boolean = false,
-    /** Riding on, and far enough past the destination to have missed it. */
+    /**
+     * Seen riding on far enough past the destination to have missed it. Once
+     * seen it stands: the bus stopping after that, at the lights or in a
+     * queue, does not put the rider back before the stop.
+     */
     val carriedPastDestination: Boolean = false,
     /**
      * What shows the rider has got off, on board with a destination; null
@@ -194,6 +198,8 @@ internal class TripRideDetector(
      * [noteTheBusGoingOnWithoutTheRider].
      */
     private var busWentOnWithoutRiderAtMs = 0L
+    /** See [RideSnapshot.carriedPastDestination]. */
+    private var carriedPastDestinationSeen = false
     private var boarded = false
     private var evidence = BoardingEvidence.NONE
     private var trackedVehicleId: String? = null
@@ -258,8 +264,10 @@ internal class TripRideDetector(
     fun updateDestination(destinationStopId: Int?) {
         val updated = indexOfStop(destinationStopId)
         if (updated != destinationIndex) {
-            // Left behind at one stop says nothing of getting off at another.
+            // Left behind at one stop, or carried past it, says nothing of
+            // getting off at another.
             busWentOnWithoutRiderAtMs = 0L
+            carriedPastDestinationSeen = false
         }
         destinationIndex = updated
     }
@@ -743,6 +751,7 @@ internal class TripRideDetector(
             askedAbout.mapNotNull { it.vehicleId }
         }
         boarded = false
+        carriedPastDestinationSeen = false
         evidence = BoardingEvidence.NONE
         trackedVehicleId = null
         manualConfirmationAtMs = null
@@ -841,6 +850,11 @@ internal class TripRideDetector(
             null
         }
         val headingForDestination = boarded && destinationStop >= 0
+        if (metersRiddenPastDestination != null &&
+            metersRiddenPastDestination >= CARRIED_PAST_DESTINATION_METERS
+        ) {
+            carriedPastDestinationSeen = true
+        }
         if (headingForDestination && rideVehicleId != null) {
             noteTheBusGoingOnWithoutTheRider(vehicles, rideVehicleId, destinationStop, nowMs)
         }
@@ -885,8 +899,7 @@ internal class TripRideDetector(
                 else -> false
             },
             ridingOnPastDestination = metersRiddenPastDestination != null,
-            carriedPastDestination = metersRiddenPastDestination != null &&
-                metersRiddenPastDestination >= CARRIED_PAST_DESTINATION_METERS,
+            carriedPastDestination = headingForDestination && carriedPastDestinationSeen,
             alightingEvidence = alightingEvidence,
             canTellAlighting = headingForDestination && userTrack.any { sample ->
                 nowMs - sample.timestampMs <= LOCATION_STALE_MS &&
