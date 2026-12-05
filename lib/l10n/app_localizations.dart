@@ -3826,6 +3826,60 @@ abstract class AppLocalizations {
   /// **'TWBusforum'**
   String get routeDetailSearchForum;
 
+  /// No description provided for @routeDetailPinBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin bus'**
+  String get routeDetailPinBus;
+
+  /// No description provided for @routeDetailUnpinBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpin bus'**
+  String get routeDetailUnpinBus;
+
+  /// No description provided for @routeDetailPinnedBusShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned'**
+  String get routeDetailPinnedBusShort;
+
+  /// No description provided for @routeDetailPinnedBusStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking'**
+  String get routeDetailPinnedBusStatus;
+
+  /// No description provided for @routeDetailPinnedBusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned · auto-clears in {minutes}m'**
+  String routeDetailPinnedBusActive(int minutes);
+
+  /// No description provided for @routeDetailPinnedBusPinnedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned {vehicleId} (auto-clears in 2 hours)'**
+  String routeDetailPinnedBusPinnedToast(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusUnpinnedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpinned {vehicleId}'**
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusBannerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned bus {vehicleId}'**
+  String routeDetailPinnedBusBannerTitle(String vehicleId);
+
+  /// No description provided for @routeDetailPinnedBusNotOnPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Not currently shown on this direction'**
+  String get routeDetailPinnedBusNotOnPath;
+
   /// No description provided for @routeDetailVehicleElectricShort.
   ///
   /// In en, this message translates to:

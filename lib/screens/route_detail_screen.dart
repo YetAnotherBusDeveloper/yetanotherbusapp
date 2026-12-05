@@ -24,6 +24,7 @@ import '../core/eta_accuracy.dart';
 import '../core/ios_live_activity_ride_tracker.dart';
 import '../core/live_activity_service.dart';
 import '../core/models.dart';
+import '../core/pinned_bus_service.dart';
 import '../core/refresh_backoff.dart';
 import '../core/route_detail_launch_bridge.dart';
 import '../core/samsung_live_notification_prompt_service.dart';
@@ -280,6 +281,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final Map<int, GlobalKey> _stopKeys = <int, GlobalKey>{};
   final Map<int, ScrollController> _scrollControllers =
       <int, ScrollController>{};
+  final PinnedBusService _pinnedBusService = const PinnedBusService();
+  List<PinnedBus> _pinnedBuses = const <PinnedBus>[];
+  Timer? _pinnedBusExpiryTimer;
 
   @override
   void initState() {
@@ -312,6 +316,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _requestedDestinationStopId = widget.initialDestinationStopId;
     _boardingStopId = widget.initialStopId;
     _hasExplicitDestinationRequest = widget.initialDestinationStopId != null;
+    unawaited(_loadPinnedBuses());
   }
 
   @override
@@ -390,6 +395,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     RouteDetailLaunchBridge.instance.detach(_launchHandler);
     _countdownTimer?.cancel();
     _iosBackgroundRefreshTimer?.cancel();
+    _pinnedBusExpiryTimer?.cancel();
     _routeVisitTimer?.cancel();
     _etaAccuracyRetryTimer?.cancel();
     _initialStopsRevealTimer?.cancel();
@@ -439,6 +445,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     _stopIOSBackgroundRefreshTimer();
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadPinnedBuses());
+    }
 
     if (state == AppLifecycleState.resumed &&
         _awaitingBackgroundLocationPermission) {
@@ -5666,6 +5675,262 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         : l10n.routeDetailVehicleRealtime;
   }
 
+  Future<void> _loadPinnedBuses() async {
+    final active = await _pinnedBusService.loadForRoute(
+      provider: widget.provider.name,
+      routeKey: widget.routeKey,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _pinnedBuses = active;
+    });
+    _schedulePinnedBusExpiryTimer();
+  }
+
+  void _schedulePinnedBusExpiryTimer() {
+    _pinnedBusExpiryTimer?.cancel();
+    _pinnedBusExpiryTimer = null;
+    if (_pinnedBuses.isEmpty) {
+      return;
+    }
+    final now = DateTime.now();
+    Duration? soonest;
+    for (final pinned in _pinnedBuses) {
+      final remaining = pinned.remainingAt(now);
+      if (soonest == null || remaining < soonest) {
+        soonest = remaining;
+      }
+    }
+    if (soonest == null) {
+      return;
+    }
+    final delay = soonest <= Duration.zero
+        ? const Duration(milliseconds: 50)
+        : soonest + const Duration(seconds: 1);
+    _pinnedBusExpiryTimer = Timer(delay, () {
+      if (!mounted) {
+        return;
+      }
+      unawaited(_loadPinnedBuses());
+    });
+  }
+
+  List<PinnedBus> _activePinnedBusesNow() {
+    if (_pinnedBuses.isEmpty) {
+      return const <PinnedBus>[];
+    }
+    final now = DateTime.now();
+    return _pinnedBuses.where((entry) => !entry.isExpiredAt(now)).toList();
+  }
+
+  PinnedBus? _pinnedBusForVehicleId(String vehicleId) {
+    final normalized = normalizeBusVehicleId(vehicleId);
+    if (normalized == null || normalized.isEmpty) {
+      return null;
+    }
+    final now = DateTime.now();
+    for (final entry in _pinnedBuses) {
+      if (!entry.isExpiredAt(now) && entry.normalizedVehicleId == normalized) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  bool _isPinnedVehicle(BusVehicle vehicle) {
+    return _pinnedBusForVehicleId(vehicle.id) != null;
+  }
+
+  bool _stopHasPinnedBus(StopInfo stop) {
+    return stop.buses.any(_isPinnedVehicle);
+  }
+
+  Future<void> _togglePinBus(StopInfo stop, BusVehicle vehicle) async {
+    final l10n = AppLocalizations.of(context);
+    final wasPinned = _isPinnedVehicle(vehicle);
+    if (wasPinned) {
+      await _pinnedBusService.unpinBus(
+        provider: widget.provider.name,
+        routeKey: widget.routeKey,
+        vehicleId: vehicle.id,
+      );
+    } else {
+      await _pinnedBusService.pinBus(
+        provider: widget.provider.name,
+        routeKey: widget.routeKey,
+        vehicleId: vehicle.id,
+        pathId: stop.pathId,
+        routeName: _detail?.route.routeName ?? widget.routeNameHint,
+      );
+    }
+    await _loadPinnedBuses();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            wasPinned
+                ? l10n.routeDetailPinnedBusUnpinnedToast(vehicle.id)
+                : l10n.routeDetailPinnedBusPinnedToast(vehicle.id),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _unpinBusByRecord(PinnedBus pinned) async {
+    final l10n = AppLocalizations.of(context);
+    await _pinnedBusService.unpinBus(
+      provider: widget.provider.name,
+      routeKey: widget.routeKey,
+      vehicleId: pinned.vehicleId,
+    );
+    await _loadPinnedBuses();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            l10n.routeDetailPinnedBusUnpinnedToast(pinned.vehicleId),
+          ),
+        ),
+      );
+  }
+
+  Widget? _buildPinnedBusBanner(
+    BuildContext context,
+    ThemeData theme,
+    int pathId,
+    List<StopInfo> pathStops,
+  ) {
+    final activePins = _activePinnedBusesNow();
+    if (activePins.isEmpty) {
+      return null;
+    }
+    final l10n = AppLocalizations.of(context);
+    final now = DateTime.now();
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final pinned in activePins)
+          Builder(
+            builder: (context) {
+              StopInfo? matchedStop;
+              for (final stop in pathStops) {
+                if (stop.buses.any(
+                  (bus) =>
+                      normalizeBusVehicleId(bus.id) ==
+                      pinned.normalizedVehicleId,
+                )) {
+                  matchedStop = stop;
+                  break;
+                }
+              }
+              final remainingMinutes = math.max(
+                1,
+                pinned.remainingAt(now).inMinutes,
+              );
+              final subtitleParts = <String>[
+                if (matchedStop != null)
+                  _displayStopName(context, matchedStop)
+                else
+                  l10n.routeDetailPinnedBusNotOnPath,
+                l10n.routeDetailPinnedBusActive(remainingMinutes),
+              ];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  key: ValueKey(
+                    'route-detail-pinned-bus-banner-${pinned.normalizedVehicleId}',
+                  ),
+                  color: theme.colorScheme.primaryContainer.withValues(
+                    alpha: 0.72,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: matchedStop == null
+                        ? null
+                        : () {
+                            _playSelectionHaptic();
+                            unawaited(
+                              _scrollToStop(pathId, matchedStop!.stopId),
+                            );
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.push_pin_rounded,
+                            size: 18,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  l10n.routeDetailPinnedBusBannerTitle(
+                                    pinned.vehicleId,
+                                  ),
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  subtitleParts.join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onPrimaryContainer
+                                        .withValues(alpha: 0.85),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            key: ValueKey(
+                              'route-detail-unpin-bus-banner-${pinned.normalizedVehicleId}',
+                            ),
+                            tooltip: l10n.routeDetailUnpinBus,
+                            onPressed: () {
+                              _playSelectionHaptic();
+                              unawaited(_unpinBusByRecord(pinned));
+                            },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   Future<void> _showVehicleDetails(
     StopInfo stop,
     BusVehicle vehicle, {
@@ -5681,7 +5946,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
     final etaSeconds = effectiveStopEtaSecondsForVehicle(stop, vehicle.id);
     final etaMessage = effectiveStopEtaMessageForVehicle(stop, vehicle.id);
+    final pinnedBus = _pinnedBusForVehicleId(vehicle.id);
+    final isPinned = pinnedBus != null;
     final detailRows = <({String label, String value})>[
+      if (pinnedBus != null)
+        (
+          label: l10n.routeDetailPinnedBusStatus,
+          value: l10n.routeDetailPinnedBusActive(
+            math.max(1, pinnedBus.remainingAt(DateTime.now()).inMinutes),
+          ),
+        ),
       (
         label: l10n.routeDetailVehicleSource,
         value: _vehicleSourceLabel(vehicle),
@@ -5809,6 +6083,28 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.tonalIcon(
+                    key: const ValueKey('route-detail-pin-bus-button'),
+                    onPressed: () {
+                      Navigator.of(sheetContext).pop();
+                      _playSelectionHaptic();
+                      unawaited(_togglePinBus(stop, vehicle));
+                    },
+                    icon: Icon(
+                      isPinned
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                    ),
+                    label: Text(
+                      isPinned
+                          ? l10n.routeDetailUnpinBus
+                          : l10n.routeDetailPinBus,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
                     onPressed: () {
                       Navigator.of(sheetContext).pop();
                       _playSelectionHaptic();
@@ -5896,6 +6192,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final l10n = AppLocalizations.of(context);
     final ids = localizedList(l10n, stop.buses.map((vehicle) => vehicle.id));
     final flags = <String>[
+      if (_stopHasPinnedBus(stop)) l10n.routeDetailPinnedBusShort,
       if (stop.buses.any((vehicle) => vehicle.carOnStop)) l10n.etaArriving,
       if (stop.buses.any((vehicle) => vehicle.full))
         l10n.routeDetailVehicleFullShort,
@@ -6223,7 +6520,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Widget _buildVehicleMenuItem(BuildContext context, BusVehicle vehicle) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final isPinned = _isPinnedVehicle(vehicle);
     final details = <String>[
+      if (isPinned) l10n.routeDetailPinnedBusShort,
       if (vehicle.note.trim().isNotEmpty) vehicle.note.trim(),
       if (vehicle.full) l10n.routeDetailVehicleFull,
       if (vehicle.carOnStop) l10n.etaArriving,
@@ -6234,7 +6533,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          vehicle.type == '1'
+          isPinned
+              ? Icons.push_pin_rounded
+              : vehicle.type == '1'
               ? Icons.accessible_rounded
               : Icons.directions_bus_rounded,
           size: 18,
@@ -6316,6 +6617,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         isNearest: isNearest,
       );
       final primaryVehicle = stop.buses.first;
+      final isPinned = _stopHasPinnedBus(stop);
       final pill = _RouteStatusPill(
         key: ValueKey(
           'route-detail-trailing-status-${stop.pathId}-${stop.stopId}',
@@ -6324,10 +6626,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         label: null,
         backgroundColor: statusStyle.backgroundColor,
         foregroundColor: statusStyle.foregroundColor,
-        borderColor: statusStyle.borderColor,
-        glowColor: statusStyle.glowColor,
+        borderColor: isPinned
+            ? theme.colorScheme.primary
+            : statusStyle.borderColor,
+        glowColor: isPinned
+            ? theme.colorScheme.primary.withValues(alpha: 0.45)
+            : statusStyle.glowColor,
         showStackedBuses: statusStyle.showStackedBuses,
         stackCount: stop.buses.length,
+        isPinned: isPinned,
       );
 
       if (stop.buses.length == 1) {
@@ -6398,15 +6705,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       height: 1.15,
     );
     final hasAlert = _stopHasAlert(stop);
+    final hasPinnedBus = _stopHasPinnedBus(stop);
 
     return Material(
       key: ValueKey('route-detail-stop-${stop.pathId}-${stop.stopId}'),
-      color: isHighlighted
+      color: hasPinnedBus
+          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.34)
+          : isHighlighted
           ? theme.colorScheme.secondaryContainer.withValues(alpha: 0.45)
           : isDestination
           ? theme.colorScheme.tertiaryContainer.withValues(alpha: 0.22)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: hasPinnedBus
+            ? BorderSide(
+                color: theme.colorScheme.primary.withValues(alpha: 0.5),
+                width: 1.2,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () {
@@ -6691,6 +7009,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               detail,
                               path.pathId,
                             );
+                            final pinnedBanner = _buildPinnedBusBanner(
+                              context,
+                              theme,
+                              path.pathId,
+                              pathStops,
+                            );
                             // The notice arrives after the list is on screen.
                             // The banner keeps its place in the tree, so the
                             // notice appearing does not load a second ad.
@@ -6698,6 +7022,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                ?pinnedBanner,
                                 AnimatedSize(
                                   duration: AppMotion.duration(context),
                                   curve: AppMotion.curve,
@@ -7215,6 +7540,7 @@ class _RouteStatusPill extends StatelessWidget {
     this.glowColor,
     this.showStackedBuses = false,
     this.stackCount,
+    this.isPinned = false,
   });
 
   final IconData icon;
@@ -7225,9 +7551,10 @@ class _RouteStatusPill extends StatelessWidget {
   final Color? glowColor;
   final bool showStackedBuses;
   final int? stackCount;
+  final bool isPinned;
 
   Widget _buildIcon() {
-    if (!showStackedBuses) {
+    if (!showStackedBuses && !isPinned) {
       return Icon(icon, size: 18, color: foregroundColor);
     }
 
@@ -7240,30 +7567,52 @@ class _RouteStatusPill extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Icon(icon, size: 18, color: foregroundColor),
-          Positioned(
-            right: -2,
-            bottom: -2,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: foregroundColor,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: backgroundColor, width: 1.5),
-              ),
-              child: Text(
-                badgeText,
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: backgroundColor,
-                  height: 1,
+          Center(child: Icon(icon, size: 18, color: foregroundColor)),
+          if (showStackedBuses)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                constraints: const BoxConstraints(minWidth: 14, minHeight: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: foregroundColor,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: backgroundColor, width: 1.5),
+                ),
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: backgroundColor,
+                    height: 1,
+                  ),
                 ),
               ),
             ),
-          ),
+          if (isPinned)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                key: const ValueKey('route-detail-pinned-bus-badge'),
+                width: 15,
+                height: 15,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade700,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: const Icon(
+                  Icons.push_pin_rounded,
+                  size: 9,
+                  color: Colors.white,
+                ),
+              ),
+            ),
         ],
       ),
     );
