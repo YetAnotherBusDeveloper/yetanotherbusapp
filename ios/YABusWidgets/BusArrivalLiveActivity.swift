@@ -20,7 +20,7 @@ struct BusArrivalLiveActivity: Widget {
         DynamicIslandExpandedRegion(.bottom) {
           expandedBottom(context: context)
             .padding(.horizontal, 10)
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
         }
       } compactLeading: {
         compactLeadingView(context: context)
@@ -154,16 +154,19 @@ struct BusArrivalLiveActivity: Widget {
   private func expandedBottom(
     context: ActivityViewContext<BusArrivalAttributes>
   ) -> some View {
-    VStack(spacing: 5) {
-      stopLineView(context.state, surface: .dynamicIsland)
+    VStack(spacing: 3) {
+      BusProgressBarView(
+        state: context.state,
+        isDark: true
+      )
 
       HStack {
         if let statusText = trimmedText(context.state.statusText) {
           Text(dynamicIslandStatusText(statusText))
             .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(.primary.opacity(0.78))
+            .foregroundStyle(.primary.opacity(0.75))
             .lineLimit(1)
-            .minimumScaleFactor(0.72)
+            .minimumScaleFactor(0.75)
             .allowsTightening(true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -823,8 +826,11 @@ private struct LockScreenActivityView: View {
           .truncationMode(.tail)
       }
 
-      lsStopLineView(context.state)
-        .padding(.top, 1)
+      BusProgressBarView(
+        state: context.state,
+        isDark: colorScheme == .dark
+      )
+      .padding(.top, 2)
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
@@ -1122,6 +1128,207 @@ private struct LockScreenActivityView: View {
       }
     }
     return candidate.count <= 4 ? candidate : String(candidate.prefix(4)) + "…"
+  }
+}
+
+private struct BusProgressBarView: View {
+  let state: BusArrivalAttributes.ContentState
+  let isDark: Bool
+
+  private var isBoarded: Bool {
+    guard let label = state.modeLabel else { return false }
+    return label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+  }
+
+  private var remainingStops: Int? {
+    if let total = state.progressTotal, total > 0,
+      let value = state.progressValue, value > 0
+    {
+      return max(total - min(value, total), 0)
+    }
+    if let current = state.lineCurrentStopIndex,
+      let target = state.lineHighlightedStopIndex,
+      !state.lineStopNames.isEmpty
+    {
+      return max(target - current, 0)
+    }
+    return nil
+  }
+
+  private var isArriving: Bool {
+    if let message = state.etaMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !message.isEmpty,
+      message.contains("進站") || message.contains("即將") || message.contains("到站")
+    {
+      return true
+    }
+    if let eta = state.etaSeconds, eta <= 60 {
+      return true
+    }
+    if let remaining = remainingStops, remaining == 0 {
+      return true
+    }
+    return false
+  }
+
+  private var progressFraction: Double {
+    if isArriving {
+      return 0.96
+    }
+    if let total = state.progressTotal, total > 0,
+      let value = state.progressValue
+    {
+      let clamped = min(max(value, 0), total)
+      return min(max(Double(clamped) / Double(total), 0.06), 0.96)
+    }
+    if !state.lineStopNames.isEmpty, let current = state.lineCurrentStopIndex {
+      let denom = max(state.lineStopNames.count - 1, 1)
+      let clamped = min(max(current, 0), denom)
+      return min(max(Double(clamped) / Double(denom), 0.08), 0.96)
+    }
+    return 0.12
+  }
+
+  private var accentStartColor: Color {
+    if isArriving {
+      return Color(red: 1.0, green: 0.56, blue: 0.16)
+    }
+    if isBoarded {
+      return Color(red: 0.06, green: 0.72, blue: 0.51)
+    }
+    return Color(red: 0.0, green: 0.68, blue: 0.82)
+  }
+
+  private var accentEndColor: Color {
+    if isArriving {
+      return Color(red: 1.0, green: 0.42, blue: 0.12)
+    }
+    if isBoarded {
+      return Color(red: 0.22, green: 0.85, blue: 0.60)
+    }
+    return Color(red: 0.18, green: 0.84, blue: 0.94)
+  }
+
+  private var trackBackgroundColor: Color {
+    isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.11)
+  }
+
+  private var primaryLabelColor: Color {
+    isDark ? Color.white.opacity(0.88) : Color.black.opacity(0.82)
+  }
+
+  private var currentBusStopLabel: String? {
+    if let idx = state.lineCurrentStopIndex,
+      idx >= 0,
+      idx < state.lineStopNames.count
+    {
+      let trimmed = state.lineStopNames[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
+    }
+    if let prev = state.previousStopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !prev.isEmpty
+    {
+      return prev
+    }
+    return nil
+  }
+
+  private var remainingLabel: String {
+    if let remaining = remainingStops {
+      if remaining == 0 {
+        return isBoarded ? "即將抵達" : "即將進站"
+      }
+      return "還有 \(remaining) 站"
+    }
+    if isArriving {
+      return isBoarded ? "即將抵達" : "即將進站"
+    }
+    return state.displayStopName
+  }
+
+  var body: some View {
+    VStack(spacing: 3) {
+      GeometryReader { geo in
+        let width = max(geo.size.width, 1)
+        let thumbSize: CGFloat = 18
+        let thumbRadius = thumbSize / 2
+        let usableWidth = max(width - thumbSize, 1)
+        let thumbCenterX = thumbRadius + usableWidth * CGFloat(progressFraction)
+        let fillWidth = max(thumbRadius, thumbCenterX)
+
+        ZStack(alignment: .leading) {
+          Capsule(style: .continuous)
+            .fill(trackBackgroundColor)
+            .frame(height: 6)
+
+          Capsule(style: .continuous)
+            .fill(
+              LinearGradient(
+                colors: [accentStartColor, accentEndColor],
+                startPoint: .leading,
+                endPoint: .trailing
+              )
+            )
+            .frame(width: fillWidth, height: 6)
+
+          Circle()
+            .fill(isDark ? Color(red: 0.08, green: 0.11, blue: 0.16) : Color.white)
+            .overlay(
+              Circle()
+                .strokeBorder(accentEndColor, lineWidth: 2)
+            )
+            .frame(width: 10, height: 10)
+            .position(x: width - 5, y: 9)
+
+          ZStack {
+            Circle()
+              .fill(accentEndColor)
+              .overlay(
+                Circle()
+                  .strokeBorder(
+                    isDark ? Color.white.opacity(0.92) : Color.white,
+                    lineWidth: 1.5
+                  )
+              )
+              .frame(width: thumbSize, height: thumbSize)
+            Image(systemName: "bus.fill")
+              .font(.system(size: 8.5, weight: .bold))
+              .foregroundStyle(.white)
+          }
+          .position(x: thumbCenterX, y: 9)
+        }
+      }
+      .frame(height: 18)
+
+      HStack(spacing: 8) {
+        if let busStop = currentBusStopLabel {
+          HStack(spacing: 4) {
+            Image(systemName: "bus.fill")
+              .font(.system(size: 9.5, weight: .semibold))
+              .foregroundStyle(accentEndColor)
+            Text(busStop)
+              .font(.system(size: 11, weight: .medium))
+              .foregroundStyle(primaryLabelColor)
+              .lineLimit(1)
+              .truncationMode(.tail)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          Spacer(minLength: 0)
+        }
+
+        Text(remainingLabel)
+          .font(.system(size: 11, weight: .bold))
+          .foregroundStyle(accentEndColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
+          .layoutPriority(1)
+      }
+    }
   }
 }
 
