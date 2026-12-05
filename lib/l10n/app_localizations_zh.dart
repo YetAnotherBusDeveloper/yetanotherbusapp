@@ -2157,6 +2157,41 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailSearchForum => '搜尋 TWBusforum';
 
   @override
+  String get routeDetailPinBus => '釘選追蹤此公車';
+
+  @override
+  String get routeDetailUnpinBus => '取消釘選公車';
+
+  @override
+  String get routeDetailPinnedBusShort => '已釘選';
+
+  @override
+  String get routeDetailPinnedBusStatus => '追蹤狀態';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return '已釘選 · $minutes 分鐘後自動清除';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return '已釘選追蹤 $vehicleId（2 小時後自動清除）';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return '已取消釘選 $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return '已釘選公車 $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath => '此方向目前未顯示這班車';
+
+  @override
   String get routeDetailVehicleElectricShort => '電動車';
 
   @override
@@ -5780,6 +5815,41 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get routeDetailSearchForum => '搜尋 TWBusforum';
+
+  @override
+  String get routeDetailPinBus => '釘選追蹤此公車';
+
+  @override
+  String get routeDetailUnpinBus => '取消釘選公車';
+
+  @override
+  String get routeDetailPinnedBusShort => '已釘選';
+
+  @override
+  String get routeDetailPinnedBusStatus => '追蹤狀態';
+
+  @override
+  String routeDetailPinnedBusActive(int minutes) {
+    return '已釘選 · $minutes 分鐘後自動清除';
+  }
+
+  @override
+  String routeDetailPinnedBusPinnedToast(String vehicleId) {
+    return '已釘選追蹤 $vehicleId（2 小時後自動清除）';
+  }
+
+  @override
+  String routeDetailPinnedBusUnpinnedToast(String vehicleId) {
+    return '已取消釘選 $vehicleId';
+  }
+
+  @override
+  String routeDetailPinnedBusBannerTitle(String vehicleId) {
+    return '已釘選公車 $vehicleId';
+  }
+
+  @override
+  String get routeDetailPinnedBusNotOnPath => '此方向目前未顯示這班車';
 
   @override
   String get routeDetailVehicleElectricShort => '電動車';
