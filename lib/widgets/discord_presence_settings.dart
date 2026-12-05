@@ -79,16 +79,20 @@ class _DiscordPresenceSettingsState extends State<DiscordPresenceSettings> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.databaseDiscordPresenceTitle),
-          subtitle: Text(
-            isAndroid
-                ? l10n.androidDiscordPresenceDescription
-                : l10n.databaseDiscordPresenceDescription,
-          ),
+          subtitle: Text(l10n.databaseDiscordPresenceDescription),
           value: enabled,
           onChanged: isAndroid
               ? controller.updateAndroidDiscordPresenceEnabled
               : controller.updateDesktopDiscordPresenceEnabled,
         ),
+        if (isAndroid)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              l10n.androidDiscordPresenceDescription,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         ValueListenableBuilder<String?>(
           valueListenable: discordPresenceError,
           builder: (context, error, _) => error == null
