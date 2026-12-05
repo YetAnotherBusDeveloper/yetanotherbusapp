@@ -417,6 +417,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  _settingsTest('Discord presence is managed under history and privacy', (
+    tester,
+  ) async {
+    final controller = await _pumpHost(tester, height: 1400);
+    final l10n = lookupAppLocalizations(const Locale('zh', 'TW'));
+    final toggle = find.widgetWithText(
+      SwitchListTile,
+      l10n.databaseDiscordPresenceTitle,
+    );
+    final routeChip = find.widgetWithText(
+      FilterChip,
+      l10n.databasePresenceRouteName,
+    );
+
+    await _openCategory(tester, l10n.databaseDownloadsTitle);
+    expect(toggle, findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    await _openCategory(tester, l10n.historyPrivacyTitle);
+    expect(find.text(l10n.databaseDiscordPresenceSection), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(
+      find.widgetWithText(FilterChip, l10n.databasePresenceCurrentPage),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(FilterChip, l10n.databasePresenceRegion),
+      findsOneWidget,
+    );
+    expect(tester.widget<FilterChip>(routeChip).onSelected, isNotNull);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(controller.settings.desktopDiscordPresenceEnabled, isFalse);
+    expect(
+      (await StorageService().loadSettings()).desktopDiscordPresenceEnabled,
+      isFalse,
+    );
+    expect(tester.widget<FilterChip>(routeChip).onSelected, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final platform in [
     TargetPlatform.android,
     TargetPlatform.iOS,
