@@ -1137,34 +1137,11 @@ private struct BusProgressBarView: View {
   }
 
   private var remainingStops: Int? {
-    if let total = state.progressTotal, total > 0,
-      let value = state.progressValue, value > 0
-    {
-      return max(total - min(value, total), 0)
-    }
-    if let current = state.lineCurrentStopIndex,
-      let target = state.lineHighlightedStopIndex,
-      !state.lineStopNames.isEmpty
-    {
-      return max(target - current, 0)
-    }
-    return nil
+    state.progressRemainingStops
   }
 
   private var isArriving: Bool {
-    if let message = state.etaMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !message.isEmpty,
-      message.contains("進站") || message.contains("即將") || message.contains("到站")
-    {
-      return true
-    }
-    if let eta = state.etaSeconds, eta <= 60 {
-      return true
-    }
-    if let remaining = remainingStops, remaining == 0 {
-      return true
-    }
-    return false
+    state.progressIsArriving
   }
 
   private var progressFraction: Double {
@@ -1214,6 +1191,7 @@ private struct BusProgressBarView: View {
   }
 
   private var currentBusStopLabel: String? {
+    guard state.progressValue != 0 else { return nil }
     if let idx = state.lineCurrentStopIndex,
       idx >= 0,
       idx < state.lineStopNames.count
@@ -1245,6 +1223,7 @@ private struct BusProgressBarView: View {
   }
 
   var body: some View {
+    let showsVehicle = state.progressValue != 0 || isArriving
     VStack(spacing: 3) {
       GeometryReader { geo in
         let width = max(geo.size.width, 1)
@@ -1268,6 +1247,7 @@ private struct BusProgressBarView: View {
               )
             )
             .frame(width: fillWidth, height: 6)
+            .opacity(showsVehicle ? 1 : 0)
 
           Circle()
             .fill(isDark ? Color(red: 0.08, green: 0.11, blue: 0.16) : Color.white)
@@ -1294,6 +1274,7 @@ private struct BusProgressBarView: View {
               .foregroundStyle(.white)
           }
           .position(x: thumbCenterX, y: 9)
+          .opacity(showsVehicle ? 1 : 0)
         }
       }
       .frame(height: 18)

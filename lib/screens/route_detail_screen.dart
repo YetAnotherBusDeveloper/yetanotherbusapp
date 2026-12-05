@@ -3800,10 +3800,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         value.contains('即將');
   }
 
-  int? _findClosestBusIndex(List<StopInfo> stops, int targetIndex) {
-    return findClosestLiveActivityBusIndex(stops, targetIndex);
-  }
-
   int _resolveBoardingIndex(
     List<StopInfo> pathStops,
     int nearestIndex,
@@ -3815,7 +3811,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final fallbackIndex = explicitBoardingIndex == -1
         ? nearestIndex
         : explicitBoardingIndex;
-    return math.min(fallbackIndex, destinationIndex);
+    return destinationIndex < 0
+        ? fallbackIndex
+        : math.min(fallbackIndex, destinationIndex);
   }
 
   double? _distanceToStop(StopInfo stop) {
@@ -3921,21 +3919,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return null;
     }
     return parts.join(' · ');
-  }
-
-  String? _vehicleIdForStop(StopInfo stop, {String? preferredVehicleId}) {
-    return resolveLiveActivityVehicleIdForStop(
-      stop,
-      preferredVehicleId: preferredVehicleId,
-    );
-  }
-
-  int? _findStopIndexForVehicleId(List<StopInfo> stops, String? vehicleId) {
-    return findLiveActivityStopIndexForVehicleId(stops, vehicleId);
-  }
-
-  String? _vehicleIdAtStop(StopInfo stop, String? preferredVehicleId) {
-    return _vehicleIdForStop(stop, preferredVehicleId: preferredVehicleId);
   }
 
   ({String? previousStopName, String? nextStopName}) _adjacentStopNames(
@@ -4048,7 +4031,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (nearestIndex == null) {
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
-        anchorIndex: _findClosestBusIndex(pathStops, pathStops.length - 1) ?? 0,
+        anchorIndex:
+            findClosestLiveActivityBusIndex(pathStops, pathStops.length - 1) ??
+            0,
       );
       return LiveActivityDisplayState(
         stopId: pathStops.first.stopId,
@@ -4062,154 +4047,41 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final nearestStop = pathStops[nearestIndex];
-    final busIndexNearUser = _findClosestBusIndex(pathStops, nearestIndex);
+    final busIndexNearUser = findClosestLiveActivityBusIndex(
+      pathStops,
+      nearestIndex,
+    );
     final busVehicleIdNearUser = busIndexNearUser == null
         ? null
-        : _vehicleIdForStop(pathStops[busIndexNearUser]);
-    final destinationIndex = _destinationStopId == null
+        : resolveLiveActivityVehicleIdForStop(pathStops[busIndexNearUser]);
+    final destinationIndex = pathStops.indexWhere(
+      (stop) => stop.stopId == _destinationStopId,
+    );
+    final destinationStop = destinationIndex < 0
         ? null
-        : pathStops.indexWhere((stop) => stop.stopId == _destinationStopId);
-    if (destinationIndex == null || destinationIndex == -1) {
-      final explicitBoardingIndex = _boardingStopId == null
-          ? null
-          : pathStops.indexWhere((stop) => stop.stopId == _boardingStopId);
-      final boardingIndex =
-          explicitBoardingIndex != null && explicitBoardingIndex != -1
-          ? explicitBoardingIndex
-          : nearestIndex;
-      final boardingStop = pathStops[boardingIndex];
-      final busIndexForBoarding = _findClosestBusIndex(
-        pathStops,
-        boardingIndex,
-      );
-      final boardingEtaText = _displayEtaText(boardingStop);
-      final busStopsUntilBoarding = busIndexForBoarding == null
-          ? null
-          : math.max(boardingIndex - busIndexForBoarding, 0);
-      final hasBoarded = _updateLiveActivityRideState(
-        nearestIndex: nearestIndex,
-        boardingIndex: boardingIndex,
-        busStopsUntilBoarding: busStopsUntilBoarding,
-        boardingEtaText: boardingEtaText,
-        boardingDistanceMeters: _distanceToStop(boardingStop),
-        busIndexNearUser: busIndexNearUser,
-        busVehicleIdNearUser: busVehicleIdNearUser,
-      );
-      if (!hasBoarded) {
-        final boardingProgressValue = busIndexForBoarding == null
-            ? 0
-            : math.min(busIndexForBoarding + 1, boardingIndex + 1);
-        final stopLine = _buildLiveActivityStopLine(
-          pathStops,
-          anchorIndex: busIndexForBoarding ?? boardingIndex,
-          highlightedIndex: boardingIndex,
-        );
-        final adjacentStops = _adjacentStopNames(
-          pathStops,
-          boardingStop.stopId,
-        );
-        final boardingVehicleId = busIndexForBoarding == null
-            ? _vehicleIdForStop(boardingStop)
-            : _vehicleIdForStop(pathStops[busIndexForBoarding]) ??
-                  _vehicleIdForStop(boardingStop);
-        return LiveActivityDisplayState(
-          stopId: boardingStop.stopId,
-          stopName: _displayStopName(context, boardingStop),
-          previousStopName: adjacentStops.previousStopName,
-          nextStopName: adjacentStops.nextStopName,
-          lineStopNames: stopLine.stopNames,
-          lineCurrentStopIndex: stopLine.currentStopIndex,
-          lineHighlightedStopIndex: stopLine.highlightedStopIndex,
-          modeLabel: AppLocalizations.of(context).routeDetailWaitingToBoard,
-          statusText: _buildWaitingBoardingText(
-            boardingStop: boardingStop,
-            busStopsUntilBoarding: busStopsUntilBoarding,
-          ),
-          etaSeconds: effectiveStopEtaSecondsForVehicle(
-            boardingStop,
-            boardingVehicleId,
-          ),
-          etaMessage: effectiveStopEtaMessageForVehicle(
-            boardingStop,
-            boardingVehicleId,
-          ),
-          vehicleId: boardingVehicleId,
-          progressValue: boardingProgressValue,
-          progressTotal: boardingIndex + 1,
-          alertKind: _maybeIssueLiveActivityBoardingAlert(
-            busStopsUntilBoarding: busStopsUntilBoarding,
-            boardingEtaText: boardingEtaText,
-          ),
-        );
-      }
-
-      final preferredRidingVehicleId = normalizeBusVehicleId(
-        _liveActivityRideTracker.ridingVehicleId,
-      );
-      final ridingVehicleIndex = _findStopIndexForVehicleId(
-        pathStops,
-        preferredRidingVehicleId,
-      );
-      final displayIndex =
-          ridingVehicleIndex ?? busIndexNearUser ?? nearestIndex;
-      final displayStop = pathStops[displayIndex];
-      final displayVehicleId =
-          _vehicleIdAtStop(displayStop, preferredRidingVehicleId) ??
-          preferredRidingVehicleId;
-      if (displayVehicleId != null) {
-        _liveActivityRideTracker.ridingVehicleId = displayVehicleId;
-      }
-      final currentProgress = math.min(displayIndex + 1, pathStops.length);
-      final stopLine = _buildLiveActivityStopLine(
-        pathStops,
-        anchorIndex: displayIndex,
-        highlightedIndex: nearestIndex,
-      );
-      final adjacentStops = _adjacentStopNames(pathStops, nearestStop.stopId);
-      return LiveActivityDisplayState(
-        stopId: nearestStop.stopId,
-        stopName: _displayStopName(context, nearestStop),
-        previousStopName: adjacentStops.previousStopName,
-        nextStopName: adjacentStops.nextStopName,
-        lineStopNames: stopLine.stopNames,
-        lineCurrentStopIndex: stopLine.currentStopIndex,
-        lineHighlightedStopIndex: stopLine.highlightedStopIndex,
-        modeLabel: AppLocalizations.of(context).routeDetailBoarded,
-        statusText: AppLocalizations.of(context).routeDetailDestinationNotSet,
-        etaSeconds: effectiveStopEtaSecondsForVehicle(
-          nearestStop,
-          displayVehicleId,
-        ),
-        etaMessage: effectiveStopEtaMessageForVehicle(
-          nearestStop,
-          displayVehicleId,
-        ),
-        vehicleId: displayVehicleId,
-        progressValue: currentProgress,
-        progressTotal: pathStops.length,
-        alertKind: _maybeIssueLiveActivityDestinationSetupAlert(),
-      );
-    }
-
-    final destinationStop = pathStops[destinationIndex];
+        : pathStops[destinationIndex];
     final boardingIndex = _resolveBoardingIndex(
       pathStops,
       nearestIndex,
       destinationIndex,
     );
     final boardingStop = pathStops[boardingIndex];
-    final busIndexForBoarding = _findClosestBusIndex(pathStops, boardingIndex);
+    final busIndexForBoarding = findClosestLiveActivityBusIndex(
+      pathStops,
+      boardingIndex,
+      allowAhead: false,
+    );
     final boardingVehicleId = busIndexForBoarding == null
-        ? _vehicleIdForStop(boardingStop)
-        : _vehicleIdForStop(pathStops[busIndexForBoarding]) ??
-              _vehicleIdForStop(boardingStop);
+        ? resolveLiveActivityVehicleIdForStop(boardingStop)
+        : resolveLiveActivityVehicleIdForStop(pathStops[busIndexForBoarding]) ??
+              resolveLiveActivityVehicleIdForStop(boardingStop);
     final boardingEtaText = _displayEtaText(
       boardingStop,
       vehicleId: boardingVehicleId,
     );
     final busStopsUntilBoarding = busIndexForBoarding == null
         ? null
-        : math.max(boardingIndex - busIndexForBoarding, 0);
+        : boardingIndex - busIndexForBoarding;
     final hasBoarded = _updateLiveActivityRideState(
       nearestIndex: nearestIndex,
       boardingIndex: boardingIndex,
@@ -4217,13 +4089,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       boardingEtaText: boardingEtaText,
       boardingDistanceMeters: _distanceToStop(boardingStop),
       busIndexNearUser: busIndexNearUser,
-      busVehicleIdNearUser: busVehicleIdNearUser ?? boardingVehicleId,
+      busVehicleIdNearUser: busVehicleIdNearUser,
     );
 
     if (!hasBoarded) {
-      final boardingProgressValue = busIndexForBoarding == null
-          ? 0
-          : math.min(busIndexForBoarding + 1, boardingIndex + 1);
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
         anchorIndex: busIndexForBoarding ?? boardingIndex,
@@ -4253,7 +4122,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           boardingVehicleId,
         ),
         vehicleId: boardingVehicleId,
-        progressValue: boardingProgressValue,
+        progressValue: busIndexForBoarding == null
+            ? 0
+            : busIndexForBoarding + 1,
         progressTotal: boardingIndex + 1,
         alertKind: _maybeIssueLiveActivityBoardingAlert(
           busStopsUntilBoarding: busStopsUntilBoarding,
@@ -4262,35 +4133,47 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     }
 
-    final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
-    final preferredRidingVehicleId = normalizeBusVehicleId(
-      _liveActivityRideTracker.ridingVehicleId,
-    );
-    final hasPreferredRidingVehicleId = preferredRidingVehicleId != null;
-    final ridingVehicleIndex = _findStopIndexForVehicleId(
-      pathStops,
-      preferredRidingVehicleId,
-    );
+    final ridingVehicleId = _liveActivityRideTracker.ridingVehicleId;
     final displayIndex =
-        ridingVehicleIndex ??
-        (hasPreferredRidingVehicleId
-            ? nearestIndex
-            : busIndexNearUser ?? nearestIndex);
-    final displayStop = pathStops[displayIndex];
-    final displayVehicleId =
-        ridingVehicleIndex != null || !hasPreferredRidingVehicleId
-        ? _vehicleIdAtStop(displayStop, preferredRidingVehicleId)
-        : null;
-    if (displayVehicleId != null) {
-      _liveActivityRideTracker.ridingVehicleId = displayVehicleId;
-    }
+        findLiveActivityStopIndexForVehicleId(pathStops, ridingVehicleId) ??
+        nearestIndex;
     final stopLine = _buildLiveActivityStopLine(
       pathStops,
       anchorIndex: displayIndex,
-      highlightedIndex: destinationIndex,
+      highlightedIndex: destinationStop == null
+          ? nearestIndex
+          : destinationIndex,
     );
-    final adjacentStops = _adjacentStopNames(pathStops, destinationStop.stopId);
-    final etaVehicleId = displayVehicleId ?? preferredRidingVehicleId;
+    final displayStop = destinationStop ?? nearestStop;
+    final adjacentStops = _adjacentStopNames(pathStops, displayStop.stopId);
+
+    if (destinationStop == null) {
+      return LiveActivityDisplayState(
+        stopId: nearestStop.stopId,
+        stopName: _displayStopName(context, nearestStop),
+        previousStopName: adjacentStops.previousStopName,
+        nextStopName: adjacentStops.nextStopName,
+        lineStopNames: stopLine.stopNames,
+        lineCurrentStopIndex: stopLine.currentStopIndex,
+        lineHighlightedStopIndex: stopLine.highlightedStopIndex,
+        modeLabel: AppLocalizations.of(context).routeDetailBoarded,
+        statusText: AppLocalizations.of(context).routeDetailDestinationNotSet,
+        etaSeconds: effectiveStopEtaSecondsForVehicle(
+          nearestStop,
+          ridingVehicleId,
+        ),
+        etaMessage: effectiveStopEtaMessageForVehicle(
+          nearestStop,
+          ridingVehicleId,
+        ),
+        vehicleId: ridingVehicleId,
+        progressValue: displayIndex + 1,
+        progressTotal: pathStops.length,
+        alertKind: _maybeIssueLiveActivityDestinationSetupAlert(),
+      );
+    }
+
+    final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
     final remainingStops = math.max(destinationIndex - nearestIndex, 0);
     final onboardStatusParts = <String>[
       AppLocalizations.of(
@@ -4315,13 +4198,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       statusText: onboardStatusParts.join(' · '),
       etaSeconds: effectiveStopEtaSecondsForVehicle(
         destinationStop,
-        etaVehicleId,
+        ridingVehicleId,
       ),
       etaMessage: effectiveStopEtaMessageForVehicle(
         destinationStop,
-        etaVehicleId,
+        ridingVehicleId,
       ),
-      vehicleId: displayVehicleId ?? preferredRidingVehicleId,
+      vehicleId: ridingVehicleId,
       progressValue: currentProgress,
       progressTotal: destinationIndex + 1,
       alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(

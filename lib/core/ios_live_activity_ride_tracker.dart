@@ -39,10 +39,12 @@ bool isLiveActivityBusAtStop(StopInfo stop, {DateTime? now}) {
 }
 
 /// Finds the closest bus stop index to [targetIndex], preferring the nearest
-/// bus at or behind [targetIndex] and falling back to the earliest bus ahead.
+/// bus at or behind [targetIndex]. Pass [allowAhead] as false when looking
+/// for a bus that can still serve the boarding stop.
 int? findClosestLiveActivityBusIndex(
   List<StopInfo> stops,
   int targetIndex, {
+  bool allowAhead = true,
   DateTime? now,
 }) {
   final busIndexes = <int>[];
@@ -59,7 +61,7 @@ int? findClosestLiveActivityBusIndex(
   if (behindOrAtTarget.isNotEmpty) {
     return behindOrAtTarget.reduce(math.max);
   }
-  return busIndexes.reduce(math.min);
+  return allowAhead ? busIndexes.reduce(math.min) : null;
 }
 
 /// Finds the current stop index for [vehicleId].
@@ -106,22 +108,8 @@ int? findLiveActivityStopIndexForVehicleId(
   return null;
 }
 
-/// Picks a vehicle ID for [stop], preferring [preferredVehicleId] if present.
-String? resolveLiveActivityVehicleIdForStop(
-  StopInfo stop, {
-  String? preferredVehicleId,
-}) {
-  final preferred = normalizeBusVehicleId(preferredVehicleId);
-  if (preferred != null &&
-      (stop.buses.any(
-            (vehicle) => normalizeBusVehicleId(vehicle.id) == preferred,
-          ) ||
-          stop.etas.any(
-            (eta) => normalizeBusVehicleId(eta.vehicleId) == preferred,
-          ))) {
-    return preferred;
-  }
-
+/// Picks a vehicle ID for [stop], preferring live vehicles over predictions.
+String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
   for (final vehicle in stop.buses) {
     final vehicleId = normalizeBusVehicleId(vehicle.id);
     if (vehicleId != null) {
@@ -144,6 +132,7 @@ String? resolveLiveActivityVehicleIdForStop(
 class IosLiveActivityRideTracker {
   static const double _nearBoardingStopRadiusMeters = 180.0;
   static const double _vehiclePaceSpeedMetersPerSecond = 3.5;
+  static const Duration _boardingWindowDuration = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
   DateTime? boardingWindowOpenedAt;
@@ -151,20 +140,29 @@ class IosLiveActivityRideTracker {
   String? boardingWindowCandidateVehicleId;
 
   bool rideConfirmed = false;
-  String? ridingVehicleId;
+  String? _ridingVehicleId;
+  String? get ridingVehicleId => _ridingVehicleId;
 
   int? lastNearestStopIndex;
   int? lastBusIndexNearUser;
+  String? _lastBusVehicleIdNearUser;
+  DateTime? _lastObservationAt;
 
   void reset() {
+    _closeBoardingWindow();
+    rideConfirmed = false;
+    _ridingVehicleId = null;
+    lastNearestStopIndex = null;
+    lastBusIndexNearUser = null;
+    _lastBusVehicleIdNearUser = null;
+    _lastObservationAt = null;
+  }
+
+  void _closeBoardingWindow() {
     boardingWindowOpen = false;
     boardingWindowOpenedAt = null;
     boardingWindowAnchorIndex = null;
     boardingWindowCandidateVehicleId = null;
-    rideConfirmed = false;
-    ridingVehicleId = null;
-    lastNearestStopIndex = null;
-    lastBusIndexNearUser = null;
   }
 
   bool update({
@@ -183,16 +181,24 @@ class IosLiveActivityRideTracker {
     final busRightNearUser =
         busIndexNearUser != null &&
         (nearestIndex - busIndexNearUser).abs() <= 1;
+    final busCanStillReachUser =
+        busRightNearUser && busIndexNearUser <= nearestIndex;
 
     if (rideConfirmed) {
       lastNearestStopIndex = nearestIndex;
       lastBusIndexNearUser = busIndexNearUser;
       if (ridingVehicleId == null &&
-          busRightNearUser &&
+          busCanStillReachUser &&
           normalizedBusVehicleId != null) {
-        ridingVehicleId = normalizedBusVehicleId;
+        _ridingVehicleId = normalizedBusVehicleId;
       }
       return true;
+    }
+
+    final openedAt = boardingWindowOpenedAt;
+    if (openedAt != null &&
+        clock.difference(openedAt) >= _boardingWindowDuration) {
+      _closeBoardingWindow();
     }
 
     final userNearBoardingStop =
@@ -203,58 +209,62 @@ class IosLiveActivityRideTracker {
         (busStopsUntilBoarding != null && busStopsUntilBoarding <= 1) ||
         isBoardingEtaImmediate;
 
-    if ((userNearBoardingStop && busNearBoardingStop) || busRightNearUser) {
+    if ((userNearBoardingStop && busNearBoardingStop) || busCanStillReachUser) {
       if (!boardingWindowOpen) {
         boardingWindowOpen = true;
         boardingWindowOpenedAt = clock;
         boardingWindowAnchorIndex = nearestIndex;
-      } else {
-        boardingWindowAnchorIndex ??= nearestIndex;
       }
-      if (busRightNearUser && normalizedBusVehicleId != null) {
-        boardingWindowCandidateVehicleId = normalizedBusVehicleId;
+      if (busCanStillReachUser && nearestIndex == boardingWindowAnchorIndex) {
+        boardingWindowCandidateVehicleId ??= normalizedBusVehicleId;
       }
     }
 
     final previousNearest = lastNearestStopIndex;
     final previousBusIndex = lastBusIndexNearUser;
+    final previousBusVehicleId = _lastBusVehicleIdNearUser;
+    final previousObservationAt = _lastObservationAt;
     lastNearestStopIndex = nearestIndex;
     lastBusIndexNearUser = busIndexNearUser;
+    _lastBusVehicleIdNearUser = normalizedBusVehicleId;
+    _lastObservationAt = clock;
 
     final anchorIndex = boardingWindowAnchorIndex;
-    final stopsAdvancedFromAnchor = anchorIndex == null
-        ? 0
-        : nearestIndex - anchorIndex;
-    final advancedFromAnchor = stopsAdvancedFromAnchor >= 1;
+    final advancedFromAnchor =
+        anchorIndex != null && nearestIndex > anchorIndex;
     final movedForwardFromPrevious =
         previousNearest != null && nearestIndex > previousNearest;
-    final busWithinTwoStopsOfUser =
-        busIndexNearUser != null &&
-        (nearestIndex - busIndexNearUser).abs() <= 2;
     final busCoMovedForward =
+        previousObservationAt != null &&
+        clock.difference(previousObservationAt) < _boardingWindowDuration &&
+        normalizedBusVehicleId != null &&
+        normalizedBusVehicleId == previousBusVehicleId &&
         previousBusIndex != null &&
         busIndexNearUser != null &&
-        busIndexNearUser > previousBusIndex &&
-        busWithinTwoStopsOfUser;
+        busIndexNearUser > previousBusIndex;
     final movingAtBusPace =
         userSpeedMetersPerSecond != null &&
         userSpeedMetersPerSecond >= _vehiclePaceSpeedMetersPerSecond;
 
-    final confirmedFromWindow =
-        boardingWindowOpen &&
-        advancedFromAnchor &&
-        (busWithinTwoStopsOfUser ||
-            movingAtBusPace ||
-            stopsAdvancedFromAnchor >= 2);
-    final confirmedFromCoMovement =
-        movedForwardFromPrevious &&
+    // A known bus can remain one stop behind in the feed while the phone
+    // moves ahead. Use this fallback only when the phone has no speed reading.
+    final candidateVehicleId = boardingWindowCandidateVehicleId;
+    final reportsDelayedBus =
+        userSpeedMetersPerSecond == null &&
         busRightNearUser &&
-        (busCoMovedForward || movingAtBusPace);
+        candidateVehicleId != null &&
+        candidateVehicleId == normalizedBusVehicleId;
+    final confirmedFromCoMovement =
+        movedForwardFromPrevious && busRightNearUser && busCoMovedForward;
 
-    if (confirmedFromWindow || confirmedFromCoMovement) {
+    if (boardingWindowOpen &&
+        advancedFromAnchor &&
+        (movingAtBusPace || reportsDelayedBus || confirmedFromCoMovement)) {
       rideConfirmed = true;
-      ridingVehicleId =
-          normalizedBusVehicleId ?? boardingWindowCandidateVehicleId;
+      _ridingVehicleId = confirmedFromCoMovement
+          ? normalizedBusVehicleId
+          : candidateVehicleId ??
+                (busCanStillReachUser ? normalizedBusVehicleId : null);
     }
 
     return rideConfirmed;
