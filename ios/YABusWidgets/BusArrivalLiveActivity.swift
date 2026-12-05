@@ -750,9 +750,9 @@ private struct LockScreenActivityView: View {
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
           HStack(spacing: 8) {
             lsRouteBadge(context.attributes.routeName)
             Text(context.attributes.pathName)
@@ -771,7 +771,7 @@ private struct LockScreenActivityView: View {
               .font(.system(size: 14))
               .foregroundStyle(lsHighlightTextColor)
             Text(lsDisplayStopName(context.state))
-              .font(.system(size: 16, weight: .semibold))
+              .font(.system(size: 15, weight: .semibold))
               .foregroundStyle(lsPrimaryTextColor)
               .lineLimit(1)
               .minimumScaleFactor(0.82)
@@ -779,19 +779,19 @@ private struct LockScreenActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 3) {
           lsCountdownText(
             context.state,
-            font: .system(size: 28, weight: .bold, design: .rounded)
+            font: .system(size: 24, weight: .bold, design: .rounded)
           )
           .foregroundStyle(lsEtaColor(context.state))
           .lineLimit(1)
           .minimumScaleFactor(0.55)
           .monospacedDigit()
           .multilineTextAlignment(.trailing)
-          .fixedSize(horizontal: true, vertical: false)
-          .padding(.horizontal, 12)
-          .padding(.vertical, 5)
+          .frame(maxWidth: 84, alignment: .trailing)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
           .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
               .fill(lsEtaColor(context.state).opacity(colorScheme == .dark ? 0.18 : 0.14))
@@ -824,10 +824,10 @@ private struct LockScreenActivityView: View {
       }
 
       lsStopLineView(context.state)
-        .padding(.top, 2)
+        .padding(.top, 1)
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 14)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
     .widgetURL(
       BusArrivalDeepLink.route(
         provider: context.attributes.provider,
@@ -1108,7 +1108,7 @@ private struct LockScreenActivityView: View {
       .minimumScaleFactor(0.7)
       .lineSpacing(-1)
       .multilineTextAlignment(.center)
-      .frame(maxWidth: .infinity, minHeight: 28, alignment: .top)
+      .frame(maxWidth: .infinity, minHeight: 20, alignment: .top)
   }
 
   private func lsCompactStopLabel(_ text: String) -> String {
