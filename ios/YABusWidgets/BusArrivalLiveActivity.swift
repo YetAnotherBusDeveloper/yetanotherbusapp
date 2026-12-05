@@ -785,34 +785,28 @@ private struct LockScreenActivityView: View {
         VStack(alignment: .trailing, spacing: 3) {
           lsCountdownText(
             context.state,
-            font: .system(size: 24, weight: .bold, design: .rounded)
+            font: .system(size: 34, weight: .bold, design: .rounded)
           )
           .foregroundStyle(lsEtaColor(context.state))
           .lineLimit(1)
-          .minimumScaleFactor(0.55)
+          .minimumScaleFactor(0.75)
           .monospacedDigit()
           .multilineTextAlignment(.trailing)
-          .frame(maxWidth: 84, alignment: .trailing)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 4)
-          .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-              .fill(lsEtaColor(context.state).opacity(colorScheme == .dark ? 0.18 : 0.14))
-          )
+          .frame(maxWidth: 132, alignment: .trailing)
 
           if let vehicleId = lsTrimmed(context.state.vehicleId) {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
               Image(systemName: "bus")
-                .font(.system(size: 10))
+                .font(.system(size: 11, weight: .semibold))
               Text(vehicleId)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .lineLimit(1)
             }
             .foregroundStyle(lsSecondaryTextColor)
           }
 
           Text(context.state.updatedAt, style: .time)
-            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
             .foregroundStyle(lsTimestampTextColor)
         }
       }
