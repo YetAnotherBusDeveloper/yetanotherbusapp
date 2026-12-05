@@ -393,6 +393,7 @@ class AppSettings {
     required this.appUpdateChannel,
     required this.appUpdateCheckMode,
     required this.desktopDiscordPresenceEnabled,
+    required this.androidDiscordPresenceEnabled,
     required this.desktopDiscordShowProvider,
     required this.desktopDiscordShowScreen,
     required this.desktopDiscordShowRouteName,
@@ -454,6 +455,7 @@ class AppSettings {
                 ? AppUpdateCheckMode.off
                 : AppUpdateCheckMode.popup),
       desktopDiscordPresenceEnabled: true,
+      androidDiscordPresenceEnabled: false,
       desktopDiscordShowProvider: false,
       desktopDiscordShowScreen: true,
       desktopDiscordShowRouteName: false,
@@ -579,6 +581,8 @@ class AppSettings {
       ),
       desktopDiscordPresenceEnabled:
           json['desktopDiscordPresenceEnabled'] as bool? ?? true,
+      androidDiscordPresenceEnabled:
+          json['androidDiscordPresenceEnabled'] as bool? ?? false,
       desktopDiscordShowProvider:
           json['desktopDiscordShowProvider'] as bool? ?? false,
       desktopDiscordShowScreen:
@@ -636,6 +640,12 @@ class AppSettings {
   final AppUpdateChannel appUpdateChannel;
   final AppUpdateCheckMode appUpdateCheckMode;
   final bool desktopDiscordPresenceEnabled;
+
+  /// Separate from [desktopDiscordPresenceEnabled], which defaults on and is
+  /// already saved as true in Android users' settings although they never
+  /// saw it. On Android, presence passes what the user is viewing to another
+  /// app, so it waits for the user to turn it on.
+  final bool androidDiscordPresenceEnabled;
   final bool desktopDiscordShowProvider;
   final bool desktopDiscordShowScreen;
   final bool desktopDiscordShowRouteName;
@@ -681,6 +691,7 @@ class AppSettings {
     AppUpdateChannel? appUpdateChannel,
     AppUpdateCheckMode? appUpdateCheckMode,
     bool? desktopDiscordPresenceEnabled,
+    bool? androidDiscordPresenceEnabled,
     bool? desktopDiscordShowProvider,
     bool? desktopDiscordShowScreen,
     bool? desktopDiscordShowRouteName,
@@ -744,6 +755,8 @@ class AppSettings {
       appUpdateCheckMode: appUpdateCheckMode ?? this.appUpdateCheckMode,
       desktopDiscordPresenceEnabled:
           desktopDiscordPresenceEnabled ?? this.desktopDiscordPresenceEnabled,
+      androidDiscordPresenceEnabled:
+          androidDiscordPresenceEnabled ?? this.androidDiscordPresenceEnabled,
       desktopDiscordShowProvider:
           desktopDiscordShowProvider ?? this.desktopDiscordShowProvider,
       desktopDiscordShowScreen:
@@ -799,6 +812,7 @@ class AppSettings {
       'appUpdateChannel': appUpdateChannel.name,
       'appUpdateCheckMode': appUpdateCheckMode.name,
       'desktopDiscordPresenceEnabled': desktopDiscordPresenceEnabled,
+      'androidDiscordPresenceEnabled': androidDiscordPresenceEnabled,
       'desktopDiscordShowProvider': desktopDiscordShowProvider,
       'desktopDiscordShowScreen': desktopDiscordShowScreen,
       'desktopDiscordShowRouteName': desktopDiscordShowRouteName,

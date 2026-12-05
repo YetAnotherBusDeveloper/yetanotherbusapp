@@ -4984,6 +4984,12 @@ abstract class AppLocalizations {
   /// **'Share the bus you are viewing with friends (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠'**
   String get databaseDiscordPresenceDescription;
 
+  /// No description provided for @androidDiscordPresenceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Shares your activity on Discord while a background trip alert is tracking. In Settings → Usage and updates, turn on Background trip alerts, then open a bus route and start or resume tracking. Pausing tracking also pauses sharing.'**
+  String get androidDiscordPresenceDescription;
+
   /// No description provided for @databasePresenceCurrentPage.
   ///
   /// In en, this message translates to:

@@ -3097,6 +3097,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Share the bus you are viewing with friends (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
 
   @override
+  String get androidDiscordPresenceDescription =>
+      'Shares your activity on Discord while a background trip alert is tracking. In Settings → Usage and updates, turn on Background trip alerts, then open a bus route and start or resume tracking. Pausing tracking also pauses sharing.';
+
+  @override
   String get databasePresenceCurrentPage => 'Current page';
 
   @override

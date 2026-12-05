@@ -20,6 +20,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/app_dropdown.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/discord_presence_settings.dart';
 import 'account_screen.dart';
 import 'database_settings_screen.dart';
 import 'personalization_screen.dart';
@@ -1276,6 +1277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Navigator.of(context).pushNamed(AppRoutes.privacyPolicy);
               },
             ),
+            const DiscordPresenceSettings(),
           ],
         ),
       ),

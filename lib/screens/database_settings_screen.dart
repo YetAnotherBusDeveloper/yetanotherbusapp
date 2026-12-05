@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../widgets/ad_banner_widget.dart';
@@ -97,11 +96,6 @@ class DatabaseSettingsScreen extends StatelessWidget {
     final controller = AppControllerScope.of(context);
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final supportsDesktopDiscordPresence =
-        !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.windows ||
-            defaultTargetPlatform == TargetPlatform.linux ||
-            defaultTargetPlatform == TargetPlatform.macOS);
 
     return SettingsScaffold(
       appBar: AppBar(title: Text(l10n.databaseDownloadsTitle)),
@@ -371,73 +365,6 @@ class DatabaseSettingsScreen extends StatelessWidget {
                             : const Icon(Icons.download_for_offline_outlined),
                         label: Text(l10n.databaseDownloadSelectedRegions),
                       ),
-                      if (supportsDesktopDiscordPresence) ...[
-                        const SizedBox(height: 20),
-                        const Divider(height: 1),
-                        const SizedBox(height: 18),
-                        Text(
-                          l10n.databaseDiscordPresenceSection,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        // const SizedBox(height: 8),
-                        // Text(
-                        //   '桌面版可把目前操作內容同步到 Discord 狀態，下面可以控制顯示哪些欄位。',
-                        //   style: theme.textTheme.bodyMedium,
-                        // ),
-                        const SizedBox(height: 8),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.databaseDiscordPresenceTitle),
-                          subtitle: Text(
-                            l10n.databaseDiscordPresenceDescription,
-                          ),
-                          value:
-                              controller.settings.desktopDiscordPresenceEnabled,
-                          onChanged:
-                              controller.updateDesktopDiscordPresenceEnabled,
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilterChip(
-                              label: Text(l10n.databasePresenceCurrentPage),
-                              selected:
-                                  controller.settings.desktopDiscordShowScreen,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowScreen
-                                  : null,
-                            ),
-                            FilterChip(
-                              label: Text(l10n.databasePresenceRegion),
-                              selected: controller
-                                  .settings
-                                  .desktopDiscordShowProvider,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowProvider
-                                  : null,
-                            ),
-                            FilterChip(
-                              label: Text(l10n.databasePresenceRouteName),
-                              selected: controller
-                                  .settings
-                                  .desktopDiscordShowRouteName,
-                              onSelected:
-                                  controller
-                                      .settings
-                                      .desktopDiscordPresenceEnabled
-                                  ? controller.updateDesktopDiscordShowRouteName
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      ],
                     ],
                   ),
                 ),

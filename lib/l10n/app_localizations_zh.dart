@@ -2799,6 +2799,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '分享你正在看的公車給朋友 (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
 
   @override
+  String get androidDiscordPresenceDescription =>
+      '背景乘車提醒追蹤期間，會把你選擇的資訊分享到 Discord。請先到「設定 → 使用與更新」開啟「背景乘車提醒」，再開啟公車路線並開始或恢復追蹤。暫停追蹤時也會停止分享。';
+
+  @override
   String get databasePresenceCurrentPage => '目前頁面';
 
   @override
@@ -6457,6 +6461,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get databaseDiscordPresenceDescription =>
       '分享你正在看的公車給朋友 (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠';
+
+  @override
+  String get androidDiscordPresenceDescription =>
+      '背景乘車提醒追蹤期間，會把你選擇的資訊分享到 Discord。請先到「設定 → 使用與更新」開啟「背景乘車提醒」，再開啟公車路線並開始或恢復追蹤。暫停追蹤時也會停止分享。';
 
   @override
   String get databasePresenceCurrentPage => '目前頁面';

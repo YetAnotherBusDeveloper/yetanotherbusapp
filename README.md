@@ -191,6 +191,19 @@ Android
 flutter build apk
 ```
 
+Android Discord 測試版可與商店版並存：
+
+```bash
+APP_ID_SUFFIX=.discordexp DISCORD_SDK_AAR=/path/to/discord.aar \
+  flutter build apk --dart-define=DISCORD_APP_ID=YOUR_DISCORD_APP_ID
+```
+
+並存版預設停用 Firebase。需要測試 Firebase 時，請為
+`tw.avianjay.taiwanbus.flutter.discordexp` 註冊 Android App，將對應的
+`google-services.json` 放入 `android/app/src/release/`，再以
+`-PfirebaseForSuffixedBuild=true` 執行 Gradle，或在本機 Gradle 使用者設定中
+設定 `firebaseForSuffixedBuild=true` 後執行上述 Flutter 指令。
+
 Web
 
 ```bash

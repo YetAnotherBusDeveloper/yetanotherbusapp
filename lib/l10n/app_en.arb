@@ -964,6 +964,7 @@
   "databaseDiscordPresenceSection": "Discord Rich Presence",
   "databaseDiscordPresenceTitle": "Enable Discord Rich Presence",
   "databaseDiscordPresenceDescription": "Share the bus you are viewing with friends (⁠ ⁠/⁠^⁠ω⁠^⁠)⁠/⁠⁠",
+  "androidDiscordPresenceDescription": "Shares your activity on Discord while a background trip alert is tracking. In Settings → Usage and updates, turn on Background trip alerts, then open a bus route and start or resume tracking. Pausing tracking also pauses sharing.",
   "databasePresenceCurrentPage": "Current page",
   "databasePresenceRegion": "Region",
   "databasePresenceRouteName": "Route name",

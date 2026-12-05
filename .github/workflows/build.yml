@@ -89,6 +89,30 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Fetch Discord Social SDK
+        id: discord_sdk
+        shell: bash
+        env:
+          DISCORD_SDK_AAR_URL: ${{ secrets.DISCORD_SDK_AAR_URL }}
+          DISCORD_APP_ID: ${{ secrets.DISCORD_APP_ID }}
+          # Update together with the URL secret when moving to a new SDK.
+          DISCORD_SDK_AAR_SHA256: ea4c080cc7c5ddeccab58f3bdf5682a3e18a7a84a815bb0f33609bfcafba3f99
+        run: |
+          # Discord's terms only let the SDK ship inside the built app, so it
+          # never enters this public repo. Without the secrets (forks, pull
+          # requests from forks) the APK builds without Android presence.
+          if [[ -z "$DISCORD_SDK_AAR_URL" || -z "$DISCORD_APP_ID" ]]; then
+            echo "Discord SDK secrets are missing; building without Discord presence on Android."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          aar="$RUNNER_TEMP/discord-sdk/discord_partner_sdk.aar"
+          mkdir -p "$(dirname "$aar")"
+          curl -fsSL --retry 3 -o "$aar" "$DISCORD_SDK_AAR_URL"
+          echo "$DISCORD_SDK_AAR_SHA256  $aar" | sha256sum -c -
+          echo "aar=$aar" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Prepare Android signing files
         shell: bash
         env:
@@ -120,6 +144,7 @@ jobs:
       - name: Build APK
         env:
           APP_GIT_SHA: ${{ github.sha }}
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
         run: >
           flutter build apk --release
           --dart-define=APP_GIT_SHA=${{ github.sha }}
@@ -131,6 +156,7 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=android-apk-release
+          --dart-define=DISCORD_APP_ID=${{ steps.discord_sdk.outputs.enabled == 'true' && secrets.DISCORD_APP_ID || '' }}
 
       - name: Test Android widget ETA and rendering
         working-directory: android
@@ -161,6 +187,7 @@ jobs:
         env:
           APP_GIT_SHA: ${{ github.sha }}
           APP_BUILD_AAB: "true"
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
         run: >
           flutter build appbundle --release
           --dart-define=APP_GIT_SHA=${{ github.sha }}
@@ -172,6 +199,7 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=android-aab-release
+          --dart-define=DISCORD_APP_ID=${{ steps.discord_sdk.outputs.enabled == 'true' && secrets.DISCORD_APP_ID || '' }}
           --dart-define=APP_BUILD_AAB=true
 
       - name: Upload Android AppBundle artifact
@@ -179,6 +207,13 @@ jobs:
         with:
           name: android-aab-release
           path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Verify parallel-install Android resources
+        working-directory: android
+        env:
+          APP_ID_SUFFIX: .discordexp
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
+        run: ./gradlew :app:processReleaseResources --console=plain
 
   build-wearos:
     name: Build Wear OS APK

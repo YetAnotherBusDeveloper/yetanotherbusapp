@@ -421,6 +421,7 @@ class RouteTripMonitorService : Service() {
                     } else {
                         parsedSession
                     }
+                    publishTracking(true)
                     val tracking = if (startsNewTrip) {
                         createDetector(parsedSession).also { created ->
                             if (resumedRide != null) {
@@ -643,6 +644,7 @@ class RouteTripMonitorService : Service() {
         // A refresh still in flight has no trip left to apply itself to.
         synchronized(detectorLock) {
             session = null
+            publishTracking(false)
             detector = null
         }
         mainHandler.removeCallbacksAndMessages(null)
@@ -2529,6 +2531,7 @@ class RouteTripMonitorService : Service() {
         overshootAlertSent = false
         synchronized(detectorLock) {
             session = null
+            publishTracking(false)
             detector = null
             latestRide = RideSnapshot()
             boardingStopObservations.clear()
@@ -2784,6 +2787,29 @@ class RouteTripMonitorService : Service() {
     }
 
     companion object {
+        /**
+         * Whether a trip is being tracked right now: true from the moment a
+         * session is set until it is cleared, which every stop and pause (the
+         * rider's, or the monitor's own on arrival, overshoot and the
+         * background auto-pause) goes through. The app's Discord presence
+         * follows it.
+         */
+        @Volatile
+        var isTracking: Boolean = false
+            private set
+
+        /** Called on whatever thread changed the state. */
+        @Volatile
+        var trackingListener: ((Boolean) -> Unit)? = null
+
+        private fun publishTracking(value: Boolean) {
+            if (isTracking == value) {
+                return
+            }
+            isTracking = value
+            trackingListener?.invoke(value)
+        }
+
         private const val ACTION_START_OR_UPDATE =
             "tw.avianjay.taiwanbus.flutter.action.START_OR_UPDATE_TRIP_MONITOR"
         private const val ACTION_SET_APP_FOREGROUND =
