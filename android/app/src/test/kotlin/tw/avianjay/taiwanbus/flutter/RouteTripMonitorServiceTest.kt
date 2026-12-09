@@ -63,6 +63,7 @@ class RouteTripMonitorServiceTest {
 
     @After
     fun tearDown() {
+        RouteTripMonitorService.tripPresenceListener = null
         service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 99)
         controller.destroy()
         assertTrue(ioExecutor().awaitTermination(5, TimeUnit.SECONDS))
@@ -397,6 +398,53 @@ class RouteTripMonitorServiceTest {
 
         assertTrue("an identical update must not restart the trip", ride(service).hasBoarded)
         assertEquals(BoardingEvidence.USER_CONFIRMED, ride(service).evidence)
+    }
+
+    @Test
+    fun presenceFollowsTheTripFromWaitingToOnBoardToNone() {
+        val seen = mutableListOf<TripPresence>()
+        RouteTripMonitorService.tripPresenceListener = { seen += it }
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        val waiting = TripPresence(TripPresencePhase.WAITING, routeName = "1", provider = "txg")
+        val onBoard = waiting.copy(phase = TripPresencePhase.BOARDED, remainingStops = 1)
+
+        ShadowSystemClock.advanceBy(10, TimeUnit.MINUTES)
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 2)
+        service.onStartCommand(startIntent(trip), 0, 1)
+        assertEquals(waiting, RouteTripMonitorService.tripPresence)
+
+        awaitQueuedRefreshes()
+        feedFix(stopIndex = 0, ageMinutes = 1)
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        refreshAndDeliverAlerts()
+        assertEquals(onBoard, RouteTripMonitorService.tripPresence)
+
+        // The route screen re-sends the trip it set up on every refresh.
+        service.onStartCommand(startIntent(trip), 0, 3)
+        assertEquals("the same trip keeps its ride", onBoard, RouteTripMonitorService.tripPresence)
+        refreshAndDeliverAlerts()
+        assertEquals(onBoard, RouteTripMonitorService.tripPresence)
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertEquals(listOf(waiting, onBoard, TripPresence.IDLE), seen)
+    }
+
+    @Test
+    fun anotherTripWaitsAfresh() {
+        boardHeadingForTheSecondStop()
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
+
+        service.onStartCommand(
+            startIntent(threeStopSession() + mapOf("routeKey" to 7, "routeName" to "7")),
+            0,
+            3,
+        )
+
+        assertEquals(
+            TripPresence(TripPresencePhase.WAITING, routeName = "7", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
     }
 
     @Test

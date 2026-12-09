@@ -122,8 +122,8 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // Tells Dart whether a trip is being tracked; Discord presence on
-        // Android shows only then.
+        // Tells Dart where the tracked trip stands (see TripPresence); Discord
+        // presence on Android shows only while one is.
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             TRIP_MONITOR_STATE_CHANNEL,
@@ -131,14 +131,14 @@ class MainActivity : FlutterActivity() {
             private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                RouteTripMonitorService.trackingListener = { tracking ->
-                    mainHandler.post { events?.success(tracking) }
+                RouteTripMonitorService.tripPresenceListener = { presence ->
+                    mainHandler.post { events?.success(presence.toEvent()) }
                 }
-                events?.success(RouteTripMonitorService.isTracking)
+                events?.success(RouteTripMonitorService.tripPresence.toEvent())
             }
 
             override fun onCancel(arguments: Any?) {
-                RouteTripMonitorService.trackingListener = null
+                RouteTripMonitorService.tripPresenceListener = null
             }
         })
 
