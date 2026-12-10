@@ -93,8 +93,6 @@ final class LiveActivityBridge {
     let progressValue = args["progressValue"] as? Int
     let progressTotal = args["progressTotal"] as? Int
 
-    endAllActivities()
-
     let attributes = BusArrivalAttributes(
       routeName: routeName,
       pathName: pathName,
@@ -122,20 +120,36 @@ final class LiveActivityBridge {
       updatedAt: Date()
     )
 
-    do {
-      let content = ActivityContent(
-        state: state,
-        staleDate: resolveStaleDate(for: state)
-      )
-      let activity = try Activity.request(
-        attributes: attributes,
-        content: content,
-        pushType: nil
-      )
-      currentActivityId = activity.id
-      result(activity.id)
-    } catch {
-      result(FlutterError(code: "start_failed", message: error.localizedDescription, details: nil))
+    Task {
+      for existing in Activity<BusArrivalAttributes>.activities {
+        await existing.end(nil, dismissalPolicy: .immediate)
+      }
+      currentActivityId = nil
+
+      guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+        await MainActor.run {
+          result(FlutterError(code: "disabled", message: "Live Activities are disabled.", details: nil))
+        }
+        return
+      }
+
+      do {
+        let content = ActivityContent(
+          state: state,
+          staleDate: resolveStaleDate(for: state)
+        )
+        let activity = try Activity<BusArrivalAttributes>.request(
+          attributes: attributes,
+          content: content,
+          pushType: nil
+        )
+        currentActivityId = activity.id
+        await MainActor.run { result(activity.id) }
+      } catch {
+        await MainActor.run {
+          result(FlutterError(code: "start_failed", message: error.localizedDescription, details: nil))
+        }
+      }
     }
   }
 
@@ -283,13 +297,13 @@ final class LiveActivityBridge {
   private func resolveStaleDate(
     for state: BusArrivalAttributes.ContentState
   ) -> Date {
-    let minimumRefreshWindow: TimeInterval = 120
+    let minimumRefreshWindow: TimeInterval = 1800
     guard let etaSeconds = state.etaSeconds, etaSeconds > 0 else {
       return Date().addingTimeInterval(minimumRefreshWindow)
     }
 
     return Date().addingTimeInterval(
-      max(Double(etaSeconds) + 60, minimumRefreshWindow)
+      max(Double(etaSeconds) + 120, minimumRefreshWindow)
     )
   }
 

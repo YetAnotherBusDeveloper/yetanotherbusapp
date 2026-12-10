@@ -375,6 +375,51 @@ void main() {
         expect(tracker.rideConfirmed, isFalse);
       },
     );
+
+    test(
+      'confirms boarding via coordinate-derived fallback speed when CoreLocation speed is unavailable',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Move ~111m north in 15s (~7.4 m/s bus speed) with speed=-1.
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 111,
+            busIndexNearUser: 5,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0428,
+            userLongitude: 121.5081,
+            now: t0.add(const Duration(seconds: 15)),
+          ),
+          isTrue,
+        );
+        expect(tracker.rideConfirmed, isTrue);
+        expect(tracker.ridingVehicleId, 'EAL-6059');
+      },
+    );
   });
 
   group('AppLaunchAction Live Activity source', () {

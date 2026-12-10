@@ -132,6 +132,8 @@ String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
 class IosLiveActivityRideTracker {
   static const double _nearBoardingStopRadiusMeters = 180.0;
   static const double _vehiclePaceSpeedMetersPerSecond = 3.5;
+  static const double _maxPlausibleBusSpeedMetersPerSecond = 45.0;
+  static const double _minFallbackMovementMeters = 30.0;
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
@@ -147,6 +149,9 @@ class IosLiveActivityRideTracker {
   int? lastBusIndexNearUser;
   String? _lastBusVehicleIdNearUser;
   DateTime? _lastObservationAt;
+  double? _lastLatitude;
+  double? _lastLongitude;
+  DateTime? _lastLocationAt;
 
   void reset() {
     _closeBoardingWindow();
@@ -156,6 +161,9 @@ class IosLiveActivityRideTracker {
     lastBusIndexNearUser = null;
     _lastBusVehicleIdNearUser = null;
     _lastObservationAt = null;
+    _lastLatitude = null;
+    _lastLongitude = null;
+    _lastLocationAt = null;
   }
 
   void _closeBoardingWindow() {
@@ -174,9 +182,17 @@ class IosLiveActivityRideTracker {
     required int? busIndexNearUser,
     required String? busVehicleIdNearUser,
     double? userSpeedMetersPerSecond,
+    double? userLatitude,
+    double? userLongitude,
     DateTime? now,
   }) {
     final clock = now ?? DateTime.now();
+    final effectiveSpeed = _resolveEffectiveSpeed(
+      reportedSpeedMetersPerSecond: userSpeedMetersPerSecond,
+      latitude: userLatitude,
+      longitude: userLongitude,
+      clock: clock,
+    );
     final normalizedBusVehicleId = normalizeBusVehicleId(busVehicleIdNearUser);
     final busRightNearUser =
         busIndexNearUser != null &&
@@ -243,14 +259,14 @@ class IosLiveActivityRideTracker {
         busIndexNearUser != null &&
         busIndexNearUser > previousBusIndex;
     final movingAtBusPace =
-        userSpeedMetersPerSecond != null &&
-        userSpeedMetersPerSecond >= _vehiclePaceSpeedMetersPerSecond;
+        effectiveSpeed != null &&
+        effectiveSpeed >= _vehiclePaceSpeedMetersPerSecond;
 
     // A known bus can remain one stop behind in the feed while the phone
     // moves ahead. Use this fallback only when the phone has no speed reading.
     final candidateVehicleId = boardingWindowCandidateVehicleId;
     final reportsDelayedBus =
-        userSpeedMetersPerSecond == null &&
+        effectiveSpeed == null &&
         busRightNearUser &&
         candidateVehicleId != null &&
         candidateVehicleId == normalizedBusVehicleId;
@@ -268,5 +284,61 @@ class IosLiveActivityRideTracker {
     }
 
     return rideConfirmed;
+  }
+
+  double? _resolveEffectiveSpeed({
+    required double? reportedSpeedMetersPerSecond,
+    required double? latitude,
+    required double? longitude,
+    required DateTime clock,
+  }) {
+    double? fallbackSpeed;
+    if (latitude != null && longitude != null) {
+      final prevLat = _lastLatitude;
+      final prevLon = _lastLongitude;
+      final prevAt = _lastLocationAt;
+      if (prevLat != null && prevLon != null && prevAt != null) {
+        final dtSec = clock.difference(prevAt).inMilliseconds / 1000.0;
+        if (dtSec >= 2.0 && dtSec <= 60.0) {
+          final dist = _haversineMeters(prevLat, prevLon, latitude, longitude);
+          if (dist >= _minFallbackMovementMeters) {
+            final derived = dist / dtSec;
+            if (derived <= _maxPlausibleBusSpeedMetersPerSecond) {
+              fallbackSpeed = derived;
+            }
+          }
+        }
+      }
+      _lastLatitude = latitude;
+      _lastLongitude = longitude;
+      _lastLocationAt = clock;
+    }
+
+    if (reportedSpeedMetersPerSecond != null &&
+        reportedSpeedMetersPerSecond >= 0) {
+      return reportedSpeedMetersPerSecond;
+    }
+    return fallbackSpeed;
+  }
+
+  static double _haversineMeters(
+    double lat1,
+    double lon1,
+    double lat2,
+    double lon2,
+  ) {
+    const earthRadiusMeters = 6371000.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLon = (lon2 - lon1) * math.pi / 180.0;
+    final sinHalfLat = math.sin(dLat / 2.0);
+    final sinHalfLon = math.sin(dLon / 2.0);
+    final a =
+        sinHalfLat * sinHalfLat +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            sinHalfLon *
+            sinHalfLon;
+    final c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a));
+    return earthRadiusMeters * c;
   }
 }

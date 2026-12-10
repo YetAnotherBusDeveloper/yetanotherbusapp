@@ -1815,6 +1815,8 @@ class RouteTripMonitorService : Service() {
         }
 
         applyShortCriticalPresentation(builder, snapshot.shortCriticalText)
+        val accentColor = TripMonitorEnhancedSurfaceSupport.resolveAccentColor(snapshot)
+        builder.setColor(accentColor)
 
         requestPromotedOngoing(builder)
         val progressMax = snapshot.progressMax
@@ -1831,7 +1833,8 @@ class RouteTripMonitorService : Service() {
                 )
                 .setProgressSegments(
                     mutableListOf(
-                        NotificationCompat.ProgressStyle.Segment(progressMax),
+                        NotificationCompat.ProgressStyle.Segment(progressMax)
+                            .setColor(accentColor),
                     ),
                 )
                 .setProgressPoints(
@@ -1897,6 +1900,8 @@ class RouteTripMonitorService : Service() {
         }
 
         applyShortCriticalPresentation(builder, snapshot.shortCriticalText)
+        val accentColor = TripMonitorEnhancedSurfaceSupport.resolveAccentColor(snapshot)
+        builder.setColor(accentColor)
 
         requestPromotedOngoing(builder)
         val progressMax = snapshot.progressMax
@@ -1913,7 +1918,8 @@ class RouteTripMonitorService : Service() {
                 )
                 .setProgressSegments(
                     mutableListOf(
-                        Notification.ProgressStyle.Segment(progressMax),
+                        Notification.ProgressStyle.Segment(progressMax)
+                            .setColor(accentColor),
                     ),
                 )
                 .setProgressPoints(

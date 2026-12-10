@@ -79,4 +79,50 @@ extension BusArrivalAttributes.ContentState {
     }
     return etaSeconds >= 3600
   }
+
+  var isBoardedPhase: Bool {
+    guard let label = modeLabel else { return false }
+    return label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+  }
+
+  var isWaitingPhase: Bool {
+    !isBoardedPhase
+  }
+
+  var currentBusStopLabel: String? {
+    guard progressValue != 0 else { return nil }
+    if let idx = lineCurrentStopIndex,
+      idx >= 0,
+      idx < lineStopNames.count
+    {
+      let trimmed = lineStopNames[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
+    }
+    if let prev = previousStopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !prev.isEmpty
+    {
+      return prev
+    }
+    return nil
+  }
+
+  var progressFraction: Double {
+    if progressIsArriving {
+      return 0.92
+    }
+    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
+      let clamped = min(max(value, 0), total)
+      return min(max(Double(clamped) / Double(total), 0.08), 0.92)
+    }
+    if !lineStopNames.isEmpty, let current = lineCurrentStopIndex, progressValue != 0 {
+      let denom = max(lineStopNames.count - 1, 1)
+      let clamped = min(max(current, 0), denom)
+      return min(max(Double(clamped) / Double(denom), 0.08), 0.92)
+    }
+    return 0.12
+  }
 }

@@ -226,6 +226,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _awaitingBackgroundLocationPermission = false;
   bool _destinationPromptShown = false;
   bool _liveActivityActive = false;
+  bool _liveActivityDismissedByUser = false;
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
   bool _isMapSheetOpen = false;
@@ -3618,6 +3619,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   void _resetLiveActivityRideState() {
     _liveActivityRideTracker.reset();
+    _liveActivityDismissedByUser = false;
     _liveActivityBoardingArrivalAlertSent = false;
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
@@ -3673,6 +3675,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (didStart) {
       setState(() {
         _liveActivityActive = true;
+        _liveActivityDismissedByUser = false;
         _liveActivityId = LiveActivityService.activeActivityId;
         _liveActivityStopId = displayState.stopId;
         _liveActivityPathId = pathInfo.pathId;
@@ -3850,6 +3853,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       busIndexNearUser: busIndexNearUser,
       busVehicleIdNearUser: busVehicleIdNearUser,
       userSpeedMetersPerSecond: userSpeed,
+      userLatitude: _lastPosition?.latitude,
+      userLongitude: _lastPosition?.longitude,
     );
     if (confirmed) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
@@ -4233,12 +4238,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final needsRestart =
-        !_liveActivityActive ||
-        !LiveActivityService.ownsActivity(_liveActivityId) ||
+    final routeTargetChanged =
         _liveActivityPathId != pathInfo.pathId ||
         _liveActivityRouteKey != widget.routeKey ||
         _liveActivityProviderName != widget.provider.name;
+    if (routeTargetChanged) {
+      _liveActivityDismissedByUser = false;
+    }
+    if (_liveActivityDismissedByUser) {
+      return;
+    }
+
+    final needsRestart =
+        !_liveActivityActive ||
+        !LiveActivityService.ownsActivity(_liveActivityId) ||
+        routeTargetChanged;
     if (needsRestart) {
       await _startLiveActivity(pathInfo, displayState);
       return;
@@ -4252,9 +4266,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     if (!updated) {
-      // The activity was dismissed or replaced natively; restart it so the
-      // user keeps getting updates for the bus they are riding.
-      await _startLiveActivity(pathInfo, displayState);
+      // Respect user dismissal on the Lock Screen / Dynamic Island instead of
+      // re-creating the activity on the next poll.
+      _stopIOSBackgroundRefreshTimer();
+      setState(() {
+        _liveActivityActive = false;
+        _liveActivityDismissedByUser = true;
+        _liveActivityId = null;
+      });
       return;
     }
     if (_liveActivityStopId != displayState.stopId) {

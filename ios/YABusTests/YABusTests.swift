@@ -316,4 +316,74 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(payload["stopId"] as? Int, 42)
     XCTAssertEqual(payload["source"] as? String, "live_activity")
   }
+
+  func testPhaseAndProgressHelpersForWaitingAndBoardedStates() {
+    let waiting = BusArrivalAttributes.ContentState(
+      displayStopId: 101,
+      displayStopName: "西門町",
+      alertStopName: nil,
+      previousStopName: "臺北車站",
+      nextStopName: "龍山寺",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "等待上車",
+      statusText: "公車進站",
+      etaSeconds: 180,
+      etaMessage: nil,
+      vehicleId: "EAL-6059",
+      progressValue: 2,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertTrue(waiting.isWaitingPhase)
+    XCTAssertFalse(waiting.isBoardedPhase)
+    XCTAssertEqual(waiting.currentBusStopLabel, "臺北車站")
+    XCTAssertEqual(waiting.progressFraction, 0.4, accuracy: 0.001)
+
+    let boarded = BusArrivalAttributes.ContentState(
+      displayStopId: 102,
+      displayStopName: "龍山寺",
+      alertStopName: "龍山寺",
+      previousStopName: "西門町",
+      nextStopName: "江子翠",
+      lineStopNames: ["西門町", "龍山寺", "江子翠"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "已上車",
+      statusText: "車程",
+      etaSeconds: 90,
+      etaMessage: nil,
+      vehicleId: "EAL-6059",
+      progressValue: 5,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertTrue(boarded.isBoardedPhase)
+    XCTAssertFalse(boarded.isWaitingPhase)
+    XCTAssertEqual(boarded.progressFraction, 0.92, accuracy: 0.001)
+
+    let noBusYet = BusArrivalAttributes.ContentState(
+      displayStopId: 101,
+      displayStopName: "西門町",
+      alertStopName: nil,
+      previousStopName: "臺北車站",
+      nextStopName: "龍山寺",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "等待上車",
+      statusText: "尚未發車",
+      etaSeconds: nil,
+      etaMessage: "尚未發車",
+      vehicleId: nil,
+      progressValue: 0,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertNil(noBusYet.currentBusStopLabel)
+  }
 }
