@@ -182,6 +182,13 @@ jobs:
           --tests '*RouteTripMonitorServiceTest.presenceFollowsTheTripFromWaitingToOnBoardToNone*'
           --tests '*RouteTripMonitorServiceTest.aConfirmedRideWithNoPositionTellsNoCountOfStopsLeft*'
           --tests '*RouteTripMonitorServiceTest.anotherTripWaitsAfresh*'
+          --tests '*RouteTripMonitorServiceTest.anOvershoot*'
+          --tests '*RouteTripMonitorServiceTest.theOvershoot*'
+          --tests '*RouteTripMonitorServiceTest.dismissingTheOvershootAlertIsSayingTheRiderKnows*'
+          --tests '*RouteTripMonitorServiceTest.gettingOffPastTheDestinationEndsTheOvershoot*'
+          --tests '*RouteTripMonitorServiceTest.comingBackToTheDestinationEndsTheTripAsArrived*'
+          --tests '*RouteTripMonitorServiceTest.choosingAStopFurtherOnRidesOnToIt*'
+          --tests '*RouteTripMonitorServiceTest.notOnTheBusAfterAllWithdrawsTheOvershoot*'
           --console=plain
 
       - name: Verify packaged AppFunctions

@@ -2826,6 +2826,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get discordPresenceTripOvershot => '我坐過站了，快提醒我！';
+
+  @override
+  String discordPresenceTripOvershotStops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '我坐過 $count 站了，快提醒我！',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String databaseVersionAvailable(int version) {
     return '可更新 v$version';
   }
@@ -6499,6 +6512,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       locale: localeName,
       other: '上車了，還有 $count 站',
       zero: '上車了，快到站了',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get discordPresenceTripOvershot => '我坐過站了，快提醒我！';
+
+  @override
+  String discordPresenceTripOvershotStops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '我坐過 $count 站了，快提醒我！',
     );
     return '$_temp0';
   }

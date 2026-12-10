@@ -927,6 +927,8 @@
   "databasePresenceRouteName": "路線名稱",
   "discordPresenceTripBoarded": "上車了",
   "discordPresenceTripBoardedStopsLeft": "{count, plural, =0 {上車了，快到站了} other {上車了，還有 {count} 站}}",
+  "discordPresenceTripOvershot": "我坐過站了，快提醒我！",
+  "discordPresenceTripOvershotStops": "{count, plural, other {我坐過 {count} 站了，快提醒我！}}",
   "databaseVersionAvailable": "可更新 v{version}",
   "@databaseVersionAvailable": {"placeholders": {"version": {"type": "int"}}},
   "databaseNotDownloaded": "未下載",
