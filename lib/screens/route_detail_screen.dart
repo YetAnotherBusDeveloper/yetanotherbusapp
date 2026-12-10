@@ -235,6 +235,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _liveActivityPathId;
   int? _liveActivityRouteKey;
   String? _liveActivityProviderName;
+  String? _liveActivityTripSessionId;
   String? _liveActivityId;
   final IosLiveActivityRideTracker _liveActivityRideTracker =
       IosLiveActivityRideTracker();
@@ -2567,6 +2568,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     setState(() {
       _backgroundTripMonitorPaused = false;
+      _liveActivityDismissedByUser = false;
     });
     await _configureBackgroundTripMonitorIfNeeded();
     if (showFeedback && mounted) {
@@ -3650,6 +3652,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   void _resetLiveActivityDestinationState() {
+    _liveActivityDismissedByUser = false;
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
   }
@@ -3681,6 +3684,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityPathId = pathInfo.pathId;
         _liveActivityRouteKey = widget.routeKey;
         _liveActivityProviderName = widget.provider.name;
+        _liveActivityTripSessionId = _tripSessionId;
       });
     } else {
       setState(() {
@@ -3690,6 +3694,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityPathId = null;
         _liveActivityRouteKey = null;
         _liveActivityProviderName = null;
+        _liveActivityTripSessionId = null;
       });
     }
   }
@@ -3715,6 +3720,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityPathId = null;
       _liveActivityRouteKey = null;
       _liveActivityProviderName = null;
+      _liveActivityTripSessionId = null;
     });
   }
 
@@ -3855,6 +3861,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       userSpeedMetersPerSecond: userSpeed,
       userLatitude: _lastPosition?.latitude,
       userLongitude: _lastPosition?.longitude,
+      userHorizontalAccuracyMeters: _lastPosition?.accuracy,
       userLocationTimestamp: _lastPosition?.timestamp,
     );
     if (confirmed) {
@@ -4239,10 +4246,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final routeTargetChanged =
-        _liveActivityPathId != pathInfo.pathId ||
-        _liveActivityRouteKey != widget.routeKey ||
-        _liveActivityProviderName != widget.provider.name;
+    final routeTargetChanged = shouldResetLiveActivityDismissal(
+      activePathId: _liveActivityPathId,
+      activeRouteKey: _liveActivityRouteKey,
+      activeProviderName: _liveActivityProviderName,
+      activeTripSessionId: _liveActivityTripSessionId,
+      pathId: pathInfo.pathId,
+      routeKey: widget.routeKey,
+      providerName: widget.provider.name,
+      tripSessionId: _tripSessionId,
+    );
     if (routeTargetChanged) {
       _liveActivityDismissedByUser = false;
     }

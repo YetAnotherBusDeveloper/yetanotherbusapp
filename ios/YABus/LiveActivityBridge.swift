@@ -8,15 +8,34 @@ final class LiveActivityBridge {
   private let channelName = "tw.avianjay.taiwanbus.flutter/live_activity"
   private var channel: FlutterMethodChannel?
   private var currentActivityId: String?
+  private let operationLock = NSLock()
+  private var pendingOperation: Task<Void, Never>?
 
   private init() {}
+
+  @discardableResult
+  func enqueueOperation(
+    _ operation: @escaping () async -> Void
+  ) -> Task<Void, Never> {
+    operationLock.lock()
+    let previous = pendingOperation
+    let next = Task {
+      await previous?.value
+      await operation()
+    }
+    pendingOperation = next
+    operationLock.unlock()
+    return next
+  }
 
   func endAllActivitiesFromHost() {
     guard #available(iOS 16.2, *) else {
       currentActivityId = nil
       return
     }
-    endAllActivities()
+    enqueueOperation { [weak self] in
+      await self?.endAllActivitiesAsync()
+    }
   }
 
   func configure(messenger: FlutterBinaryMessenger) {
@@ -120,11 +139,14 @@ final class LiveActivityBridge {
       updatedAt: Date()
     )
 
-    Task {
-      for existing in Activity<BusArrivalAttributes>.activities {
-        await existing.end(nil, dismissalPolicy: .immediate)
+    enqueueOperation { [weak self] in
+      guard let self else {
+        await MainActor.run {
+          result(FlutterError(code: "deallocated", message: "LiveActivityBridge deallocated.", details: nil))
+        }
+        return
       }
-      currentActivityId = nil
+      await self.endAllActivitiesAsync()
 
       guard ActivityAuthorizationInfo().areActivitiesEnabled else {
         await MainActor.run {
@@ -136,14 +158,14 @@ final class LiveActivityBridge {
       do {
         let content = ActivityContent(
           state: state,
-          staleDate: resolveStaleDate(for: state)
+          staleDate: self.resolveStaleDate(for: state)
         )
         let activity = try Activity<BusArrivalAttributes>.request(
           attributes: attributes,
           content: content,
           pushType: nil
         )
-        currentActivityId = activity.id
+        self.currentActivityId = activity.id
         await MainActor.run { result(activity.id) }
       } catch {
         await MainActor.run {
@@ -202,8 +224,8 @@ final class LiveActivityBridge {
       updatedAt: Date()
     )
 
-    Task {
-      guard let activityId = currentActivityId else {
+    enqueueOperation { [weak self] in
+      guard let self, let activityId = self.currentActivityId else {
         await MainActor.run { result(false) }
         return
       }
@@ -215,16 +237,16 @@ final class LiveActivityBridge {
       else {
         // The activity was dismissed or replaced; let Dart know so it can
         // restart instead of assuming the update succeeded.
-        currentActivityId = nil
+        self.currentActivityId = nil
         await MainActor.run { result(false) }
         return
       }
 
       let content = ActivityContent(
         state: state,
-        staleDate: resolveStaleDate(for: state)
+        staleDate: self.resolveStaleDate(for: state)
       )
-      if let alertConfiguration = makeAlertConfiguration(
+      if let alertConfiguration = self.makeAlertConfiguration(
         kind: alertKind,
         state: state
       ) {
@@ -244,8 +266,10 @@ final class LiveActivityBridge {
       return
     }
 
-    endAllActivities()
-    result(nil)
+    enqueueOperation { [weak self] in
+      await self?.endAllActivitiesAsync()
+      await MainActor.run { result(nil) }
+    }
   }
 
   // MARK: - Is Active
@@ -265,7 +289,7 @@ final class LiveActivityBridge {
   // MARK: - Helpers
 
   @available(iOS 16.2, *)
-  private func endAllActivities() {
+  private func endAllActivitiesAsync() async {
     let activities = Activity<BusArrivalAttributes>.activities
     let finalState = BusArrivalAttributes.ContentState(
       displayStopId: 0,
@@ -286,10 +310,8 @@ final class LiveActivityBridge {
       updatedAt: Date()
     )
     for activity in activities {
-      Task {
-        let content = ActivityContent(state: finalState, staleDate: nil)
-        await activity.end(content, dismissalPolicy: .immediate)
-      }
+      let content = ActivityContent(state: finalState, staleDate: nil)
+      await activity.end(content, dismissalPolicy: .immediate)
     }
     currentActivityId = nil
   }

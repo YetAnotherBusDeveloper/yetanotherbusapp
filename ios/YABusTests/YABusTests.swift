@@ -408,4 +408,34 @@ class YABusTests: XCTestCase {
     XCTAssertNil(locatingNoBus.currentBusStopLabel)
     XCTAssertEqual(locatingNoBus.progressFraction, 0.12, accuracy: 0.001)
   }
+
+  func testLiveActivityBridgeSerializesOverlappingOperations() async {
+    let bridge = LiveActivityBridge.shared
+    let lock = NSLock()
+    var events: [String] = []
+
+    let first = bridge.enqueueOperation {
+      lock.lock()
+      events.append("start1")
+      lock.unlock()
+      try? await Task.sleep(nanoseconds: 50_000_000)
+      lock.lock()
+      events.append("end1")
+      lock.unlock()
+    }
+
+    let second = bridge.enqueueOperation {
+      lock.lock()
+      events.append("start2")
+      lock.unlock()
+      lock.lock()
+      events.append("end2")
+      lock.unlock()
+    }
+
+    await first.value
+    await second.value
+
+    XCTAssertEqual(events, ["start1", "end1", "start2", "end2"])
+  }
 }

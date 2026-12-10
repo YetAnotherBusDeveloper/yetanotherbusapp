@@ -2,6 +2,25 @@ import 'dart:math' as math;
 
 import 'models.dart';
 
+/// Returns whether a previously user-dismissed Live Activity should be allowed
+/// to start again because the user switched routes, directions, or started a
+/// new trip/destination session on the same route.
+bool shouldResetLiveActivityDismissal({
+  required int? activePathId,
+  required int? activeRouteKey,
+  required String? activeProviderName,
+  required String? activeTripSessionId,
+  required int pathId,
+  required int routeKey,
+  required String providerName,
+  required String? tripSessionId,
+}) {
+  return activePathId != pathId ||
+      activeRouteKey != routeKey ||
+      activeProviderName != providerName ||
+      activeTripSessionId != tripSessionId;
+}
+
 /// Returns whether a bus is actually at or arriving at [stop].
 ///
 /// Unlike checking `stop.etas.any((e) => e.vehicleId != null)` — which matches
@@ -134,6 +153,7 @@ class IosLiveActivityRideTracker {
   static const double _vehiclePaceSpeedMetersPerSecond = 3.5;
   static const double _maxPlausibleBusSpeedMetersPerSecond = 45.0;
   static const double _minFallbackMovementMeters = 30.0;
+  static const double _maxFallbackHorizontalAccuracyMeters = 50.0;
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
@@ -151,6 +171,7 @@ class IosLiveActivityRideTracker {
   DateTime? _lastObservationAt;
   double? _lastLatitude;
   double? _lastLongitude;
+  double? _lastLocationAccuracyMeters;
   DateTime? _lastLocationAt;
 
   void reset() {
@@ -163,6 +184,7 @@ class IosLiveActivityRideTracker {
     _lastObservationAt = null;
     _lastLatitude = null;
     _lastLongitude = null;
+    _lastLocationAccuracyMeters = null;
     _lastLocationAt = null;
   }
 
@@ -184,6 +206,7 @@ class IosLiveActivityRideTracker {
     double? userSpeedMetersPerSecond,
     double? userLatitude,
     double? userLongitude,
+    double? userHorizontalAccuracyMeters,
     DateTime? userLocationTimestamp,
     DateTime? now,
   }) {
@@ -192,6 +215,7 @@ class IosLiveActivityRideTracker {
       reportedSpeedMetersPerSecond: userSpeedMetersPerSecond,
       latitude: userLatitude,
       longitude: userLongitude,
+      horizontalAccuracyMeters: userHorizontalAccuracyMeters,
       locationTimestamp: userLocationTimestamp,
       clock: clock,
     );
@@ -292,11 +316,18 @@ class IosLiveActivityRideTracker {
     required double? reportedSpeedMetersPerSecond,
     required double? latitude,
     required double? longitude,
+    required double? horizontalAccuracyMeters,
     required DateTime? locationTimestamp,
     required DateTime clock,
   }) {
     double? fallbackSpeed;
-    if (latitude != null && longitude != null) {
+    final accuracyAcceptable =
+        horizontalAccuracyMeters == null ||
+        (horizontalAccuracyMeters.isFinite &&
+            horizontalAccuracyMeters >= 0 &&
+            horizontalAccuracyMeters <= _maxFallbackHorizontalAccuracyMeters);
+
+    if (latitude != null && longitude != null && accuracyAcceptable) {
       final sampleAt = locationTimestamp ?? clock;
       final prevLat = _lastLatitude;
       final prevLon = _lastLongitude;
@@ -309,21 +340,42 @@ class IosLiveActivityRideTracker {
                   prevLon == longitude));
 
       if (!isRepeatedFix) {
-        if (prevLat != null && prevLon != null && prevAt != null) {
+        if (prevLat == null || prevLon == null || prevAt == null) {
+          _lastLatitude = latitude;
+          _lastLongitude = longitude;
+          _lastLocationAccuracyMeters = horizontalAccuracyMeters;
+          _lastLocationAt = sampleAt;
+        } else {
           final dtSec = sampleAt.difference(prevAt).inMilliseconds / 1000.0;
-          if (dtSec >= 2.0 && dtSec <= 60.0) {
+          if (dtSec > 60.0) {
+            _lastLatitude = latitude;
+            _lastLongitude = longitude;
+            _lastLocationAccuracyMeters = horizontalAccuracyMeters;
+            _lastLocationAt = sampleAt;
+          } else if (dtSec >= 2.0) {
             final dist = _haversineMeters(prevLat, prevLon, latitude, longitude);
-            if (dist >= _minFallbackMovementMeters) {
+            final uncertaintyMeters =
+                (horizontalAccuracyMeters ?? 0.0) +
+                (_lastLocationAccuracyMeters ?? 0.0);
+            final requiredDistance = math.max(
+              _minFallbackMovementMeters,
+              uncertaintyMeters,
+            );
+            if (dist >= requiredDistance) {
               final derived = dist / dtSec;
               if (derived <= _maxPlausibleBusSpeedMetersPerSecond) {
                 fallbackSpeed = derived;
               }
+              _lastLatitude = latitude;
+              _lastLongitude = longitude;
+              _lastLocationAccuracyMeters = horizontalAccuracyMeters;
+              _lastLocationAt = sampleAt;
             }
           }
+          // When dtSec < 2.0 or dist < requiredDistance, keep the existing
+          // baseline anchor so frequent short fixes (e.g. 10m background
+          // updates) accumulate across samples instead of resetting.
         }
-        _lastLatitude = latitude;
-        _lastLongitude = longitude;
-        _lastLocationAt = sampleAt;
       }
     }
 
