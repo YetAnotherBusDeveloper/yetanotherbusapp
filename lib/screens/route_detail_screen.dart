@@ -18,6 +18,7 @@ import '../core/haptic_feedback_service.dart';
 import '../core/app_launch_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
+import '../core/remote_trip_service.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../core/eta_accuracy.dart';
@@ -120,6 +121,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.initialCancelledDeparturesFuture,
     this.suppressAutoDestinationSelection = false,
     this.updateSearchHistoryOnDestinationChange = false,
+    this.remoteTripRequestId,
     super.key,
   });
 
@@ -136,6 +138,10 @@ class RouteDetailScreen extends StatefulWidget {
   final Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture;
   final bool suppressAutoDestinationSelection;
   final bool updateSearchHistoryOnDestinationChange;
+
+  /// Set when a remote trip request (e.g. `/track` in Discord) opened this
+  /// screen; the outcome of starting the trip monitor is reported back.
+  final String? remoteTripRequestId;
 
   @override
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
@@ -250,6 +256,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _targetInitialPathId;
   int? _requestedDestinationPathId;
   int? _requestedDestinationStopId;
+  bool _remoteTripRequestReported = false;
+  bool _tripMonitorSessionStarted = false;
   int? _boardingStopId;
   String? _boardingStopName;
 
@@ -1754,6 +1762,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       requestedStopId: requestedDestinationStopId,
     );
     if (resolvedPathId == null) {
+      unawaited(
+        _reportRemoteTripRequestIfNeeded(failureReason: 'route_unavailable'),
+      );
       return;
     }
 
@@ -1791,6 +1802,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _requestedDestinationPathId = null;
         _requestedDestinationStopId = null;
       });
+      unawaited(
+        _reportRemoteTripRequestIfNeeded(failureReason: 'route_unavailable'),
+      );
       return;
     }
 
@@ -1824,6 +1838,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     });
 
     await _configureBackgroundTripMonitorIfNeeded();
+    await _reportRemoteTripRequestIfNeeded();
   }
 
   Future<void> _applyLearnedDestinationIfPossible() async {
@@ -2832,8 +2847,51 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
     await AndroidTripMonitor.startOrUpdate(session);
+    _tripMonitorSessionStarted = true;
     await _syncBackgroundTripMonitorPausedState(session: session);
   }
+
+  /// Reports to BusAPI whether the trip monitor started for a remote trip
+  /// request (Discord `/track`), once per screen.
+  Future<void> _reportRemoteTripRequestIfNeeded({String? failureReason}) async {
+    final requestId = widget.remoteTripRequestId;
+    if (requestId == null || _remoteTripRequestReported || !mounted) {
+      return;
+    }
+    _remoteTripRequestReported = true;
+    final controller = AppControllerScope.read(context);
+    var status = 'failed';
+    String? reason = failureReason;
+    if (reason == null) {
+      if (!controller.settings.enableRouteBackgroundMonitor) {
+        reason = 'monitor_disabled';
+      } else if (!_isAndroid && !_isIOS) {
+        reason = 'unsupported';
+      } else {
+        if (!_isTripMonitorRunning) {
+          // The rider asked for tracking by tapping the request, so walk
+          // through the permission prompts once.
+          await _configureBackgroundTripMonitorIfNeeded(
+            forcePermissionCheck: true,
+          );
+        }
+        if (_isTripMonitorRunning) {
+          status = 'started';
+        } else {
+          reason = _backgroundTripMonitorPaused ? 'other' : 'permission_required';
+        }
+      }
+    }
+    await RemoteTripService.instance.reportStatus(
+      requestId,
+      status,
+      reason: status == 'started' ? null : reason,
+    );
+  }
+
+  bool get _isTripMonitorRunning => _isAndroid
+      ? _tripMonitorSessionStarted
+      : _isIOS && _backgroundTripMonitorReady;
 
   Future<bool?> _showBackgroundLocationExplainer() {
     final l10n = AppLocalizations.of(context);

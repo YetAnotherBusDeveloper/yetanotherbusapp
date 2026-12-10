@@ -1269,5 +1269,11 @@
   "etaAccuracyNoticeEarly": "這個方向的車有時比預估早 {minutes} 分到，建議提早到站",
   "@etaAccuracyNoticeEarly": {"placeholders": {"minutes": {"type": "int"}}},
   "etaAccuracyNoticeLate": "這個方向的車通常比預估晚約 {minutes} 分到",
-  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}}
+  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}},
+  "remoteTripRequestClosed": "這個乘車追蹤要求已失效（已取消、被取代或已過期）。",
+  "remoteTripPromptTitle": "開始乘車追蹤？",
+  "remoteTripPromptBody": "{route}：{board} → {destination}\n這是從其他裝置（例如 Discord）送來的要求。",
+  "@remoteTripPromptBody": {"placeholders": {"route": {"type": "String"}, "board": {"type": "String"}, "destination": {"type": "String"}}},
+  "remoteTripPromptDecline": "暫不",
+  "remoteTripPromptStart": "開始"
 }

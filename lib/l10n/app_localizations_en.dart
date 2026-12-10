@@ -4062,4 +4062,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String get remoteTripRequestClosed =>
+      'This trip request is no longer active (it was cancelled, replaced or expired).';
+
+  @override
+  String get remoteTripPromptTitle => 'Start trip tracking?';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route: $board → $destination\nRequested from another device (for example Discord).';
+  }
+
+  @override
+  String get remoteTripPromptDecline => 'Not now';
+
+  @override
+  String get remoteTripPromptStart => 'Start';
 }

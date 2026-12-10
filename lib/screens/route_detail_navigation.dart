@@ -18,6 +18,7 @@ Route<void> buildRouteDetailRoute({
   Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture,
   bool suppressAutoDestinationSelection = false,
   bool updateSearchHistoryOnDestinationChange = false,
+  String? remoteTripRequestId,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(
@@ -46,6 +47,7 @@ Route<void> buildRouteDetailRoute({
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange:
           updateSearchHistoryOnDestinationChange,
+      remoteTripRequestId: remoteTripRequestId,
     ),
   );
 }

@@ -21,6 +21,8 @@ import 'app_launch_service.dart';
 import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
+import 'announcement_push_service.dart';
+import 'remote_trip_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
@@ -412,6 +414,13 @@ class AppController extends ChangeNotifier {
         await authService.initialize();
         _authSession = authService.session;
         await _loadAccountSyncLocalState();
+        if (_authSession != null) {
+          // The FCM token may have been registered before the stored session
+          // was restored; bind it to the account now.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
+        }
       case AppLocalData.favorites:
         final groups = await storage.loadFavoriteGroups();
         final (kinds, modifiedAt) = await (
@@ -616,6 +625,7 @@ class AppController extends ChangeNotifier {
     );
     _authSession = authService.session;
     await _loadAccountSyncLocalState();
+    unawaited(AnnouncementPushService.instance.syncAccountPushRegistration());
     try {
       _authAccount = await authService.fetchAccount();
     } on AuthTokenExpiredException {
@@ -756,6 +766,8 @@ class AppController extends ChangeNotifier {
     _authBusy = true;
     notifyListeners();
     try {
+      // Stop reminders / remote trip requests reaching this device.
+      await RemoteTripService.instance.unregisterPush();
       await authService.logout();
       await _restoreDeviceLocalRouteHistory();
       _authSession = null;

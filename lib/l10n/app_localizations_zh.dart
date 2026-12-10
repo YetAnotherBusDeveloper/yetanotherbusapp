@@ -3666,6 +3666,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7330,4 +7347,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
 }

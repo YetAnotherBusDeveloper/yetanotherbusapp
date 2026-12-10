@@ -6451,6 +6451,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Buses this way usually come about {minutes} min later than shown.'**
   String etaAccuracyNoticeLate(int minutes);
+
+  /// No description provided for @remoteTripRequestClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'This trip request is no longer active (it was cancelled, replaced or expired).'**
+  String get remoteTripRequestClosed;
+
+  /// No description provided for @remoteTripPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start trip tracking?'**
+  String get remoteTripPromptTitle;
+
+  /// No description provided for @remoteTripPromptBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{route}: {board} → {destination}\nRequested from another device (for example Discord).'**
+  String remoteTripPromptBody(String route, String board, String destination);
+
+  /// No description provided for @remoteTripPromptDecline.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get remoteTripPromptDecline;
+
+  /// No description provided for @remoteTripPromptStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get remoteTripPromptStart;
 }
 
 class _AppLocalizationsDelegate
