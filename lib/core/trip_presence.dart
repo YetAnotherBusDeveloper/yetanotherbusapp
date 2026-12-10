@@ -17,7 +17,12 @@ enum TripPresencePhase {
   waiting('waiting'),
 
   /// The rider is on board; see [TripPresenceState.remainingStops].
-  boarded('boarded');
+  boarded('boarded'),
+
+  /// The rider has been told they rode past their destination and is still
+  /// being reminded; see [TripPresenceState.passedStops]. Presence asks
+  /// friends to tell them too.
+  overshot('overshot');
 
   const TripPresencePhase(this.wireName);
 
@@ -32,6 +37,7 @@ class TripPresenceState {
     this.remainingStops,
     this.routeName,
     this.provider,
+    this.passedStops,
   });
 
   /// Reads an event of the trip monitor state channel.
@@ -57,6 +63,7 @@ class TripPresenceState {
     final remainingStops = event['remainingStops'];
     final routeName = event['routeName'];
     final provider = event['provider'];
+    final passedStops = event['passedStops'];
     return TripPresenceState(
       phase,
       remainingStops: remainingStops is int && remainingStops >= 0
@@ -66,6 +73,7 @@ class TripPresenceState {
       provider: provider is String
           ? BusProvider.values.asNameMap()[provider]
           : null,
+      passedStops: passedStops is int && passedStops > 0 ? passedStops : null,
     );
   }
 
@@ -82,6 +90,11 @@ class TripPresenceState {
   final String? routeName;
   final BusProvider? provider;
 
+  /// Stops ridden past the destination while [TripPresencePhase.overshot];
+  /// null when the rider has not reached the next stop yet, or where the
+  /// ride has got to is not known.
+  final int? passedStops;
+
   /// Whether a trip is being tracked; Android shows presence only then.
   bool get isActive => phase != TripPresencePhase.idle;
 
@@ -91,15 +104,18 @@ class TripPresenceState {
       other.phase == phase &&
       other.remainingStops == remainingStops &&
       other.routeName == routeName &&
-      other.provider == provider;
+      other.provider == provider &&
+      other.passedStops == passedStops;
 
   @override
-  int get hashCode => Object.hash(phase, remainingStops, routeName, provider);
+  int get hashCode =>
+      Object.hash(phase, remainingStops, routeName, provider, passedStops);
 
   @override
   String toString() =>
       'TripPresenceState(${phase.wireName}, remainingStops: $remainingStops, '
-      'routeName: $routeName, provider: ${provider?.name})';
+      'routeName: $routeName, provider: ${provider?.name}, '
+      'passedStops: $passedStops)';
 }
 
 /// What Discord shows of [trip] in place of the screen, or null to go on
@@ -110,6 +126,10 @@ String? discordTripStatus(TripPresenceState trip, AppLocalizations l10n) {
     TripPresencePhase.boarded => switch (trip.remainingStops) {
       final stops? => l10n.discordPresenceTripBoardedStopsLeft(stops),
       null => l10n.discordPresenceTripBoarded,
+    },
+    TripPresencePhase.overshot => switch (trip.passedStops) {
+      final stops? => l10n.discordPresenceTripOvershotStops(stops),
+      null => l10n.discordPresenceTripOvershot,
     },
   };
 }

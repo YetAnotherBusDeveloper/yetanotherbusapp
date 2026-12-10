@@ -3125,6 +3125,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get discordPresenceTripOvershot => 'Missed my stop, someone tell me!';
+
+  @override
+  String discordPresenceTripOvershotStops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rode $count stops past mine, someone tell me!',
+      one: 'Rode 1 stop past mine, someone tell me!',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String databaseVersionAvailable(int version) {
     return 'Update available: v$version';
   }

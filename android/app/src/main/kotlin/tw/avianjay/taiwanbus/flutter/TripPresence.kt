@@ -18,6 +18,12 @@ enum class TripPresencePhase(val wireName: String) {
 
     /** The rider is on board; see [TripPresence.remainingStops]. */
     BOARDED("boarded"),
+
+    /**
+     * The rider has been told they have ridden past their destination and is
+     * still being reminded; see [TripPresence.passedStops].
+     */
+    OVERSHOT("overshot"),
 }
 
 data class TripPresence(
@@ -31,6 +37,13 @@ data class TripPresence(
     val routeName: String? = null,
     /** The tracked trip's provider, as `BusProvider.name` in Dart. */
     val provider: String? = null,
+    /**
+     * Stops ridden past the destination while [TripPresencePhase.OVERSHOT],
+     * as the alert tells them (see [TrackingSnapshot.stopsPastDestination]);
+     * null short of the next stop, where the ride's progress cannot say, or
+     * in any other phase.
+     */
+    val passedStops: Int? = null,
 ) {
     /** Whether a trip is being tracked; Android shows presence only then. */
     val isActive: Boolean get() = phase != TripPresencePhase.IDLE
@@ -41,6 +54,7 @@ data class TripPresence(
         "remainingStops" to remainingStops,
         "routeName" to routeName,
         "provider" to provider,
+        "passedStops" to passedStops,
     )
 
     companion object {
@@ -55,10 +69,23 @@ data class TripPresence(
     }
 }
 
-/** What [snapshot], built for [session], gives presence to show. */
-internal fun tripPresenceOf(session: TrackingSession, snapshot: TrackingSnapshot): TripPresence {
+/**
+ * What [snapshot], built for [session], gives presence to show. [overshot] is
+ * whether the monitor has told the rider they rode past their destination
+ * and is reminding them of it: the snapshot alone can have them past it a
+ * while before that is sure enough to say.
+ */
+internal fun tripPresenceOf(
+    session: TrackingSession,
+    snapshot: TrackingSnapshot,
+    overshot: Boolean = false,
+): TripPresence {
     val waiting = TripPresence.waitingFor(session)
     return when {
+        overshot -> waiting.copy(
+            phase = TripPresencePhase.OVERSHOT,
+            passedStops = snapshot.stopsPastDestination,
+        )
         snapshot.hasBoarded -> waiting.copy(
             phase = TripPresencePhase.BOARDED,
             remainingStops = snapshot.remainingStops?.coerceAtLeast(0),
