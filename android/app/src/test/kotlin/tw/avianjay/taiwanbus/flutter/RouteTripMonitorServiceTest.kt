@@ -431,6 +431,30 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun aConfirmedRideWithNoPositionTellsNoCountOfStopsLeft() {
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(trip), 0, 1)
+        // No fix and no bus: nothing says how far the ride has got.
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        refreshAndDeliverAlerts()
+        assertTrue(ride(service).hasBoarded)
+        assertNull(ride(service).remainingStops)
+
+        // The notification still falls back to the whole journey…
+        val tracking = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6021 }.notification
+        assertTrue(
+            "${tracking.extras.getString(Notification.EXTRA_TEXT)}",
+            tracking.extras.getString(Notification.EXTRA_TEXT)!!.startsWith("距離 三站 還有 2 站"),
+        )
+        // …which presence must not pass off as how many are left now.
+        assertEquals(
+            TripPresence(TripPresencePhase.BOARDED, remainingStops = null, routeName = "1", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+    }
+
+    @Test
     fun anotherTripWaitsAfresh() {
         boardHeadingForTheSecondStop()
         assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)

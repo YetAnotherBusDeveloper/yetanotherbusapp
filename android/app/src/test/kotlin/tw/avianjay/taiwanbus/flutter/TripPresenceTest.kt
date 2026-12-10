@@ -38,6 +38,18 @@ class TripPresenceTest {
     }
 
     @Test
+    fun aRideWhosePositionIsUnknownHasNoCount() {
+        // The notification falls back to the whole journey from the boarding stop.
+        val presence = tripPresenceOf(
+            session(),
+            snapshot(hasBoarded = true, remainingStops = null, shownRemainingStops = 3),
+        )
+
+        assertEquals(TripPresencePhase.BOARDED, presence.phase)
+        assertNull(presence.remainingStops)
+    }
+
+    @Test
     fun aCountBelowZeroIsAtTheDestination() {
         val presence = tripPresenceOf(session(), snapshot(hasBoarded = true, remainingStops = -2))
 
@@ -76,13 +88,19 @@ class TripPresenceTest {
         stops = listOf(TrackingStop(1, "一站", 1, 24.1, 120.6)),
     )
 
-    private fun snapshot(hasBoarded: Boolean, remainingStops: Int?) = TrackingSnapshot(
+    /** [remainingStops] as measured, and as the notification shows it unless it says otherwise. */
+    private fun snapshot(
+        hasBoarded: Boolean,
+        remainingStops: Int?,
+        shownRemainingStops: Int? = remainingStops,
+    ) = TrackingSnapshot(
         title = "",
         content = "",
         subText = "",
         progressMax = null,
         progressValue = null,
         hasBoarded = hasBoarded,
-        remainingStops = remainingStops,
+        remainingStops = shownRemainingStops,
+        measuredRemainingStops = remainingStops,
     )
 }
