@@ -20,21 +20,27 @@ void main() {
       expect(action, isNotNull);
       expect(action!.isTripRequest, isTrue);
       expect(action.requestId, 'tr_abc');
-      expect(action.location, startsWith('/route/tpe/355841368?routeId=TPE307'));
+      expect(
+        action.location,
+        startsWith('/route/tpe/355841368?routeId=TPE307'),
+      );
 
-      // The location opens the route screen with boarding, destination and
-      // the request ID the screen reports back to.
+      // Opened as a plain link, the location is only a route with stops:
+      // the request can be started and reported only once BusAPI confirms it
+      // (VerifiedRemoteTrip), never from a `tripRequest` in a link.
       final intent = parseAppRoute(action.location);
       expect(intent.kind, AppRouteKind.routeDetail);
       expect(intent.routeKey, 355841368);
       expect(intent.stopId, 1001);
       expect(intent.destinationStopId, 1003);
-      expect(intent.tripRequestId, 'tr_abc');
     });
 
     test('ignores announcements, foreign links and incomplete requests', () {
       expect(
-        RemotePushAction.fromData({'type': 'announcement', 'link': '/route/x/1'}),
+        RemotePushAction.fromData({
+          'type': 'announcement',
+          'link': '/route/x/1',
+        }),
         isNull,
       );
       expect(
@@ -77,14 +83,8 @@ void main() {
     expect(request.routeName, '307');
     expect(request.boardStopName, '板橋前站');
     expect(request.destStopName, '西門');
-    expect(
-      request.location,
-      '/route/tpe/355841368?routeId=TPE307&pathId=0&tripRequest=tr_1',
-    );
-    expect(
-      RemoteTripRequest.fromJson({...json, 'status': 'expired'}),
-      isNull,
-    );
+    expect(request.location, '/route/tpe/355841368?routeId=TPE307&pathId=0');
+    expect(RemoteTripRequest.fromJson({...json, 'status': 'expired'}), isNull);
   });
 
   test('only Android can start tracking from a notification tap', () {
@@ -163,7 +163,10 @@ void main() {
         ),
         RemoteTripReportResult.accepted,
       );
-      expect(requests.single.url.path, '/api/v1/account/trip-requests/tr_1/status');
+      expect(
+        requests.single.url.path,
+        '/api/v1/account/trip-requests/tr_1/status',
+      );
       expect(jsonDecode(requests.single.body), {
         'status': 'failed',
         'reason': 'permission_required',

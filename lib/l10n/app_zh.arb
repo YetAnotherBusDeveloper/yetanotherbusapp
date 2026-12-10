@@ -1275,5 +1275,20 @@
   "remoteTripPromptBody": "{route}：{board} → {destination}\n這是從其他裝置（例如 Discord）送來的要求。",
   "@remoteTripPromptBody": {"placeholders": {"route": {"type": "String"}, "board": {"type": "String"}, "destination": {"type": "String"}}},
   "remoteTripPromptDecline": "暫不",
-  "remoteTripPromptStart": "開始"
+  "remoteTripPromptStart": "開始",
+  "remoteTripVerifyFailed": "無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。",
+  "remoteTripReplaceTitle": "要改追蹤新的行程嗎？",
+  "remoteTripReplaceBody": "目前正在追蹤：\n{current}\n\n新的要求：\n{requested}\n\n一次只能追蹤一趟行程。",
+  "@remoteTripReplaceBody": {"placeholders": {"current": {"type": "String"}, "requested": {"type": "String"}}},
+  "remoteTripReplaceKeep": "保留目前行程",
+  "remoteTripReplaceConfirm": "改追蹤新行程",
+  "remoteTripKeptCurrent": "已保留目前追蹤中的行程，並婉拒這個要求。",
+  "remoteTripNotStarted": "沒有開始乘車追蹤，已回報給要求來源。",
+  "remoteTripRouteWithPath": "{route}（{path}）",
+  "@remoteTripRouteWithPath": {"placeholders": {"route": {"type": "String"}, "path": {"type": "String"}}},
+  "remoteTripStops": "{board} → {destination}",
+  "@remoteTripStops": {"placeholders": {"board": {"type": "String"}, "destination": {"type": "String"}}},
+  "remoteTripNoStop": "未設定",
+  "remoteTripOnBoard": "已上車",
+  "remoteTripAwaitingDestination": "已上車，尚未選下車站"
 }

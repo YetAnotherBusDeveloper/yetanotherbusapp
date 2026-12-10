@@ -169,7 +169,6 @@ class AppRouteIntent {
     this.stopId,
     this.destinationPathId,
     this.destinationStopId,
-    this.tripRequestId,
     this.announcementId,
     this.stopIdentifier,
     this.stationId,
@@ -184,10 +183,6 @@ class AppRouteIntent {
   final int? stopId;
   final int? destinationPathId;
   final int? destinationStopId;
-
-  /// A remote trip request (e.g. from the Discord bot) that opened this
-  /// route; the route screen reports whether tracking started.
-  final String? tripRequestId;
   final String? announcementId;
   final String? stopIdentifier;
   final String? stationId;
@@ -324,7 +319,6 @@ AppRouteIntent parseAppRoute(String? rawLocation) {
         destinationStopId: _tryParseInt(
           uri.queryParameters['destinationStopId'],
         ),
-        tripRequestId: _nonEmptyText(uri.queryParameters['tripRequest']),
       );
     }
   }

@@ -6481,6 +6481,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start'**
   String get remoteTripPromptStart;
+
+  /// No description provided for @remoteTripVerifyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t confirm this trip request with the server (you may be offline or signed out), so nothing was started.'**
+  String get remoteTripVerifyFailed;
+
+  /// No description provided for @remoteTripReplaceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the trip you are tracking?'**
+  String get remoteTripReplaceTitle;
+
+  /// No description provided for @remoteTripReplaceBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracking now:\n{current}\n\nNew request:\n{requested}\n\nOnly one trip can be tracked at a time.'**
+  String remoteTripReplaceBody(String current, String requested);
+
+  /// No description provided for @remoteTripReplaceKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep current trip'**
+  String get remoteTripReplaceKeep;
+
+  /// No description provided for @remoteTripReplaceConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Track the new trip'**
+  String get remoteTripReplaceConfirm;
+
+  /// No description provided for @remoteTripKeptCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept the trip you are tracking and declined the request.'**
+  String get remoteTripKeptCurrent;
+
+  /// No description provided for @remoteTripNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip tracking didn\'t start; the request has been told.'**
+  String get remoteTripNotStarted;
+
+  /// No description provided for @remoteTripRouteWithPath.
+  ///
+  /// In en, this message translates to:
+  /// **'{route} ({path})'**
+  String remoteTripRouteWithPath(String route, String path);
+
+  /// No description provided for @remoteTripStops.
+  ///
+  /// In en, this message translates to:
+  /// **'{board} → {destination}'**
+  String remoteTripStops(String board, String destination);
+
+  /// No description provided for @remoteTripNoStop.
+  ///
+  /// In en, this message translates to:
+  /// **'not set'**
+  String get remoteTripNoStop;
+
+  /// No description provided for @remoteTripOnBoard.
+  ///
+  /// In en, this message translates to:
+  /// **'On board'**
+  String get remoteTripOnBoard;
+
+  /// No description provided for @remoteTripAwaitingDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'On board, stop to get off not chosen yet'**
+  String get remoteTripAwaitingDestination;
 }
 
 class _AppLocalizationsDelegate

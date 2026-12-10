@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../app/bus_app.dart';
+import '../core/active_trip.dart';
 import '../core/app_motion.dart';
 import '../core/android_home_integration.dart';
 import '../core/android_trip_monitor.dart';
@@ -121,7 +122,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.initialCancelledDeparturesFuture,
     this.suppressAutoDestinationSelection = false,
     this.updateSearchHistoryOnDestinationChange = false,
-    this.remoteTripRequestId,
+    this.remoteTrip,
     super.key,
   });
 
@@ -139,12 +140,36 @@ class RouteDetailScreen extends StatefulWidget {
   final bool suppressAutoDestinationSelection;
   final bool updateSearchHistoryOnDestinationChange;
 
-  /// Set when a remote trip request (e.g. `/track` in Discord) opened this
-  /// screen; the outcome of starting the trip monitor is reported back.
-  final String? remoteTripRequestId;
+  /// Set when a remote trip request (e.g. `/track` in Discord), verified
+  /// with BusAPI, opened this screen. Its trip is started — without taking
+  /// the place of another trip unless the rider agreed — and what became of
+  /// it is reported back.
+  final RemoteTripLaunch? remoteTrip;
 
   @override
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
+}
+
+/// How far the remote trip request a route screen was opened for has got.
+enum _RemoteTripPhase {
+  /// Waiting for the route and the request's stops.
+  pending,
+
+  /// The stops are set; started once the screen is on top.
+  ready,
+
+  /// The rider is in system settings for a permission; picked up on return.
+  waitingForPermission,
+
+  starting,
+
+  /// The monitor took the trip up; the screen drives it as any other does.
+  started,
+
+  /// Ended without starting, and reported. The monitor may be tracking
+  /// another trip, so the screen leaves it alone unless the rider sets a
+  /// trip up on it.
+  notStarted,
 }
 
 class _RouteDetailLoadResult {
@@ -256,8 +281,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _targetInitialPathId;
   int? _requestedDestinationPathId;
   int? _requestedDestinationStopId;
-  bool _remoteTripRequestReported = false;
-  bool _tripMonitorSessionStarted = false;
+  _RemoteTripPhase? _remoteTripPhase;
+
+  /// The rider chose a stop on this screen, which sets a trip up as on any
+  /// route screen.
+  bool _riderSetUpTripHere = false;
   int? _boardingStopId;
   String? _boardingStopName;
 
@@ -329,8 +357,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _requestedDestinationStopId = widget.initialDestinationStopId;
     _boardingStopId = widget.initialStopId;
     _hasExplicitDestinationRequest = widget.initialDestinationStopId != null;
+    if (widget.remoteTrip != null) {
+      _remoteTripPhase = _RemoteTripPhase.pending;
+    }
     unawaited(_loadPinnedBuses());
   }
+
+  /// Whether this screen may start, pause or stop the trip monitor. A screen
+  /// opened for a remote request may not until its own trip started: until
+  /// then the monitor can be tracking another trip, which must not be
+  /// replaced (by priming it with this route) or stopped (when this screen
+  /// closes) behind the rider's back.
+  bool get _mayDriveTripMonitor => switch (_remoteTripPhase) {
+    null || _RemoteTripPhase.started => true,
+    _RemoteTripPhase.notStarted => _riderSetUpTripHere,
+    _ => false,
+  };
 
   @override
   void didChangeDependencies() {
@@ -429,7 +471,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       unawaited(_setWakelock(false));
     }
     unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
-    unawaited(AndroidTripMonitor.stop());
+    if (_mayDriveTripMonitor) {
+      unawaited(AndroidTripMonitor.stop());
+    }
+    if (_remoteTripPhase != _RemoteTripPhase.starting) {
+      // A start under way sees the screen gone and answers for itself.
+      _remoteTripLeft();
+    }
     if (_liveActivityId != null) {
       unawaited(
         LiveActivityService.endLiveActivity(ownerActivityId: _liveActivityId),
@@ -465,13 +513,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (state == AppLifecycleState.resumed &&
         _awaitingBackgroundLocationPermission) {
       _awaitingBackgroundLocationPermission = false;
-      if (_isAndroid) {
-        unawaited(_handleReturnedFromAndroidBackgroundLocationSettings());
-      } else {
-        unawaited(
-          _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
-        );
-      }
+      final settingsHandled = _isAndroid
+          ? _handleReturnedFromAndroidBackgroundLocationSettings()
+          : _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true);
+      unawaited(
+        settingsHandled.then((_) => _continueRemoteTripAfterSettings()),
+      );
     }
     if (state == AppLifecycleState.resumed && _isIOS) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
@@ -1762,9 +1809,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       requestedStopId: requestedDestinationStopId,
     );
     if (resolvedPathId == null) {
-      unawaited(
-        _reportRemoteTripRequestIfNeeded(failureReason: 'route_unavailable'),
-      );
+      _failPendingRemoteTrip('route_unavailable');
       return;
     }
 
@@ -1802,9 +1847,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _requestedDestinationPathId = null;
         _requestedDestinationStopId = null;
       });
-      unawaited(
-        _reportRemoteTripRequestIfNeeded(failureReason: 'route_unavailable'),
-      );
+      _failPendingRemoteTrip('route_unavailable');
       return;
     }
 
@@ -1835,10 +1878,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _riderPickedBoardingStopId = null;
         _boardingStopUsesCurrentLocation = false;
       }
+      if (_remoteTripPhase == _RemoteTripPhase.pending) {
+        // Accepting the request sets the trip up afresh: a pause the rider
+        // made on an earlier trip to these stops does not hold it off.
+        _tripSessionId = _newTripSessionId();
+        _remoteTripPhase = _RemoteTripPhase.ready;
+      }
     });
 
+    if (_remoteTripPhase == _RemoteTripPhase.ready) {
+      await _runRemoteTripStart();
+      return;
+    }
     await _configureBackgroundTripMonitorIfNeeded();
-    await _reportRemoteTripRequestIfNeeded();
   }
 
   Future<void> _applyLearnedDestinationIfPossible() async {
@@ -2080,6 +2132,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void didPopNext() {
     _isRouteVisible = true;
+    if (_remoteTripPhase == _RemoteTripPhase.ready) {
+      unawaited(_runRemoteTripStart());
+    }
     if (_supplementaryDialogDepth > 0) {
       return;
     }
@@ -2543,9 +2598,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     String reason = 'user',
     bool showFeedback = true,
   }) async {
-    if (!AppControllerScope.read(
-      context,
-    ).settings.enableRouteBackgroundMonitor) {
+    if (!_mayDriveTripMonitor ||
+        !AppControllerScope.read(
+          context,
+        ).settings.enableRouteBackgroundMonitor) {
       return;
     }
 
@@ -2840,58 +2896,262 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (session == null) {
       return;
     }
-    if (_backgroundTripMonitorPaused) {
+    if (_backgroundTripMonitorPaused || !_mayDriveTripMonitor) {
       return;
     }
 
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
     await AndroidTripMonitor.startOrUpdate(session);
-    _tripMonitorSessionStarted = true;
     await _syncBackgroundTripMonitorPausedState(session: session);
   }
 
-  /// Reports to BusAPI whether the trip monitor started for a remote trip
-  /// request (Discord `/track`), once per screen.
-  Future<void> _reportRemoteTripRequestIfNeeded({String? failureReason}) async {
-    final requestId = widget.remoteTripRequestId;
-    if (requestId == null || _remoteTripRequestReported || !mounted) {
+  /// Starts the trip of the remote request this screen was opened for, once
+  /// its stops are applied, and reports what became of it.
+  ///
+  /// `started` is reported only when the monitor took up this very trip:
+  /// on Android the service names the setting-up it now tracks, on iOS this
+  /// screen holds the Live Activity for the route. Another trip being
+  /// tracked is left alone unless the rider agreed to replace that one
+  /// ([RemoteTripLaunch.replaceTripKey]); that is checked as the start is
+  /// applied, not only before the screen opened.
+  Future<void> _runRemoteTripStart({bool afterSettings = false}) async {
+    final launch = widget.remoteTrip;
+    final phase = _remoteTripPhase;
+    if (launch == null ||
+        !mounted ||
+        (phase != _RemoteTripPhase.ready &&
+            phase != _RemoteTripPhase.waitingForPermission)) {
       return;
     }
-    _remoteTripRequestReported = true;
-    final controller = AppControllerScope.read(context);
-    var status = 'failed';
-    String? reason = failureReason;
-    if (reason == null) {
-      if (!controller.settings.enableRouteBackgroundMonitor) {
-        reason = 'monitor_disabled';
-      } else if (!_isAndroid && !_isIOS) {
-        reason = 'unsupported';
-      } else {
-        if (!_isTripMonitorRunning) {
-          // The rider asked for tracking by tapping the request, so walk
-          // through the permission prompts once.
-          await _configureBackgroundTripMonitorIfNeeded(
-            forcePermissionCheck: true,
-          );
-        }
-        if (_isTripMonitorRunning) {
-          status = 'started';
-        } else {
-          reason = _backgroundTripMonitorPaused ? 'other' : 'permission_required';
-        }
+    if (!_isRouteVisible) {
+      // A dialog or page is over the screen; started when it is back on top.
+      _remoteTripPhase = _RemoteTripPhase.ready;
+      return;
+    }
+    _remoteTripPhase = _RemoteTripPhase.starting;
+    if (!AppControllerScope.read(
+      context,
+    ).settings.enableRouteBackgroundMonitor) {
+      _finishRemoteTrip(const RemoteTripReport('failed', 'monitor_disabled'));
+      return;
+    }
+    if (!_isAndroid && !_isIOS) {
+      _finishRemoteTrip(const RemoteTripReport('failed', 'unsupported'));
+      return;
+    }
+
+    // While the request is not started these only check permissions;
+    // nothing is started. The rider asked for tracking by tapping the
+    // request, so the prompts are walked through once if they are needed.
+    await _configureBackgroundTripMonitorIfNeeded();
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
+    if (!_backgroundTripMonitorReady && !afterSettings) {
+      await _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true);
+      if (!mounted) {
+        _remoteTripLeft();
+        return;
       }
     }
-    await RemoteTripService.instance.reportStatus(
-      requestId,
-      status,
-      reason: status == 'started' ? null : reason,
+    if (_awaitingBackgroundLocationPermission) {
+      // Decided when the rider comes back from system settings.
+      _remoteTripPhase = _RemoteTripPhase.waitingForPermission;
+      return;
+    }
+    if (!_backgroundTripMonitorReady) {
+      if (!_isRouteVisible) {
+        // Covered before permissions could be checked: not a refusal.
+        _remoteTripPhase = _RemoteTripPhase.ready;
+        return;
+      }
+      _finishRemoteTrip(
+        const RemoteTripReport('failed', 'permission_required'),
+      );
+      return;
+    }
+
+    // Cancelled or replaced while the route loaded or permissions were
+    // asked for: it does not start. Should BusAPI not answer now, the
+    // request was confirmed open moments ago, when it was tapped.
+    final recheck = await RemoteTripService.instance.openRequest(
+      launch.trip.requestId,
+    );
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
+    if (recheck.status == RemoteTripOpenStatus.closed) {
+      _withdrawRemoteTrip(AppLocalizations.of(context).remoteTripRequestClosed);
+      return;
+    }
+
+    final session = _buildTripMonitorSession();
+    if (session == null || session.destinationStopId == null) {
+      _finishRemoteTrip(const RemoteTripReport('failed', 'route_unavailable'));
+      return;
+    }
+    final RemoteTripReport report;
+    if (_isAndroid) {
+      final outcome = await AndroidTripMonitor.startChecked(
+        session,
+        replaceTripKey: launch.replaceTripKey,
+      );
+      report = remoteTripReportForStart(
+        outcome,
+        tripSessionId: session.tripSessionId,
+      );
+    } else {
+      report = await _startRemoteTripLiveActivity(launch);
+    }
+    if (report == RemoteTripReport.activeTrip) {
+      _withdrawRemoteTrip(
+        mounted ? AppLocalizations.of(context).remoteTripKeptCurrent : null,
+        report: report,
+      );
+      return;
+    }
+    if (!mounted) {
+      if (report.isStarted && _isAndroid) {
+        // Started for a screen that is gone, which would have stopped it.
+        unawaited(AndroidTripMonitor.stop());
+      }
+      _remoteTripPhase = _RemoteTripPhase.starting;
+      _remoteTripLeft();
+      return;
+    }
+    _finishRemoteTrip(report);
+    if (report.isStarted && _isAndroid) {
+      await _syncBackgroundTripMonitorPausedState(session: session);
+    }
+  }
+
+  /// iOS has no trip monitor service: the trip runs as this screen's Live
+  /// Activity, and has started only if this screen now holds one for the
+  /// route.
+  Future<RemoteTripReport> _startRemoteTripLiveActivity(
+    RemoteTripLaunch launch,
+  ) async {
+    final active = await currentActiveTrip();
+    if (!mounted) {
+      return const RemoteTripReport('failed', 'other');
+    }
+    if (active != null &&
+        !LiveActivityService.ownsActivity(_liveActivityId) &&
+        active.key != launch.replaceTripKey) {
+      return RemoteTripReport.activeTrip;
+    }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail == null || pathInfo == null) {
+      return const RemoteTripReport('failed', 'route_unavailable');
+    }
+    // Lets the screen drive its Live Activity for the start.
+    _remoteTripPhase = _RemoteTripPhase.started;
+    await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+    final running =
+        mounted &&
+        _liveActivityActive &&
+        LiveActivityService.ownsActivity(_liveActivityId) &&
+        _liveActivityRouteKey == widget.routeKey &&
+        _liveActivityProviderName == widget.provider.name &&
+        _liveActivityPathId == pathInfo.pathId;
+    if (!running) {
+      _remoteTripPhase = _RemoteTripPhase.starting;
+      return const RemoteTripReport('failed', 'other');
+    }
+    return RemoteTripReport.started;
+  }
+
+  void _continueRemoteTripAfterSettings() {
+    if (_remoteTripPhase == _RemoteTripPhase.waitingForPermission &&
+        !_awaitingBackgroundLocationPermission) {
+      unawaited(_runRemoteTripStart(afterSettings: true));
+    }
+  }
+
+  /// The rider left the screen before the request's trip started.
+  void _remoteTripLeft() {
+    final launch = widget.remoteTrip;
+    final phase = _remoteTripPhase;
+    if (launch == null ||
+        phase == _RemoteTripPhase.started ||
+        phase == _RemoteTripPhase.notStarted) {
+      return;
+    }
+    _remoteTripPhase = _RemoteTripPhase.notStarted;
+    unawaited(
+      RemoteTripStatusReporter.instance.report(
+        launch.trip.requestId,
+        'declined',
+        reason: 'user_declined',
+      ),
     );
   }
 
-  bool get _isTripMonitorRunning => _isAndroid
-      ? _tripMonitorSessionStarted
-      : _isIOS && _backgroundTripMonitorReady;
+  /// The request's route or stops could not be found on this device.
+  void _failPendingRemoteTrip(String reason) {
+    if (_remoteTripPhase == _RemoteTripPhase.pending) {
+      _finishRemoteTrip(RemoteTripReport('failed', reason));
+    }
+  }
+
+  /// Reports [report] (retried until BusAPI takes it) and lets the screen
+  /// drive the monitor only if the trip started.
+  void _finishRemoteTrip(RemoteTripReport report) {
+    final launch = widget.remoteTrip;
+    if (launch == null) {
+      return;
+    }
+    _remoteTripPhase = report.isStarted
+        ? _RemoteTripPhase.started
+        : _RemoteTripPhase.notStarted;
+    unawaited(
+      RemoteTripStatusReporter.instance.report(
+        launch.trip.requestId,
+        report.status,
+        reason: report.reason,
+      ),
+    );
+    if (!report.isStarted && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).remoteTripNotStarted),
+        ),
+      );
+    }
+  }
+
+  /// The request is not to be started after all — it closed, or the rider's
+  /// trip stays — so the screen opened for it goes, without touching the
+  /// monitor.
+  void _withdrawRemoteTrip(String? message, {RemoteTripReport? report}) {
+    final launch = widget.remoteTrip;
+    _remoteTripPhase = _RemoteTripPhase.notStarted;
+    if (launch != null && report != null) {
+      unawaited(
+        RemoteTripStatusReporter.instance.report(
+          launch.trip.requestId,
+          report.status,
+          reason: report.reason,
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    if (message != null) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(message)));
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route);
+    }
+  }
 
   Future<bool?> _showBackgroundLocationExplainer() {
     final l10n = AppLocalizations.of(context);
@@ -3122,6 +3382,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _riderPickedBoardingStopId = stop.stopId;
       _boardingStopUsesCurrentLocation = false;
       _tripSessionId = _newTripSessionId();
+      _riderSetUpTripHere = true;
     });
     await _applyLearnedDestinationIfPossible();
     if (_isAndroid && _backgroundTripMonitorPaused) {
@@ -3161,6 +3422,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _destinationStopId = stop.stopId;
       _destinationStopName = stop.stopName;
       _tripSessionId = _newTripSessionId();
+      _riderSetUpTripHere = true;
     });
     if (_isAndroid && _backgroundTripMonitorPaused) {
       // The service pauses a trip, not the screen: set up afresh this is a
@@ -4281,7 +4543,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     // screen lower in the stack could keep pushing its own route data into
     // an activity started by another screen, making the Dynamic Island show
     // the wrong bus/route.
-    if (!_isRouteVisible) {
+    if (!_isRouteVisible || !_mayDriveTripMonitor) {
       return;
     }
 

@@ -172,6 +172,7 @@ jobs:
           --tests '*TripNotificationTextTest'
           --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
           --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
+          --tests '*TripMonitorStartOutcomeTest'
           --console=plain
 
       - name: Verify packaged AppFunctions

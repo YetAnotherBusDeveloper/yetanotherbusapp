@@ -49,6 +49,7 @@ import '../screens/terms_of_service_page.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
+import '../widgets/remote_trip_dialogs.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -499,7 +500,6 @@ Route<dynamic>? _buildAppRoute(
         initialStopId: intent.stopId,
         initialDestinationPathId: intent.destinationPathId,
         initialDestinationStopId: intent.destinationStopId,
-        remoteTripRequestId: intent.tripRequestId,
       );
     case AppRouteKind.stationDetail:
       final provider = intent.provider;
@@ -561,7 +561,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   StreamSubscription<String>? _announcementOpenSubscription;
   StreamSubscription<RemotePushAction>? _remoteOpenSubscription;
   RemotePushAction? _pendingRemoteAction;
-  final Set<String> _handledRemoteTripRequestIds = <String>{};
+  final RemoteTripOpener _remoteTrips = RemoteTripOpener();
   DateTime? _lastRemoteTripPullAt;
   bool _showingRemoteTripPrompt = false;
   Timer? _remoteTripPullTimer;
@@ -664,6 +664,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
+      RemoteTripStatusReporter.instance.retryNow();
       _scheduleRemoteTripPull();
     }
   }
@@ -841,9 +842,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     });
   }
 
-  /// Opens a tapped remote trip request / arrival reminder. A trip request is
-  /// first marked `opened`; if it is already finished (cancelled, replaced or
-  /// expired) nothing is started.
+  /// Opens a tapped remote trip request / arrival reminder.
   Future<void> _consumeRemoteAction() async {
     final action = _pendingRemoteAction;
     if (!mounted || action == null) {
@@ -855,27 +854,65 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       return;
     }
     final requestId = action.requestId;
-    if (action.isTripRequest && requestId != null) {
-      if (!_handledRemoteTripRequestIds.add(requestId)) {
+    if (!action.isTripRequest || requestId == null) {
+      await Navigator.of(context).pushNamed(action.location);
+      return;
+    }
+    await _openRemoteTripRequest(requestId);
+  }
+
+  /// A trip request starts only once BusAPI confirms it is open for this
+  /// device, and from what BusAPI says it is — not from the push. When that
+  /// cannot be confirmed nothing starts, and the rider can try again; a trip
+  /// being tracked is kept unless the rider agrees to replace it.
+  Future<void> _openRemoteTripRequest(String requestId) async {
+    final decision = await _remoteTrips.open(
+      requestId,
+      confirmReplace: (active, trip) async =>
+          mounted && await confirmReplaceActiveTrip(context, active, trip),
+    );
+    if (!mounted) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    switch (decision.kind) {
+      case RemoteTripOpenDecisionKind.ignored:
         return;
-      }
-      final result = await RemoteTripService.instance.reportStatus(
-        requestId,
-        'opened',
-      );
-      if (!mounted) {
-        return;
-      }
-      if (result == RemoteTripReportResult.closed) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      case RemoteTripOpenDecisionKind.closed:
+        messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.remoteTripRequestClosed)),
+        );
+      case RemoteTripOpenDecisionKind.unavailable:
+        messenger?.showSnackBar(
           SnackBar(
-            content: Text(AppLocalizations.of(context).remoteTripRequestClosed),
+            content: Text(l10n.remoteTripVerifyFailed),
+            action: SnackBarAction(
+              label: l10n.commonRetry,
+              onPressed: () => unawaited(_openRemoteTripRequest(requestId)),
+            ),
           ),
         );
-        return;
-      }
+      case RemoteTripOpenDecisionKind.keptActiveTrip:
+        messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.remoteTripKeptCurrent)),
+        );
+      case RemoteTripOpenDecisionKind.start:
+        final launch = decision.launch!;
+        final trip = launch.trip;
+        await Navigator.of(context).push(
+          buildRouteDetailRoute(
+            routeKey: trip.routeKey,
+            provider: trip.provider,
+            routeIdHint: trip.routeId,
+            initialPathId: trip.pathId,
+            initialStopId: trip.boardStopId,
+            initialDestinationPathId: trip.pathId,
+            initialDestinationStopId: trip.destStopId,
+            remoteTrip: launch,
+          ),
+        );
     }
-    await Navigator.of(context).pushNamed(action.location);
   }
 
   /// Fallback for devices that did not get (or dismissed) the push, e.g. iOS:
@@ -911,7 +948,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _lastRemoteTripPullAt = now;
     final pending = await RemoteTripService.instance.fetchPending();
     final request = pending
-        .where((item) => !_handledRemoteTripRequestIds.contains(item.requestId))
+        .where((item) => !_remoteTrips.isSettledOrOpening(item.requestId))
         .firstOrNull;
     if (!mounted || request == null || _showingRemoteTripPrompt) {
       return;
@@ -946,19 +983,9 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       return;
     }
     if (accepted == true) {
-      _pendingRemoteAction = RemotePushAction(
-        type: remoteTripRequestPushType,
-        location: request.location,
-        requestId: request.requestId,
-      );
-      await _consumeRemoteAction();
+      await _openRemoteTripRequest(request.requestId);
     } else if (accepted == false) {
-      _handledRemoteTripRequestIds.add(request.requestId);
-      await RemoteTripService.instance.reportStatus(
-        request.requestId,
-        'declined',
-        reason: 'user_declined',
-      );
+      _remoteTrips.decline(request.requestId);
     }
   }
 
