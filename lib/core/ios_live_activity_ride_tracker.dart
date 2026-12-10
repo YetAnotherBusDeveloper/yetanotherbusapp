@@ -184,6 +184,7 @@ class IosLiveActivityRideTracker {
     double? userSpeedMetersPerSecond,
     double? userLatitude,
     double? userLongitude,
+    DateTime? userLocationTimestamp,
     DateTime? now,
   }) {
     final clock = now ?? DateTime.now();
@@ -191,6 +192,7 @@ class IosLiveActivityRideTracker {
       reportedSpeedMetersPerSecond: userSpeedMetersPerSecond,
       latitude: userLatitude,
       longitude: userLongitude,
+      locationTimestamp: userLocationTimestamp,
       clock: clock,
     );
     final normalizedBusVehicleId = normalizeBusVehicleId(busVehicleIdNearUser);
@@ -290,28 +292,39 @@ class IosLiveActivityRideTracker {
     required double? reportedSpeedMetersPerSecond,
     required double? latitude,
     required double? longitude,
+    required DateTime? locationTimestamp,
     required DateTime clock,
   }) {
     double? fallbackSpeed;
     if (latitude != null && longitude != null) {
+      final sampleAt = locationTimestamp ?? clock;
       final prevLat = _lastLatitude;
       final prevLon = _lastLongitude;
       final prevAt = _lastLocationAt;
-      if (prevLat != null && prevLon != null && prevAt != null) {
-        final dtSec = clock.difference(prevAt).inMilliseconds / 1000.0;
-        if (dtSec >= 2.0 && dtSec <= 60.0) {
-          final dist = _haversineMeters(prevLat, prevLon, latitude, longitude);
-          if (dist >= _minFallbackMovementMeters) {
-            final derived = dist / dtSec;
-            if (derived <= _maxPlausibleBusSpeedMetersPerSecond) {
-              fallbackSpeed = derived;
+      final isRepeatedFix =
+          prevAt != null &&
+          ((locationTimestamp != null && !sampleAt.isAfter(prevAt)) ||
+              (locationTimestamp == null &&
+                  prevLat == latitude &&
+                  prevLon == longitude));
+
+      if (!isRepeatedFix) {
+        if (prevLat != null && prevLon != null && prevAt != null) {
+          final dtSec = sampleAt.difference(prevAt).inMilliseconds / 1000.0;
+          if (dtSec >= 2.0 && dtSec <= 60.0) {
+            final dist = _haversineMeters(prevLat, prevLon, latitude, longitude);
+            if (dist >= _minFallbackMovementMeters) {
+              final derived = dist / dtSec;
+              if (derived <= _maxPlausibleBusSpeedMetersPerSecond) {
+                fallbackSpeed = derived;
+              }
             }
           }
         }
+        _lastLatitude = latitude;
+        _lastLongitude = longitude;
+        _lastLocationAt = sampleAt;
       }
-      _lastLatitude = latitude;
-      _lastLongitude = longitude;
-      _lastLocationAt = clock;
     }
 
     if (reportedSpeedMetersPerSecond != null &&

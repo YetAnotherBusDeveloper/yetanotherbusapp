@@ -3855,6 +3855,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       userSpeedMetersPerSecond: userSpeed,
       userLatitude: _lastPosition?.latitude,
       userLongitude: _lastPosition?.longitude,
+      userLocationTimestamp: _lastPosition?.timestamp,
     );
     if (confirmed) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());

@@ -385,5 +385,27 @@ class YABusTests: XCTestCase {
     )
 
     XCTAssertNil(noBusYet.currentBusStopLabel)
+
+    let locatingNoBus = BusArrivalAttributes.ContentState(
+      displayStopId: 100,
+      displayStopName: "等待定位中",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: "西門町",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 0,
+      modeLabel: "定位中",
+      statusText: "往板橋",
+      etaSeconds: nil,
+      etaMessage: nil,
+      vehicleId: nil,
+      progressValue: nil,
+      progressTotal: nil,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertNil(locatingNoBus.currentBusStopLabel)
+    XCTAssertEqual(locatingNoBus.progressFraction, 0.12, accuracy: 0.001)
   }
 }

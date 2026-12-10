@@ -170,7 +170,7 @@ private struct ExpandedBusBodyView: View {
 
   var body: some View {
     let state = context.state
-    let showsVehicle = state.progressValue != 0 || state.progressIsArriving
+    let showsVehicle = (state.progressValue ?? 0) > 0 || state.progressIsArriving
 
     VStack(alignment: .leading, spacing: 7) {
       // Status pill + vehicle plate row

@@ -30,12 +30,12 @@ struct BusArrivalAttributes: ActivityAttributes {
 
 extension BusArrivalAttributes.ContentState {
   var progressRemainingStops: Int? {
-    // A zero value means the live bus position was unavailable. The line
-    // indices can both point at the boarding stop as placeholders.
-    if progressValue == 0 {
+    // A nil or zero value means the live bus position was unavailable. The line
+    // indices can both point at the boarding or first stop as placeholders.
+    guard let value = progressValue, value > 0 else {
       return nil
     }
-    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
+    if let total = progressTotal, total > 0 {
       return max(total - min(value, total), 0)
     }
     if let current = lineCurrentStopIndex, let target = lineHighlightedStopIndex,
@@ -92,7 +92,7 @@ extension BusArrivalAttributes.ContentState {
   }
 
   var currentBusStopLabel: String? {
-    guard progressValue != 0 else { return nil }
+    guard let progressValue, progressValue > 0 else { return nil }
     if let idx = lineCurrentStopIndex,
       idx >= 0,
       idx < lineStopNames.count
@@ -118,7 +118,9 @@ extension BusArrivalAttributes.ContentState {
       let clamped = min(max(value, 0), total)
       return min(max(Double(clamped) / Double(total), 0.08), 0.92)
     }
-    if !lineStopNames.isEmpty, let current = lineCurrentStopIndex, progressValue != 0 {
+    if !lineStopNames.isEmpty, let current = lineCurrentStopIndex,
+      let progressValue, progressValue > 0
+    {
       let denom = max(lineStopNames.count - 1, 1)
       let clamped = min(max(current, 0), denom)
       return min(max(Double(clamped) / Double(denom), 0.08), 0.92)
