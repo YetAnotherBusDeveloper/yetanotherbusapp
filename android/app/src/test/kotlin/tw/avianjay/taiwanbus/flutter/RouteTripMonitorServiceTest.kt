@@ -3492,6 +3492,28 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun anOvershootWarningSurvivesAStickyRestart() {
+        rideOnPastTheSecondStop()
+        val acknowledge = buttonIntent(notificationId = 6022, title = "我知道了")
+
+        controller.destroy()
+        assertTrue(ioExecutor().awaitTermination(5, TimeUnit.SECONDS))
+        setUp()
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 1))
+        assertTrue(shadow.isStoppedBySelf)
+        assertTrue(shadow.isForegroundStopped)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNotNull(overshootAlert())
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(appInForeground(true), 0, 2))
+        assertNotNull(overshootAlert())
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(acknowledge, 0, 3))
+        assertNull(overshootAlert())
+    }
+
+    @Test
     fun theOvershootAlertComesAgainEveryMinuteFiveTimesInAll() {
         rideOnPastTheSecondStop()
         assertEquals(1, overshootAlertsPosted())
@@ -3516,18 +3538,25 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
-    fun theOvershootIsNotAlertedAgainOnceTheAppHasBeenInFront() {
+    fun theOvershootIsNotAlertedAgainAfterABriefForegroundVisit() {
         rideOnPastTheSecondStop()
 
         service.onStartCommand(appInForeground(true), 0, 4)
-        ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
-        refreshAndDeliverAlerts()
-        assertEquals(1, overshootAlertsPosted())
-
         service.onStartCommand(appInForeground(false), 0, 5)
         ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
         refreshAndDeliverAlerts()
-        assertEquals("seen is seen", 1, overshootAlertsPosted())
+        assertEquals(1, overshootAlertsPosted())
+        assertToldOfOvershoot()
+    }
+
+    @Test
+    fun theOvershootIsNotAlertedAgainWhenConfirmedInTheForeground() {
+        rideOnPastTheSecondStop(confirmInForeground = true)
+
+        service.onStartCommand(appInForeground(false), 0, 4)
+        ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertEquals(1, overshootAlertsPosted())
         assertToldOfOvershoot()
     }
 
@@ -3650,12 +3679,12 @@ class RouteTripMonitorServiceTest {
 
     /**
      * On board for the second stop and carried 280 m past it at a bus's pace
-     * — short of the next stop — with the app out of sight, and told of it.
+     * — short of the next stop — and told of it.
      * The last fix is a minute old, which leaves room for later ones.
      */
-    private fun rideOnPastTheSecondStop() {
+    private fun rideOnPastTheSecondStop(confirmInForeground: Boolean = false) {
         boardHeadingForTheSecondStop()
-        service.onStartCommand(appInForeground(false), 0, 3)
+        service.onStartCommand(appInForeground(confirmInForeground), 0, 3)
         feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 100)
         feedFixPast(destinationStop = 1, meters = 80.0, ageSeconds = 88)
         feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 76)

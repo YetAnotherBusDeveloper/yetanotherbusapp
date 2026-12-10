@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.location.Location
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -63,6 +64,12 @@ class RouteTripMonitorService : Service() {
     private var session: TrackingSession? = null
     @Volatile
     private var appInForeground = true
+        set(value) {
+            field = value
+            if (value && overshootConfirmedAtMs != 0L) {
+                overshootSeenInApp = true
+            }
+        }
     private var foregroundStarted = false
 
     /**
@@ -214,14 +221,13 @@ class RouteTripMonitorService : Service() {
         // reading preferences, initializing Play Services or building OEM extras.
         // A queued start can reach this instance after a stop, so do this for
         // every start command, not just in onCreate().
-        if (intent?.action == ACTION_START_OR_UPDATE || intent?.action == null) {
-            if (!ensureForegroundStarted()) {
-                stopTracking()
-                return START_NOT_STICKY
-            }
-        }
         if (intent == null || intent.action == null) {
-            // A sticky restart has no persisted session to restore.
+            ensureForegroundStarted()
+            // The trip was lost, but Android can still be showing its warning.
+            stopTracking(cancelAlertNotification = !hasPostedOvershootAlert())
+            return START_NOT_STICKY
+        }
+        if (intent.action == ACTION_START_OR_UPDATE && !ensureForegroundStarted()) {
             stopTracking()
             return START_NOT_STICKY
         }
@@ -252,7 +258,7 @@ class RouteTripMonitorService : Service() {
                 }
                 AppRuntimeStateStore.setAppInForeground(this, appInForeground)
                 if (session == null) {
-                    stopTracking()
+                    stopTracking(cancelAlertNotification = !hasPostedOvershootAlert())
                     return START_NOT_STICKY
                 }
                 refreshNotification(force = true)
@@ -2370,6 +2376,7 @@ class RouteTripMonitorService : Service() {
         }
 
         overshootConfirmedAtMs = now
+        overshootSeenInApp = appInForeground
         publishTripPresence(tripPresenceOf(session, snapshot, overshot = true))
         postOvershootAlert(session, snapshot, now)
         return true
@@ -2417,9 +2424,6 @@ class RouteTripMonitorService : Service() {
     }
 
     private fun maybeRemindOfOvershoot(session: TrackingSession, snapshot: TrackingSnapshot, nowMs: Long) {
-        if (appInForeground) {
-            overshootSeenInApp = true
-        }
         if (overshootSeenInApp ||
             overshootAlertsPosted >= OVERSHOOT_MAX_ALERTS ||
             nowMs - lastOvershootAlertAtMs < OVERSHOOT_REMINDER_INTERVAL_MS
@@ -2443,6 +2447,7 @@ class RouteTripMonitorService : Service() {
             ALERT_NOTIFICATION_ID,
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_status_bus)
+                .addExtras(Bundle().apply { putBoolean(EXTRA_OVERSHOOT_ALERT, true) })
                 .setContentTitle("可能坐過站了")
                 .setContentText("你" + overshootText(destinationName, snapshot.stopsPastDestination))
                 .setSubText(session.pathName)
@@ -2457,6 +2462,10 @@ class RouteTripMonitorService : Service() {
                 .addAction(NotificationCompat.Action.Builder(0, "我知道了", acknowledge).build())
                 .build(),
         )
+    }
+
+    private fun hasPostedOvershootAlert(): Boolean = notificationManager.activeNotifications.any {
+        it.id == ALERT_NOTIFICATION_ID && it.notification.extras.getBoolean(EXTRA_OVERSHOOT_ALERT)
     }
 
     /**
@@ -2995,6 +3004,7 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_PAUSE_REASON = "pause_reason"
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
+        private const val EXTRA_OVERSHOOT_ALERT = "overshoot_alert"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
