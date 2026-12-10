@@ -30,7 +30,8 @@ data class TripPresence(
     val phase: TripPresencePhase,
     /**
      * Stops left to the destination while [TripPresencePhase.BOARDED]; null
-     * when the rider has not chosen one, or in any other phase.
+     * when the rider has not chosen one, when neither their position nor
+     * their bus's is known, or in any other phase.
      */
     val remainingStops: Int? = null,
     /** The tracked trip's route, which the screen showing may not be. */
@@ -86,9 +87,11 @@ internal fun tripPresenceOf(
             phase = TripPresencePhase.OVERSHOT,
             passedStops = snapshot.stopsPastDestination,
         )
+        // Only a measured count: the notification's fallback would tell
+        // the whole journey as what is left while the position is unknown.
         snapshot.hasBoarded -> waiting.copy(
             phase = TripPresencePhase.BOARDED,
-            remainingStops = snapshot.remainingStops?.coerceAtLeast(0),
+            remainingStops = snapshot.measuredRemainingStops?.coerceAtLeast(0),
         )
         else -> waiting
     }

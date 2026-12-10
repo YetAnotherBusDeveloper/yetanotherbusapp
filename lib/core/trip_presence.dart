@@ -82,7 +82,8 @@ class TripPresenceState {
   final TripPresencePhase phase;
 
   /// Stops left to the destination while [TripPresencePhase.boarded]; null
-  /// when the rider has not chosen one.
+  /// when the rider has not chosen one, or when neither their position nor
+  /// their bus's is known.
   final int? remainingStops;
 
   /// The tracked trip's route and provider, which the screen showing may not

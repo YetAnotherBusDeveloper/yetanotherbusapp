@@ -1531,6 +1531,7 @@ class RouteTripMonitorService : Service() {
             hasBoarded = true,
             destinationName = destinationStop.stopName,
             remainingStops = remainingStops,
+            measuredRemainingStops = ride.remainingStops,
             destinationDistanceMeters = ride.destinationDistanceMeters,
             boardingName = boardingStop?.stopName,
             boardingVehicleId = ride.trackedVehicleId ?: boardingVehicleId,
@@ -3341,7 +3342,17 @@ data class TrackingSnapshot(
     val boardingVehiclePassedStop: Boolean = false,
     val boardingPromptEligible: Boolean = false,
     val destinationName: String? = null,
+    /**
+     * Stops left to the destination on board. Where the ride's position is
+     * not known, the notification falls back to the whole journey from the
+     * boarding stop; [measuredRemainingStops] does not.
+     */
     val remainingStops: Int? = null,
+    /**
+     * [remainingStops] as measured from the rider's or their bus's position;
+     * null when neither is known, rather than the fallback.
+     */
+    val measuredRemainingStops: Int? = null,
     val destinationDistanceMeters: Double? = null,
     val passedDestinationByStops: Int? = null,
     val nearestStopDistanceMeters: Double? = null,
