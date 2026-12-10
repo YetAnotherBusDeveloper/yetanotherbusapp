@@ -4,13 +4,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:typed_data';
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show basicLocaleListResolution;
 
+import '../l10n/app_localizations.dart';
 import 'android_discord_social_sdk.dart';
 import 'discord_presence_status.dart';
 import 'models.dart';
+import 'trip_presence.dart';
 
 final desktopDiscordPresenceService = DesktopDiscordPresenceService._();
 
@@ -39,23 +43,25 @@ class DesktopDiscordPresenceService {
       (Platform.isAndroid && androidDiscordAppId.isNotEmpty);
 
   // Android shows presence only while the background trip reminder is
-  // tracking a ride, so it follows the reminder instead of the screen.
-  bool _androidTripTracking = false;
-  StreamSubscription<bool>? _androidTripSubscription;
+  // tracking a ride, so it follows the reminder instead of the screen; once
+  // the rider is on board, it tells how far the ride has got. Only Android
+  // tracks rides in the background, so elsewhere this stays idle.
+  TripPresenceState _trip = TripPresenceState.idle;
+  StreamSubscription<TripPresenceState>? _androidTripSubscription;
 
   bool _isEnabled(AppSettings settings) => Platform.isAndroid
-      ? settings.androidDiscordPresenceEnabled && _androidTripTracking
+      ? settings.androidDiscordPresenceEnabled && _trip.isActive
       : settings.desktopDiscordPresenceEnabled;
 
   void _watchAndroidTripMonitor() {
     if (!Platform.isAndroid || _androidTripSubscription != null) {
       return;
     }
-    _androidTripSubscription = androidTripMonitorTracking().listen((tracking) {
-      if (tracking == _androidTripTracking) {
+    _androidTripSubscription = androidTripMonitorPresence().listen((trip) {
+      if (trip == _trip) {
         return;
       }
-      _androidTripTracking = tracking;
+      _trip = trip;
       unawaited(_apply());
     }, onError: (Object _) {});
   }
@@ -124,6 +130,8 @@ class DesktopDiscordPresenceService {
       routeName: _view.routeName,
       stateLabel: _view.stateLabel,
       isAndroid: Platform.isAndroid,
+      trip: _trip,
+      localizations: presenceLocalizations(currentSettings),
     );
     if (payload == (_pendingPayload ?? _lastPayload)) {
       return;
@@ -326,15 +334,63 @@ class DesktopDiscordPresenceService {
   }
 }
 
+/// The app's strings in the language it shows, resolved as MaterialApp
+/// resolves it: the language chosen in settings, or the closest match to the
+/// system's. Presence is updated from the background, with no context to ask.
+@visibleForTesting
+AppLocalizations presenceLocalizations(
+  AppSettings settings, {
+  List<Locale>? systemLocales,
+}) {
+  final language = settings.language;
+  return lookupAppLocalizations(
+    basicLocaleListResolution(
+      language == null
+          ? (systemLocales ?? PlatformDispatcher.instance.locales)
+          : [language],
+      AppLocalizations.supportedLocales,
+    ),
+  );
+}
+
 @visibleForTesting
 DiscordPresencePayload buildDiscordPresencePayload({
   required AppSettings settings,
   required String screenLabel,
   required bool isAndroid,
+  required AppLocalizations localizations,
   String? routeName,
   String? stateLabel,
   BusProvider? provider,
+  TripPresenceState trip = TripPresenceState.idle,
 }) {
+  // A ride under way says how far it has got in place of the screen, as
+  // what the rider is doing; sharing the current page shares that. The
+  // route and region are the trip's, whatever screen is showing.
+  final tripStatus = settings.desktopDiscordShowScreen
+      ? discordTripStatus(trip, localizations)
+      : null;
+  if (tripStatus != null) {
+    final tripRouteName = trip.routeName?.trim();
+    final shownRouteName =
+        settings.desktopDiscordShowRouteName &&
+            tripRouteName != null &&
+            tripRouteName.isNotEmpty
+        ? tripRouteName
+        : null;
+    final tripRegion = settings.desktopDiscordShowProvider
+        ? trip.provider?.label
+        : null;
+    final tripState = [?shownRouteName, if (isAndroid) ?tripRegion].join(' · ');
+    return DiscordPresencePayload(
+      details: _limitField(tripStatus),
+      state: tripState.isEmpty ? null : _limitField(tripState),
+      iconName: isAndroid || tripRegion == null
+          ? null
+          : _limitField(tripRegion),
+    );
+  }
+
   final trimmedRouteName = routeName?.trim();
   final showRouteName =
       settings.desktopDiscordShowRouteName &&
