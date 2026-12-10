@@ -3460,6 +3460,38 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun anOvershootWhosePositionIsLostTellsNoCountOfStopsPassed() {
+        assertBusOnlyOvershoot(stalePhoneFix = false)
+        assertEquals(
+            TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg", passedStops = 1),
+            RouteTripMonitorService.tripPresence,
+        )
+
+        // The bus is next heard of a kilometre off the route, and the phone
+        // has no fix: nothing says how far on the ride has got.
+        val offTheRoute = stopsOf(threeStopSession())[2] + mapOf("lon" to 120.61)
+        val heardAt = nowSeconds() + 60
+        backend = { path ->
+            if (path.endsWith("/realtime/buses")) {
+                busFeed("TRACKED-001", offTheRoute, pathId = 0, gpsTimeSeconds = heardAt)
+            } else {
+                null
+            }
+        }
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        assertNull("${ride(service)}", ride(service).passedDestinationByStops)
+
+        assertToldOfOvershoot()
+        // The count last measured is not passed off as how many there are now.
+        assertEquals(
+            TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+        assertEquals("已經過 二站", trackingNotification().extras.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
     fun theOvershootAlertComesAgainEveryMinuteFiveTimesInAll() {
         rideOnPastTheSecondStop()
         assertEquals(1, overshootAlertsPosted())
