@@ -1,3 +1,4 @@
+import 'bus_map_filter.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
 
@@ -8,9 +9,51 @@ const plateReportStaleAfter = Duration(minutes: 3);
 ///
 /// `KKA-1234`, `kka 1234` and `kka1234` are the same plate to a rider, so case,
 /// hyphens, spaces and any other punctuation are ignored on both sides of a
-/// comparison.
+/// comparison. Full-width letters, digits and hyphens (`ＫＫＡ－１２３４`, as a
+/// Chinese keyboard types them) are folded to ASCII first, the same way the
+/// city map folds route queries.
 String normalizePlate(String value) =>
-    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    normalizeRouteQuery(value).replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Whether [cityBus]'s position must not be presented as live: the upstream
+/// served the snapshot from cache, the report is old, or it has no time at all.
+bool isCityBusReportStale(
+  CityBusSnapshot snapshot,
+  CityBus cityBus,
+  DateTime now,
+) {
+  if (snapshot.stale) return true;
+  final reported = cityBus.bus.updatedAt ?? snapshot.updatedAt;
+  if (reported == null) return true;
+  return now.difference(reported) > plateReportStaleAfter;
+}
+
+/// What the city map does when opened on a bus found by plate.
+enum PlateFocus {
+  /// Select the bus and follow it: it is reporting live.
+  select,
+
+  /// Centre on where it last reported without selecting it. Selecting starts
+  /// the map's motion model, which would draw the bus ahead of any position it
+  /// actually reported.
+  centerOnly,
+
+  /// The bus is no longer in the snapshot (trip ended, changed route). Stay on
+  /// the requested city; never fall back to the rider's own location, which
+  /// can switch cities.
+  missing,
+}
+
+PlateFocus plateFocusFor(
+  CityBusSnapshot snapshot,
+  CityBus? cityBus,
+  DateTime now,
+) {
+  if (cityBus == null) return PlateFocus.missing;
+  return isCityBusReportStale(snapshot, cityBus, now)
+      ? PlateFocus.centerOnly
+      : PlateFocus.select;
+}
 
 /// One bus matched by a plate query, with the city snapshot it came from.
 class PlateSearchResult {
@@ -34,12 +77,7 @@ class PlateSearchResult {
 
   /// True when the position must not be presented as live: the upstream served
   /// the snapshot from cache, the report is old, or it carries no time at all.
-  bool isStale(DateTime now) {
-    if (snapshot.stale) return true;
-    final reported = reportedAt;
-    if (reported == null) return true;
-    return now.difference(reported) > plateReportStaleAfter;
-  }
+  bool isStale(DateTime now) => isCityBusReportStale(snapshot, cityBus, now);
 }
 
 /// Buses in [snapshots] whose plate contains [query], best matches first.

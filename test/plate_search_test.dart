@@ -49,6 +49,21 @@ void main() {
       }
     });
 
+    test('folds full-width letters, digits and hyphens', () {
+      expect(normalizePlate('ＫＫＡ－１２３４'), 'kka1234');
+      // Mixed width must not strip only half of the plate.
+      expect(normalizePlate('ＫＫＡ-1234'), 'kka1234');
+      expect(normalizePlate('kka　1234'), 'kka1234');
+    });
+
+    test('a full-width query finds an ASCII plate', () {
+      final s = _snapshot(BusProvider.tpe, [_bus('KKA-1234'), _bus('EAL-0012')]);
+      expect(
+        searchBusesByPlate([s], 'ＫＫＡ－１２３４', now: _now).map((r) => r.plate),
+        ['KKA-1234'],
+      );
+    });
+
     test('a query with no letters or digits normalizes to empty', () {
       expect(normalizePlate(' - '), isEmpty);
       expect(normalizePlate(''), isEmpty);
@@ -226,6 +241,30 @@ void main() {
         concurrency: 3,
       );
       expect(peak, lessThanOrEqualTo(3));
+    });
+  });
+
+  group('plateFocusFor', () {
+    test('a live bus is selected', () {
+      final s = _snapshot(BusProvider.tpe, [_bus('A-1')]);
+      expect(plateFocusFor(s, s.buses.single, _now), PlateFocus.select);
+    });
+
+    test('a stale bus is only centred, never tracked', () {
+      final s = _snapshot(BusProvider.tpe, [
+        _bus('A-1', updatedAt: _now.subtract(plateReportStaleAfter * 3)),
+      ]);
+      expect(plateFocusFor(s, s.buses.single, _now), PlateFocus.centerOnly);
+      final cached = _snapshot(BusProvider.tpe, [_bus('A-1')], stale: true);
+      expect(
+        plateFocusFor(cached, cached.buses.single, _now),
+        PlateFocus.centerOnly,
+      );
+    });
+
+    test('a bus missing from the snapshot stays on the requested city', () {
+      final s = _snapshot(BusProvider.tpe, [_bus('A-1')]);
+      expect(plateFocusFor(s, null, _now), PlateFocus.missing);
     });
   });
 }
