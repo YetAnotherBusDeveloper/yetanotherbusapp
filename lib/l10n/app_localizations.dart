@@ -6451,6 +6451,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Buses this way usually come about {minutes} min later than shown.'**
   String etaAccuracyNoticeLate(int minutes);
+
+  /// No description provided for @nearbyCatchLikely.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely in time, about {minutes} min to spare'**
+  String nearbyCatchLikely(int minutes);
+
+  /// No description provided for @nearbyCatchPossible.
+  ///
+  /// In en, this message translates to:
+  /// **'Might make it, about {minutes} min walk'**
+  String nearbyCatchPossible(int minutes);
+
+  /// No description provided for @nearbyCatchUnlikely.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely to miss it, about {minutes} min walk. Try the next bus'**
+  String nearbyCatchUnlikely(int minutes);
+
+  /// No description provided for @nearbyCatchDeparted.
+  ///
+  /// In en, this message translates to:
+  /// **'The bus may already be at or past the stop'**
+  String get nearbyCatchDeparted;
+
+  /// No description provided for @nearbyCatchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Walking time is an estimate with margins for location error and realtime delay.'**
+  String get nearbyCatchHint;
 }
 
 class _AppLocalizationsDelegate

@@ -4062,4 +4062,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String nearbyCatchLikely(int minutes) {
+    return 'Likely in time, about $minutes min to spare';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return 'Might make it, about $minutes min walk';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return 'Likely to miss it, about $minutes min walk. Try the next bus';
+  }
+
+  @override
+  String get nearbyCatchDeparted =>
+      'The bus may already be at or past the stop';
+
+  @override
+  String get nearbyCatchHint =>
+      'Walking time is an estimate with margins for location error and realtime delay.';
 }

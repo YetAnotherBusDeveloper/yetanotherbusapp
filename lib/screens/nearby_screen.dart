@@ -7,6 +7,7 @@ import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
+import '../core/catchability_estimator.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
 import '../core/user_location.dart';
@@ -27,12 +28,120 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
+class _CatchabilityLabel extends StatefulWidget {
+  const _CatchabilityLabel({
+    required this.stop,
+    required this.distanceMeters,
+    required this.locationAccuracyMeters,
+  });
+
+  final StopInfo stop;
+  final double distanceMeters;
+  final double? locationAccuracyMeters;
+
+  @override
+  State<_CatchabilityLabel> createState() => _CatchabilityLabelState();
+}
+
+class _CatchabilityLabelState extends State<_CatchabilityLabel> {
+  Timer? _expiryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(_CatchabilityLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stop != widget.stop) _scheduleExpiry();
+  }
+
+  // Drop the estimate at the moment the ETA badge beside it goes stale, even
+  // if no refresh rebuilds the row.
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final updatedAt = stopRealtimeUpdatedAt(widget.stop);
+    if (updatedAt == null) return;
+    final remaining = updatedAt
+        .add(maxRealtimeStopAge)
+        .difference(DateTime.now());
+    if (remaining.isNegative) return;
+    _expiryTimer = Timer(remaining + const Duration(milliseconds: 1), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final assessment = estimateStopCatchability(
+      widget.stop,
+      distanceMeters: widget.distanceMeters,
+      locationAccuracyMeters: widget.locationAccuracyMeters,
+    );
+    if (assessment == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final (icon, color, message) = switch (assessment.status) {
+      CatchabilityStatus.likely => (
+        Icons.directions_walk_rounded,
+        theme.colorScheme.tertiary,
+        l10n.nearbyCatchLikely(assessment.remainingMinutes ?? 0),
+      ),
+      CatchabilityStatus.possible => (
+        Icons.access_time_rounded,
+        theme.colorScheme.primary,
+        l10n.nearbyCatchPossible(assessment.walkingMinutes ?? 0),
+      ),
+      CatchabilityStatus.unlikely => (
+        Icons.warning_amber_rounded,
+        theme.colorScheme.error,
+        l10n.nearbyCatchUnlikely(assessment.walkingMinutes ?? 0),
+      ),
+      CatchabilityStatus.departed => (
+        Icons.directions_bus_filled_rounded,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.nearbyCatchDeparted,
+      ),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Tooltip(
+        message: '$message\n${l10n.nearbyCatchHint}',
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.labelSmall?.copyWith(color: color),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _NearbyScreenState extends State<NearbyScreen> {
   bool _loading = true;
   String? _error;
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  double? _locationAccuracyMeters;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
@@ -55,6 +164,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _locationAccuracyMeters = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -72,6 +182,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        _locationAccuracyMeters = position.accuracy.isFinite
+            ? position.accuracy
+            : null;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -333,6 +446,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -348,7 +462,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -374,6 +488,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                    _CatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: item.distanceMeters,
+                      locationAccuracyMeters: _locationAccuracyMeters,
                     ),
                   ],
                 ),
