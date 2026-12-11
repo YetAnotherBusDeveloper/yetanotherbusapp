@@ -171,9 +171,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _refreshBackoff = RefreshBackoff();
-  late final _loadTiming = RouteLoadTiming(
-    widget.routeIdHint ?? '${widget.provider.name}:${widget.routeKey}',
-  );
+  late final RouteLoadTiming _loadTiming;
   late final RouteDetailLaunchHandler _launchHandler;
   late final ValueNotifier<int?> _selectedMapPathId;
   String? _focusedMapVehicleId;
@@ -297,6 +295,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void initState() {
     super.initState();
+    _loadTiming = RouteLoadTiming(
+      widget.routeIdHint ?? '${widget.provider.name}:${widget.routeKey}',
+    );
     WidgetsBinding.instance.addObserver(this);
     _launchHandler = _handleLaunchAction;
     RouteDetailLaunchBridge.instance.attach(_launchHandler);
@@ -526,7 +527,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _hasCompletedInitialRealtime = true;
       _status = _RouteDetailStatus.loadingRealtime;
       _scheduleInitialStopsReveal();
-      _loadTiming.mark(RouteLoadPhase.cachedEta);
+      _markLoadPhaseWhenVisible(
+        RouteLoadPhase.cachedEta,
+        requestId,
+        realtime: previousDetail.realtimeFetch,
+      );
     }
 
     final primaryDetailFuture = controller
@@ -565,7 +570,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             _status = _RouteDetailStatus.loadingRealtime;
           });
           _scheduleInitialStopsReveal();
-          _loadTiming.mark(RouteLoadPhase.stops);
+          _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
+          if (hasFreshRouteEta(topology)) {
+            _markLoadPhaseWhenVisible(
+              RouteLoadPhase.prefetchedEta,
+              requestId,
+              realtime: topology.realtimeFetch,
+            );
+          }
           _updateDesktopPresence();
           _loadEtaAccuracy(topology);
           if (_isRouteVisible) {
@@ -631,15 +643,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       _scheduleInitialStopsReveal();
+      _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
       if (fetchedDetail.hasLiveData) {
-        _loadTiming.mark(
+        _markLoadPhaseWhenVisible(
           RouteLoadPhase.eta,
-          apiDuration: controller.repository.lastRealtimeRequestDuration(
-            fetchedDetail.route.routeId,
-          ),
+          requestId,
+          realtime: fetchedDetail.realtimeFetch,
         );
       } else if (_loadTiming[RouteLoadPhase.eta] == null) {
-        _loadTiming.mark(RouteLoadPhase.failed);
+        _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
       }
       _updateDesktopPresence();
       if (!_didRecordRouteVisit) {
@@ -707,7 +719,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       if (_loadTiming[RouteLoadPhase.eta] == null) {
-        _loadTiming.mark(RouteLoadPhase.failed);
+        _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
       }
       _updateDesktopPresence();
       if (_detail case final detail?) {
@@ -798,6 +810,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       } else {
         unawaited(_initialStopsRevealController.forward());
       }
+    });
+  }
+
+  /// Records [phase] once the frame showing it is drawn and, when the stops
+  /// are fading in, once they are fully visible, unless [requestId] was
+  /// superseded or the page closed first.
+  void _markLoadPhaseWhenVisible(
+    RouteLoadPhase phase,
+    int requestId, {
+    RealtimeFetch? realtime,
+  }) {
+    if (_loadTiming[phase] != null) return;
+    bool isCurrent() => mounted && requestId == _refreshRequestId;
+    void mark() => _loadTiming.mark(phase, realtime: realtime);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isCurrent()) return;
+      final reveal = _initialStopsRevealController;
+      if (_detail == null || reveal.isCompleted) {
+        mark();
+        return;
+      }
+      void onStatus(AnimationStatus status) {
+        if (status != AnimationStatus.completed) return;
+        reveal.removeStatusListener(onStatus);
+        if (isCurrent()) mark();
+      }
+
+      reveal.addStatusListener(onStatus);
     });
   }
 
