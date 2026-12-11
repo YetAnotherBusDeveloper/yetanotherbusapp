@@ -4062,4 +4062,84 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String get busPkTitle => 'Bus PK';
+
+  @override
+  String get busPkButtonTooltip => 'Compare with another route (PK)';
+
+  @override
+  String get busPkPickerTitle => 'Choose route to compare';
+
+  @override
+  String get busPkPickerSearchHint => 'Search route number or name';
+
+  @override
+  String get busPkPickerFavoritesSection => 'Favorite routes';
+
+  @override
+  String get busPkPickerRecentSection => 'Recent routes';
+
+  @override
+  String get busPkPickerEmpty =>
+      'Search for a bus route to compare arrival times.';
+
+  @override
+  String get busPkPickerNoResults => 'No matching routes found';
+
+  @override
+  String get busPkSwapRoutesTooltip => 'Swap routes';
+
+  @override
+  String get busPkRefreshTooltip => 'Refresh now';
+
+  @override
+  String get busPkChangeRouteTooltip => 'Change route';
+
+  @override
+  String busPkCommonStopsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count common stops',
+      one: '1 common stop',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get busPkFasterBadge => 'Faster';
+
+  @override
+  String get busPkTieBadge => 'Tie';
+
+  @override
+  String get busPkNoCommonStopsTitle => 'No common stops in these directions';
+
+  @override
+  String get busPkNoCommonStopsSubtitle =>
+      'Try switching the direction of either route or picking another route.';
+
+  @override
+  String busPkSwitchBestDirection(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count common stops',
+      one: '1 common stop',
+    );
+    return 'Switch to direction with $_temp0';
+  }
+
+  @override
+  String busPkNearbyStopNote(String route, String stop, String distance) {
+    return '$route: $stop · $distance';
+  }
+
+  @override
+  String get busPkLoading => 'Loading route data...';
+
+  @override
+  String get busPkLoadFailed => 'Failed to load route data';
 }
