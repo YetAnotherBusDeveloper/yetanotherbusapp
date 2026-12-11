@@ -15,6 +15,7 @@ import '../core/app_route_observer.dart';
 import '../core/bus_map_filter.dart';
 import '../core/http_error_utils.dart';
 import '../core/models.dart';
+import '../core/plate_search.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
@@ -40,11 +41,17 @@ class BusMapScreen extends StatefulWidget {
   const BusMapScreen({
     this.initialProvider,
     this.initialZoom,
+    this.initialFocusStateKey,
     this.tileProvider,
     super.key,
   });
 
   final BusProvider? initialProvider;
+
+  /// A bus ([CityBus.stateKey]) to select and centre on once the first
+  /// snapshot loads, e.g. when arriving from a plate search. Ignored if that
+  /// bus is no longer in the snapshot.
+  final String? initialFocusStateKey;
 
   /// Where the camera starts. Defaults to a whole-city view, where buses are
   /// shown as clustered counts rather than individually.
@@ -333,8 +340,61 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   Future<void> _initializeMap() async {
     await _loadBuses(fitCamera: true);
-    if (mounted) {
-      await _locateMe();
+    if (!mounted) {
+      return;
+    }
+    final focusKey = widget.initialFocusStateKey;
+    if (focusKey != null) {
+      // A targeted launch: whatever happens to that bus, stay in the city the
+      // rider asked for rather than jumping to wherever they are standing.
+      _focusRequestedBus(focusKey);
+      return;
+    }
+    await _locateMe();
+  }
+
+  /// Camera target waiting for a map backend that was not ready when asked.
+  LatLng? _pendingFocus;
+
+  void _focusCamera(LatLng target) {
+    _pendingFocus = target;
+    if (_moveCamera(target, _userZoom)) {
+      _pendingFocus = null;
+    }
+  }
+
+  /// Applies a focus that arrived before the map could take it. Called when
+  /// either backend reports ready; a cached snapshot can beat both.
+  void _applyPendingFocus() {
+    final target = _pendingFocus;
+    if (target == null) {
+      return;
+    }
+    if (_moveCamera(target, _userZoom)) {
+      _pendingFocus = null;
+    }
+  }
+
+  void _focusRequestedBus(String stateKey) {
+    final snapshot = _snapshot;
+    final cityBus = _busByKey[stateKey];
+    switch (snapshot == null
+        ? PlateFocus.missing
+        : plateFocusFor(snapshot, cityBus, DateTime.now())) {
+      case PlateFocus.select:
+        _selectBus(stateKey);
+        _focusCamera(LatLng(cityBus!.bus.lat, cityBus.bus.lon));
+      case PlateFocus.centerOnly:
+        _focusCamera(LatLng(cityBus!.bus.lat, cityBus.bus.lon));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(AppLocalizations.of(context).plateSearchStale),
+            ),
+          );
+      case PlateFocus.missing:
+        break;
     }
   }
 
@@ -595,7 +655,8 @@ class _BusMapScreenState extends State<BusMapScreen>
   LatLng _providerCenter(BusProvider provider) =>
       LatLng(provider.centerLatitude, provider.centerLongitude);
 
-  void _moveCamera(LatLng target, double zoom) {
+  /// Returns whether a map took the move; false means none was attached yet.
+  bool _moveCamera(LatLng target, double zoom) {
     _zoom = zoom;
     final googleController = _googleMapController;
     if (googleController != null) {
@@ -605,12 +666,18 @@ class _BusMapScreenState extends State<BusMapScreen>
             gmaps.CameraUpdate.newLatLngZoom(toGoogleLatLng(target), zoom),
           )
           .whenComplete(() => _isMovingCameraProgrammatically = false);
-      return;
+      return true;
     }
     try {
       _mapController.move(target, zoom);
+      // A controller-driven move emits MapEventMove, not MoveEnd, so the
+      // viewport filter would keep culling against the previous view and a bus
+      // in the newly shown area would have no marker until the next gesture.
+      _syncFlutterMapViewport();
+      return true;
     } catch (_) {
       // The controller is not attached yet; the initial camera already matches.
+      return false;
     }
   }
 
@@ -1292,6 +1359,7 @@ class _BusMapScreenState extends State<BusMapScreen>
         onMapReady: () {
           _mapBearing.resetForNewMap();
           _syncFlutterMapViewport();
+          _applyPendingFocus();
         },
         onMapEvent: (event) {
           _mapBearing.followFlutterMap(event);
@@ -1529,6 +1597,7 @@ class _BusMapScreenState extends State<BusMapScreen>
         _googleMapController = controller;
         _mapBearing.resetForNewMap();
         unawaited(_syncGoogleViewport());
+        _applyPendingFocus();
       },
       onTap: (_) {
         if (_selectedBusKey != null) {
