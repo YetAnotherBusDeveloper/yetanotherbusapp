@@ -171,11 +171,13 @@ flutter pub get
 Web 開發／部署工具先切換至 `.node-version` 指定的 Node.js，再執行 `npm ci`。
 支援的安全版本為 Node.js `22.23.4+`、`24.22.1+`、`26.12.1+`（各自的主版本），
 修補 [CVE-2026-111497 / HTTP2Shell](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases)。
-安裝、Web 開發與部署命令會拒絕舊版 Node.js；只更新 npm 套件無法修補 Node 內建的解碼器。
+只更新 npm 套件無法修補 Node 內建的解碼器。
 App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 解碼器。
-`npm run serve:web` 改用 Flutter Web 開發伺服器（`http://127.0.0.1:8080`）。
-Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wrangler dev`
-執行本機 Worker；Wrangler 僅用於部署，由指定的安全版 Node.js 執行。
+
+- `npm ci`／`npm install`：透過 `engines.node`、`engine-strict` 與 `preinstall` 檢查；npm 可能在執行 `preinstall` 前就以 `EBADENGINE` 中止安裝。
+- `npm run serve:web`：透過 `preserve:web` 檢查。
+- `npm run deploy:web`：透過 `predeploy:web` 執行版本標記腳本；直接執行 `npm run predeploy:web` 或 `node scripts/stamp-web-build.mjs` 時也會檢查。
+- `npm run test:node`、`npm run test:web` 與 `npm run verify:web` 不會另外執行版本檢查。
 
 ### Run
 
@@ -210,7 +212,8 @@ Web
 flutter build web
 ```
 
-本機預覽 Flutter Web、PWA 入口與深層連結。請先執行上方的 Web 建置，再執行：
+本機預覽 Flutter Web、PWA 入口與深層連結時，`npm run serve:web` 會執行
+`wrangler dev`，透過本機 Worker 提供 `build/web`。請先執行上方的 Web 建置，再執行：
 
 ```bash
 npm ci
@@ -219,6 +222,8 @@ npm run predeploy:web
 npm run verify:web
 npm run serve:web
 ```
+
+若只需要 Flutter App 的開發預覽，可直接執行 `flutter run -d chrome`，不會啟動 Wrangler 或 Worker。
 
 宣傳首頁由 [BusAPI Server](https://github.com/YetAnotherBusDeveloper/busapiserver) 提供。
 上線順序為先更新 BusAPI Server 並確認宣傳首頁與素材可存取，接著發布 Flutter Web。
