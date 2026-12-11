@@ -2384,6 +2384,54 @@ class RouteDetailUpdate {
   bool get isLoadingLive => phase == RouteDetailPhase.stops;
 }
 
+/// The HTTP request a realtime snapshot came from.
+enum RealtimeFetchSource {
+  /// The single-route realtime endpoint.
+  route,
+
+  /// The multi-route batch endpoint.
+  batch,
+}
+
+/// How the caller received a realtime snapshot.
+enum RealtimeFetchDelivery {
+  /// The caller started the request and waited for it.
+  network,
+
+  /// The caller joined a request someone else had already started.
+  shared,
+
+  /// The snapshot was already cached, so the caller did not wait at all.
+  cache,
+}
+
+/// Where the realtime data in a [RouteDetailData] came from and how long
+/// its request took, so load timings compare against the right request.
+class RealtimeFetch {
+  const RealtimeFetch({
+    required this.source,
+    required this.delivery,
+    required this.startedAt,
+    required this.duration,
+  });
+
+  final RealtimeFetchSource source;
+  final RealtimeFetchDelivery delivery;
+
+  /// When the underlying HTTP request started.
+  final DateTime startedAt;
+
+  /// How long the request took, including decoding its body.
+  final Duration duration;
+
+  RealtimeFetch via(RealtimeFetchDelivery delivery) => RealtimeFetch(
+    source: source,
+    delivery: delivery,
+    startedAt: startedAt,
+    duration: duration,
+  );
+}
+
 class RouteDetailData {
   const RouteDetailData({
     required this.route,
@@ -2391,6 +2439,7 @@ class RouteDetailData {
     required this.stopsByPath,
     required this.hasLiveData,
     this.familyRouteIds = const [],
+    this.realtimeFetch,
   });
 
   final RouteSummary route;
@@ -2398,6 +2447,20 @@ class RouteDetailData {
   final Map<int, List<StopInfo>> stopsByPath;
   final bool hasLiveData;
   final List<String> familyRouteIds;
+
+  /// The request behind this route's own realtime data; null when it has
+  /// none or it was supplied from elsewhere.
+  final RealtimeFetch? realtimeFetch;
+
+  RouteDetailData withRealtimeFetch(RealtimeFetch? realtimeFetch) =>
+      RouteDetailData(
+        route: route,
+        paths: paths,
+        stopsByPath: stopsByPath,
+        hasLiveData: hasLiveData,
+        familyRouteIds: familyRouteIds,
+        realtimeFetch: realtimeFetch,
+      );
 }
 
 /// Whether a previous route detail can supply an ETA while a fresh request runs.
