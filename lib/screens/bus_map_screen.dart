@@ -670,6 +670,10 @@ class _BusMapScreenState extends State<BusMapScreen>
     }
     try {
       _mapController.move(target, zoom);
+      // A controller-driven move emits MapEventMove, not MoveEnd, so the
+      // viewport filter would keep culling against the previous view and a bus
+      // in the newly shown area would have no marker until the next gesture.
+      _syncFlutterMapViewport();
       return true;
     } catch (_) {
       // The controller is not attached yet; the initial camera already matches.
