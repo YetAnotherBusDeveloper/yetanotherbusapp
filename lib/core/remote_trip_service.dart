@@ -321,6 +321,35 @@ RemoteTripReport remoteTripReportForStart(
   }
 }
 
+/// What becomes of a remote request when [session], the trip the route
+/// screen would start now, is no longer [trip] as BusAPI confirmed it; null
+/// when it still is.
+///
+/// The screen stays usable while the request is being started, and what the
+/// rider does there meanwhile — choosing a stop of their own (a setting-up
+/// other than [acceptedTripSessionId], the one made when the request's stops
+/// were applied), clearing one, turning to the other direction — leaves a
+/// trip that was not asked for. It is not started, and the request is
+/// reported as turned down on the device.
+RemoteTripReport? remoteTripSetUpChange(
+  VerifiedRemoteTrip trip,
+  TripMonitorSession session, {
+  required String? acceptedTripSessionId,
+}) {
+  if (acceptedTripSessionId == null) {
+    // The request's stops were never applied on the screen.
+    return const RemoteTripReport('failed', 'other');
+  }
+  final same =
+      session.tripSessionId == acceptedTripSessionId &&
+      session.providerName == trip.provider.name &&
+      session.routeKey == trip.routeKey &&
+      session.pathId == trip.pathId &&
+      session.boardingStopId == trip.boardStopId &&
+      session.destinationStopId == trip.destStopId;
+  return same ? null : const RemoteTripReport('declined', 'user_declined');
+}
+
 enum RemoteTripReportResult {
   /// The server accepted the new status.
   accepted,
@@ -735,9 +764,21 @@ class RemoteTripOpener {
     }
   }
 
-  /// The rider turned down a request shown without a push.
-  void decline(String requestId) {
-    _handled.add(requestId);
-    unawaited(_reporter.report(requestId, 'declined', reason: 'user_declined'));
+  /// The rider turned down a request shown without a push. Returns whether
+  /// that was reported.
+  ///
+  /// The prompt can be answered long after it was shown, and the request
+  /// may have been opened from its notification meanwhile — started, with
+  /// `started` perhaps still waiting to be sent. An answer given by then,
+  /// or still being given, stands: a stale prompt neither reports over it
+  /// nor takes the place of a report waiting to be sent again.
+  bool decline(String requestId) {
+    final id = requestId.trim();
+    if (id.isEmpty || isSettledOrOpening(id)) {
+      return false;
+    }
+    _handled.add(id);
+    unawaited(_reporter.report(id, 'declined', reason: 'user_declined'));
+    return true;
   }
 }

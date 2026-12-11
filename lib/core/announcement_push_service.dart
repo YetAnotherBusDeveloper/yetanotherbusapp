@@ -56,6 +56,9 @@ class AnnouncementPushService {
     return action;
   }
 
+  @visibleForTesting
+  set lastTokenForTesting(String? token) => _lastToken = token;
+
   /// Binds the current FCM token to the signed-in account (call after
   /// sign-in or when the stored session is restored).
   Future<void> syncAccountPushRegistration() async {
@@ -139,17 +142,8 @@ class AnnouncementPushService {
     );
     await _localNotifications.initialize(
       initializationSettings,
-      onDidReceiveNotificationResponse: (response) {
-        final payload = (response.payload ?? '').trim();
-        if (payload.startsWith(_remotePayloadPrefix)) {
-          final remote = _remoteActionFromPayload(payload);
-          if (remote != null) {
-            _queueRemoteOpen(remote);
-          }
-          return;
-        }
-        _queueAnnouncementOpen(payload);
-      },
+      onDidReceiveNotificationResponse: (response) =>
+          _openLocalNotification(response.payload),
     );
     final androidImplementation = _localNotifications
         .resolvePlatformSpecificImplementation<
@@ -172,7 +166,40 @@ class AnnouncementPushService {
       ),
     );
     _localNotificationsReady = true;
+
+    // A tap on one of these notifications that launched the app is not
+    // passed to the callback above: it is only told here. Shown while the
+    // app was in front (a trip request, an arrival reminder, an
+    // announcement), the notification can outlive the app.
+    NotificationAppLaunchDetails? launch;
+    try {
+      launch = await _localNotifications.getNotificationAppLaunchDetails();
+    } catch (_) {
+      // Opening what launched the app must not keep push from being set up.
+    }
+    if (launch?.didNotificationLaunchApp ?? false) {
+      _openLocalNotification(
+        launch?.notificationResponse?.payload,
+        storeAsPending: true,
+      );
+    }
   }
+
+  void _openLocalNotification(String? payload, {bool storeAsPending = false}) {
+    final trimmed = (payload ?? '').trim();
+    if (trimmed.startsWith(_remotePayloadPrefix)) {
+      final remote = _remoteActionFromPayload(trimmed);
+      if (remote != null) {
+        _queueRemoteOpen(remote, storeAsPending: storeAsPending);
+      }
+      return;
+    }
+    _queueAnnouncementOpen(trimmed, storeAsPending: storeAsPending);
+  }
+
+  @visibleForTesting
+  Future<void> initializeLocalNotificationsForTesting() =>
+      _initializeLocalNotifications();
 
   Future<void> _requestPermissionAndSyncToken() async {
     final settings = await FirebaseMessaging.instance.requestPermission(

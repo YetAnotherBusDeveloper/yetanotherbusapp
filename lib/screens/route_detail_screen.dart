@@ -283,9 +283,29 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _requestedDestinationStopId;
   _RemoteTripPhase? _remoteTripPhase;
 
+  /// The setting-up of the remote request's trip, made as its stops were
+  /// applied; a [_tripSessionId] other than this one at the start means the
+  /// rider set up a trip of their own meanwhile.
+  String? _remoteTripSessionId;
+
+  /// The retry offered when BusAPI could not confirm the request just
+  /// before its start; closed with the screen.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+  _remoteTripRetrySnackBar;
+
   /// The rider chose a stop on this screen, which sets a trip up as on any
   /// route screen.
   bool _riderSetUpTripHere = false;
+
+  /// This screen sent the trip monitor a trip of its own (or resumed one it
+  /// paused). Only then may a screen opened for a remote request stop the
+  /// monitor as it closes: until it did, the trip tracked is another one.
+  bool _startedTripMonitorHere = false;
+
+  /// The screen opened for a remote request is going away without its trip
+  /// ([_withdrawRemoteTrip]); it no longer starts, pauses or stops the
+  /// monitor, even for stops the rider chose on it meanwhile.
+  bool _remoteTripWithdrawn = false;
   int? _boardingStopId;
   String? _boardingStopName;
 
@@ -368,11 +388,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// then the monitor can be tracking another trip, which must not be
   /// replaced (by priming it with this route) or stopped (when this screen
   /// closes) behind the rider's back.
-  bool get _mayDriveTripMonitor => switch (_remoteTripPhase) {
-    null || _RemoteTripPhase.started => true,
-    _RemoteTripPhase.notStarted => _riderSetUpTripHere,
-    _ => false,
-  };
+  bool get _mayDriveTripMonitor =>
+      !_remoteTripWithdrawn &&
+      switch (_remoteTripPhase) {
+        null || _RemoteTripPhase.started => true,
+        _RemoteTripPhase.notStarted => _riderSetUpTripHere,
+        _ => false,
+      };
+
+  /// Whether closing this screen stops the trip monitor. A screen opened for
+  /// a remote request stops only a trip it sent the monitor itself: the rider
+  /// choosing a stop while the request was still being started did not, and
+  /// the trip tracked then is one to keep.
+  bool get _stopsTripMonitorOnClose =>
+      _mayDriveTripMonitor &&
+      (widget.remoteTrip == null || _startedTripMonitorHere);
 
   @override
   void didChangeDependencies() {
@@ -471,9 +501,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       unawaited(_setWakelock(false));
     }
     unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
-    if (_mayDriveTripMonitor) {
+    if (_stopsTripMonitorOnClose) {
       unawaited(AndroidTripMonitor.stop());
     }
+    _remoteTripRetrySnackBar?.close();
     if (_remoteTripPhase != _RemoteTripPhase.starting) {
       // A start under way sees the screen gone and answers for itself.
       _remoteTripLeft();
@@ -1852,6 +1883,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final requestedBoardingStop = _findStopById(pathStops, _requestedStopId);
+    if (requestedBoardingStop == null &&
+        _remoteTripPhase == _RemoteTripPhase.pending) {
+      // A remote request names its boarding stop; another one filled in
+      // here (the nearest, say) would start a trip it did not ask for.
+      _failPendingRemoteTrip('route_unavailable');
+    }
     final boardingStop =
         requestedBoardingStop ??
         _findStopById(pathStops, _boardingStopId) ??
@@ -1882,6 +1919,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         // Accepting the request sets the trip up afresh: a pause the rider
         // made on an earlier trip to these stops does not hold it off.
         _tripSessionId = _newTripSessionId();
+        _remoteTripSessionId = _tripSessionId;
         _remoteTripPhase = _RemoteTripPhase.ready;
       }
     });
@@ -2630,6 +2668,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     if (_isAndroid) {
+      _startedTripMonitorHere = true;
       await AndroidTripMonitor.resume();
     }
     if (!mounted) {
@@ -2902,6 +2941,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
+    _startedTripMonitorHere = true;
     await AndroidTripMonitor.startOrUpdate(session);
     await _syncBackgroundTripMonitorPausedState(session: session);
   }
@@ -2974,8 +3014,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     // Cancelled or replaced while the route loaded or permissions were
-    // asked for: it does not start. Should BusAPI not answer now, the
-    // request was confirmed open moments ago, when it was tapped.
+    // asked for: it does not start. Only a request BusAPI confirms open
+    // now starts; one it could not be asked about is not taken as either,
+    // and waits for the rider to try again.
     final recheck = await RemoteTripService.instance.openRequest(
       launch.trip.requestId,
     );
@@ -2983,14 +3024,39 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _remoteTripLeft();
       return;
     }
-    if (recheck.status == RemoteTripOpenStatus.closed) {
-      _withdrawRemoteTrip(AppLocalizations.of(context).remoteTripRequestClosed);
-      return;
+    final confirmed = recheck.trip;
+    switch (recheck.status) {
+      case RemoteTripOpenStatus.closed:
+        _withdrawRemoteTrip(
+          AppLocalizations.of(context).remoteTripRequestClosed,
+        );
+        return;
+      case RemoteTripOpenStatus.unavailable:
+        _offerRemoteTripRetry();
+        return;
+      case RemoteTripOpenStatus.verified:
+        break;
     }
 
+    // The screen stayed usable while BusAPI was asked: what it would start
+    // now must still be the trip just confirmed.
     final session = _buildTripMonitorSession();
     if (session == null || session.destinationStopId == null) {
       _finishRemoteTrip(const RemoteTripReport('failed', 'route_unavailable'));
+      return;
+    }
+    final changed = remoteTripSetUpChange(
+      confirmed!,
+      session,
+      acceptedTripSessionId: _remoteTripSessionId,
+    );
+    if (changed != null) {
+      _finishRemoteTrip(changed);
+      if (_riderSetUpTripHere) {
+        // The trip the rider set up instead is started as on any route
+        // screen; it waited while the request was being started.
+        unawaited(_configureBackgroundTripMonitorIfNeeded());
+      }
       return;
     }
     final RemoteTripReport report;
@@ -3003,6 +3069,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         outcome,
         tripSessionId: session.tripSessionId,
       );
+      if (report.isStarted) {
+        _startedTripMonitorHere = true;
+      }
     } else {
       report = await _startRemoteTripLiveActivity(launch);
     }
@@ -3063,6 +3132,39 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return const RemoteTripReport('failed', 'other');
     }
     return RemoteTripReport.started;
+  }
+
+  /// BusAPI could not be asked whether the request is still open (offline,
+  /// signed out, a server error): nothing starts, nothing is reported, and
+  /// the start is tried again when the rider asks or the screen is back on
+  /// top.
+  void _offerRemoteTripRetry() {
+    _remoteTripPhase = _RemoteTripPhase.ready;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    // Shown alone, so that it is the snack bar closed with the screen.
+    messenger.clearSnackBars();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Text(l10n.remoteTripVerifyFailed),
+        showCloseIcon: true,
+        action: SnackBarAction(
+          label: l10n.commonRetry,
+          onPressed: () => unawaited(_runRemoteTripStart(afterSettings: true)),
+        ),
+      ),
+    );
+    _remoteTripRetrySnackBar = controller;
+    unawaited(
+      controller.closed.then((_) {
+        if (identical(_remoteTripRetrySnackBar, controller)) {
+          _remoteTripRetrySnackBar = null;
+        }
+      }),
+    );
   }
 
   void _continueRemoteTripAfterSettings() {
@@ -3130,6 +3232,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   void _withdrawRemoteTrip(String? message, {RemoteTripReport? report}) {
     final launch = widget.remoteTrip;
     _remoteTripPhase = _RemoteTripPhase.notStarted;
+    _remoteTripWithdrawn = true;
     if (launch != null && report != null) {
       unawaited(
         RemoteTripStatusReporter.instance.report(

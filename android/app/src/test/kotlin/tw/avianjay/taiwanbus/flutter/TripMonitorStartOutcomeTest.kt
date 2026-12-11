@@ -167,6 +167,32 @@ class TripMonitorStartOutcomeTest {
     }
 
     @Test
+    fun replacingARidePausedOnBoardLetsItsPauseGo() {
+        val onBoard = parse(trip(routeKey = 1, board = 1, destination = null))
+        AppRuntimeStateStore.savePausedTripMonitor(service, onBoard, PAUSE_REASON_BOARDED_NO_DESTINATION)
+        val shown = RouteTripMonitorService.activeTrip(service)!!
+        assertTrue(shown.awaitingDestination)
+
+        val token = deliverChecked(
+            trip(routeKey = 2, board = 1, destination = 2) + mapOf("tripSessionId" to "b"),
+            startId = 1,
+            guard = true,
+            replaceTripKey = shown.key,
+        )
+
+        assertEquals(TripStartOutcome.STARTED, outcomes[token]?.status)
+        assertEquals(2, trackedSession()?.routeKey)
+        assertNull(
+            "the ride given up is not kept paused",
+            AppRuntimeStateStore.loadPausedTripMonitor(service),
+        )
+        // The new trip lost, as with the process: the ride given up does not
+        // come back as the trip later requests are held against.
+        ReflectionHelpers.setField(service, "session", null)
+        assertNull(RouteTripMonitorService.activeTrip(service))
+    }
+
+    @Test
     fun aRefusedPromotionIsAFailureWithItsReason() {
         shadow.promotionFailure = SecurityException("location revoked")
         val denied = deliverChecked(trip(routeKey = 1, board = 1, destination = 3), startId = 1)

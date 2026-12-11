@@ -686,4 +686,110 @@ void main() {
       expect(await replaced, isTrue);
     });
   });
+
+  group('PR #136 change request', () {
+    TripMonitorSession onScreen({
+      String tripSessionId = 'set-up-1',
+      String providerName = 'tpe',
+      int routeKey = 355841368,
+      int pathId = 1,
+      int? boardingStopId = 2001,
+      int? destinationStopId = 2005,
+    }) => TripMonitorSession(
+      providerName: providerName,
+      routeKey: routeKey,
+      routeName: '307',
+      pathId: pathId,
+      pathName: '往板橋',
+      appInForeground: true,
+      backgroundLocationAlwaysGranted: true,
+      boardingStopId: boardingStopId,
+      destinationStopId: destinationStopId,
+      tripSessionId: tripSessionId,
+      stops: const [],
+    );
+
+    test('only the trip BusAPI confirmed, as it was set up, is started', () {
+      final trip = verifiedTrip();
+      RemoteTripReport? change(TripMonitorSession session) =>
+          remoteTripSetUpChange(
+            trip,
+            session,
+            acceptedTripSessionId: 'set-up-1',
+          );
+
+      expect(change(onScreen()), isNull);
+      const declined = RemoteTripReport('declined', 'user_declined');
+      expect(change(onScreen(tripSessionId: 'set-up-2')), declined);
+      expect(change(onScreen(boardingStopId: 2002)), declined);
+      expect(change(onScreen(destinationStopId: 2004)), declined);
+      expect(change(onScreen(destinationStopId: null)), declined);
+      expect(change(onScreen(pathId: 0)), declined);
+      expect(change(onScreen(routeKey: 1)), declined);
+      expect(change(onScreen(providerName: 'txg')), declined);
+      expect(
+        remoteTripSetUpChange(trip, onScreen(), acceptedTripSessionId: null),
+        const RemoteTripReport('failed', 'other'),
+      );
+    });
+
+    group('a request prompt answered late', () {
+      late List<String> reported;
+      late Completer<RemoteTripOpenResult> answer;
+      late RemoteTripOpener opener;
+
+      setUp(() {
+        reported = [];
+        answer = Completer<RemoteTripOpenResult>();
+        opener = RemoteTripOpener(
+          verify: (_) => answer.future,
+          activeTrip: () async => null,
+          reporter: RemoteTripStatusReporter(
+            send: (id, status, {reason}) async {
+              reported.add('$id:$status:$reason');
+              return RemoteTripReportResult.accepted;
+            },
+          ),
+        );
+      });
+
+      Future<bool> neverAsked(ActiveTripInfo _, VerifiedRemoteTrip _) =>
+          throw StateError('no trip is active');
+
+      test('does not turn down a request opened from its push', () async {
+        answer.complete(RemoteTripOpenResult.verified(verifiedTrip()));
+        final opened = await opener.open('tr_1', confirmReplace: neverAsked);
+        expect(opened.kind, RemoteTripOpenDecisionKind.start);
+
+        expect(opener.decline('tr_1'), isFalse);
+        await pumpEventQueue();
+        expect(reported, isEmpty, reason: 'started is the route screen\'s');
+      });
+
+      test('does not turn down a request being opened', () async {
+        final opening = opener.open('tr_1', confirmReplace: neverAsked);
+        expect(opener.decline('tr_1'), isFalse);
+
+        answer.complete(RemoteTripOpenResult.verified(verifiedTrip()));
+        expect((await opening).kind, RemoteTripOpenDecisionKind.start);
+        await pumpEventQueue();
+        expect(reported, isEmpty);
+      });
+
+      test('turns down, once, a request not opened', () async {
+        answer.complete(RemoteTripOpenResult.unavailable);
+        await opener.open('tr_1', confirmReplace: neverAsked);
+
+        expect(opener.decline('tr_1'), isTrue);
+        expect(opener.decline('tr_1'), isFalse);
+        expect(opener.decline(' '), isFalse);
+        await pumpEventQueue();
+        expect(reported, ['tr_1:declined:user_declined']);
+        expect(
+          (await opener.open('tr_1', confirmReplace: neverAsked)).kind,
+          RemoteTripOpenDecisionKind.ignored,
+        );
+      });
+    });
+  });
 }

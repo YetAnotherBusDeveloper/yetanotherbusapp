@@ -584,6 +584,12 @@ class AppController extends ChangeNotifier {
         _authSession = authService.session;
         if (_authSession != null) {
           await _loadAccountSyncLocalState();
+          // Signed in natively (Google): the FCM token registered before
+          // there was a session is bound to the account now, as after the
+          // browser callback.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
           try {
             _authAccount = await authService.fetchAccount();
           } on AuthTokenExpiredException {

@@ -350,6 +350,9 @@ class RouteTripMonitorService : Service() {
                     deliverStartOutcome(startToken, TripStartOutcome.failed(TripStartOutcome.REASON_OTHER))
                     return START_NOT_STICKY
                 }
+                // The ride paused on board that the rider agreed to give up
+                // for this start; its pause goes with it.
+                var replacedPausedRide = false
                 if (intent.getBooleanExtra(EXTRA_GUARD_ACTIVE_TRIP, false)) {
                     // Asked for from outside the trip being tracked — a remote
                     // request — this start must not take another trip's place
@@ -357,8 +360,9 @@ class RouteTripMonitorService : Service() {
                     // checked here, where starts are taken one at a time, so
                     // two arriving together cannot each replace the other.
                     val active = currentActiveTrip()
+                    val replaceTripKey = intent.getStringExtra(EXTRA_REPLACE_TRIP_KEY)
                     if (active != null &&
-                        !active.allowsGuardedStartOf(parsedSession, intent.getStringExtra(EXTRA_REPLACE_TRIP_KEY))
+                        !active.allowsGuardedStartOf(parsedSession, replaceTripKey)
                     ) {
                         deliverStartOutcome(
                             startToken,
@@ -372,6 +376,9 @@ class RouteTripMonitorService : Service() {
                         }
                         return START_STICKY
                     }
+                    replacedPausedRide = active != null &&
+                        active.awaitingDestination &&
+                        active.key == replaceTripKey
                 }
 
                 val previousDestination = session?.destinationStopId
@@ -400,6 +407,12 @@ class RouteTripMonitorService : Service() {
                     // on, is being watched afresh. Left standing, it would hold
                     // off this trip the next time the route screen sends it
                     // without saying it was set up — opened again, say.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                } else if (!continuesBoardedRide && replacedPausedRide) {
+                    // Another trip took the place of the ride paused on board.
+                    // Left standing, the pause would be that ride again — the
+                    // active trip later starts are held against — as soon as
+                    // this one is not tracked, ended or lost with the process.
                     AppRuntimeStateStore.clearPausedTripMonitor(this)
                 }
                 appInForeground = parsedSession.appInForeground
