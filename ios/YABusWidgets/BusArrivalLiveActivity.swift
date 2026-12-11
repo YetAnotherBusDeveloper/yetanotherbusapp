@@ -80,8 +80,7 @@ struct BusArrivalLiveActivity: Widget {
         .monospacedDigit()
         .foregroundStyle(countdownTint)
         .lineLimit(1)
-        .minimumScaleFactor(0.65)
-        .fixedSize(horizontal: true, vertical: false)
+        .minimumScaleFactor(0.75)
       } minimal: {
         ZStack {
           Circle()
@@ -443,7 +442,10 @@ private struct BusCountdownText: View {
   let font: Font
 
   var body: some View {
-    if let text = fallbackText {
+    if style == .compact {
+      Text(state.compactEtaLabel)
+        .font(font)
+    } else if let text = fallbackText {
       Text(text)
         .font(font)
     } else if let timerInterval = state.etaTimerInterval {

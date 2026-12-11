@@ -4186,7 +4186,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     }
 
-    final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
+    final effectiveBoardingIndex =
+        _liveActivityRideTracker.boardedStopIndex ?? boardingIndex;
+    final onboardProgress = computeOnboardJourneyProgress(
+      boardingIndex: effectiveBoardingIndex,
+      nearestIndex: nearestIndex,
+      destinationIndex: destinationIndex,
+    );
     final remainingStops = math.max(destinationIndex - nearestIndex, 0);
     final onboardStatusParts = <String>[
       AppLocalizations.of(
@@ -4218,8 +4224,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ridingVehicleId,
       ),
       vehicleId: ridingVehicleId,
-      progressValue: currentProgress,
-      progressTotal: destinationIndex + 1,
+      progressValue: onboardProgress.progressValue,
+      progressTotal: onboardProgress.progressTotal,
       alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(
         remainingStops: remainingStops,
         destinationDistanceMeters: _distanceToStop(destinationStop),

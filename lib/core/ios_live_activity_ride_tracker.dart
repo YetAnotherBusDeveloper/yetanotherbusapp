@@ -21,6 +21,27 @@ bool shouldResetLiveActivityDismissal({
       activeTripSessionId != tripSessionId;
 }
 
+/// Computes 1-based onboard progress `(progressValue, progressTotal)` from the
+/// boarding stop to the destination stop so the progress bar starts near 0%
+/// right after boarding instead of reflecting the entire bus route from stop 0.
+({int progressValue, int progressTotal}) computeOnboardJourneyProgress({
+  required int boardingIndex,
+  required int nearestIndex,
+  required int destinationIndex,
+}) {
+  final safeDestination = math.max(destinationIndex, 0);
+  final journeyStart = math.min(math.max(boardingIndex, 0), safeDestination);
+  final journeyPointCount = math.max(safeDestination - journeyStart + 1, 1);
+  final currentProgress = (nearestIndex - journeyStart + 1).clamp(
+    1,
+    journeyPointCount,
+  );
+  return (
+    progressValue: currentProgress,
+    progressTotal: journeyPointCount,
+  );
+}
+
 /// Returns whether a bus is actually at or arriving at [stop].
 ///
 /// Unlike checking `stop.etas.any((e) => e.vehicleId != null)` — which matches
@@ -164,6 +185,8 @@ class IosLiveActivityRideTracker {
   bool rideConfirmed = false;
   String? _ridingVehicleId;
   String? get ridingVehicleId => _ridingVehicleId;
+  int? _boardedStopIndex;
+  int? get boardedStopIndex => _boardedStopIndex;
 
   int? lastNearestStopIndex;
   int? lastBusIndexNearUser;
@@ -178,6 +201,7 @@ class IosLiveActivityRideTracker {
     _closeBoardingWindow();
     rideConfirmed = false;
     _ridingVehicleId = null;
+    _boardedStopIndex = null;
     lastNearestStopIndex = null;
     lastBusIndexNearUser = null;
     _lastBusVehicleIdNearUser = null;
@@ -303,6 +327,7 @@ class IosLiveActivityRideTracker {
         advancedFromAnchor &&
         (movingAtBusPace || reportsDelayedBus || confirmedFromCoMovement)) {
       rideConfirmed = true;
+      _boardedStopIndex = boardingWindowAnchorIndex ?? boardingIndex;
       _ridingVehicleId = confirmedFromCoMovement
           ? normalizedBusVehicleId
           : candidateVehicleId ??

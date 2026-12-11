@@ -781,6 +781,89 @@ void main() {
     });
   });
 
+  group('computeOnboardJourneyProgress', () {
+    test('measures progress from boarding stop to destination instead of stop 0', () {
+      // Boarding late on a long route (stop 35 of 48, 12 stops to destination 47)
+      final justBoarded = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 35,
+        destinationIndex: 47,
+      );
+      expect(justBoarded.progressValue, 1);
+      expect(justBoarded.progressTotal, 13);
+
+      final halfway = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 41,
+        destinationIndex: 47,
+      );
+      expect(halfway.progressValue, 7);
+      expect(halfway.progressTotal, 13);
+
+      final arrived = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 47,
+        destinationIndex: 47,
+      );
+      expect(arrived.progressValue, 13);
+      expect(arrived.progressTotal, 13);
+    });
+
+    test('locks boardedStopIndex on IosLiveActivityRideTracker when boarding confirms', () {
+      final tracker = IosLiveActivityRideTracker();
+      final t0 = DateTime(2026, 12, 11, 16, 10);
+
+      expect(
+        tracker.update(
+          nearestIndex: 35,
+          boardingIndex: 35,
+          busStopsUntilBoarding: 0,
+          isBoardingEtaImmediate: true,
+          boardingDistanceMeters: 15,
+          busIndexNearUser: 35,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 0,
+          now: t0,
+        ),
+        isFalse,
+      );
+      expect(tracker.boardedStopIndex, isNull);
+
+      expect(
+        tracker.update(
+          nearestIndex: 36,
+          boardingIndex: 35,
+          busStopsUntilBoarding: null,
+          isBoardingEtaImmediate: false,
+          boardingDistanceMeters: 120,
+          busIndexNearUser: 36,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 8.0,
+          now: t0.add(const Duration(seconds: 20)),
+        ),
+        isTrue,
+      );
+      expect(tracker.boardedStopIndex, 35);
+
+      // Later stops preserve the original boardedStopIndex.
+      expect(
+        tracker.update(
+          nearestIndex: 40,
+          boardingIndex: 40,
+          busStopsUntilBoarding: null,
+          isBoardingEtaImmediate: false,
+          boardingDistanceMeters: 1200,
+          busIndexNearUser: 40,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 8.0,
+          now: t0.add(const Duration(minutes: 4)),
+        ),
+        isTrue,
+      );
+      expect(tracker.boardedStopIndex, 35);
+    });
+  });
+
   group('AppLaunchAction Live Activity source', () {
     test('recognizes live_activity launch source', () {
       final action = AppLaunchAction.fromMap(<Object?, Object?>{

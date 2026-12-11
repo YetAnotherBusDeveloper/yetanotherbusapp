@@ -8,7 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.Icon
 import android.location.Location
 import android.net.Uri
@@ -1446,13 +1449,22 @@ class RouteTripMonitorService : Service() {
         val travelIndex = ride.progressStopIndex.takeIf { it >= 0 }
             ?: ride.nearestStopIndexOnBoard(liveStops, session.stops)
             ?: nearestIndex
-        val journeyStartIndex = boardingIndex.coerceAtLeast(0).coerceAtMost(destinationIndex)
+        val effectiveBoardingIndex = boardingIndex.takeIf { it >= 0 }
+            ?: travelIndex.takeIf { it >= 0 }
+            ?: 0
+        val journeyStartIndex = effectiveBoardingIndex.coerceAtMost(destinationIndex)
         val journeyPointCount = (destinationIndex - journeyStartIndex + 1).coerceAtLeast(1)
         val currentProgressPoint = if (travelIndex >= 0) {
             (travelIndex.coerceAtLeast(journeyStartIndex) - journeyStartIndex) + 1
         } else {
             1
         }.coerceIn(1, journeyPointCount)
+        val progressSteps = (journeyPointCount - 1).coerceAtLeast(1)
+        val completedSteps = if (journeyPointCount > 1) {
+            (currentProgressPoint - 1).coerceIn(0, progressSteps)
+        } else {
+            1
+        }
         val destinationLive = liveStops[destinationStop.stopId]
         val destinationEtaText = displayEtaText(
             destinationLive,
@@ -1476,8 +1488,8 @@ class RouteTripMonitorService : Service() {
             subText = buildOnboardTripSubText(
                 nearestStop?.stopName ?: destinationStop.stopName,
             ),
-            progressMax = toProgressMax(journeyPointCount),
-            progressValue = toProgressValue(currentProgressPoint, journeyPointCount),
+            progressMax = toProgressMax(progressSteps),
+            progressValue = toProgressValue(completedSteps, progressSteps),
             shortCriticalText = buildShortCriticalText(remainingStops, destinationEtaShort),
             hasBoarded = true,
             destinationName = destinationStop.stopName,
@@ -1745,15 +1757,61 @@ class RouteTripMonitorService : Service() {
     }
 
 
-    private fun buildProgressPointPositions(progressMax: Int): List<Int> {
-        if (progressMax <= 0) {
-            return emptyList()
+    private fun createBusTrackerBitmap(accentColor: Int): Bitmap {
+        val sizePx = 72
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val center = sizePx / 2f
+        val strokeWidth = 5f
+        val radius = center - strokeWidth / 2f
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = accentColor
         }
-        val pointOffset = (PROGRESS_POINT_UNIT / 2).coerceAtLeast(1)
-        val lastPointPosition = (progressMax - pointOffset).coerceAtLeast(pointOffset)
-        return generateSequence(pointOffset) { current ->
-            (current + PROGRESS_POINT_UNIT).takeIf { it <= lastPointPosition }
-        }.toList()
+        canvas.drawCircle(center, center, radius, fillPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+            this.strokeWidth = strokeWidth
+        }
+        canvas.drawCircle(center, center, radius, borderPaint)
+
+        ContextCompat.getDrawable(this, R.drawable.ic_status_bus)?.mutate()?.let { drawable ->
+            val inset = (sizePx * 0.22f).toInt()
+            drawable.setTint(Color.WHITE)
+            drawable.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+            drawable.draw(canvas)
+        }
+        return bitmap
+    }
+
+    private fun createDestinationMarkerBitmap(accentColor: Int): Bitmap {
+        val sizePx = 48
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val center = sizePx / 2f
+
+        val outerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+        canvas.drawCircle(center, center, center - 4f, outerFill)
+
+        val outerRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = accentColor
+            strokeWidth = 6f
+        }
+        canvas.drawCircle(center, center, center - 5f, outerRing)
+
+        val innerDot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = accentColor
+        }
+        canvas.drawCircle(center, center, center * 0.34f, innerDot)
+        return bitmap
     }
 
     private fun toProgressMax(pointCount: Int): Int {
@@ -1823,13 +1881,12 @@ class RouteTripMonitorService : Service() {
         val progressValue = snapshot.progressValue
         if (progressMax != null && progressValue != null && progressMax > 0) {
             val clampedValue = progressValue.coerceIn(0, progressMax)
-            val progressPoints = buildProgressPointPositions(progressMax)
             builder.setProgress(progressMax, clampedValue, false)
             val progressStyle = NotificationCompat.ProgressStyle()
                 .setStyledByProgress(true)
                 .setProgress(clampedValue)
                 .setProgressTrackerIcon(
-                    IconCompat.createWithResource(this, R.drawable.ic_progress_bus),
+                    IconCompat.createWithBitmap(createBusTrackerBitmap(accentColor)),
                 )
                 .setProgressSegments(
                     mutableListOf(
@@ -1837,14 +1894,8 @@ class RouteTripMonitorService : Service() {
                             .setColor(accentColor),
                     ),
                 )
-                .setProgressPoints(
-                    progressPoints.mapTo(mutableListOf()) { position ->
-                        NotificationCompat.ProgressStyle.Point(position)
-                            .setColor(PROGRESS_POINT_COLOR)
-                    },
-                )
                 .setProgressEndIcon(
-                    IconCompat.createWithResource(this, R.drawable.ic_progress_flag),
+                    IconCompat.createWithBitmap(createDestinationMarkerBitmap(accentColor)),
                 )
             builder.setStyle(progressStyle)
         } else {
@@ -1908,13 +1959,12 @@ class RouteTripMonitorService : Service() {
         val progressValue = snapshot.progressValue
         if (progressMax != null && progressValue != null && progressMax > 0) {
             val clampedValue = progressValue.coerceIn(0, progressMax)
-            val progressPoints = buildProgressPointPositions(progressMax)
             builder.setProgress(progressMax, clampedValue, false)
             val progressStyle = Notification.ProgressStyle()
                 .setStyledByProgress(true)
                 .setProgress(clampedValue)
                 .setProgressTrackerIcon(
-                    Icon.createWithResource(this, R.drawable.ic_progress_bus),
+                    Icon.createWithBitmap(createBusTrackerBitmap(accentColor)),
                 )
                 .setProgressSegments(
                     mutableListOf(
@@ -1922,14 +1972,8 @@ class RouteTripMonitorService : Service() {
                             .setColor(accentColor),
                     ),
                 )
-                .setProgressPoints(
-                    progressPoints.mapTo(mutableListOf()) { position ->
-                        Notification.ProgressStyle.Point(position)
-                            .setColor(PROGRESS_POINT_COLOR)
-                    },
-                )
                 .setProgressEndIcon(
-                    Icon.createWithResource(this, R.drawable.ic_progress_flag),
+                    Icon.createWithBitmap(createDestinationMarkerBitmap(accentColor)),
                 )
             builder.setStyle(progressStyle)
         }
@@ -2865,7 +2909,6 @@ class RouteTripMonitorService : Service() {
         // was never cleaned up; it is not the expected trip length.
         private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
         private const val PROGRESS_POINT_UNIT = 100
-        private const val PROGRESS_POINT_COLOR = 0x80000000.toInt()
         private const val OVERSHOOT_CONFIRM_DELAY_MS = 45_000L
         private const val ARRIVAL_AUTO_PAUSE_DELAY_MS = 60_000L
 
