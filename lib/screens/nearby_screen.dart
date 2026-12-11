@@ -28,13 +28,65 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
-class _CatchabilityLabel extends StatelessWidget {
-  const _CatchabilityLabel({required this.assessment});
+class _CatchabilityLabel extends StatefulWidget {
+  const _CatchabilityLabel({
+    required this.stop,
+    required this.distanceMeters,
+    required this.locationAccuracyMeters,
+  });
 
-  final CatchabilityAssessment assessment;
+  final StopInfo stop;
+  final double distanceMeters;
+  final double? locationAccuracyMeters;
+
+  @override
+  State<_CatchabilityLabel> createState() => _CatchabilityLabelState();
+}
+
+class _CatchabilityLabelState extends State<_CatchabilityLabel> {
+  Timer? _expiryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(_CatchabilityLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stop != widget.stop) _scheduleExpiry();
+  }
+
+  // Drop the estimate at the moment the ETA badge beside it goes stale, even
+  // if no refresh rebuilds the row.
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final updatedAt = stopRealtimeUpdatedAt(widget.stop);
+    if (updatedAt == null) return;
+    final remaining = updatedAt
+        .add(maxRealtimeStopAge)
+        .difference(DateTime.now());
+    if (remaining.isNegative) return;
+    _expiryTimer = Timer(remaining + const Duration(milliseconds: 1), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final assessment = estimateStopCatchability(
+      widget.stop,
+      distanceMeters: widget.distanceMeters,
+      locationAccuracyMeters: widget.locationAccuracyMeters,
+    );
+    if (assessment == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     final (icon, color, message) = switch (assessment.status) {
@@ -60,21 +112,24 @@ class _CatchabilityLabel extends StatelessWidget {
       ),
     };
 
-    return Tooltip(
-      message: '$message\n${l10n.nearbyCatchHint}',
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.labelSmall?.copyWith(color: color),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Tooltip(
+        message: '$message\n${l10n.nearbyCatchHint}',
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.labelSmall?.copyWith(color: color),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -392,11 +447,6 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }) {
     final item = row.result;
     final liveStop = _liveStop(item);
-    final catchability = estimateStopCatchability(
-      liveStop,
-      distanceMeters: item.distanceMeters,
-      locationAccuracyMeters: _locationAccuracyMeters,
-    );
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -439,10 +489,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (catchability != null) ...[
-                      const SizedBox(height: 2),
-                      _CatchabilityLabel(assessment: catchability),
-                    ],
+                    _CatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: item.distanceMeters,
+                      locationAccuracyMeters: _locationAccuracyMeters,
+                    ),
                   ],
                 ),
               ),
