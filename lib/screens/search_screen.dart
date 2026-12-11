@@ -21,6 +21,7 @@ import '../widgets/cat_state_card.dart';
 import '../widgets/route_name_badge.dart';
 import '../widgets/route_search_keypad.dart';
 import '../widgets/transit_station_name.dart';
+import 'plate_search_screen.dart';
 import 'route_detail_navigation.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -1394,7 +1395,22 @@ class _SearchScreenState extends State<SearchScreen> {
       pageKey: 'search',
       child: Scaffold(
         backgroundColor: hasSearchBackgroundImage ? Colors.transparent : null,
-        appBar: AppBar(title: Text(l10n.searchTitle)),
+        appBar: AppBar(
+          title: Text(l10n.searchTitle),
+          actions: [
+            IconButton(
+              key: const ValueKey('search-open-plate-search'),
+              tooltip: l10n.plateSearchTitle,
+              icon: const Icon(Icons.pin_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: 'plate_search'),
+                  builder: (_) => const PlateSearchScreen(),
+                ),
+              ),
+            ),
+          ],
+        ),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),

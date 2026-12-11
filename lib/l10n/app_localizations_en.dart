@@ -1734,6 +1734,36 @@ class AppLocalizationsEn extends AppLocalizations {
       'Details are not available for this route right now.';
 
   @override
+  String get plateSearchTitle => 'Plate search';
+
+  @override
+  String get plateSearchHint => 'Plate number, e.g. KKA-1234';
+
+  @override
+  String get plateSearchPrompt => 'Find which route a bus is running by its plate. Full or partial plates work; case, hyphens and spaces are ignored.';
+
+  @override
+  String get plateSearchNoResults => 'No running bus matches this plate in the cities searched. It may be out of service.';
+
+  @override
+  String get plateSearchPartialFailure => 'Some cities could not be loaded, so results may be incomplete.';
+
+  @override
+  String get plateSearchLoadFailed => 'Could not load bus data. Check your connection and try again.';
+
+  @override
+  String get plateSearchStale => 'Old report, not a live position';
+
+  @override
+  String get plateSearchReported => 'Last report';
+
+  @override
+  String get plateSearchNoReportTime => 'No report time';
+
+  @override
+  String get plateSearchViewOnMap => 'Show on map';
+
+  @override
   String busMapSwitchedRegion(String region) {
     return 'Switched to $region';
   }

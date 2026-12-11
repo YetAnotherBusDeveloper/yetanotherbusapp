@@ -2775,6 +2775,66 @@ abstract class AppLocalizations {
   /// **'Details are not available for this route right now.'**
   String get busMapRouteDetailUnavailable;
 
+  /// No description provided for @plateSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate search'**
+  String get plateSearchTitle;
+
+  /// No description provided for @plateSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate number, e.g. KKA-1234'**
+  String get plateSearchHint;
+
+  /// No description provided for @plateSearchPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Find which route a bus is running by its plate. Full or partial plates work; case, hyphens and spaces are ignored.'**
+  String get plateSearchPrompt;
+
+  /// No description provided for @plateSearchNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No running bus matches this plate in the cities searched. It may be out of service.'**
+  String get plateSearchNoResults;
+
+  /// No description provided for @plateSearchPartialFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Some cities could not be loaded, so results may be incomplete.'**
+  String get plateSearchPartialFailure;
+
+  /// No description provided for @plateSearchLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load bus data. Check your connection and try again.'**
+  String get plateSearchLoadFailed;
+
+  /// No description provided for @plateSearchStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Old report, not a live position'**
+  String get plateSearchStale;
+
+  /// No description provided for @plateSearchReported.
+  ///
+  /// In en, this message translates to:
+  /// **'Last report'**
+  String get plateSearchReported;
+
+  /// No description provided for @plateSearchNoReportTime.
+  ///
+  /// In en, this message translates to:
+  /// **'No report time'**
+  String get plateSearchNoReportTime;
+
+  /// No description provided for @plateSearchViewOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Show on map'**
+  String get plateSearchViewOnMap;
+
   /// No description provided for @busMapSwitchedRegion.
   ///
   /// In en, this message translates to:

@@ -40,11 +40,17 @@ class BusMapScreen extends StatefulWidget {
   const BusMapScreen({
     this.initialProvider,
     this.initialZoom,
+    this.initialFocusStateKey,
     this.tileProvider,
     super.key,
   });
 
   final BusProvider? initialProvider;
+
+  /// A bus ([CityBus.stateKey]) to select and centre on once the first
+  /// snapshot loads, e.g. when arriving from a plate search. Ignored if that
+  /// bus is no longer in the snapshot.
+  final String? initialFocusStateKey;
 
   /// Where the camera starts. Defaults to a whole-city view, where buses are
   /// shown as clustered counts rather than individually.
@@ -333,9 +339,18 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   Future<void> _initializeMap() async {
     await _loadBuses(fitCamera: true);
-    if (mounted) {
-      await _locateMe();
+    if (!mounted) {
+      return;
     }
+    final focusKey = widget.initialFocusStateKey;
+    final focused = focusKey == null ? null : _busByKey[focusKey];
+    if (focusKey != null && focused != null) {
+      // Arriving to find one bus: show it, not the rider's own position.
+      _selectBus(focusKey);
+      _moveCamera(LatLng(focused.bus.lat, focused.bus.lon), _userZoom);
+      return;
+    }
+    await _locateMe();
   }
 
   void _applySnapshot(CityBusSnapshot snapshot) {

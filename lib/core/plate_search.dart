@@ -1,0 +1,137 @@
+import 'http_error_utils.dart';
+import 'models.dart';
+
+/// A bus whose last report is older than this is not shown as a live position.
+const plateReportStaleAfter = Duration(minutes: 3);
+
+/// Reduces a plate to what identifies it: lower-case letters and digits.
+///
+/// `KKA-1234`, `kka 1234` and `kka1234` are the same plate to a rider, so case,
+/// hyphens, spaces and any other punctuation are ignored on both sides of a
+/// comparison.
+String normalizePlate(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// One bus matched by a plate query, with the city snapshot it came from.
+class PlateSearchResult {
+  const PlateSearchResult({required this.snapshot, required this.cityBus});
+
+  final CityBusSnapshot snapshot;
+  final CityBus cityBus;
+
+  BusProvider get provider => snapshot.provider;
+  String get plate => cityBus.bus.id;
+  String get routeName => snapshot.displayNameFor(cityBus);
+  int? get pathId => cityBus.bus.pathId;
+  double get lat => cityBus.bus.lat;
+  double get lon => cityBus.bus.lon;
+
+  /// When the vehicle itself last reported, falling back to the snapshot time.
+  DateTime? get reportedAt => cityBus.bus.updatedAt ?? snapshot.updatedAt;
+
+  /// The route to open in 路線詳情, if the feed could pin one.
+  String? get detailRouteId => snapshot.detailRouteIdFor(cityBus);
+
+  /// True when the position must not be presented as live: the upstream served
+  /// the snapshot from cache, the report is old, or it carries no time at all.
+  bool isStale(DateTime now) {
+    if (snapshot.stale) return true;
+    final reported = reportedAt;
+    if (reported == null) return true;
+    return now.difference(reported) > plateReportStaleAfter;
+  }
+}
+
+/// Buses in [snapshots] whose plate contains [query], best matches first.
+///
+/// Matching is on [normalizePlate] of both sides, so a partial plate works. An
+/// exact plate ranks above a prefix, which ranks above a plain substring; within
+/// a rank, live reports come before stale ones and then plates sort
+/// alphabetically. An empty query (or one with no letters or digits) matches
+/// nothing rather than everything.
+List<PlateSearchResult> searchBusesByPlate(
+  Iterable<CityBusSnapshot> snapshots,
+  String query, {
+  DateTime? now,
+}) {
+  final needle = normalizePlate(query);
+  if (needle.isEmpty) {
+    return const [];
+  }
+  final clock = now ?? DateTime.now();
+  final ranked = <(int, PlateSearchResult)>[];
+  for (final snapshot in snapshots) {
+    for (final cityBus in snapshot.buses) {
+      final plate = normalizePlate(cityBus.bus.id);
+      final index = plate.indexOf(needle);
+      if (index < 0) continue;
+      final rank = plate == needle ? 0 : (index == 0 ? 1 : 2);
+      ranked.add((rank, PlateSearchResult(snapshot: snapshot, cityBus: cityBus)));
+    }
+  }
+  ranked.sort((a, b) {
+    final byRank = a.$1.compareTo(b.$1);
+    if (byRank != 0) return byRank;
+    final aStale = a.$2.isStale(clock);
+    final bStale = b.$2.isStale(clock);
+    if (aStale != bStale) return aStale ? 1 : -1;
+    final byPlate = a.$2.plate.compareTo(b.$2.plate);
+    if (byPlate != 0) return byPlate;
+    return a.$2.routeName.compareTo(b.$2.routeName);
+  });
+  return ranked.map((entry) => entry.$2).toList(growable: false);
+}
+
+/// Live city snapshots for a plate search, plus the cities that failed.
+class PlateSearchIndex {
+  const PlateSearchIndex({required this.snapshots, required this.failed});
+
+  final List<CityBusSnapshot> snapshots;
+  final List<BusProvider> failed;
+
+  bool get allFailed => snapshots.isEmpty && failed.isNotEmpty;
+  bool get partial => snapshots.isNotEmpty && failed.isNotEmpty;
+}
+
+typedef CitySnapshotLoader = Future<CityBusSnapshot> Function(
+  BusProvider provider,
+);
+
+/// Fetches one snapshot per city, a few at a time.
+///
+/// This is deliberately one request per city (the endpoint behind the 全公車地圖)
+/// and never one per route. A city that errors is reported in
+/// [PlateSearchIndex.failed] instead of failing the whole search; a city the
+/// server has no feed for is skipped.
+Future<PlateSearchIndex> loadPlateSearchIndex(
+  Iterable<BusProvider> providers,
+  CitySnapshotLoader load, {
+  int concurrency = 4,
+}) async {
+  final queue = providers.toSet().toList(growable: false);
+  final snapshots = <CityBusSnapshot>[];
+  final failed = <BusProvider>[];
+  var next = 0;
+
+  Future<void> worker() async {
+    while (next < queue.length) {
+      final provider = queue[next++];
+      try {
+        snapshots.add(await load(provider));
+      } on CityBusFeedUnavailableException {
+        // The server has no bus feed for this city: nothing to search there,
+        // which is not a failure the rider can act on.
+      } catch (_) {
+        failed.add(provider);
+      }
+    }
+  }
+
+  final workers = concurrency < 1 ? 1 : concurrency;
+  await Future.wait(List.generate(workers, (_) => worker()));
+  // Keep a stable order regardless of which request finished first.
+  int order(BusProvider p) => queue.indexOf(p);
+  snapshots.sort((a, b) => order(a.provider).compareTo(order(b.provider)));
+  failed.sort((a, b) => order(a).compareTo(order(b)));
+  return PlateSearchIndex(snapshots: snapshots, failed: failed);
+}
