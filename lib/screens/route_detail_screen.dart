@@ -226,6 +226,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _awaitingBackgroundLocationPermission = false;
   bool _destinationPromptShown = false;
   bool _liveActivityActive = false;
+  bool _liveActivityDismissedByUser = false;
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
   bool _isMapSheetOpen = false;
@@ -234,6 +235,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _liveActivityPathId;
   int? _liveActivityRouteKey;
   String? _liveActivityProviderName;
+  String? _liveActivityTripSessionId;
   String? _liveActivityId;
   final IosLiveActivityRideTracker _liveActivityRideTracker =
       IosLiveActivityRideTracker();
@@ -2566,6 +2568,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     setState(() {
       _backgroundTripMonitorPaused = false;
+      _liveActivityDismissedByUser = false;
     });
     await _configureBackgroundTripMonitorIfNeeded();
     if (showFeedback && mounted) {
@@ -3618,6 +3621,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   void _resetLiveActivityRideState() {
     _liveActivityRideTracker.reset();
+    _liveActivityDismissedByUser = false;
     _liveActivityBoardingArrivalAlertSent = false;
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
@@ -3648,6 +3652,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   void _resetLiveActivityDestinationState() {
+    _liveActivityDismissedByUser = false;
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
   }
@@ -3673,11 +3678,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (didStart) {
       setState(() {
         _liveActivityActive = true;
+        _liveActivityDismissedByUser = false;
         _liveActivityId = LiveActivityService.activeActivityId;
         _liveActivityStopId = displayState.stopId;
         _liveActivityPathId = pathInfo.pathId;
         _liveActivityRouteKey = widget.routeKey;
         _liveActivityProviderName = widget.provider.name;
+        _liveActivityTripSessionId = _tripSessionId;
       });
     } else {
       setState(() {
@@ -3687,6 +3694,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityPathId = null;
         _liveActivityRouteKey = null;
         _liveActivityProviderName = null;
+        _liveActivityTripSessionId = null;
       });
     }
   }
@@ -3712,6 +3720,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityPathId = null;
       _liveActivityRouteKey = null;
       _liveActivityProviderName = null;
+      _liveActivityTripSessionId = null;
     });
   }
 
@@ -3850,6 +3859,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       busIndexNearUser: busIndexNearUser,
       busVehicleIdNearUser: busVehicleIdNearUser,
       userSpeedMetersPerSecond: userSpeed,
+      userLatitude: _lastPosition?.latitude,
+      userLongitude: _lastPosition?.longitude,
+      userHorizontalAccuracyMeters: _lastPosition?.accuracy,
+      userLocationTimestamp: _lastPosition?.timestamp,
     );
     if (confirmed) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
@@ -4173,7 +4186,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     }
 
-    final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
+    final effectiveBoardingIndex =
+        _liveActivityRideTracker.boardedStopIndex ?? boardingIndex;
+    final onboardProgress = computeOnboardJourneyProgress(
+      boardingIndex: effectiveBoardingIndex,
+      nearestIndex: nearestIndex,
+      destinationIndex: destinationIndex,
+    );
     final remainingStops = math.max(destinationIndex - nearestIndex, 0);
     final onboardStatusParts = <String>[
       AppLocalizations.of(
@@ -4205,8 +4224,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ridingVehicleId,
       ),
       vehicleId: ridingVehicleId,
-      progressValue: currentProgress,
-      progressTotal: destinationIndex + 1,
+      progressValue: onboardProgress.progressValue,
+      progressTotal: onboardProgress.progressTotal,
       alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(
         remainingStops: remainingStops,
         destinationDistanceMeters: _distanceToStop(destinationStop),
@@ -4233,12 +4252,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
+    final routeTargetChanged = shouldResetLiveActivityDismissal(
+      activePathId: _liveActivityPathId,
+      activeRouteKey: _liveActivityRouteKey,
+      activeProviderName: _liveActivityProviderName,
+      activeTripSessionId: _liveActivityTripSessionId,
+      pathId: pathInfo.pathId,
+      routeKey: widget.routeKey,
+      providerName: widget.provider.name,
+      tripSessionId: _tripSessionId,
+    );
+    if (routeTargetChanged) {
+      _liveActivityDismissedByUser = false;
+    }
+    if (_liveActivityDismissedByUser) {
+      return;
+    }
+
     final needsRestart =
         !_liveActivityActive ||
         !LiveActivityService.ownsActivity(_liveActivityId) ||
-        _liveActivityPathId != pathInfo.pathId ||
-        _liveActivityRouteKey != widget.routeKey ||
-        _liveActivityProviderName != widget.provider.name;
+        routeTargetChanged;
     if (needsRestart) {
       await _startLiveActivity(pathInfo, displayState);
       return;
@@ -4252,9 +4286,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     if (!updated) {
-      // The activity was dismissed or replaced natively; restart it so the
-      // user keeps getting updates for the bus they are riding.
-      await _startLiveActivity(pathInfo, displayState);
+      // Respect user dismissal on the Lock Screen / Dynamic Island instead of
+      // re-creating the activity on the next poll.
+      _stopIOSBackgroundRefreshTimer();
+      setState(() {
+        _liveActivityActive = false;
+        _liveActivityDismissedByUser = true;
+        _liveActivityId = null;
+      });
       return;
     }
     if (_liveActivityStopId != displayState.stopId) {

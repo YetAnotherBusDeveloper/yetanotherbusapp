@@ -375,6 +375,493 @@ void main() {
         expect(tracker.rideConfirmed, isFalse);
       },
     );
+
+    test(
+      'confirms boarding via coordinate-derived fallback speed alone when CoreLocation speed is unavailable',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            userLocationTimestamp: t0,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Move ~111m north in 15s (~7.4 m/s bus speed) with speed=-1 and no
+        // nearby bus in the feed so neither co-movement nor delayed-feed
+        // branches can fire.
+        final t1 = t0.add(const Duration(seconds: 15));
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 111,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0428,
+            userLongitude: 121.5081,
+            userLocationTimestamp: t1,
+            now: t1,
+          ),
+          isTrue,
+        );
+        expect(tracker.rideConfirmed, isTrue);
+        expect(tracker.ridingVehicleId, 'EAL-6059');
+      },
+    );
+
+    test(
+      'does not overestimate speed or confirm boarding when replaying a cached location fix',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            userLocationTimestamp: t0,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Feed refresh replays the exact same cached fix at t=27s.
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            userLocationTimestamp: t0,
+            now: t0.add(const Duration(seconds: 27)),
+          ),
+          isFalse,
+        );
+
+        // New fix ~33m north at t=30s (~1.1 m/s walking pace, not ~11 m/s).
+        final t30 = t0.add(const Duration(seconds: 30));
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 53,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0421,
+            userLongitude: 121.5081,
+            userLocationTimestamp: t30,
+            now: t30,
+          ),
+          isFalse,
+        );
+        expect(tracker.rideConfirmed, isFalse);
+      },
+    );
+
+    test(
+      'ignores identical replayed coordinates even when locationTimestamp is omitted',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Replay exact coordinates at t=27s without a locationTimestamp.
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            now: t0.add(const Duration(seconds: 27)),
+          ),
+          isFalse,
+        );
+
+        // Walking ~33m north over 30s must not look like ~11 m/s.
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 53,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0421,
+            userLongitude: 121.5081,
+            now: t0.add(const Duration(seconds: 30)),
+          ),
+          isFalse,
+        );
+        expect(tracker.rideConfirmed, isFalse);
+      },
+    );
+
+    test(
+      'ignores inaccurate GPS drift fixes when CoreLocation speed is unavailable',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 20,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 12,
+            userLocationTimestamp: t0,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Noisy fix with 80m horizontal accuracy jumping ~89m north in 10s
+        // must not trigger bus-pace boarding confirmation.
+        final t10 = t0.add(const Duration(seconds: 10));
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 89,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0426,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 80,
+            userLocationTimestamp: t10,
+            now: t10,
+          ),
+          isFalse,
+        );
+        expect(tracker.rideConfirmed, isFalse);
+      },
+    );
+
+    test(
+      'accumulates frequent short background fixes across samples to detect bus speed',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 15,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.04180,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 10,
+            userLocationTimestamp: t0,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Frequent ~11m updates every 1s (like 10m distanceFilter background
+        // tracking at ~11 m/s). Early samples are below the 2s / 30m threshold
+        // and must not reset the baseline anchor.
+        for (var step = 1; step <= 2; step++) {
+          final ts = t0.add(Duration(seconds: step));
+          expect(
+            tracker.update(
+              nearestIndex: 4,
+              boardingIndex: 4,
+              busStopsUntilBoarding: null,
+              isBoardingEtaImmediate: false,
+              boardingDistanceMeters: 15.0 + step * 11.0,
+              busIndexNearUser: null,
+              busVehicleIdNearUser: null,
+              userSpeedMetersPerSecond: -1,
+              userLatitude: 25.04180 + step * 0.00010,
+              userLongitude: 121.5081,
+              userHorizontalAccuracyMeters: 10,
+              userLocationTimestamp: ts,
+              now: ts,
+            ),
+            isFalse,
+          );
+        }
+
+        // At t=3s, cumulative movement from t=0 is ~33.4m (> max(30, 10+10))
+        // over 3s (~11.1 m/s), confirming boarding without a nearby bus feed.
+        final t3 = t0.add(const Duration(seconds: 3));
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 48,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.04210,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 10,
+            userLocationTimestamp: t3,
+            now: t3,
+          ),
+          isTrue,
+        );
+        expect(tracker.rideConfirmed, isTrue);
+        expect(tracker.ridingVehicleId, 'EAL-6059');
+      },
+    );
+
+    test(
+      'rejects movement within combined horizontal accuracy circles',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+
+        expect(
+          tracker.update(
+            nearestIndex: 4,
+            boardingIndex: 4,
+            busStopsUntilBoarding: 0,
+            isBoardingEtaImmediate: true,
+            boardingDistanceMeters: 15,
+            busIndexNearUser: 4,
+            busVehicleIdNearUser: 'EAL-6059',
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 25,
+            userLocationTimestamp: t0,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // ~44m jump in 5s is > 30m minimum movement, but within combined
+        // 25m + 25m = 50m horizontal uncertainty.
+        final t5 = t0.add(const Duration(seconds: 5));
+        expect(
+          tracker.update(
+            nearestIndex: 5,
+            boardingIndex: 4,
+            busStopsUntilBoarding: null,
+            isBoardingEtaImmediate: false,
+            boardingDistanceMeters: 59,
+            busIndexNearUser: null,
+            busVehicleIdNearUser: null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0422,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 25,
+            userLocationTimestamp: t5,
+            now: t5,
+          ),
+          isFalse,
+        );
+        expect(tracker.rideConfirmed, isFalse);
+      },
+    );
+  });
+
+  group('shouldResetLiveActivityDismissal', () {
+    test('keeps dismissal suppressed on the same route, path, and trip', () {
+      expect(
+        shouldResetLiveActivityDismissal(
+          activePathId: 0,
+          activeRouteKey: 307,
+          activeProviderName: 'twn',
+          activeTripSessionId: 'trip-1',
+          pathId: 0,
+          routeKey: 307,
+          providerName: 'twn',
+          tripSessionId: 'trip-1',
+        ),
+        isFalse,
+      );
+    });
+
+    test('resets dismissal when starting a new trip/destination on the same route', () {
+      expect(
+        shouldResetLiveActivityDismissal(
+          activePathId: 0,
+          activeRouteKey: 307,
+          activeProviderName: 'twn',
+          activeTripSessionId: 'trip-1',
+          pathId: 0,
+          routeKey: 307,
+          providerName: 'twn',
+          tripSessionId: 'trip-2',
+        ),
+        isTrue,
+      );
+    });
+
+    test('resets dismissal when switching direction on the same route', () {
+      expect(
+        shouldResetLiveActivityDismissal(
+          activePathId: 0,
+          activeRouteKey: 307,
+          activeProviderName: 'twn',
+          activeTripSessionId: 'trip-1',
+          pathId: 1,
+          routeKey: 307,
+          providerName: 'twn',
+          tripSessionId: 'trip-1',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('computeOnboardJourneyProgress', () {
+    test('measures progress from boarding stop to destination instead of stop 0', () {
+      // Boarding late on a long route (stop 35 of 48, 12 stops to destination 47)
+      final justBoarded = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 35,
+        destinationIndex: 47,
+      );
+      expect(justBoarded.progressValue, 1);
+      expect(justBoarded.progressTotal, 13);
+
+      final halfway = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 41,
+        destinationIndex: 47,
+      );
+      expect(halfway.progressValue, 7);
+      expect(halfway.progressTotal, 13);
+
+      final arrived = computeOnboardJourneyProgress(
+        boardingIndex: 35,
+        nearestIndex: 47,
+        destinationIndex: 47,
+      );
+      expect(arrived.progressValue, 13);
+      expect(arrived.progressTotal, 13);
+    });
+
+    test('locks boardedStopIndex on IosLiveActivityRideTracker when boarding confirms', () {
+      final tracker = IosLiveActivityRideTracker();
+      final t0 = DateTime(2026, 12, 11, 16, 10);
+
+      expect(
+        tracker.update(
+          nearestIndex: 35,
+          boardingIndex: 35,
+          busStopsUntilBoarding: 0,
+          isBoardingEtaImmediate: true,
+          boardingDistanceMeters: 15,
+          busIndexNearUser: 35,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 0,
+          now: t0,
+        ),
+        isFalse,
+      );
+      expect(tracker.boardedStopIndex, isNull);
+
+      expect(
+        tracker.update(
+          nearestIndex: 36,
+          boardingIndex: 35,
+          busStopsUntilBoarding: null,
+          isBoardingEtaImmediate: false,
+          boardingDistanceMeters: 120,
+          busIndexNearUser: 36,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 8.0,
+          now: t0.add(const Duration(seconds: 20)),
+        ),
+        isTrue,
+      );
+      expect(tracker.boardedStopIndex, 35);
+
+      // Later stops preserve the original boardedStopIndex.
+      expect(
+        tracker.update(
+          nearestIndex: 40,
+          boardingIndex: 40,
+          busStopsUntilBoarding: null,
+          isBoardingEtaImmediate: false,
+          boardingDistanceMeters: 1200,
+          busIndexNearUser: 40,
+          busVehicleIdNearUser: 'EAL-5959',
+          userSpeedMetersPerSecond: 8.0,
+          now: t0.add(const Duration(minutes: 4)),
+        ),
+        isTrue,
+      );
+      expect(tracker.boardedStopIndex, 35);
+    });
   });
 
   group('AppLaunchAction Live Activity source', () {
