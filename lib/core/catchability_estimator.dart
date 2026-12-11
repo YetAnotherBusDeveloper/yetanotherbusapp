@@ -40,12 +40,41 @@ CatchabilityAssessment? estimateCatchability({
 }) {
   if (!distanceMeters.isFinite ||
       distanceMeters < 0 ||
-      etaSeconds == null ||
       !walkingSpeedMetersPerMinute.isFinite ||
       walkingSpeedMetersPerMinute <= 0 ||
       !walkingRouteFactor.isFinite ||
-      walkingRouteFactor <= 0 ||
-      dataDelayBufferMinutes < 0) {
+      walkingRouteFactor <= 0) {
+    return null;
+  }
+
+  final walkingSeconds = estimateWalkingSeconds(
+    distanceMeters,
+    speedMetersPerMinute: walkingSpeedMetersPerMinute,
+    routeFactor: walkingRouteFactor,
+  );
+  return _estimateTravelCatchability(
+    travelSeconds: walkingSeconds,
+    etaSeconds: etaSeconds,
+    locationAccuracyMeters: locationAccuracyMeters,
+    dataDelayBufferMinutes: dataDelayBufferMinutes,
+    walkingMinutes: walkingSeconds <= 60 ? 1 : (walkingSeconds / 60).ceil(),
+  );
+}
+
+int estimateWalkingSeconds(
+  double distanceMeters, {
+  double speedMetersPerMinute = 75,
+  double routeFactor = 1.35,
+}) => (distanceMeters * routeFactor / speedMetersPerMinute * 60).ceil();
+
+CatchabilityAssessment? _estimateTravelCatchability({
+  required int travelSeconds,
+  required int? etaSeconds,
+  double? locationAccuracyMeters,
+  int dataDelayBufferMinutes = 2,
+  int? walkingMinutes,
+}) {
+  if (etaSeconds == null || travelSeconds < 0 || dataDelayBufferMinutes < 0) {
     return null;
   }
 
@@ -62,13 +91,7 @@ CatchabilityAssessment? estimateCatchability({
             : 0
       : 0;
   final safetyBufferMinutes = dataDelayBufferMinutes + accuracyBuffer;
-  final walkingSeconds =
-      (distanceMeters * walkingRouteFactor / walkingSpeedMetersPerMinute * 60)
-          .ceil();
-  final remainingSeconds = etaSeconds - walkingSeconds;
-  final walkingMinutes = walkingSeconds <= 60
-      ? 1
-      : (walkingSeconds / 60).ceil();
+  final remainingSeconds = etaSeconds - travelSeconds;
 
   final CatchabilityStatus status;
   if (remainingSeconds < 0) {
@@ -96,15 +119,26 @@ CatchabilityAssessment? estimateStopCatchability(
   double? locationAccuracyMeters,
   DateTime? now,
 }) {
-  if (stop.msg?.trim().isNotEmpty ?? false) {
-    return null;
-  }
-  if (isStopRealtimeStale(stop, now: now)) {
-    return null;
-  }
   return estimateCatchability(
     distanceMeters: distanceMeters,
-    etaSeconds: effectiveStopEtaSeconds(stop, now: now),
+    etaSeconds: _liveCatchabilityEtaSeconds(stop, now: now),
     locationAccuracyMeters: locationAccuracyMeters,
   );
+}
+
+CatchabilityAssessment? estimateStopTravelCatchability(
+  StopInfo stop, {
+  required int travelSeconds,
+  double? locationAccuracyMeters,
+  DateTime? now,
+}) => _estimateTravelCatchability(
+  travelSeconds: travelSeconds,
+  etaSeconds: _liveCatchabilityEtaSeconds(stop, now: now),
+  locationAccuracyMeters: locationAccuracyMeters,
+);
+
+int? _liveCatchabilityEtaSeconds(StopInfo stop, {DateTime? now}) {
+  if (stop.msg?.trim().isNotEmpty ?? false) return null;
+  if (isStopRealtimeStale(stop, now: now)) return null;
+  return effectiveStopEtaSeconds(stop, now: now);
 }
