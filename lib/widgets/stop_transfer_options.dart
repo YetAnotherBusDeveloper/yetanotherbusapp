@@ -136,7 +136,9 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
             for (final group in _busGroups)
               Card(
                 child: ExpansionTile(
-                  initiallyExpanded: identical(group, _busGroups.first),
+                  initiallyExpanded:
+                      identical(group, _busGroups.first) &&
+                      (_busGroups.length == 1 || group.routes.length <= 3),
                   title: TransitStationName(
                     name: group.routes.first.stop.transitName,
                   ),
@@ -162,6 +164,7 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
                         ),
                         subtitle: TransitDirectionLabel(
                           label: row.directionLabel,
+                          textAlign: TextAlign.start,
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => widget.onRouteSelected(row.result),
