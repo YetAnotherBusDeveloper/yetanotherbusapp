@@ -42,7 +42,7 @@ import '../widgets/eta_badge.dart';
 import '../widgets/route_bus_map_sheet.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
-import '../widgets/stop_transfer_sheet.dart';
+import '../widgets/stop_transfer_options.dart';
 import '../widgets/transit_station_name.dart';
 import 'favorite_groups_screen.dart';
 
@@ -5249,31 +5249,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     await _openRelatedRouteDetail(selectedRoute);
   }
 
-  Future<void> _openStopTransfers(StopInfo stop) async {
-    if (!_canOpenStopInGoogleMaps(stop)) {
-      return;
-    }
-    final detail = _detail;
-    if (detail == null) {
-      return;
-    }
-    final selectedRoute = await showModalBottomSheet<StopRouteSearchResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => StopTransferSheet(
-        controller: AppControllerScope.read(context),
-        provider: widget.provider,
-        currentRouteId: detail.route.routeId,
-        stop: stop,
-      ),
-    );
-    if (!mounted || selectedRoute == null) {
-      return;
-    }
-    await _openRelatedRouteDetail(selectedRoute);
-  }
-
   Future<void> _openStopActionsWithShortcut(StopInfo stop) async {
     final controller = AppControllerScope.read(context);
     final showDestinationAction =
@@ -5282,11 +5257,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final showShortcutAction = _isAndroid;
     final showGoogleMapsAction = _canOpenStopInGoogleMaps(stop);
     final showRelatedRoutesAction = _canShowRelatedStopRoutesAction(stop);
-    final showTransfersAction = _canOpenStopInGoogleMaps(stop);
+    final currentRouteId = _detail?.route.routeId;
     // Read once, here: the option opens the figures it was offered with,
     // whatever answer has arrived by the time it is tapped.
     final etaAccuracy = _etaAccuracyFiguresFor(stop.pathId);
-    final action = await showDialog<_StopAction>(
+    final action = await showDialog<Object>(
       context: context,
       builder: (context) {
         final l10n = AppLocalizations.of(context);
@@ -5333,12 +5308,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                     Navigator.of(context).pop(_StopAction.relatedRoutes),
                 child: Text(l10n.stopActionRelatedRoutes),
               ),
-            if (showTransfersAction)
-              SimpleDialogOption(
-                onPressed: () =>
-                    Navigator.of(context).pop(_StopAction.transfers),
-                child: Text(l10n.stopActionTransfers),
-              ),
             if (showGoogleMapsAction)
               SimpleDialogOption(
                 onPressed: () =>
@@ -5350,6 +5319,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 onPressed: () =>
                     Navigator.of(context).pop(_StopAction.shortcut),
                 child: Text(l10n.commonAddToHomeScreen),
+              ),
+            if (currentRouteId != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                child: StopTransferOptions(
+                  controller: controller,
+                  provider: widget.provider,
+                  currentRouteId: currentRouteId,
+                  stop: stop,
+                  onRouteSelected: (result) =>
+                      Navigator.of(context).pop(result),
+                ),
               ),
             SimpleDialogOption(
               onPressed: () => Navigator.of(context).pop(),
@@ -5363,7 +5344,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    if (action == _StopAction.favoriteStation) {
+    if (action is NearbyStopResult) {
+      await _openRelatedRouteDetail(
+        StopRouteSearchResult(route: action.route, matchedStop: action.stop),
+      );
+    } else if (action == _StopAction.favoriteStation) {
       await _handleStationFavorite(stop);
     } else if (action == _StopAction.favoriteBoarding) {
       await _handleFavorite(stop);
@@ -5375,8 +5360,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await _openStopEtaAccuracy(stop, etaAccuracy);
     } else if (action == _StopAction.relatedRoutes) {
       await _openRelatedStopRoutes(stop);
-    } else if (action == _StopAction.transfers) {
-      await _openStopTransfers(stop);
     } else if (action == _StopAction.googleMaps) {
       await _openStopInGoogleMaps(stop);
     } else if (action == _StopAction.shortcut) {
@@ -9081,7 +9064,6 @@ enum _StopAction {
   schedule,
   etaAccuracy,
   relatedRoutes,
-  transfers,
   googleMaps,
   shortcut,
 }

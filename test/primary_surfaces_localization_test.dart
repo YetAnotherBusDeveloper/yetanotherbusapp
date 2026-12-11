@@ -20,7 +20,7 @@ import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/screens/settings_screen.dart';
 import 'package:taiwanbus_flutter/widgets/route_search_keypad.dart';
-import 'package:taiwanbus_flutter/widgets/stop_transfer_sheet.dart';
+import 'package:taiwanbus_flutter/widgets/stop_transfer_options.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -163,10 +163,11 @@ void main() {
             tester,
             controller: controller,
             locale: language.locale,
-            child: StopTransferSheet(
+            child: StopTransferOptions(
               controller: controller,
               provider: BusProvider.tpe,
               currentRouteId: 'TPE1',
+              onRouteSelected: (_) {},
               stop: const StopInfo(
                 routeKey: 1,
                 pathId: 0,
