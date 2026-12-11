@@ -27,6 +27,7 @@ import '../core/models.dart';
 import '../core/pinned_bus_service.dart';
 import '../core/refresh_backoff.dart';
 import '../core/route_detail_launch_bridge.dart';
+import '../core/route_load_timing.dart';
 import '../core/samsung_live_notification_prompt_service.dart';
 import '../core/smart_route_service.dart';
 import '../core/stop_route_merge.dart';
@@ -170,6 +171,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _refreshBackoff = RefreshBackoff();
+  late final _loadTiming = RouteLoadTiming(
+    widget.routeIdHint ?? '${widget.provider.name}:${widget.routeKey}',
+  );
   late final RouteDetailLaunchHandler _launchHandler;
   late final ValueNotifier<int?> _selectedMapPathId;
   String? _focusedMapVehicleId;
@@ -522,6 +526,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _hasCompletedInitialRealtime = true;
       _status = _RouteDetailStatus.loadingRealtime;
       _scheduleInitialStopsReveal();
+      _loadTiming.mark(RouteLoadPhase.cachedEta);
     }
 
     final primaryDetailFuture = controller
@@ -560,6 +565,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             _status = _RouteDetailStatus.loadingRealtime;
           });
           _scheduleInitialStopsReveal();
+          _loadTiming.mark(RouteLoadPhase.stops);
           _updateDesktopPresence();
           _loadEtaAccuracy(topology);
           if (_isRouteVisible) {
@@ -625,6 +631,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       _scheduleInitialStopsReveal();
+      if (fetchedDetail.hasLiveData) {
+        _loadTiming.mark(
+          RouteLoadPhase.eta,
+          apiDuration: controller.repository.lastRealtimeRequestDuration(
+            fetchedDetail.route.routeId,
+          ),
+        );
+      } else if (_loadTiming[RouteLoadPhase.eta] == null) {
+        _loadTiming.mark(RouteLoadPhase.failed);
+      }
       _updateDesktopPresence();
       if (!_didRecordRouteVisit) {
         _didRecordRouteVisit = true;
@@ -690,6 +706,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? _RouteDetailStatus.loadFailed
             : _RouteDetailStatus.realtimeUnavailable;
       });
+      if (_loadTiming[RouteLoadPhase.eta] == null) {
+        _loadTiming.mark(RouteLoadPhase.failed);
+      }
       _updateDesktopPresence();
       if (_detail case final detail?) {
         // The stops already shown can have their accuracy without this

@@ -123,6 +123,7 @@ class BusRepository {
   final Map<String, _TimedValue<LiveStopMap>> _realtimeCache =
       <String, _TimedValue<LiveStopMap>>{};
   final Set<String> _partiallyLoadedRealtimeRoutes = {};
+  final Map<String, Duration> _realtimeRequestDurations = {};
   final Map<String, Future<LiveStopMap>> _realtimeInFlight =
       <String, Future<LiveStopMap>>{};
   final Map<String, _TimedValue<StationPassbyData>> _stationPassbyCache =
@@ -2822,6 +2823,11 @@ class BusRepository {
   bool isRouteRealtimePartial(String routeId) =>
       _partiallyLoadedRealtimeRoutes.contains(routeId);
 
+  /// How long the last realtime request for [routeId] took, including
+  /// decoding its body; null until one has succeeded.
+  Duration? lastRealtimeRequestDuration(String routeId) =>
+      _realtimeRequestDurations[routeId];
+
   Future<LiveStopMap> _getLiveStopMap(
     String routeId, {
     bool preferCached = false,
@@ -2857,6 +2863,7 @@ class BusRepository {
     bool preferCached = false,
   }) async {
     final generation = _routeDataGeneration;
+    final clock = Stopwatch()..start();
     final response = await _client.get(
       Uri.parse(
         '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/realtime'
@@ -2874,6 +2881,7 @@ class BusRepository {
     final decoded =
         await apiDecodeJsonResponseAsync(response) as Map<String, dynamic>;
     if (generation == _routeDataGeneration) {
+      _realtimeRequestDurations[routeId] = clock.elapsed;
       if (decoded['partial'] == true) {
         _partiallyLoadedRealtimeRoutes.add(routeId);
       } else {

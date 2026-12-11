@@ -74,6 +74,7 @@ void main() {
     expect(detail.hasLiveData, isTrue);
     expect(detail.stopsByPath[0]!.single.sec, 45);
     expect(stopRequests, 1);
+    expect(repository.lastRealtimeRequestDuration('TXG5000'), isNotNull);
   });
 
   test('route family lookup outlives the short search cache', () async {
