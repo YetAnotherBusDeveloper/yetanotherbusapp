@@ -2,14 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
+import '../core/catchability_estimator.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
+import '../core/transit_repository.dart';
 import '../core/user_location.dart';
+import '../core/you_bike_approach.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
@@ -27,12 +31,333 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
+class _NearbyApproachDialog extends StatefulWidget {
+  const _NearbyApproachDialog({
+    required this.item,
+    required this.liveStop,
+    required this.position,
+    required this.bike,
+  });
+
+  final NearbyStopResult item;
+  final StopInfo Function() liveStop;
+  final Position position;
+  final Future<YouBikeApproach?> bike;
+
+  @override
+  State<_NearbyApproachDialog> createState() => _NearbyApproachDialogState();
+}
+
+class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
+  Timer? _etaTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _etaTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _etaTimer?.cancel();
+    super.dispose();
+  }
+
+  String _stationName(BikeStation station, bool isChinese) =>
+      !isChinese && station.nameEn.isNotEmpty ? station.nameEn : station.name;
+
+  Future<void> _openDirections(
+    BuildContext context,
+    String origin,
+    String destination,
+    String mode,
+  ) async {
+    final uri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'origin': origin,
+      'destination': destination,
+      'travelmode': mode,
+    });
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (!context.mounted) return;
+    final isChinese = AppLocalizations.of(context).localeName.startsWith('zh');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(isChinese ? '無法開啟地圖。' : 'Could not open maps.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isChinese = l10n.localeName.startsWith('zh');
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final item = widget.item;
+    final stop = item.stop;
+    final position = widget.position;
+    final liveStop = widget.liveStop();
+    final now = DateTime.now();
+    final userPoint = '${position.latitude},${position.longitude}';
+    final stopPoint = '${stop.lat},${stop.lon}';
+    String timeAndStatus(int seconds) {
+      final assessment = estimateStopTravelCatchability(
+        liveStop,
+        travelSeconds: seconds,
+        locationAccuracyMeters: position.accuracy,
+        now: now,
+      );
+      final minutes = seconds <= 60 ? 1 : (seconds / 60).ceil();
+      final time = isChinese ? '約 $minutes 分鐘' : 'About $minutes min';
+      if (assessment == null) return time;
+      final status = switch (assessment.status) {
+        CatchabilityStatus.likely => l10n.nearbyCatchLikely(
+          assessment.remainingMinutes ?? 0,
+        ),
+        CatchabilityStatus.possible => isChinese ? '可能來得及' : 'Might make it',
+        CatchabilityStatus.unlikely =>
+          isChinese ? '可能來不及，建議搭乘下一班' : 'May miss it; try the next bus',
+        CatchabilityStatus.departed => l10n.nearbyCatchDeparted,
+      };
+      return '$time · $status';
+    }
+
+    Widget directionsButton(
+      String label,
+      String origin,
+      String destination,
+      String mode,
+    ) => OutlinedButton(
+      onPressed: () => _openDirections(context, origin, destination, mode),
+      child: Text(label),
+    );
+
+    String stationSummary(BikeStation station) =>
+        '${_stationName(station, isChinese)}\n'
+        '${l10n.youBikeAvailability(station.availableRentGeneral, station.availableRentElectric, station.availableReturn)}';
+
+    return AlertDialog(
+      title: Text(isChinese ? '步行或騎 YouBike 前往' : 'Walk or take YouBike'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: FutureBuilder<YouBikeApproach?>(
+          future: widget.bike,
+          builder: (context, snapshot) {
+            final approach = snapshot.data;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${stop.transitName.displayForLocale(locale)} · ${item.route.transitName.displayForLocale(locale)}',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  isChinese ? '步行' : 'Walking',
+                  style: theme.textTheme.titleMedium,
+                ),
+                Text(
+                  timeAndStatus(estimateWalkingSeconds(item.distanceMeters)),
+                ),
+                directionsButton(
+                  isChinese ? '步行前往站牌' : 'Walk to bus stop',
+                  userPoint,
+                  stopPoint,
+                  'walking',
+                ),
+                const Divider(height: 24),
+                Text(l10n.transitYouBike, style: theme.textTheme.titleMedium),
+                if (snapshot.connectionState != ConnectionState.done)
+                  const LinearProgressIndicator()
+                else if (snapshot.hasError)
+                  Text(
+                    isChinese
+                        ? '暫時無法取得 YouBike 即時資料。'
+                        : 'Live YouBike availability could not be loaded.',
+                  )
+                else if (approach == null)
+                  Text(
+                    isChinese
+                        ? '附近沒有同時可借車及還車的站點組合。'
+                        : 'No nearby pair has both a bike to rent and a dock to return it.',
+                  )
+                else ...[
+                  Text(timeAndStatus(approach.travelSeconds)),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${isChinese ? '借車' : 'Pickup'}: ${stationSummary(approach.pickup)}',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${isChinese ? '還車' : 'Drop-off'}: ${stationSummary(approach.dropoff)}',
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      directionsButton(
+                        isChinese ? '走去借車' : 'Walk to pickup',
+                        userPoint,
+                        '${approach.pickup.lat},${approach.pickup.lon}',
+                        'walking',
+                      ),
+                      directionsButton(
+                        isChinese ? '騎車去還車' : 'Cycle to drop-off',
+                        '${approach.pickup.lat},${approach.pickup.lon}',
+                        '${approach.dropoff.lat},${approach.dropoff.lon}',
+                        'bicycling',
+                      ),
+                      directionsButton(
+                        isChinese ? '從還車點走到站牌' : 'Walk from dock to stop',
+                        '${approach.dropoff.lat},${approach.dropoff.lon}',
+                        stopPoint,
+                        'walking',
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  isChinese
+                      ? '時間為估算，含借車及還車時間。車輛與空位可能變動。'
+                      : 'Times are approximate and include rental and return. Bikes and docks may become unavailable.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonClose),
+        ),
+      ],
+    );
+  }
+}
+
+class _CatchabilityLabel extends StatefulWidget {
+  const _CatchabilityLabel({
+    required this.stop,
+    required this.distanceMeters,
+    required this.locationAccuracyMeters,
+  });
+
+  final StopInfo stop;
+  final double distanceMeters;
+  final double? locationAccuracyMeters;
+
+  @override
+  State<_CatchabilityLabel> createState() => _CatchabilityLabelState();
+}
+
+class _CatchabilityLabelState extends State<_CatchabilityLabel> {
+  Timer? _expiryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(_CatchabilityLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stop != widget.stop) _scheduleExpiry();
+  }
+
+  // Drop the estimate at the moment the ETA badge beside it goes stale, even
+  // if no refresh rebuilds the row.
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final updatedAt = stopRealtimeUpdatedAt(widget.stop);
+    if (updatedAt == null) return;
+    final remaining = updatedAt
+        .add(maxRealtimeStopAge)
+        .difference(DateTime.now());
+    if (remaining.isNegative) return;
+    _expiryTimer = Timer(remaining + const Duration(milliseconds: 1), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final assessment = estimateStopCatchability(
+      widget.stop,
+      distanceMeters: widget.distanceMeters,
+      locationAccuracyMeters: widget.locationAccuracyMeters,
+    );
+    if (assessment == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final (icon, color, message) = switch (assessment.status) {
+      CatchabilityStatus.likely => (
+        Icons.directions_walk_rounded,
+        theme.colorScheme.tertiary,
+        l10n.nearbyCatchLikely(assessment.remainingMinutes ?? 0),
+      ),
+      CatchabilityStatus.possible => (
+        Icons.access_time_rounded,
+        theme.colorScheme.primary,
+        l10n.nearbyCatchPossible(assessment.walkingMinutes ?? 0),
+      ),
+      CatchabilityStatus.unlikely => (
+        Icons.warning_amber_rounded,
+        theme.colorScheme.error,
+        l10n.nearbyCatchUnlikely(assessment.walkingMinutes ?? 0),
+      ),
+      CatchabilityStatus.departed => (
+        Icons.directions_bus_filled_rounded,
+        theme.colorScheme.onSurfaceVariant,
+        l10n.nearbyCatchDeparted,
+      ),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Tooltip(
+        message: '$message\n${l10n.nearbyCatchHint}',
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.labelSmall?.copyWith(color: color),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _NearbyScreenState extends State<NearbyScreen> {
   bool _loading = true;
   String? _error;
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  Position? _position;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
@@ -55,6 +380,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _position = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -72,6 +398,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        _position = position;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -333,6 +660,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
+    final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -348,7 +677,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -375,10 +704,23 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    _CatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: item.distanceMeters,
+                      locationAccuracyMeters: _position?.accuracy,
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
+              if (_position != null && item.stop.lat != 0 && item.stop.lon != 0)
+                IconButton(
+                  tooltip: l10n.localeName.startsWith('zh')
+                      ? '比較步行與 YouBike'
+                      : 'Compare walking and YouBike',
+                  icon: const Icon(Icons.directions_bike_rounded),
+                  onPressed: () => _showApproach(item, _position!),
+                ),
               Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
@@ -386,6 +728,26 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  void _showApproach(NearbyStopResult item, Position position) {
+    final bike = loadYouBikeApproach(
+      startLat: position.latitude,
+      startLon: position.longitude,
+      stopLat: item.stop.lat,
+      stopLon: item.stop.lon,
+    );
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => _NearbyApproachDialog(
+          item: item,
+          liveStop: () => _liveStop(item),
+          position: position,
+          bike: bike,
         ),
       ),
     );

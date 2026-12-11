@@ -1269,5 +1269,13 @@
   "etaAccuracyNoticeEarly": "Buses this way sometimes come {minutes} min earlier than shown. Leave a little early.",
   "@etaAccuracyNoticeEarly": {"placeholders": {"minutes": {"type": "int"}}},
   "etaAccuracyNoticeLate": "Buses this way usually come about {minutes} min later than shown.",
-  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}}
+  "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchLikely": "Likely in time, about {minutes} min to spare",
+  "@nearbyCatchLikely": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchPossible": "Might make it, about {minutes} min walk",
+  "@nearbyCatchPossible": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchUnlikely": "Likely to miss it, about {minutes} min walk. Try the next bus",
+  "@nearbyCatchUnlikely": {"placeholders": {"minutes": {"type": "int"}}},
+  "nearbyCatchDeparted": "The bus may already be at or past the stop",
+  "nearbyCatchHint": "Walking time is an estimate with margins for location error and realtime delay."
 }
