@@ -22,6 +22,7 @@ import '../core/app_route_observer.dart';
 import '../core/ios_widget_integration.dart';
 import '../core/interface_scale_text_scaler.dart';
 import '../core/models.dart';
+import '../core/remote_trip_service.dart';
 import '../core/route_detail_launch_bridge.dart';
 import '../core/startup_permission_service.dart';
 import '../core/web_update_checker_stub.dart'
@@ -48,6 +49,7 @@ import '../screens/terms_of_service_page.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
+import '../widgets/remote_trip_dialogs.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -557,6 +559,12 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   final Set<String> _deferredAnnouncementPopupIds = <String>{};
   StreamSubscription<AppLaunchAction>? _launchSubscription;
   StreamSubscription<String>? _announcementOpenSubscription;
+  StreamSubscription<RemotePushAction>? _remoteOpenSubscription;
+  RemotePushAction? _pendingRemoteAction;
+  final RemoteTripOpener _remoteTrips = RemoteTripOpener();
+  DateTime? _lastRemoteTripPullAt;
+  bool _showingRemoteTripPrompt = false;
+  Timer? _remoteTripPullTimer;
   StreamSubscription<web_update.WebUpdateCheckResult>? _webUpdateSubscription;
 
   @override
@@ -579,6 +587,14 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
           _pendingAnnouncementOpenId = announcementId;
           _maybeScheduleAnnouncementOpen();
         });
+    _pendingRemoteAction = AnnouncementPushService.instance
+        .takePendingRemoteAction();
+    _remoteOpenSubscription = AnnouncementPushService.instance.remoteOpens
+        .listen((action) {
+          _pendingRemoteAction = action;
+          _maybeScheduleRemoteAction();
+        });
+    _scheduleRemoteTripPull();
     _scheduleIOSWidgetSync();
     _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
@@ -629,6 +645,8 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     widget.controller.removeListener(_handleControllerChanged);
     _launchSubscription?.cancel();
     _announcementOpenSubscription?.cancel();
+    _remoteOpenSubscription?.cancel();
+    _remoteTripPullTimer?.cancel();
     _webUpdateSubscription?.cancel();
     super.dispose();
   }
@@ -646,6 +664,8 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
+      RemoteTripStatusReporter.instance.retryNow();
+      _scheduleRemoteTripPull();
     }
   }
 
@@ -656,6 +676,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _maybeScheduleAccountSyncPrompt();
     _maybeScheduleLaunchAction();
     _maybeScheduleAnnouncementOpen();
+    _maybeScheduleRemoteAction();
     _maybeScheduleAnnouncementChecks();
   }
 
@@ -670,6 +691,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _maybeScheduleAccountSyncPrompt();
     _maybeScheduleLaunchAction();
     _maybeScheduleAnnouncementOpen();
+    _maybeScheduleRemoteAction();
     _maybeScheduleAnnouncementChecks();
   }
 
@@ -677,6 +699,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _maybeScheduleAccountSyncPrompt();
     _maybeScheduleLaunchAction();
     _maybeScheduleAnnouncementOpen();
+    _maybeScheduleRemoteAction();
   }
 
   void _maybeScheduleStartupCheck() {
@@ -808,6 +831,162 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumeAnnouncementOpen());
     });
+  }
+
+  void _maybeScheduleRemoteAction() {
+    if (_pendingRemoteAction == null || widget.controller.needsOnboarding) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_consumeRemoteAction());
+    });
+  }
+
+  /// Opens a tapped remote trip request / arrival reminder.
+  Future<void> _consumeRemoteAction() async {
+    final action = _pendingRemoteAction;
+    if (!mounted || action == null) {
+      return;
+    }
+    _pendingRemoteAction = null;
+    await widget.controller.ensureAccountReady();
+    if (!mounted) {
+      return;
+    }
+    final requestId = action.requestId;
+    if (!action.isTripRequest || requestId == null) {
+      await Navigator.of(context).pushNamed(action.location);
+      return;
+    }
+    await _openRemoteTripRequest(requestId);
+  }
+
+  /// A trip request starts only once BusAPI confirms it is open for this
+  /// device, and from what BusAPI says it is — not from the push. When that
+  /// cannot be confirmed nothing starts, and the rider can try again; a trip
+  /// being tracked is kept unless the rider agrees to replace it.
+  Future<void> _openRemoteTripRequest(String requestId) async {
+    final decision = await _remoteTrips.open(
+      requestId,
+      confirmReplace: (active, trip) async =>
+          mounted && await confirmReplaceActiveTrip(context, active, trip),
+    );
+    if (!mounted) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    switch (decision.kind) {
+      case RemoteTripOpenDecisionKind.ignored:
+        return;
+      case RemoteTripOpenDecisionKind.closed:
+        messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.remoteTripRequestClosed)),
+        );
+      case RemoteTripOpenDecisionKind.unavailable:
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(l10n.remoteTripVerifyFailed),
+            action: SnackBarAction(
+              label: l10n.commonRetry,
+              onPressed: () => unawaited(_openRemoteTripRequest(requestId)),
+            ),
+          ),
+        );
+      case RemoteTripOpenDecisionKind.keptActiveTrip:
+        messenger?.showSnackBar(
+          SnackBar(content: Text(l10n.remoteTripKeptCurrent)),
+        );
+      case RemoteTripOpenDecisionKind.start:
+        final launch = decision.launch!;
+        final trip = launch.trip;
+        await Navigator.of(context).push(
+          buildRouteDetailRoute(
+            routeKey: trip.routeKey,
+            provider: trip.provider,
+            routeIdHint: trip.routeId,
+            initialPathId: trip.pathId,
+            initialStopId: trip.boardStopId,
+            initialDestinationPathId: trip.pathId,
+            initialDestinationStopId: trip.destStopId,
+            remoteTrip: launch,
+          ),
+        );
+    }
+  }
+
+  /// Fallback for devices that did not get (or dismissed) the push, e.g. iOS:
+  /// ask about requests waiting for this device when the app comes forward.
+  void _scheduleRemoteTripPull() {
+    if (kIsWeb) {
+      return;
+    }
+    // Give a notification tap (onMessageOpenedApp) the chance to arrive first.
+    _remoteTripPullTimer?.cancel();
+    _remoteTripPullTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        unawaited(_pullPendingRemoteTrips());
+      }
+    });
+  }
+
+  Future<void> _pullPendingRemoteTrips() async {
+    if (_showingRemoteTripPrompt ||
+        _pendingRemoteAction != null ||
+        widget.controller.needsOnboarding) {
+      return;
+    }
+    await widget.controller.ensureAccountReady();
+    if (!mounted || !widget.controller.isAuthenticated) {
+      return;
+    }
+    final now = DateTime.now();
+    final last = _lastRemoteTripPullAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 30)) {
+      return;
+    }
+    _lastRemoteTripPullAt = now;
+    final pending = await RemoteTripService.instance.fetchPending();
+    final request = pending
+        .where((item) => !_remoteTrips.isSettledOrOpening(item.requestId))
+        .firstOrNull;
+    if (!mounted || request == null || _showingRemoteTripPrompt) {
+      return;
+    }
+    _showingRemoteTripPrompt = true;
+    final l10n = AppLocalizations.of(context);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.remoteTripPromptTitle),
+        content: Text(
+          l10n.remoteTripPromptBody(
+            request.routeName,
+            request.boardStopName,
+            request.destStopName,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.remoteTripPromptDecline),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.remoteTripPromptStart),
+          ),
+        ],
+      ),
+    );
+    _showingRemoteTripPrompt = false;
+    if (!mounted) {
+      return;
+    }
+    if (accepted == true) {
+      await _openRemoteTripRequest(request.requestId);
+    } else if (accepted == false) {
+      _remoteTrips.decline(request.requestId);
+    }
   }
 
   void _maybeScheduleAnnouncementChecks() {

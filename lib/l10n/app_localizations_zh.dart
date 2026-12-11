@@ -3666,6 +3666,66 @@ class AppLocalizationsZh extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
+
+  @override
+  String get remoteTripVerifyFailed =>
+      '無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。';
+
+  @override
+  String get remoteTripReplaceTitle => '要改追蹤新的行程嗎？';
+
+  @override
+  String remoteTripReplaceBody(String current, String requested) {
+    return '目前正在追蹤：\n$current\n\n新的要求：\n$requested\n\n一次只能追蹤一趟行程。';
+  }
+
+  @override
+  String get remoteTripReplaceKeep => '保留目前行程';
+
+  @override
+  String get remoteTripReplaceConfirm => '改追蹤新行程';
+
+  @override
+  String get remoteTripKeptCurrent => '已保留目前追蹤中的行程，並婉拒這個要求。';
+
+  @override
+  String get remoteTripNotStarted => '沒有開始乘車追蹤，已回報給要求來源。';
+
+  @override
+  String remoteTripRouteWithPath(String route, String path) {
+    return '$route（$path）';
+  }
+
+  @override
+  String remoteTripStops(String board, String destination) {
+    return '$board → $destination';
+  }
+
+  @override
+  String get remoteTripNoStop => '未設定';
+
+  @override
+  String get remoteTripOnBoard => '已上車';
+
+  @override
+  String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7330,4 +7390,64 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
+
+  @override
+  String get remoteTripVerifyFailed =>
+      '無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。';
+
+  @override
+  String get remoteTripReplaceTitle => '要改追蹤新的行程嗎？';
+
+  @override
+  String remoteTripReplaceBody(String current, String requested) {
+    return '目前正在追蹤：\n$current\n\n新的要求：\n$requested\n\n一次只能追蹤一趟行程。';
+  }
+
+  @override
+  String get remoteTripReplaceKeep => '保留目前行程';
+
+  @override
+  String get remoteTripReplaceConfirm => '改追蹤新行程';
+
+  @override
+  String get remoteTripKeptCurrent => '已保留目前追蹤中的行程，並婉拒這個要求。';
+
+  @override
+  String get remoteTripNotStarted => '沒有開始乘車追蹤，已回報給要求來源。';
+
+  @override
+  String remoteTripRouteWithPath(String route, String path) {
+    return '$route（$path）';
+  }
+
+  @override
+  String remoteTripStops(String board, String destination) {
+    return '$board → $destination';
+  }
+
+  @override
+  String get remoteTripNoStop => '未設定';
+
+  @override
+  String get remoteTripOnBoard => '已上車';
+
+  @override
+  String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
 }

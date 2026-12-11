@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_routes.dart';
 import '../core/models.dart';
+import '../core/remote_trip_service.dart';
 import 'route_detail_screen.dart';
 
 Route<void> buildRouteDetailRoute({
@@ -18,6 +19,7 @@ Route<void> buildRouteDetailRoute({
   Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture,
   bool suppressAutoDestinationSelection = false,
   bool updateSearchHistoryOnDestinationChange = false,
+  RemoteTripLaunch? remoteTrip,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(
@@ -46,6 +48,7 @@ Route<void> buildRouteDetailRoute({
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange:
           updateSearchHistoryOnDestinationChange,
+      remoteTrip: remoteTrip,
     ),
   );
 }

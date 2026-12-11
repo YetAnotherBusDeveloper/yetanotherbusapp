@@ -28,9 +28,11 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -64,6 +66,9 @@ class RouteTripMonitorService : Service() {
     @Volatile
     private var appInForeground = true
     private var foregroundStarted = false
+
+    /** Why the last promotion to the foreground failed, as [TripStartOutcome] reasons go. */
+    private var foregroundFailureReason = TripStartOutcome.REASON_OTHER
 
     /**
      * The id of the latest start command delivered. Stopping goes by it, so
@@ -189,7 +194,18 @@ class RouteTripMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         notificationManager = NotificationManagerCompat.from(this)
+        runningInstance = WeakReference(this)
     }
+
+    /** The trip a new one would have to replace; see [ActiveTrip]. */
+    internal fun currentActiveTrip(nowMs: Long = System.currentTimeMillis()): ActiveTrip? =
+        activeTripOf(
+            session = session,
+            tripId = tripId,
+            hasBoarded = currentRideSnapshot().hasBoarded,
+            paused = AppRuntimeStateStore.loadPausedTripMonitor(this),
+            nowMs = nowMs,
+        )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -202,6 +218,10 @@ class RouteTripMonitorService : Service() {
         if (intent?.action == ACTION_START_OR_UPDATE || intent?.action == null) {
             if (!ensureForegroundStarted()) {
                 stopTracking()
+                deliverStartOutcome(
+                    intent?.getStringExtra(EXTRA_START_TOKEN),
+                    TripStartOutcome.failed(foregroundFailureReason),
+                )
                 return START_NOT_STICKY
             }
         }
@@ -322,11 +342,43 @@ class RouteTripMonitorService : Service() {
             }
 
             ACTION_START_OR_UPDATE -> {
+                val startToken = intent.getStringExtra(EXTRA_START_TOKEN)
                 val sessionJson = intent.getStringExtra(EXTRA_SESSION_JSON)
                 val parsedSession = sessionJson?.let(::parseSessionJson)
                 if (parsedSession == null) {
                     stopTracking()
+                    deliverStartOutcome(startToken, TripStartOutcome.failed(TripStartOutcome.REASON_OTHER))
                     return START_NOT_STICKY
+                }
+                // The ride paused on board that the rider agreed to give up
+                // for this start; its pause goes with it.
+                var replacedPausedRide = false
+                if (intent.getBooleanExtra(EXTRA_GUARD_ACTIVE_TRIP, false)) {
+                    // Asked for from outside the trip being tracked — a remote
+                    // request — this start must not take another trip's place
+                    // unless the rider agreed to give up that very trip. It is
+                    // checked here, where starts are taken one at a time, so
+                    // two arriving together cannot each replace the other.
+                    val active = currentActiveTrip()
+                    val replaceTripKey = intent.getStringExtra(EXTRA_REPLACE_TRIP_KEY)
+                    if (active != null &&
+                        !active.allowsGuardedStartOf(parsedSession, replaceTripKey)
+                    ) {
+                        deliverStartOutcome(
+                            startToken,
+                            TripStartOutcome(status = TripStartOutcome.ACTIVE_TRIP, activeTrip = active),
+                        )
+                        if (session == null) {
+                            // Only promoted for this start; the ride paused on
+                            // board stays paused, and nothing runs meanwhile.
+                            stopTracking()
+                            return START_NOT_STICKY
+                        }
+                        return START_STICKY
+                    }
+                    replacedPausedRide = active != null &&
+                        active.awaitingDestination &&
+                        active.key == replaceTripKey
                 }
 
                 val previousDestination = session?.destinationStopId
@@ -341,6 +393,7 @@ class RouteTripMonitorService : Service() {
                 if (AppRuntimeStateStore.isTripMonitorPausedFor(this, parsedSession)) {
                     appInForeground = parsedSession.appInForeground
                     stopTracking()
+                    deliverStartOutcome(startToken, TripStartOutcome(status = TripStartOutcome.PAUSED))
                     return START_NOT_STICKY
                 }
                 val startedAtMs = System.currentTimeMillis()
@@ -354,6 +407,12 @@ class RouteTripMonitorService : Service() {
                     // on, is being watched afresh. Left standing, it would hold
                     // off this trip the next time the route screen sends it
                     // without saying it was set up — opened again, say.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                } else if (!continuesBoardedRide && replacedPausedRide) {
+                    // Another trip took the place of the ride paused on board.
+                    // Left standing, the pause would be that ride again — the
+                    // active trip later starts are held against — as soon as
+                    // this one is not tracked, ended or lost with the process.
                     AppRuntimeStateStore.clearPausedTripMonitor(this)
                 }
                 appInForeground = parsedSession.appInForeground
@@ -477,6 +536,7 @@ class RouteTripMonitorService : Service() {
                 acquireWakeLock()
                 refreshNotification(force = true)
                 startPolling()
+                deliverStartOutcome(startToken, TripStartOutcome.started(session, tripId))
             }
         }
         return START_STICKY
@@ -641,6 +701,9 @@ class RouteTripMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        if (runningInstance?.get() === this) {
+            runningInstance = null
+        }
         // A refresh still in flight has no trip left to apply itself to.
         synchronized(detectorLock) {
             session = null
@@ -753,6 +816,7 @@ class RouteTripMonitorService : Service() {
         if (foregroundStarted) {
             return true
         }
+        foregroundFailureReason = TripStartOutcome.REASON_OTHER
         return runCatching {
             createTrackingNotificationChannel()
             val notification = NotificationCompat.Builder(this, TRACKING_CHANNEL_ID)
@@ -782,7 +846,8 @@ class RouteTripMonitorService : Service() {
             }
             foregroundStarted = true
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            foregroundFailureReason = TripStartOutcome.reasonFor(error)
             // Android 12+ can reject the promotion (app judged background) and
             // Android 14+ throws SecurityException when the location grant no
             // longer allows a location-type foreground service. Both used to
@@ -2810,6 +2875,72 @@ class RouteTripMonitorService : Service() {
             trackingListener?.invoke(value)
         }
 
+        /** The service while it exists, for asking what it is tracking. */
+        @Volatile
+        private var runningInstance: WeakReference<RouteTripMonitorService>? = null
+
+        /**
+         * Starts the app is waiting to hear the outcome of, by token. Each is
+         * told once, from [onStartCommand] (the main thread), or at once when
+         * Android would not deliver the start at all.
+         */
+        private val startOutcomeListeners = ConcurrentHashMap<String, (TripStartOutcome) -> Unit>()
+
+        private fun deliverStartOutcome(token: String?, outcome: TripStartOutcome) {
+            token ?: return
+            startOutcomeListeners.remove(token)?.invoke(outcome)
+        }
+
+        /**
+         * The trip a new one would have to replace — the one tracked, or a
+         * ride paused on board for want of a destination — or null.
+         */
+        fun activeTrip(context: Context, nowMs: Long = System.currentTimeMillis()): ActiveTrip? {
+            runningInstance?.get()?.let { return it.currentActiveTrip(nowMs) }
+            return activeTripOf(
+                session = null,
+                tripId = 0L,
+                hasBoarded = false,
+                paused = AppRuntimeStateStore.loadPausedTripMonitor(context),
+                nowMs = nowMs,
+            )
+        }
+
+        /**
+         * Starts [session] as [startOrUpdate] does, and says what became of
+         * it through [onOutcome]: tracked (naming the setting-up now tracked),
+         * held off by a pause, refused because another trip is active, or
+         * failed. With [guardActiveTrip], an active trip other than this one
+         * is left alone unless it is the one [replaceTripKey] names.
+         */
+        fun startChecked(
+            context: Context,
+            session: Map<String, Any?>,
+            token: String,
+            guardActiveTrip: Boolean,
+            replaceTripKey: String?,
+            onOutcome: (TripStartOutcome) -> Unit,
+        ) {
+            startOutcomeListeners[token] = onOutcome
+            val intent = Intent(context, RouteTripMonitorService::class.java).apply {
+                action = ACTION_START_OR_UPDATE
+                putExtra(EXTRA_SESSION_JSON, JSONObject(session).toString())
+                putExtra(EXTRA_START_TOKEN, token)
+                putExtra(EXTRA_GUARD_ACTIVE_TRIP, guardActiveTrip)
+                replaceTripKey?.let { putExtra(EXTRA_REPLACE_TRIP_KEY, it) }
+            }
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }.onFailure { error ->
+                deliverStartOutcome(token, TripStartOutcome.failed(TripStartOutcome.reasonFor(error)))
+            }
+        }
+
+        /** Stops waiting for [token]'s outcome; one delivered later goes nowhere. */
+        fun abandonStartOutcome(token: String) {
+            startOutcomeListeners.remove(token)
+        }
+
         private const val ACTION_START_OR_UPDATE =
             "tw.avianjay.taiwanbus.flutter.action.START_OR_UPDATE_TRIP_MONITOR"
         private const val ACTION_SET_APP_FOREGROUND =
@@ -2830,6 +2961,9 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_PAUSE_REASON = "pause_reason"
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
+        private const val EXTRA_START_TOKEN = "start_token"
+        private const val EXTRA_GUARD_ACTIVE_TRIP = "guard_active_trip"
+        private const val EXTRA_REPLACE_TRIP_KEY = "replace_trip_key"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
@@ -2848,12 +2982,6 @@ class RouteTripMonitorService : Service() {
         private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 6_000L
         private const val BACKGROUND_AUTO_PAUSE_GRACE_MS = 90_000L
 
-        /**
-         * How long after pausing for a destination the same ride may still be
-         * picked up. A city ride is rarely longer; past this the rider is
-         * re-detected from their movement like anyone else.
-         */
-        private const val BOARDED_RIDE_RESUME_WINDOW_MS = 60 * 60 * 1000L
         private const val WAKE_LOCK_TAG = "YABus::TripMonitor"
         // The lock is renewed on every start, so this only bounds a session that
         // was never cleaned up; it is not the expected trip length.

@@ -12,6 +12,7 @@ import 'api_user_agent.dart';
 import 'app_routes.dart';
 import 'firebase_bootstrap.dart';
 import 'foreground_web_notification.dart';
+import 'remote_trip_service.dart';
 
 class AnnouncementPushService {
   AnnouncementPushService._();
@@ -21,11 +22,23 @@ class AnnouncementPushService {
   static const _channelId = 'announcement_push';
   static const _channelName = 'Announcements';
   static const _channelDescription = 'YABus announcement notifications';
+  // Must match BusAPI's `android.notification.channel_id` for account pushes
+  // (remote trip requests, arrival reminders) so background notifications
+  // use a high-importance channel.
+  static const _remoteChannelId = 'yabus_remote';
+  static const _remoteChannelName = 'Trip requests & arrival reminders';
+  static const _remoteChannelDescription =
+      'Remote trip tracking requests and arrival reminders';
+  static const _remotePayloadPrefix = 'remote:';
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
   final StreamController<String> _announcementOpens =
       StreamController<String>.broadcast();
+  final StreamController<RemotePushAction> _remoteOpens =
+      StreamController<RemotePushAction>.broadcast();
+  RemotePushAction? _pendingInitialRemoteAction;
+  String? _lastToken;
   Future<void>? _initializationFuture;
 
   bool _localNotificationsReady = false;
@@ -33,6 +46,28 @@ class AnnouncementPushService {
   String? _webVapidKey;
 
   Stream<String> get announcementOpens => _announcementOpens.stream;
+
+  /// Taps on remote trip request / arrival reminder notifications.
+  Stream<RemotePushAction> get remoteOpens => _remoteOpens.stream;
+
+  RemotePushAction? takePendingRemoteAction() {
+    final action = _pendingInitialRemoteAction;
+    _pendingInitialRemoteAction = null;
+    return action;
+  }
+
+  @visibleForTesting
+  set lastTokenForTesting(String? token) => _lastToken = token;
+
+  /// Binds the current FCM token to the signed-in account (call after
+  /// sign-in or when the stored session is restored).
+  Future<void> syncAccountPushRegistration() async {
+    final token = _lastToken;
+    if (token == null) {
+      return;
+    }
+    await RemoteTripService.instance.registerPush(token);
+  }
 
   String? takePendingAnnouncementId() {
     final id = _pendingInitialAnnouncementId;
@@ -69,6 +104,11 @@ class AnnouncementPushService {
       unawaited(_handleForegroundMessage(message));
     });
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      final remote = RemotePushAction.fromData(message.data);
+      if (remote != null) {
+        _queueRemoteOpen(remote);
+        return;
+      }
       _queueAnnouncementOpen(_announcementIdFromMessage(message));
     });
     FirebaseMessaging.instance.onTokenRefresh.listen((token) {
@@ -77,10 +117,15 @@ class AnnouncementPushService {
 
     final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
-      _queueAnnouncementOpen(
-        _announcementIdFromMessage(initialMessage),
-        storeAsPending: true,
-      );
+      final remote = RemotePushAction.fromData(initialMessage.data);
+      if (remote != null) {
+        _queueRemoteOpen(remote, storeAsPending: true);
+      } else {
+        _queueAnnouncementOpen(
+          _announcementIdFromMessage(initialMessage),
+          storeAsPending: true,
+        );
+      }
     }
   }
 
@@ -97,9 +142,8 @@ class AnnouncementPushService {
     );
     await _localNotifications.initialize(
       initializationSettings,
-      onDidReceiveNotificationResponse: (response) {
-        _queueAnnouncementOpen((response.payload ?? '').trim());
-      },
+      onDidReceiveNotificationResponse: (response) =>
+          _openLocalNotification(response.payload),
     );
     final androidImplementation = _localNotifications
         .resolvePlatformSpecificImplementation<
@@ -113,8 +157,49 @@ class AnnouncementPushService {
         importance: Importance.high,
       ),
     );
+    await androidImplementation?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _remoteChannelId,
+        _remoteChannelName,
+        description: _remoteChannelDescription,
+        importance: Importance.high,
+      ),
+    );
     _localNotificationsReady = true;
+
+    // A tap on one of these notifications that launched the app is not
+    // passed to the callback above: it is only told here. Shown while the
+    // app was in front (a trip request, an arrival reminder, an
+    // announcement), the notification can outlive the app.
+    NotificationAppLaunchDetails? launch;
+    try {
+      launch = await _localNotifications.getNotificationAppLaunchDetails();
+    } catch (_) {
+      // Opening what launched the app must not keep push from being set up.
+    }
+    if (launch?.didNotificationLaunchApp ?? false) {
+      _openLocalNotification(
+        launch?.notificationResponse?.payload,
+        storeAsPending: true,
+      );
+    }
   }
+
+  void _openLocalNotification(String? payload, {bool storeAsPending = false}) {
+    final trimmed = (payload ?? '').trim();
+    if (trimmed.startsWith(_remotePayloadPrefix)) {
+      final remote = _remoteActionFromPayload(trimmed);
+      if (remote != null) {
+        _queueRemoteOpen(remote, storeAsPending: storeAsPending);
+      }
+      return;
+    }
+    _queueAnnouncementOpen(trimmed, storeAsPending: storeAsPending);
+  }
+
+  @visibleForTesting
+  Future<void> initializeLocalNotificationsForTesting() =>
+      _initializeLocalNotifications();
 
   Future<void> _requestPermissionAndSyncToken() async {
     final settings = await FirebaseMessaging.instance.requestPermission(
@@ -155,14 +240,21 @@ class AnnouncementPushService {
         }),
       );
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        return;
+        // Still try the account binding below.
       }
     } catch (_) {
-      return;
+      // Anonymous registration is best effort.
     }
+    _lastToken = normalizedToken;
+    await RemoteTripService.instance.registerPush(normalizedToken);
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    final remote = RemotePushAction.fromData(message.data);
+    if (remote != null) {
+      await _showRemoteForegroundNotification(message, remote);
+      return;
+    }
     final announcementId = _announcementIdFromMessage(message);
     if (announcementId == null) {
       return;
@@ -198,6 +290,66 @@ class AnnouncementPushService {
       ),
       payload: announcementId,
     );
+  }
+
+  Future<void> _showRemoteForegroundNotification(
+    RemoteMessage message,
+    RemotePushAction action,
+  ) async {
+    final title = _messageTitle(message);
+    final body = _messageBody(message);
+    if (kIsWeb) {
+      await showForegroundWebNotification(
+        title: title,
+        body: body,
+        routePath: action.location,
+      );
+      return;
+    }
+    if (!_localNotificationsReady) {
+      return;
+    }
+    // A remote trip request only starts tracking after the rider taps it
+    // (Android 14+ also requires that user interaction to start the
+    // location foreground service).
+    await _localNotifications.show(
+      (action.requestId ?? action.location).hashCode & 0x7fffffff,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _remoteChannelId,
+          _remoteChannelName,
+          channelDescription: _remoteChannelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+      payload: '$_remotePayloadPrefix${jsonEncode(action.toPayload())}',
+    );
+  }
+
+  RemotePushAction? _remoteActionFromPayload(String payload) {
+    try {
+      final decoded = jsonDecode(payload.substring(_remotePayloadPrefix.length));
+      if (decoded is! Map) {
+        return null;
+      }
+      return RemotePushAction.fromData(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _queueRemoteOpen(RemotePushAction action, {bool storeAsPending = false}) {
+    if (storeAsPending) {
+      _pendingInitialRemoteAction = action;
+      if (!_remoteOpens.hasListener) {
+        return;
+      }
+      _pendingInitialRemoteAction = null;
+    }
+    _remoteOpens.add(action);
   }
 
   void _queueAnnouncementOpen(
@@ -240,7 +392,8 @@ class AnnouncementPushService {
     if (body != null && body.isNotEmpty) {
       return body;
     }
-    final dataBody = '${message.data['content'] ?? ''}'.trim();
+    final dataBody = '${message.data['content'] ?? message.data['body'] ?? ''}'
+        .trim();
     return dataBody;
   }
 }

@@ -4062,4 +4062,68 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String get remoteTripRequestClosed =>
+      'This trip request is no longer active (it was cancelled, replaced or expired).';
+
+  @override
+  String get remoteTripPromptTitle => 'Start trip tracking?';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route: $board → $destination\nRequested from another device (for example Discord).';
+  }
+
+  @override
+  String get remoteTripPromptDecline => 'Not now';
+
+  @override
+  String get remoteTripPromptStart => 'Start';
+
+  @override
+  String get remoteTripVerifyFailed =>
+      'Couldn\'t confirm this trip request with the server (you may be offline or signed out), so nothing was started.';
+
+  @override
+  String get remoteTripReplaceTitle => 'Replace the trip you are tracking?';
+
+  @override
+  String remoteTripReplaceBody(String current, String requested) {
+    return 'Tracking now:\n$current\n\nNew request:\n$requested\n\nOnly one trip can be tracked at a time.';
+  }
+
+  @override
+  String get remoteTripReplaceKeep => 'Keep current trip';
+
+  @override
+  String get remoteTripReplaceConfirm => 'Track the new trip';
+
+  @override
+  String get remoteTripKeptCurrent =>
+      'Kept the trip you are tracking and declined the request.';
+
+  @override
+  String get remoteTripNotStarted =>
+      'Trip tracking didn\'t start; the request has been told.';
+
+  @override
+  String remoteTripRouteWithPath(String route, String path) {
+    return '$route ($path)';
+  }
+
+  @override
+  String remoteTripStops(String board, String destination) {
+    return '$board → $destination';
+  }
+
+  @override
+  String get remoteTripNoStop => 'not set';
+
+  @override
+  String get remoteTripOnBoard => 'On board';
+
+  @override
+  String get remoteTripAwaitingDestination =>
+      'On board, stop to get off not chosen yet';
 }

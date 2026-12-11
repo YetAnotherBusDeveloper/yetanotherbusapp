@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,9 +20,11 @@ import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/route_detail_launch_bridge.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
+import 'package:taiwanbus_flutter/core/auth_token_store.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
@@ -424,6 +427,159 @@ void _screenTest(
       debugDefaultTargetPlatformOverride = null;
     }
   });
+}
+
+/// A route screen opened for a remote trip request (PR #136), on Android,
+/// with BusAPI and the trip monitor faked: what was sent to each is kept.
+class _RemoteTripScreen {
+  final monitorCalls = <String>[];
+  final checkedStarts = <Map<Object?, Object?>>[];
+  final reports = <String>[];
+
+  /// Answers the check made just before the start; held until completed.
+  final rechecks = <Completer<http.Response>>[];
+
+  static http.Response json(Object body, int code) => http.Response(
+    jsonEncode(body),
+    code,
+    headers: {'content-type': 'application/json'},
+  );
+
+  static http.Response opened({int boardStop = 3}) => json({
+    'request_id': 'tr_1',
+    'status': 'opened',
+    'routeid': 'TPE500',
+    'route_name': '測試路線',
+    'board_stop': {'stopid': '$boardStop', 'name': '返程站$boardStop'},
+    'dest_stop': {'stopid': '8', 'name': '返程站8'},
+    'app_link':
+        '/route/tpe/500?routeId=TPE500&pathId=1&stopId=$boardStop&destinationPathId=1&destinationStopId=8',
+  }, 200);
+}
+
+void _remoteTripTest(
+  String name,
+  Future<void> Function(WidgetTester, _Repository, _RemoteTripScreen) body, {
+  int boardStop = 3,
+}) {
+  testWidgets(name, (tester) async {
+    // Signed in, so that BusAPI can be asked about the request.
+    SharedPreferences.setMockInitialValues({'auth_token': 'device-token'});
+    final previousLocation = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = _BackgroundLocation();
+    // Built as on the desktop so analytics does not wait for Firebase.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final repository = _Repository();
+    final controller = await _controller(repository);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final fake = _RemoteTripScreen();
+    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      fake.monitorCalls.add(call.method);
+      if (call.method == 'startTripMonitorChecked') {
+        final session = (call.arguments as Map)['session'] as Map;
+        fake.checkedStarts.add(session);
+        return {'status': 'started', 'tripSessionId': session['tripSessionId']};
+      }
+      if (call.method == 'isTripMonitorPaused') return false;
+      return null;
+    });
+    AuthTokenStore.token = 'device-token';
+    RemoteTripService.instance.clientOverride = MockClient((request) {
+      final status = (jsonDecode(request.body) as Map)['status'];
+      if (status == 'opened') {
+        final answer = Completer<http.Response>();
+        fake.rechecks.add(answer);
+        return answer.future;
+      }
+      fake.reports.add(
+        '$status/${(jsonDecode(request.body) as Map)['reason']}',
+      );
+      return Future.value(_RemoteTripScreen.json({'status': status}, 200));
+    });
+    final verified = VerifiedRemoteTrip.fromServer(
+      jsonDecode(_RemoteTripScreen.opened(boardStop: boardStop).body)
+          as Map<String, dynamic>,
+      requestId: 'tr_1',
+    )!;
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    try {
+      await tester.pumpWidget(
+        AppControllerScope(
+          controller: controller,
+          child: MaterialApp(
+            navigatorKey: navigatorKey,
+            locale: const Locale('zh', 'TW'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            navigatorObservers: [appRouteObserver],
+            home: const Scaffold(body: Text('首頁')),
+          ),
+        ),
+      );
+      unawaited(
+        navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => RouteDetailScreen(
+              routeKey: 500,
+              provider: BusProvider.tpe,
+              routeIdHint: 'TPE500',
+              initialPathId: 1,
+              initialStopId: boardStop,
+              initialDestinationPathId: 1,
+              initialDestinationStopId: 8,
+              suppressAutoDestinationSelection: true,
+              remoteTrip: RemoteTripLaunch(trip: verified),
+            ),
+          ),
+        ),
+      );
+      await _frames(tester);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        repository.familyRequests.single.selected,
+      );
+      await _frames(tester);
+      expect(fake.checkedStarts, isEmpty);
+      await body(tester, repository, fake);
+    } finally {
+      for (final recheck in fake.rechecks) {
+        if (!recheck.isCompleted) {
+          recheck.complete(_RemoteTripScreen.json({}, 503));
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      repository.finishPending();
+      await _frames(tester);
+      controller.dispose();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      AuthTokenStore.token = null;
+      RemoteTripService.instance.clientOverride = null;
+      GeolocatorPlatform.instance = previousLocation;
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+}
+
+/// Changes the boarding stop from the trip drawer, as a rider can while the
+/// request is being started.
+Future<void> _riderChangesBoardingStop(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('背景乘車提醒'));
+  await _frames(tester);
+  await tester.tap(find.text('變更上車站'));
+  await _frames(tester);
+  await tester.tap(
+    find.descendant(of: find.byType(BottomSheet), matching: find.text('返程站5')),
+  );
+  await _frames(tester, 8);
 }
 
 void main() {
@@ -1864,5 +2020,81 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(repository.topologyRequests, hasLength(1));
     expect(repository.primaryRequests, hasLength(1));
+  });
+
+  group('PR #136 change request: starting a remote trip on the route screen', () {
+    _remoteTripTest(
+      'a request BusAPI cannot confirm now does not start, and can be tried again',
+      (tester, repository, fake) async {
+        // The stops are applied and the start asks BusAPI once more.
+        expect(fake.rechecks, hasLength(1));
+        fake.rechecks.single.complete(_RemoteTripScreen.json({}, 503));
+        await _frames(tester);
+
+        expect(fake.checkedStarts, isEmpty);
+        expect(fake.reports, isEmpty, reason: 'nothing is known to report');
+        expect(
+          find.text('無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('重試'));
+        await _frames(tester);
+        expect(fake.rechecks, hasLength(2));
+        fake.rechecks.last.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+
+        expect(fake.checkedStarts.single['boardingStopId'], 3);
+        expect(fake.checkedStarts.single['destinationStopId'], 8);
+        expect(fake.reports, ['started/null']);
+      },
+    );
+
+    _remoteTripTest(
+      'stops the rider changes while BusAPI is asked are not started as the request',
+      (tester, repository, fake) async {
+        await _riderChangesBoardingStop(tester);
+        expect(fake.checkedStarts, isEmpty);
+
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+
+        expect(
+          fake.checkedStarts,
+          isEmpty,
+          reason: 'the stops on screen are not the ones confirmed',
+        );
+        expect(fake.reports, ['declined/user_declined']);
+      },
+    );
+
+    _remoteTripTest(
+      'closing without having started leaves the trip being tracked alone',
+      (tester, repository, fake) async {
+        // The rider chooses a stop while the request is checked; nothing is
+        // sent to the monitor for it, which may be tracking another trip.
+        await _riderChangesBoardingStop(tester);
+        fake.monitorCalls.clear();
+
+        fake.rechecks.single.complete(
+          _RemoteTripScreen.json({'code': 'trip_request_closed'}, 409),
+        );
+        await _frames(tester, 8);
+
+        expect(find.byType(RouteDetailScreen), findsNothing);
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+      },
+    );
+
+    _remoteTripTest(
+      'a request for a boarding stop the route does not have is not started',
+      boardStop: 99,
+      (tester, repository, fake) async {
+        expect(fake.rechecks, isEmpty);
+        expect(fake.checkedStarts, isEmpty);
+        expect(fake.reports, ['failed/route_unavailable']);
+      },
+    );
   });
 }

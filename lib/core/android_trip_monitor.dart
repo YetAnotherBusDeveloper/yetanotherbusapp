@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'active_trip.dart';
 import 'models.dart';
 
 enum AndroidBackgroundLocationPermissionRequestStatus {
@@ -205,6 +206,77 @@ class TripMonitorSession {
   }
 }
 
+enum TripMonitorStartStatus {
+  /// The monitor is tracking the trip; see [TripMonitorStartOutcome.tripSessionId].
+  started,
+
+  /// A pause the rider made on this trip holds it off.
+  paused,
+
+  /// Another trip is active and was left as it was.
+  activeTrip,
+
+  /// Android would not run the monitor; see [TripMonitorStartOutcome.reason].
+  failed,
+
+  /// Nothing was heard back, and nothing tracked shows the trip started.
+  unknown,
+}
+
+/// What became of a start: not that it was sent, but whether the monitor took
+/// up this trip.
+@immutable
+class TripMonitorStartOutcome {
+  const TripMonitorStartOutcome(
+    this.status, {
+    this.reason,
+    this.tripSessionId,
+    this.tripKey,
+    this.activeTrip,
+  });
+
+  static const unknown = TripMonitorStartOutcome(
+    TripMonitorStartStatus.unknown,
+  );
+
+  final TripMonitorStartStatus status;
+
+  /// For [TripMonitorStartStatus.failed]: `permission_required` or `other`.
+  final String? reason;
+
+  /// The setting-up now tracked, for [TripMonitorStartStatus.started].
+  final String? tripSessionId;
+
+  /// [ActiveTripInfo.key] of the trip now tracked.
+  final String? tripKey;
+
+  /// The trip left alone, for [TripMonitorStartStatus.activeTrip].
+  final ActiveTripInfo? activeTrip;
+
+  static TripMonitorStartOutcome fromMap(Map<Object?, Object?>? map) {
+    if (map == null) {
+      return unknown;
+    }
+    final status = switch (map['status']) {
+      'started' => TripMonitorStartStatus.started,
+      'paused' => TripMonitorStartStatus.paused,
+      'active_trip' => TripMonitorStartStatus.activeTrip,
+      'failed' => TripMonitorStartStatus.failed,
+      _ => TripMonitorStartStatus.unknown,
+    };
+    final activeTrip = map['activeTrip'];
+    return TripMonitorStartOutcome(
+      status,
+      reason: map['reason'] as String?,
+      tripSessionId: map['tripSessionId'] as String?,
+      tripKey: map['tripKey'] as String?,
+      activeTrip: activeTrip is Map
+          ? ActiveTripInfo.fromMap(activeTrip.cast<Object?, Object?>())
+          : null,
+    );
+  }
+}
+
 class AndroidTripMonitor {
   AndroidTripMonitor._();
 
@@ -261,6 +333,60 @@ class AndroidTripMonitor {
     await _invokeMethod<void>('startOrUpdateTripMonitor', {
       'session': session.toMap(),
     });
+  }
+
+  /// Starts [session] and waits to hear whether the monitor took it up.
+  ///
+  /// With [guardActiveTrip], another trip being tracked is left alone unless
+  /// it is the one [replaceTripKey] names; the check is made by the service
+  /// as it takes the start, so two starts arriving together cannot each
+  /// replace the other. A start not heard back from is judged by what is
+  /// tracked afterwards: started only if it is [session]'s setting-up.
+  static Future<TripMonitorStartOutcome> startChecked(
+    TripMonitorSession session, {
+    bool guardActiveTrip = true,
+    String? replaceTripKey,
+  }) async {
+    if (!_isAndroid) {
+      return const TripMonitorStartOutcome(
+        TripMonitorStartStatus.failed,
+        reason: 'other',
+      );
+    }
+    final outcome = TripMonitorStartOutcome.fromMap(
+      await _invokeMethod<Map<Object?, Object?>>('startTripMonitorChecked', {
+        'session': session.toMap(),
+        'guardActiveTrip': guardActiveTrip,
+        'replaceTripKey': replaceTripKey,
+      }),
+    );
+    if (outcome.status != TripMonitorStartStatus.unknown) {
+      return outcome;
+    }
+    final tripSessionId = session.tripSessionId;
+    final active = await activeTrip();
+    if (tripSessionId != null &&
+        active != null &&
+        !active.awaitingDestination &&
+        active.tripSessionId == tripSessionId) {
+      return TripMonitorStartOutcome(
+        TripMonitorStartStatus.started,
+        tripSessionId: tripSessionId,
+        tripKey: active.key,
+      );
+    }
+    return outcome;
+  }
+
+  /// The trip being tracked (or a ride paused on board for a destination);
+  /// null when there is none or it cannot be told.
+  static Future<ActiveTripInfo?> activeTrip() async {
+    if (!_isAndroid) {
+      return null;
+    }
+    return ActiveTripInfo.fromMap(
+      await _invokeMethod<Map<Object?, Object?>>('getActiveTrip'),
+    );
   }
 
   static Future<void> setAppInForeground(bool value) async {

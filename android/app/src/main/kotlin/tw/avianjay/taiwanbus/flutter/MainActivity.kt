@@ -18,6 +18,8 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     private var appLaunchChannel: MethodChannel? = null
@@ -189,6 +191,24 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "startTripMonitorChecked" -> {
+                    val session = call.argument<Map<String, Any?>>("session")
+                    if (session == null) {
+                        result.error("missing_session", "Trip monitor session is required.", null)
+                        return@setMethodCallHandler
+                    }
+                    startTripMonitorChecked(
+                        session = session,
+                        guardActiveTrip = call.argument<Boolean>("guardActiveTrip") ?: false,
+                        replaceTripKey = call.argument<String>("replaceTripKey"),
+                        result = result,
+                    )
+                }
+
+                "getActiveTrip" -> {
+                    result.success(RouteTripMonitorService.activeTrip(this)?.toMap())
+                }
+
                 "setTripMonitorAppInForeground" -> {
                     val appInForeground = call.argument<Boolean>("appInForeground") ?: true
                     RouteTripMonitorService.setAppInForeground(this, appInForeground)
@@ -241,6 +261,43 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Starts the trip monitor and answers with what became of the start —
+     * not merely that it was sent. When the service does not say in time,
+     * the answer is "unknown" and the app asks what is being tracked.
+     */
+    private fun startTripMonitorChecked(
+        session: Map<String, Any?>,
+        guardActiveTrip: Boolean,
+        replaceTripKey: String?,
+        result: MethodChannel.Result,
+    ) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val answered = AtomicBoolean(false)
+        val token = UUID.randomUUID().toString()
+        val timeout = Runnable {
+            RouteTripMonitorService.abandonStartOutcome(token)
+            if (answered.compareAndSet(false, true)) {
+                result.success(mapOf("status" to "unknown"))
+            }
+        }
+        RouteTripMonitorService.startChecked(
+            context = this,
+            session = session,
+            token = token,
+            guardActiveTrip = guardActiveTrip,
+            replaceTripKey = replaceTripKey,
+        ) { outcome ->
+            handler.post {
+                handler.removeCallbacks(timeout)
+                if (answered.compareAndSet(false, true)) {
+                    result.success(outcome.toMap())
+                }
+            }
+        }
+        handler.postDelayed(timeout, TRIP_START_OUTCOME_TIMEOUT_MS)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -566,6 +623,8 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        /** onStartCommand answers at once; this only covers a start never delivered. */
+        private const val TRIP_START_OUTCOME_TIMEOUT_MS = 8_000L
         private const val UPDATE_INSTALLER_CHANNEL =
             "tw.avianjay.taiwanbus.flutter/update_installer"
         private const val APP_LAUNCH_CHANNEL =

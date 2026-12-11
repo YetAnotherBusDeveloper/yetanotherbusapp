@@ -1,0 +1,146 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/announcement_push_service.dart';
+import 'package:taiwanbus_flutter/core/app_analytics.dart';
+import 'package:taiwanbus_flutter/core/app_build_info.dart';
+import 'package:taiwanbus_flutter/core/app_controller.dart';
+import 'package:taiwanbus_flutter/core/app_update_installer.dart';
+import 'package:taiwanbus_flutter/core/app_update_service.dart';
+import 'package:taiwanbus_flutter/core/auth_service.dart';
+import 'package:taiwanbus_flutter/core/auth_token_store.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
+import 'package:taiwanbus_flutter/core/storage_service.dart';
+
+/// Google sign-in as the native SDK does it on Android: the session is
+/// there when [startLogin] returns, with no browser callback to follow.
+class _NativeGoogleSignIn extends AuthService {
+  AuthSession? _signedIn;
+
+  @override
+  AuthSession? get session => _signedIn;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<bool> startLogin(String provider) async {
+    AuthTokenStore.token = 'account-token';
+    _signedIn = const AuthSession(
+      token: 'account-token',
+      accountId: 'account-1',
+      deviceId: 'device-1',
+      role: 'user',
+      provider: 'google',
+      displayName: 'Rider',
+    );
+    return true;
+  }
+
+  @override
+  Future<AuthAccount> fetchAccount() async => throw StateError('offline');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('PR #136 change request: a native Google sign-in binds the FCM token '
+      'to the account', () async {
+    SharedPreferences.setMockInitialValues({});
+    // Built as on the desktop so analytics does not wait for Firebase.
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final pushRegistrations = <Map<String, dynamic>>[];
+    RemoteTripService.instance.clientOverride = MockClient((request) async {
+      if (request.url.path == '/api/v1/account/devices/current/push') {
+        pushRegistrations.add(jsonDecode(request.body) as Map<String, dynamic>);
+      }
+      return http.Response('{}', 200);
+    });
+    AnnouncementPushService.instance.lastTokenForTesting = 'fcm-token';
+    addTearDown(() {
+      RemoteTripService.instance.clientOverride = null;
+      AnnouncementPushService.instance.lastTokenForTesting = null;
+      AuthTokenStore.token = null;
+      debugDefaultTargetPlatformOverride = null;
+    });
+    const build = AppBuildInfo(
+      version: '1.0.0',
+      buildNumber: '1',
+      gitSha: 'test',
+      defaultUpdateChannel: AppUpdateChannel.release,
+    );
+    final offline = MockClient((_) async => http.Response('{}', 404));
+    final controller = AppController(
+      repository: BusRepository(client: offline),
+      storage: StorageService(),
+      analytics: await AppAnalytics.initialize(),
+      buildInfo: build,
+      appUpdateService: AppUpdateService(buildInfo: build, client: offline),
+      appUpdateInstaller: createAppUpdateInstaller(),
+      authService: _NativeGoogleSignIn(),
+      accountSyncService: AccountSyncService(client: offline),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAuthLogin('google');
+    await pumpEventQueue();
+
+    expect(pushRegistrations, hasLength(1));
+    expect(pushRegistrations.single['token'], 'fcm-token');
+  });
+
+  test('PR #136 change request: a trip request notification that launched '
+      'the app is opened', () async {
+    const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+    final request = RemotePushAction.fromData({
+      'type': remoteTripRequestPushType,
+      'link': '/route/tpe/500?routeId=TPE500&pathId=1&stopId=3',
+      'request_id': 'tr_1',
+    })!;
+    final asked = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          asked.add(call.method);
+          if (call.method == 'initialize') return true;
+          if (call.method == 'getNotificationAppLaunchDetails') {
+            // The app was started by tapping the notification shown while
+            // it was in front, then closed.
+            return {
+              'notificationLaunchedApp': true,
+              'notificationResponse': {
+                'notificationId': 1,
+                'notificationResponseType': 0,
+                'payload': 'remote:${jsonEncode(request.toPayload())}',
+              },
+            };
+          }
+          return null;
+        });
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    await AnnouncementPushService.instance
+        .initializeLocalNotificationsForTesting();
+
+    expect(asked, contains('getNotificationAppLaunchDetails'));
+    final opened = AnnouncementPushService.instance.takePendingRemoteAction();
+    expect(opened?.isTripRequest, isTrue);
+    expect(opened?.requestId, 'tr_1');
+    expect(opened?.location, request.location);
+  });
+}
