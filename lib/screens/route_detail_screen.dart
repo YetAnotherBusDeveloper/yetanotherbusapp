@@ -36,6 +36,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/bus_pk_route_picker_sheet.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/eta_accuracy_sheet.dart';
 import '../widgets/eta_badge.dart';
@@ -44,6 +45,7 @@ import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
 import '../widgets/stop_transfer_sheet.dart';
 import '../widgets/transit_station_name.dart';
+import 'bus_pk_screen.dart';
 import 'favorite_groups_screen.dart';
 
 @visibleForTesting
@@ -7211,6 +7213,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     null => null,
   };
 
+  Future<void> _openBusPk(RouteDetailData detail, int? currentPathId) async {
+    final routeA = BusPkRouteTarget(
+      provider: widget.provider,
+      routeKey: detail.route.routeKey,
+      routeId: detail.route.routeId.trim().isEmpty
+          ? widget.routeIdHint
+          : detail.route.routeId.trim(),
+      routeName: detail.route.routeName.trim().isEmpty
+          ? (widget.routeNameHint ?? '')
+          : detail.route.routeName,
+      description: detail.route.description.trim().isEmpty
+          ? null
+          : detail.route.description.trim(),
+    );
+    final routeB = await showBusPkRoutePickerSheet(
+      context,
+      excludeRoute: routeA,
+    );
+    if (!mounted || routeB == null) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/bus-pk'),
+        builder: (_) => BusPkScreen(
+          initialRouteA: routeA,
+          initialRouteB: routeB,
+          initialPathIdA: currentPathId,
+          initialDetailA: detail,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
@@ -7270,6 +7306,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
+            if (detail != null)
+              IconButton(
+                key: const ValueKey<String>('route-detail-pk-button'),
+                onPressed: () => unawaited(_openBusPk(detail, currentPathId)),
+                tooltip: l10n.busPkButtonTooltip,
+                icon: const Icon(Icons.compare_arrows_rounded),
+              ),
             if (detail != null && currentPathId != null)
               IconButton(
                 onPressed: () {
