@@ -112,6 +112,9 @@ private fun liveStops(
     source: String,
     fallbackDirection: Boolean = false,
 ): Map<Int, LiveStopState> = buildMap {
+    // A cached route can still have recent timestamps after a failed refresh.
+    // It is not a new observation of an arriving or departing bus.
+    if (snapshot.optBoolean("stale", false)) return@buildMap
     for (stop in stopsForDirection(snapshot, direction, fallbackDirection)) {
         val id = stopId(stop.opt("stopid"))
         if (id > 0) put(id, parseTripMonitorLiveStop(stop, source))
