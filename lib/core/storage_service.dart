@@ -192,6 +192,8 @@ class StorageService {
     }
   }
 
+  int _favoriteCommit = 0;
+
   Future<void> saveFavoriteGroups(
     Map<String, List<FavoriteItem>> favoriteGroups, {
     int? modifiedAtMs,
@@ -203,9 +205,9 @@ class StorageService {
     );
     final encoded = jsonEncode(payload);
     await _writeFavoriteJson(prefs, _favoritesKey, encoded);
-    // The groups are committed. A secondary timestamp failure must not turn
-    // that success into a phantom rollback. Retry once unless superseded.
-    if (prefs.getString(_favoritesKey) != encoded) return;
+    // Only a completed write supersedes the clock. The legacy preferences
+    // cache can already contain a newer pending edit that the host rejects.
+    final committed = ++_favoriteCommit;
     final stamp = modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
@@ -213,7 +215,7 @@ class StorageService {
       } catch (_) {
         // Keep the committed data even if this advisory clock is unavailable.
       }
-      if (prefs.getString(_favoritesKey) != encoded ||
+      if (committed != _favoriteCommit ||
           prefs.getInt(_favoritesLastModifiedAtKey) != stamp) {
         return;
       }

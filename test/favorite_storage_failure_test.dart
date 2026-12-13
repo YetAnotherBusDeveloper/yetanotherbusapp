@@ -19,6 +19,8 @@ void main() {
   var throwError = false;
   Completer<void>? blocked;
   Completer<void>? started;
+  Completer<void>? afterPayload;
+  Completer<void>? payloadCommitted;
 
   setUp(() {
     disk.clear();
@@ -28,6 +30,8 @@ void main() {
     throwError = false;
     blocked = null;
     started = null;
+    afterPayload = null;
+    payloadCommitted = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'getAll') return Map.of(disk);
       final args = call.arguments as Map;
@@ -39,6 +43,10 @@ void main() {
         return false;
       }
       disk[key] = args['value'] as Object;
+      if (key == groups && afterPayload != null) {
+        payloadCommitted!.complete();
+        await afterPayload!.future;
+      }
       return true;
     });
   });
@@ -74,6 +82,28 @@ void main() {
       expect(disk[timestamp], 2);
     });
   }
+
+  test('a pending cache value cannot suppress the committed clock', () async {
+    await storage.saveFavoriteGroups({'Old': []}, modifiedAtMs: 1);
+    afterPayload = Completer<void>();
+    payloadCommitted = Completer<void>();
+    final first = storage.saveFavoriteGroups({'New': []}, modifiedAtMs: 2);
+    await payloadCommitted!.future;
+    reject = groups;
+    blocked = Completer<void>();
+    final pending = expectLater(
+      storage.saveFavoriteGroups({'Rejected': []}, modifiedAtMs: 3),
+      throwsStateError,
+    );
+    await Future<void>.delayed(Duration.zero);
+    afterPayload!.complete();
+    await first;
+    blocked!.complete();
+    await pending;
+    SharedPreferences.resetStatic();
+    expect((await storage.loadFavoriteGroups()).keys, ['New']);
+    expect(await storage.loadFavoriteGroupsLastModifiedAtMs(), 2);
+  });
 
   test('a late failed timestamp cannot overwrite a newer save', () async {
     reject = timestamp;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +26,125 @@ void main() {
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  Future<AppController> signedIn(_GatedStorage storage) async {
+    const build = AppBuildInfo(
+      version: '1.0.0',
+      buildNumber: '1',
+      gitSha: 'test',
+      defaultUpdateChannel: AppUpdateChannel.release,
+    );
+    final controller = AppController(
+      repository: BusRepository(),
+      storage: storage,
+      analytics: await AppAnalytics.initialize(),
+      buildInfo: build,
+      appUpdateService: AppUpdateService(buildInfo: build),
+      appUpdateInstaller: createAppUpdateInstaller(),
+      authService: _FakeAuthService(),
+      accountSyncService: _FakeAccountSyncService(
+        remoteFavorites: const {
+          'groupKinds': {'Commute': 'boarding', 'Weekend': 'mixed'},
+          'groups': {
+            'Commute': [
+              {'provider': 'txg', 'routeKey': 73, 'pathId': 1, 'stopId': 12},
+              {'provider': 'txg', 'routeKey': 73, 'pathId': 1, 'stopId': 13},
+            ],
+            'Weekend': [],
+          },
+        },
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.completeAuthCallback(
+      const AppLaunchAction(
+        target: AppLaunchTarget.authCallback,
+        authToken: 'test-token',
+        authAccountId: 'test-account',
+        authDeviceId: 'test-device',
+      ),
+    );
+    await controller.ensureFavoritesReady();
+    return controller;
+  }
+
+  const namespace = AccountSyncNamespace.favorites;
+  test('an overlapping stop save keeps restored mixed group types', () async {
+    final storage = _GatedStorage()..pauseNext = true;
+    final controller = await signedIn(storage);
+    final restore = controller.restoreAccountNamespace(namespace);
+    await storage.started.future;
+    final save = controller.addFavoriteStop(
+      const FavoriteStop(
+        provider: BusProvider.txg,
+        routeKey: 73,
+        pathId: 1,
+        stopId: 14,
+      ),
+      groupName: 'Commute',
+    );
+    await Future<void>.delayed(Duration.zero);
+    storage.release.complete();
+    await restore;
+    await save;
+    final reopened = await signedIn(storage);
+    expect(reopened.favoriteGroupKind('Weekend'), FavoriteGroupKind.mixed);
+    expect(reopened.favoritesInGroup('Commute'), hasLength(3));
+    expect(reopened.accountSyncStatusFor(namespace).localChanges, isTrue);
+  });
+
+  test(
+    'a rejected second removal keeps the first dirty after reload',
+    () async {
+      final storage = _GatedStorage();
+      final controller = await signedIn(storage);
+      await controller.restoreAccountNamespace(namespace);
+      final stops = controller.favoritesInGroup('Commute');
+      expect(controller.accountSyncStatusFor(namespace).localChanges, isFalse);
+      storage.pauseNext = true;
+      final first = controller.removeFavoriteItem('Commute', stops.first);
+      await storage.started.future;
+      storage.rejectNext = true;
+      final second = expectLater(
+        controller.removeFavoriteItem('Commute', stops.last),
+        throwsStateError,
+      );
+      await Future<void>.delayed(Duration.zero);
+      storage.release.complete();
+      await first;
+      storage.reject.complete();
+      await second;
+      expect(controller.accountSyncStatusFor(namespace).localChanges, isTrue);
+      final reopened = await signedIn(storage);
+      expect(reopened.accountSyncStatusFor(namespace).localChanges, isTrue);
+      expect(
+        reopened.favoritesInGroup('Commute').single.stableKey,
+        stops.last.stableKey,
+      );
+    },
+  );
+
+  test('a delayed restore cannot overwrite a newer local edit', () async {
+    final storage = _GatedStorage();
+    final controller = await signedIn(storage);
+    await controller.restoreAccountNamespace(namespace);
+    final cloud = controller.accountSyncService as _FakeAccountSyncService;
+    final requested = Completer<void>();
+    final release = Completer<void>();
+    cloud.beforeFavoriteFetch = () {
+      requested.complete();
+      return release.future;
+    };
+    final restore = controller.restoreAccountNamespace(namespace);
+    await requested.future;
+    final stops = controller.favoritesInGroup('Commute');
+    await controller.removeFavoriteItem('Commute', stops.first);
+    release.complete();
+    await expectLater(restore, throwsStateError);
+    final reopened = await signedIn(storage);
+    expect(reopened.favoritesInGroup('Commute'), hasLength(1));
+    expect(reopened.accountSyncStatusFor(namespace).localChanges, isTrue);
   });
 
   test('account sync preserves a newly created empty favorite group', () async {
@@ -621,6 +742,32 @@ void main() {
   });
 }
 
+class _GatedStorage extends StorageService {
+  var pauseNext = false;
+  var rejectNext = false;
+  final started = Completer<void>();
+  final release = Completer<void>();
+  final reject = Completer<void>();
+
+  @override
+  Future<void> saveFavoriteGroups(
+    Map<String, List<FavoriteItem>> value, {
+    int? modifiedAtMs,
+  }) async {
+    if (rejectNext) {
+      rejectNext = false;
+      await reject.future;
+      throw StateError('rejected second edit');
+    }
+    await super.saveFavoriteGroups(value, modifiedAtMs: modifiedAtMs);
+    if (pauseNext) {
+      pauseNext = false;
+      started.complete();
+      await release.future;
+    }
+  }
+}
+
 class _FakeAuthService extends AuthService {
   AuthSession? _fakeSession;
 
@@ -659,7 +806,13 @@ class _FakeAuthService extends AuthService {
 }
 
 class _FakeAccountSyncService extends AccountSyncService {
-  _FakeAccountSyncService({this.remotePreferences = const {}});
+  _FakeAccountSyncService({
+    this.remotePreferences = const {},
+    this.remoteFavorites = const {'groups': {}},
+  });
+
+  final Map<String, dynamic> remoteFavorites;
+  Future<void> Function()? beforeFavoriteFetch;
 
   static const _oldFavorite = {
     'provider': 'tpe',
@@ -702,6 +855,8 @@ class _FakeAccountSyncService extends AccountSyncService {
   ) async {
     if (namespace == AccountSyncNamespace.favorites) {
       favoriteRestoreCount += 1;
+      await beforeFavoriteFetch?.call();
+      return _document(namespace, payload: remoteFavorites);
     }
     return _document(namespace, payload: const {'groups': {}});
   }
