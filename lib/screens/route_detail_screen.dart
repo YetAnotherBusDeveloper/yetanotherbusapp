@@ -275,6 +275,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int _tripSessionCount = 0;
   bool _hasExplicitDestinationRequest = false;
   bool _manualDestinationClearInSession = false;
+  bool _learnedDestinationPendingConfirmation = false;
   List<RouteAlert> _alerts = const <RouteAlert>[];
   List<CancelledDeparture> _initialCancelledDepartures =
       const <CancelledDeparture>[];
@@ -1826,6 +1827,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       _requestedDestinationPathId = null;
       _requestedDestinationStopId = null;
+      _learnedDestinationPendingConfirmation = false;
       _destinationStopId = destinationStop.stopId;
       _destinationStopName = destinationStop.stopName;
       _boardingStopId = boardingStop?.stopId;
@@ -1883,6 +1885,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     setState(() {
       _boardingStopId = boardingStop.stopId;
       _boardingStopName = boardingStop.stopName;
+      _learnedDestinationPendingConfirmation = true;
       _destinationStopId = destinationStop.stopId;
       _destinationStopName = destinationStop.stopName;
     });
@@ -2641,9 +2644,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (!_backgroundTripMonitorReady) return;
     setState(() => _backgroundTripMonitorReady = false);
     // Revoking notifications does not itself stop a foreground service.
-    // A stop also clears a saved pause, so leave paused trips alone.
+    // Even if we have not seen a pause yet, Android may have saved one.
     if (!_backgroundTripMonitorPaused) {
-      await AndroidTripMonitor.stop(owner: _androidMonitorOwner);
+      await AndroidTripMonitor.stop(
+        owner: _androidMonitorOwner,
+        preservePause: true,
+      );
     }
   }
 
@@ -3122,10 +3128,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _findStopById(_currentPathStops, stop.stopId) == null) {
       return;
     }
-    // An unchanged stop can restart a paused trip, but it is not a new
-    // destination choice for learning or recent search history.
+    // Confirming an automatic suggestion can complete a search, but does
+    // not count as another vote or restart an already active trip.
     final unchanged = _isDestinationStop(stop);
-    if (unchanged && !_backgroundTripMonitorPaused) return;
+    final confirmLearned = unchanged && _learnedDestinationPendingConfirmation;
+    final keepActiveTrip = unchanged && !_backgroundTripMonitorPaused;
+    if (keepActiveTrip && !confirmLearned) return;
     if (stop.stopId == boardingStop?.stopId) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -3136,17 +3144,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
       return;
     }
-    setState(() {
-      _resetLiveActivityDestinationState();
-      if (_isIOS) {
-        _backgroundTripMonitorPaused = false;
-      }
-      _boardingStopId = boardingStop?.stopId;
-      _boardingStopName = boardingStop?.stopName;
-      _destinationStopId = stop.stopId;
-      _destinationStopName = stop.stopName;
-      _tripSessionId = _newTripSessionId();
-    });
+    _learnedDestinationPendingConfirmation = false;
+    if (!keepActiveTrip) {
+      setState(() {
+        _resetLiveActivityDestinationState();
+        if (_isIOS) {
+          _backgroundTripMonitorPaused = false;
+        }
+        _boardingStopId = boardingStop?.stopId;
+        _boardingStopName = boardingStop?.stopName;
+        _destinationStopId = stop.stopId;
+        _destinationStopName = stop.stopName;
+        _tripSessionId = _newTripSessionId();
+      });
+    }
     if (_isAndroid && _backgroundTripMonitorPaused) {
       // The service pauses a trip, not the screen: set up afresh this is a
       // different trip to it, even to the stops of the one that just ended,
@@ -3158,17 +3169,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         return;
       }
     }
-    if (!unchanged && boardingStop != null && pathId != null) {
+    if ((!unchanged || confirmLearned) &&
+        boardingStop != null &&
+        pathId != null) {
       final controller = AppControllerScope.read(context);
-      await controller.recordDestinationChoice(
-        provider: widget.provider,
-        routeKey: widget.routeKey,
-        departurePathId: pathId,
-        boardingStopId: boardingStop.stopId,
-        destinationPathId: pathId,
-        destinationStopId: stop.stopId,
-        destinationStopName: stop.stopName,
-      );
+      if (!unchanged) {
+        await controller.recordDestinationChoice(
+          provider: widget.provider,
+          routeKey: widget.routeKey,
+          departurePathId: pathId,
+          boardingStopId: boardingStop.stopId,
+          destinationPathId: pathId,
+          destinationStopId: stop.stopId,
+          destinationStopName: stop.stopName,
+        );
+      }
       if (widget.updateSearchHistoryOnDestinationChange) {
         await controller.updateLatestHistoryDestination(
           provider: widget.provider,
@@ -3182,6 +3197,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         );
       }
     }
+    if (keepActiveTrip) return;
     await _configureBackgroundTripMonitorIfNeeded();
     if (!mounted) {
       return;
@@ -3245,6 +3261,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     setState(() {
       _manualDestinationClearInSession = true;
+      _learnedDestinationPendingConfirmation = false;
       _requestedDestinationPathId = null;
       _requestedDestinationStopId = null;
       _resetLiveActivityDestinationState();

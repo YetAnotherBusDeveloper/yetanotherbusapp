@@ -387,9 +387,9 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
   WidgetTester tester,
   _Repository repository, {
   GeolocatorPlatform? location,
-  bool Function(Map<Object?, Object?>)? paused,
+  FutureOr<bool> Function(Map<Object?, Object?>)? paused,
   void Function()? onPermissionRequest,
-  void Function()? onStop,
+  void Function(bool preservePause)? onStop,
   bool expectSession = true,
   int destination = 8,
 }) async {
@@ -403,7 +403,9 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     if (call.method == 'startOrUpdateTripMonitor') {
       sessions.add((call.arguments as Map)['session'] as Map);
     }
-    if (call.method == 'stopTripMonitor') onStop?.call();
+    if (call.method == 'stopTripMonitor') {
+      onStop?.call((call.arguments as Map?)?['preservePause'] == true);
+    }
     if (call.method == 'isTripMonitorPaused') {
       return paused?.call((call.arguments as Map)['session'] as Map) ?? false;
     }
@@ -459,6 +461,7 @@ void _screenTest(
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
   int? initialDestinationStopId,
+  bool fromSearch = false,
   RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
@@ -494,7 +497,8 @@ void _screenTest(
               initialTopologyFuture: initialTopology == null
                   ? null
                   : Future<RouteDetailData?>.value(initialTopology()),
-              suppressAutoDestinationSelection: true,
+              suppressAutoDestinationSelection: !fromSearch,
+              updateSearchHistoryOnDestinationChange: fromSearch,
             ),
           ),
         ),
@@ -1302,7 +1306,7 @@ void main() {
         repository,
         expectSession: false,
         onPermissionRequest: () => prompts++,
-        onStop: () => stops++,
+        onStop: (_) => stops++,
       );
       expect(sessions, isEmpty);
       expect(stops, 0);
@@ -1352,7 +1356,7 @@ void main() {
         tester,
         repository,
         onPermissionRequest: () => prompts++,
-        onStop: () => stops++,
+        onStop: (_) => stops++,
       );
       final sent = sessions.length;
       final denied = _LocationProbe(LocationPermission.denied);
@@ -1378,7 +1382,7 @@ void main() {
           tester,
           repository,
           paused: (_) => paused,
-          onStop: () => stops++,
+          onStop: (_) => stops++,
         );
         if (!paused) {
           await tester.tap(find.text('下車站：返程站8'));
@@ -1421,7 +1425,7 @@ void main() {
       final sessions = await _watchTheTripOnScreen(
         tester,
         repository,
-        onStop: () => stops++,
+        onStop: (_) => stops++,
         onPermissionRequest: () => prompts++,
       );
       await tester.tap(find.byTooltip('公車地圖'));
@@ -1441,6 +1445,51 @@ void main() {
       await _frames(tester);
       expect(find.text('檢查提醒權限'), findsOneWidget);
       expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'revocation preserves a native arrival pause before the screen sees it',
+    (tester, repository) async {
+      var allowed = true;
+      var savedPause = false;
+      var awaitingPause = false;
+      var stops = 0;
+      final pauseReply = Completer<bool>();
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        paused: (_) {
+          if (!savedPause) return false;
+          awaitingPause = true;
+          return pauseReply.future;
+        },
+        onStop: (preservePause) {
+          stops++;
+          if (!preservePause) savedPause = false;
+        },
+      );
+      await tester.tap(find.byTooltip('公車地圖'));
+      await _frames(tester, 8);
+      final map = find.byType(RouteBusMapSheet);
+      expect(map, findsOneWidget);
+      final sent = sessions.length;
+      // Arrival is recorded by Android, not the covered route screen.
+      savedPause = true;
+      allowed = false;
+      await _resumeRoute(tester);
+      expect(awaitingPause, isTrue);
+      expect(stops, 1);
+      pauseReply.complete(savedPause);
+      await _frames(tester);
+      expect(savedPause, isTrue);
+      allowed = true;
+      Navigator.of(tester.element(map)).pop();
+      await _frames(tester);
+      expect(sessions, hasLength(sent));
     },
     initialStopId: 3,
     initialDestinationStopId: 8,
@@ -1516,6 +1565,67 @@ void main() {
       initialDestinationStopId: 4,
     );
   }
+
+  _screenTest(
+    'confirming a learned drop-off completes a recent search exactly once',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      for (var i = 1; i <= 3; i++) {
+        await controller.recordDestinationChoice(
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          departurePathId: 1,
+          boardingStopId: 1,
+          destinationPathId: 1,
+          destinationStopId: 4,
+          destinationStopName: '返程站4',
+          selectedAt: DateTime.now().subtract(Duration(days: i)),
+        );
+      }
+      await controller.addHistoryEntry(
+        _detail().route,
+        provider: BusProvider.tpe,
+        pathId: 1,
+      );
+      final original = controller.history.single;
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        location: _AtFirstStop(),
+        expectSession: false,
+      );
+      expect(sessions.last['destinationStopId'], 4);
+      expect(controller.history.single.destinationStopId, isNull);
+      Future<void> confirm() async {
+        await tester.tap(find.text('下車站：返程站4'));
+        await _frames(tester);
+        final row = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.widgetWithText(ListTile, '返程站4'),
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await _frames(tester, 8);
+      }
+
+      await confirm();
+      final confirmed = controller.history.single;
+      expect(confirmed.boardingStopId, 1);
+      expect(confirmed.destinationPathId, 1);
+      expect(confirmed.destinationStopId, 4);
+      expect(confirmed.timestampMs, original.timestampMs);
+      await confirm();
+      expect(controller.history.single, same(confirmed));
+      expect(
+        controller.destinationChoiceProfiles.single.selectionTimestampsMs,
+        hasLength(3),
+      );
+      expect(sessions.last['tripSessionId'], isNull);
+    },
+    fromSearch: true,
+  );
 
   _screenTest(
     'clearing manual boarding never reuses the nearest drop-off as boarding',

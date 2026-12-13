@@ -221,7 +221,10 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "stopTripMonitor" -> {
-                    RouteTripMonitorService.stop(this)
+                    RouteTripMonitorService.stop(
+                        this,
+                        preservePause = call.argument<Boolean>("preservePause") == true,
+                    )
                     result.success(null)
                 }
 

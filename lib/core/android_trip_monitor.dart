@@ -311,12 +311,14 @@ class AndroidTripMonitor {
   }
 
   /// An explicit app-wide opt-out omits [owner] and stops any route.
-  static Future<void> stop({Object? owner}) async {
+  static Future<void> stop({Object? owner, bool preservePause = false}) async {
     if (!_isAndroid || (owner != null && !identical(_owner, owner))) {
       return;
     }
     _owner = null;
-    await _invokeMethod<void>('stopTripMonitor');
+    await _invokeMethod<void>('stopTripMonitor', {
+      'preservePause': preservePause,
+    });
   }
 
   static Future<AndroidDeviceInfo?> getAndroidDeviceInfo() async {
