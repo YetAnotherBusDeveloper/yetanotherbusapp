@@ -27,6 +27,7 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/route_detail_navigation.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
 import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
@@ -429,12 +430,19 @@ void _screenTest(
   });
 }
 
-/// A route screen opened for a remote trip request (PR #136), on Android,
-/// with BusAPI and the trip monitor faked: what was sent to each is kept.
+class _LiveActivityLocation extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+}
+
+/// A route screen opened from a remote request or arrival reminder, with
+/// BusAPI, the Android monitor and the iOS Live Activity channel faked.
 class _RemoteTripScreen {
   final monitorCalls = <String>[];
   final checkedStarts = <Map<Object?, Object?>>[];
   final reports = <String>[];
+  final activityStart = Completer<String>();
+  int activityStarts = 0;
 
   /// Answers the check made just before the start; held until completed.
   final rechecks = <Completer<http.Response>>[];
@@ -461,23 +469,57 @@ void _remoteTripTest(
   String name,
   Future<void> Function(WidgetTester, _Repository, _RemoteTripScreen) body, {
   int boardStop = 3,
+  bool reminder = false,
+  bool sameTripActive = false,
+  bool ios = false,
 }) {
   testWidgets(name, (tester) async {
     // Signed in, so that BusAPI can be asked about the request.
     SharedPreferences.setMockInitialValues({'auth_token': 'device-token'});
     final previousLocation = GeolocatorPlatform.instance;
-    GeolocatorPlatform.instance = _BackgroundLocation();
+    GeolocatorPlatform.instance = ios
+        ? _LiveActivityLocation()
+        : _BackgroundLocation();
     // Built as on the desktop so analytics does not wait for Firebase.
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final repository = _Repository();
     final controller = await _controller(repository);
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    debugDefaultTargetPlatformOverride = ios
+        ? TargetPlatform.iOS
+        : TargetPlatform.android;
     final fake = _RemoteTripScreen();
+    const live = MethodChannel('tw.avianjay.taiwanbus.flutter/live_activity');
+    if (ios) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(live, (
+        call,
+      ) async {
+        if (call.method == 'startLiveActivity') {
+          fake.activityStarts++;
+          if (fake.activityStarts == 1) return fake.activityStart.future;
+          return 'rider-activity';
+        }
+        if (call.method == 'updateLiveActivity') return true;
+        return null;
+      });
+    }
     const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
       fake.monitorCalls.add(call.method);
+      if (call.method == 'getActiveTrip' && sameTripActive) {
+        return {
+          'key': 'trip:17',
+          'provider': 'tpe',
+          'routeKey': 500,
+          'routeId': 'TPE500',
+          'pathId': 1,
+          'boardingStopId': boardStop,
+          'destinationStopId': 8,
+          'tripSessionId': 'original',
+          'hasBoarded': true,
+        };
+      }
       if (call.method == 'startTripMonitorChecked') {
         final session = (call.arguments as Map)['session'] as Map;
         fake.checkedStarts.add(session);
@@ -522,19 +564,23 @@ void _remoteTripTest(
       );
       unawaited(
         navigatorKey.currentState!.push(
-          MaterialPageRoute<void>(
-            builder: (_) => RouteDetailScreen(
-              routeKey: 500,
-              provider: BusProvider.tpe,
-              routeIdHint: 'TPE500',
-              initialPathId: 1,
-              initialStopId: boardStop,
-              initialDestinationPathId: 1,
-              initialDestinationStopId: 8,
-              suppressAutoDestinationSelection: true,
-              remoteTrip: RemoteTripLaunch(trip: verified),
-            ),
-          ),
+          reminder
+              ? buildArrivalReminderRoute(
+                  '/route/tpe/500?routeId=TPE500&pathId=1&stopId=$boardStop',
+                )!
+              : MaterialPageRoute<void>(
+                  builder: (_) => RouteDetailScreen(
+                    routeKey: 500,
+                    provider: BusProvider.tpe,
+                    routeIdHint: 'TPE500',
+                    initialPathId: 1,
+                    initialStopId: boardStop,
+                    initialDestinationPathId: 1,
+                    initialDestinationStopId: 8,
+                    suppressAutoDestinationSelection: true,
+                    remoteTrip: RemoteTripLaunch(trip: verified),
+                  ),
+                ),
         ),
       );
       await _frames(tester);
@@ -561,6 +607,12 @@ void _remoteTripTest(
         channel,
         null,
       );
+      if (ios) {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          live,
+          null,
+        );
+      }
       AuthTokenStore.token = null;
       RemoteTripService.instance.clientOverride = null;
       GeolocatorPlatform.instance = previousLocation;
@@ -2023,6 +2075,63 @@ void main() {
   });
 
   group('PR #136 change request: starting a remote trip on the route screen', () {
+    _remoteTripTest(
+      'an arrival reminder does not start or stop tracking when viewed and closed',
+      reminder: true,
+      (tester, repository, fake) async {
+        expect(find.byType(RouteDetailScreen), findsOneWidget);
+        expect(fake.rechecks, isEmpty);
+        Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+        await _frames(tester, 8);
+        expect(find.byType(RouteDetailScreen), findsNothing);
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+        expect(fake.reports, isEmpty);
+      },
+    );
+
+    _remoteTripTest(
+      'an arrival reminder can become a trip after an explicit stop choice',
+      reminder: true,
+      (tester, repository, fake) async {
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        await _riderChangesBoardingStop(tester);
+        expect(fake.monitorCalls, contains('startOrUpdateTripMonitor'));
+        expect(fake.reports, isEmpty);
+      },
+    );
+
+    _remoteTripTest(
+      'a request already tracked leaves the existing monitor intact on Back',
+      sameTripActive: true,
+      (tester, repository, fake) async {
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        expect(fake.reports, ['started/null']);
+        Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+        await _frames(tester, 8);
+        expect(find.byType(RouteDetailScreen), findsNothing);
+        expect(fake.checkedStarts, isEmpty);
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+      },
+    );
+
+    _remoteTripTest(
+      'an iOS start that spans a stop change is not reported for the old trip',
+      ios: true,
+      (tester, repository, fake) async {
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        expect(fake.activityStarts, greaterThanOrEqualTo(1));
+        expect(fake.reports, isEmpty);
+        await _riderChangesBoardingStop(tester);
+        fake.activityStart.complete('request-activity');
+        await _frames(tester);
+        expect(fake.reports, ['declined/user_declined']);
+      },
+    );
+
     _remoteTripTest(
       'a request BusAPI cannot confirm now does not start, and can be tried again',
       (tester, repository, fake) async {

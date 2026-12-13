@@ -20,6 +20,7 @@ import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
+import 'package:taiwanbus_flutter/core/trip_monitor_notifications.dart';
 
 /// Google sign-in as the native SDK does it on Android: the session is
 /// there when [startLogin] returns, with no browser callback to follow.
@@ -143,4 +144,62 @@ void main() {
     expect(opened?.requestId, 'tr_1');
     expect(opened?.location, request.location);
   });
+
+  test(
+    'Android push taps still reach the app after trip permission and cancel',
+    () async {
+      const local = MethodChannel('dexterous.com/flutter/local_notifications');
+      const native = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/trip_monitor',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final localCalls = <String>[];
+      messenger.setMockMethodCallHandler(local, (call) async {
+        localCalls.add(call.method);
+        if (call.method == 'initialize') return true;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(native, (call) async {
+        expect(call.method, 'requestNotificationPermission');
+        return true;
+      });
+      FlutterLocalNotificationsPlatform.instance =
+          AndroidFlutterLocalNotificationsPlugin();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(local, null);
+        messenger.setMockMethodCallHandler(native, null);
+        debugDefaultTargetPlatformOverride = null;
+      });
+
+      // Exercise the real plugin singleton and the Android -> Dart response,
+      // not just a count of platform method calls.
+      String? tapped;
+      await FlutterLocalNotificationsPlugin().initialize(
+        const InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        ),
+        onDidReceiveNotificationResponse: (response) =>
+            tapped = response.payload,
+      );
+      localCalls.clear();
+      expect(await TripMonitorNotifications.requestPermission(), isTrue);
+      await TripMonitorNotifications.cancelBoardingCheckPrompt();
+      const payload = 'remote:{"type":"arrival_reminder"}';
+      await messenger.handlePlatformMessage(
+        local.name,
+        local.codec.encodeMethodCall(
+          const MethodCall('didReceiveNotificationResponse', {
+            'notificationId': 17,
+            'notificationResponseType': 0,
+            'payload': payload,
+          }),
+        ),
+        (_) {},
+      );
+      expect(tapped, payload);
+      expect(localCalls, isEmpty);
+    },
+  );
 }

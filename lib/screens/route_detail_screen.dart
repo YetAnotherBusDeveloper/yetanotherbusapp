@@ -123,6 +123,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.suppressAutoDestinationSelection = false,
     this.updateSearchHistoryOnDestinationChange = false,
     this.remoteTrip,
+    this.fromArrivalReminder = false,
     super.key,
   });
 
@@ -145,6 +146,9 @@ class RouteDetailScreen extends StatefulWidget {
   /// the place of another trip unless the rider agreed — and what became of
   /// it is reported back.
   final RemoteTripLaunch? remoteTrip;
+
+  /// A reminder opens the stop for viewing, not for starting a trip.
+  final bool fromArrivalReminder;
 
   @override
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
@@ -302,6 +306,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// monitor as it closes: until it did, the trip tracked is another one.
   bool _startedTripMonitorHere = false;
 
+  /// The monitor already owned the requested trip before this screen opened.
+  /// A reminder or duplicate request must not take it over on refresh or Back.
+  bool _observingExistingTrip = false;
+  bool get _viewingOnly =>
+      (widget.fromArrivalReminder || _observingExistingTrip) &&
+      !_riderSetUpTripHere;
+
   /// The screen opened for a remote request is going away without its trip
   /// ([_withdrawRemoteTrip]); it no longer starts, pauses or stops the
   /// monitor, even for stops the rider chose on it meanwhile.
@@ -389,6 +400,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// replaced (by priming it with this route) or stopped (when this screen
   /// closes) behind the rider's back.
   bool get _mayDriveTripMonitor =>
+      !_viewingOnly &&
       !_remoteTripWithdrawn &&
       switch (_remoteTripPhase) {
         null || _RemoteTripPhase.started => true,
@@ -402,7 +414,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// the trip tracked then is one to keep.
   bool get _stopsTripMonitorOnClose =>
       _mayDriveTripMonitor &&
-      (widget.remoteTrip == null || _startedTripMonitorHere);
+      ((widget.remoteTrip == null && !widget.fromArrivalReminder) ||
+          _startedTripMonitorHere);
 
   @override
   void didChangeDependencies() {
@@ -500,7 +513,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (_wakelockEnabled == true) {
       unawaited(_setWakelock(false));
     }
-    unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    if (!_viewingOnly) {
+      unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    }
     if (_stopsTripMonitorOnClose) {
       unawaited(AndroidTripMonitor.stop());
     }
@@ -551,7 +566,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         settingsHandled.then((_) => _continueRemoteTripAfterSettings()),
       );
     }
-    if (state == AppLifecycleState.resumed && _isIOS) {
+    if (state == AppLifecycleState.resumed && _isIOS && !_viewingOnly) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
 
@@ -2387,7 +2402,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> _maybePromptForBackgroundTripMonitor() async {
-    if (_detail == null || _backgroundTripMonitorPromptInProgress) {
+    if (_viewingOnly ||
+        _detail == null ||
+        _backgroundTripMonitorPromptInProgress) {
       return;
     }
     final controller = AppControllerScope.read(context);
@@ -2702,7 +2719,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Future<void> _configureBackgroundTripMonitorUnchecked({
     required bool forcePermissionCheck,
   }) async {
-    if (!mounted || !_isRouteVisible) {
+    if (!mounted || !_isRouteVisible || _viewingOnly) {
       return;
     }
 
@@ -3038,6 +3055,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         break;
     }
 
+    // Recheck the monitor after permission prompts and server verification,
+    // before validating the still-editable screen. If it is already tracking
+    // precisely this trip, do not replace its session or reset its detector.
+    final active = await currentActiveTrip();
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
     // The screen stayed usable while BusAPI was asked: what it would start
     // now must still be the trip just confirmed.
     final session = _buildTripMonitorSession();
@@ -3059,6 +3084,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       return;
     }
+    if (_isAndroid && active != null && confirmed.isTrackedBy(active)) {
+      _observingExistingTrip = true;
+      _finishRemoteTrip(RemoteTripReport.started);
+      return;
+    }
     final RemoteTripReport report;
     if (_isAndroid) {
       final outcome = await AndroidTripMonitor.startChecked(
@@ -3073,7 +3103,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _startedTripMonitorHere = true;
       }
     } else {
-      report = await _startRemoteTripLiveActivity(launch);
+      report = await _startRemoteTripLiveActivity(launch, active);
     }
     if (report == RemoteTripReport.activeTrip) {
       _withdrawRemoteTrip(
@@ -3102,11 +3132,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// route.
   Future<RemoteTripReport> _startRemoteTripLiveActivity(
     RemoteTripLaunch launch,
+    ActiveTripInfo? active,
   ) async {
-    final active = await currentActiveTrip();
-    if (!mounted) {
-      return const RemoteTripReport('failed', 'other');
-    }
     if (active != null &&
         !LiveActivityService.ownsActivity(_liveActivityId) &&
         active.key != launch.replaceTripKey) {
@@ -3120,8 +3147,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     // Lets the screen drive its Live Activity for the start.
     _remoteTripPhase = _RemoteTripPhase.started;
     await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+    // Starting the activity can outlive a stop change on this same route.
+    // The activity for a rider's new selection is not this request's trip.
+    final current = mounted ? _buildTripMonitorSession() : null;
+    if (current != null) {
+      final changed = remoteTripSetUpChange(
+        launch.trip,
+        current,
+        acceptedTripSessionId: _remoteTripSessionId,
+      );
+      if (changed != null) {
+        return changed;
+      }
+    }
     final running =
-        mounted &&
+        current != null &&
         _liveActivityActive &&
         LiveActivityService.ownsActivity(_liveActivityId) &&
         _liveActivityRouteKey == widget.routeKey &&

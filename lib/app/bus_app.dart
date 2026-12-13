@@ -854,11 +854,16 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       return;
     }
     final requestId = action.requestId;
-    if (!action.isTripRequest || requestId == null) {
-      await Navigator.of(context).pushNamed(action.location);
+    if (!action.isTripRequest) {
+      final route = buildArrivalReminderRoute(action.location);
+      if (route != null) {
+        await Navigator.of(context).push(route);
+      }
       return;
     }
-    await _openRemoteTripRequest(requestId);
+    if (requestId != null) {
+      await _openRemoteTripRequest(requestId);
+    }
   }
 
   /// A trip request starts only once BusAPI confirms it is open for this
