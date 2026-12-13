@@ -1293,7 +1293,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Navigator.of(context).pushNamed(AppRoutes.privacyPolicy);
               },
             ),
-            const DiscordPresenceSettings(),
+            if (!isSuperAlphaBuild) const DiscordPresenceSettings(),
           ],
         ),
       ),

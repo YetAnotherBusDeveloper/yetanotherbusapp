@@ -3,6 +3,8 @@ import 'models.dart';
 class DesktopDiscordPresenceService {
   const DesktopDiscordPresenceService();
 
+  bool get supportsPresence => false;
+
   Future<void> updateScreen({
     required AppSettings settings,
     required String screenLabel,

@@ -9,6 +9,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
 import 'android_discord_social_sdk.dart';
+import 'build_profile.dart';
 import 'discord_presence_status.dart';
 import 'models.dart';
 
@@ -32,11 +33,13 @@ class DesktopDiscordPresenceService {
   DiscordPresencePayload? _lastPayload;
   DiscordPresencePayload? _pendingPayload;
 
-  bool get _supportsPlatform =>
-      Platform.isWindows ||
-      Platform.isLinux ||
-      Platform.isMacOS ||
-      (Platform.isAndroid && androidDiscordAppId.isNotEmpty);
+  // An isolated install must not publish QA routes through a running Discord.
+  bool get supportsPresence =>
+      !isSuperAlphaBuild &&
+      (Platform.isWindows ||
+          Platform.isLinux ||
+          Platform.isMacOS ||
+          (Platform.isAndroid && androidDiscordAppId.isNotEmpty));
 
   // Android shows presence only while the background trip reminder is
   // tracking a ride, so it follows the reminder instead of the screen.
@@ -87,7 +90,7 @@ class DesktopDiscordPresenceService {
   }
 
   Future<void> _apply() async {
-    if (!_supportsPlatform) {
+    if (!supportsPresence) {
       return;
     }
 

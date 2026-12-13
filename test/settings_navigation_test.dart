@@ -11,6 +11,7 @@ import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/desktop_discord_presence_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
@@ -19,6 +20,7 @@ import 'package:taiwanbus_flutter/screens/adaptive_settings_presenter.dart';
 import 'package:taiwanbus_flutter/screens/database_settings_screen.dart';
 import 'package:taiwanbus_flutter/screens/settings_screen.dart';
 import 'package:taiwanbus_flutter/widgets/ad_density_setting.dart';
+import 'package:taiwanbus_flutter/widgets/discord_presence_settings.dart';
 
 import 'support/ad_test_controller.dart';
 
@@ -48,6 +50,16 @@ void main() {
       expect(find.textContaining('Discord'), findsNothing);
       expect(find.textContaining('Google'), findsNothing);
       expect(find.byType(SwitchListTile), findsNothing);
+    });
+
+    _settingsTest('Super Alpha never publishes a test trip to Discord', (
+      tester,
+    ) async {
+      final controller = await _pumpHost(tester, height: 1500);
+      expect(controller.settings.desktopDiscordPresenceEnabled, isTrue);
+      expect(desktopDiscordPresenceService.supportsPresence, isFalse);
+      await _openCategory(tester, '紀錄與隱私');
+      expect(find.byType(DiscordPresenceSettings), findsNothing);
     });
 
     _settingsTest('Super Alpha keeps synced update prompts inactive', (
