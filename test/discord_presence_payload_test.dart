@@ -177,6 +177,36 @@ void main() {
       expect(hidden.state, BusProvider.tpe.label);
     });
 
+    test('asks friends for help once the rider rode past their stop', () {
+      const overshot = TripPresenceState(
+        TripPresencePhase.overshot,
+        routeName: '300',
+        provider: BusProvider.txg,
+        passedStops: 2,
+      );
+      final android = build(trip: overshot);
+      expect(android.details, '我坐過 2 站了，快提醒我！');
+      expect(android.state, '300 · ${BusProvider.txg.label}');
+      expect(
+        build(
+          trip: const TripPresenceState(
+            TripPresencePhase.overshot,
+            routeName: '300',
+            provider: BusProvider.txg,
+          ),
+        ).details,
+        '我坐過站了，快提醒我！',
+      );
+      expect(
+        build(
+          trip: overshot,
+          settings: sharing.copyWith(desktopDiscordShowScreen: false),
+        ).details,
+        '使用中',
+        reason: 'shared, as the ride is, only with the current page',
+      );
+    });
+
     test('before boarding, and with no trip, the screen shows', () {
       final screen = build(trip: TripPresenceState.idle);
       expect(screen.details, '公車首頁');

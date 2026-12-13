@@ -50,6 +50,29 @@ void main() {
       });
       expect(waiting.phase, TripPresencePhase.waiting);
       expect(waiting.isActive, isTrue);
+      expect(
+        TripPresenceState.fromEvent(const {
+          'phase': 'overshot',
+          'remainingStops': null,
+          'routeName': '300',
+          'provider': 'txg',
+          'passedStops': 2,
+        }),
+        const TripPresenceState(
+          TripPresencePhase.overshot,
+          routeName: '300',
+          provider: BusProvider.txg,
+          passedStops: 2,
+        ),
+      );
+      expect(
+        TripPresenceState.fromEvent(const {
+          'phase': 'overshot',
+          'passedStops': null,
+        }).passedStops,
+        isNull,
+        reason: 'short of the next stop',
+      );
     });
 
     test('an idle trip is idle whatever else it carries', () {
@@ -98,6 +121,40 @@ void main() {
         }).remainingStops,
         isNull,
       );
+      for (final passedStops in <Object?>[0, -1, 1.5, '2']) {
+        expect(
+          TripPresenceState.fromEvent({
+            'phase': 'overshot',
+            'passedStops': passedStops,
+          }).passedStops,
+          isNull,
+          reason: '$passedStops',
+        );
+      }
+    });
+
+    test('tells apart trips that differ only in the stops passed', () {
+      const once = TripPresenceState(
+        TripPresencePhase.overshot,
+        passedStops: 1,
+      );
+      const twice = TripPresenceState(
+        TripPresencePhase.overshot,
+        passedStops: 2,
+      );
+      expect(once, isNot(twice));
+      expect(
+        once,
+        const TripPresenceState(TripPresencePhase.overshot, passedStops: 1),
+      );
+      expect(
+        once.hashCode,
+        const TripPresenceState(
+          TripPresencePhase.overshot,
+          passedStops: 1,
+        ).hashCode,
+      );
+      expect(once.toString(), contains('passedStops: 1'));
     });
   });
 
@@ -122,6 +179,28 @@ void main() {
     test('without a destination, only that the rider is on board', () {
       expect(discordTripStatus(boarded(null), zhTw), '上車了');
       expect(discordTripStatus(boarded(null), en), 'On the bus');
+    });
+
+    test('asks for help once the rider is told they missed their stop', () {
+      TripPresenceState overshot(int? stops) =>
+          TripPresenceState(TripPresencePhase.overshot, passedStops: stops);
+      expect(discordTripStatus(overshot(2), zhTw), '我坐過 2 站了，快提醒我！');
+      expect(discordTripStatus(overshot(1), zhTw), '我坐過 1 站了，快提醒我！');
+      expect(discordTripStatus(overshot(null), zhTw), '我坐過站了，快提醒我！');
+      expect(discordTripStatus(overshot(2), zh), '我坐過 2 站了，快提醒我！');
+      expect(discordTripStatus(overshot(null), zh), '我坐過站了，快提醒我！');
+      expect(
+        discordTripStatus(overshot(2), en),
+        'Rode 2 stops past mine, someone tell me!',
+      );
+      expect(
+        discordTripStatus(overshot(1), en),
+        'Rode 1 stop past mine, someone tell me!',
+      );
+      expect(
+        discordTripStatus(overshot(null), en),
+        'Missed my stop, someone tell me!',
+      );
     });
 
     test('before boarding, and with no trip, the screen shows instead', () {
@@ -165,10 +244,18 @@ void main() {
                   'provider': 'txg',
                 });
                 events.success(const {
+                  'phase': 'overshot',
+                  'remainingStops': null,
+                  'routeName': '300',
+                  'provider': 'txg',
+                  'passedStops': 1,
+                });
+                events.success(const {
                   'phase': 'idle',
                   'remainingStops': null,
                   'routeName': null,
                   'provider': null,
+                  'passedStops': null,
                 });
                 events.endOfStream();
               },
@@ -186,6 +273,12 @@ void main() {
           remainingStops: 2,
           routeName: '300',
           provider: BusProvider.txg,
+        ),
+        TripPresenceState(
+          TripPresencePhase.overshot,
+          routeName: '300',
+          provider: BusProvider.txg,
+          passedStops: 1,
         ),
         TripPresenceState.idle,
       ]);
