@@ -25,6 +25,56 @@ Future<void> _refresh(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a refresh failing before the OD request flags retained rows', (
+    tester,
+  ) async {
+    final repo = await openRail(tester);
+    repo.timetables.single.complete([train('101')]);
+    repo.boards.single.complete([]);
+    await tester.pumpAndSettle();
+
+    final stations = repo.holdStations();
+    await _refresh(tester);
+    stations.completeError(Exception('stations unavailable'));
+    await tester.pumpAndSettle();
+    expect(repo.queries, hasLength(1));
+    expect(find.text('101'), findsOneWidget);
+    expect(find.text(_error), findsOneWidget);
+    expect(find.text(_retained), findsOneWidget);
+
+    await _refresh(tester);
+    expect(repo.queries, hasLength(2));
+    repo.timetables.last.complete([train('303')]);
+    repo.boards.last.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('101'), findsNothing);
+    expect(find.text('303'), findsOneWidget);
+    expect(find.text(_error), findsNothing);
+    expect(find.text(_retained), findsNothing);
+  });
+
+  testWidgets('a late station refresh error cannot taint a new direction', (
+    tester,
+  ) async {
+    final repo = await openRail(tester);
+    repo.timetables.single.complete([train('101')]);
+    repo.boards.single.complete([]);
+    await tester.pumpAndSettle();
+
+    final stations = repo.holdStations();
+    await _refresh(tester);
+    await _swap(tester);
+    repo.timetables.last.complete([train('303')]);
+    repo.boards.last.complete([]);
+    await tester.pump();
+    stations.completeError(Exception('obsolete'));
+    await tester.pumpAndSettle();
+    expect(find.text('303'), findsOneWidget);
+    expect(find.text('101'), findsNothing);
+    expect(find.text(_retained), findsNothing);
+    expect(find.text(_error), findsNothing);
+  });
+
   testWidgets(
     'a failed refresh keeps the same timetable until retry succeeds',
     (tester) async {

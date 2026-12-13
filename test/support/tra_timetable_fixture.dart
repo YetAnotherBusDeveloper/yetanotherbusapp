@@ -26,11 +26,20 @@ class RailFixture extends TransitRepository {
   final timetables = <Completer<List<TraOdTrain>>>[];
   final boards = <Completer<List<TraLiveBoardEntry>>>[];
 
+  Completer<List<RailStation>>? _nextStations;
+  Completer<List<RailStation>> holdStations() =>
+      _nextStations = Completer<List<RailStation>>();
+
   @override
-  Future<List<RailStation>> getTraStations() async => [
-    RailStation.fromJson({'station_id': 'A', 'name': 'North'}),
-    RailStation.fromJson({'station_id': 'B', 'name': 'South'}),
-  ];
+  Future<List<RailStation>> getTraStations() async {
+    final held = _nextStations;
+    _nextStations = null;
+    if (held != null) return held.future;
+    return [
+      RailStation.fromJson({'station_id': 'A', 'name': 'North'}),
+      RailStation.fromJson({'station_id': 'B', 'name': 'South'}),
+    ];
+  }
 
   @override
   Future<List<RailAlert>> getTraAlerts() async => [];

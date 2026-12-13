@@ -116,7 +116,7 @@ class _TraScreenState extends State<TraScreen> {
   Future<void> _loadInitialData({bool refresh = false}) async {
     final request = _initialDataRequest.next();
     _boardRequest.next();
-    _odRequest.next();
+    final selectionRequest = _odRequest.next();
     if (refresh) {
       _repo.invalidateCache('tra_');
     }
@@ -159,12 +159,13 @@ class _TraScreenState extends State<TraScreen> {
       _applyOd();
     } catch (error) {
       if (!mounted || !_initialDataRequest.isCurrent(request)) return;
-      setState(
-        () => _pageError = localizedFriendlyError(
-          AppLocalizations.of(context),
-          error,
-        ),
-      );
+      if (!_odRequest.isCurrent(selectionRequest)) return;
+      setState(() {
+        _pageError = localizedFriendlyError(AppLocalizations.of(context), error);
+        // Station refresh can fail before a new OD request even starts.
+        // Mark only the retained selection stale, not a newer station pair.
+        if (_odTrains.isNotEmpty) _odError = _pageError;
+      });
     } finally {
       if (mounted && _initialDataRequest.isCurrent(request)) {
         setState(() => _loadingStations = false);

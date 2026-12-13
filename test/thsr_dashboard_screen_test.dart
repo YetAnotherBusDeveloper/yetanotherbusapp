@@ -128,6 +128,75 @@ Future<void> _pick(WidgetTester tester, String field, String name) async {
 }
 
 void main() {
+  const stale = 'Update failed; showing the previous data';
+
+  testWidgets(
+    'same-query failure labels retained trains until a fresh result',
+    (tester) async {
+      final repo = await _open(tester);
+      await _search(tester);
+      repo.requests.single.complete([_north]);
+      await _reveal(tester, _north.trainNo);
+
+      await _search(tester);
+      expect(repo.queries.last, repo.queries.first);
+      expect(find.text('Searching...'), findsOneWidget);
+      repo.requests.last.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text(stale), findsOneWidget);
+      expect(find.text(_north.trainNo), findsOneWidget);
+      expect(find.text('No train search yet'), findsNothing);
+
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(repo.queries.last, repo.queries.first);
+      repo.requests.last.complete([]);
+      await tester.pumpAndSettle();
+      expect(find.text(stale), findsNothing);
+      expect(find.text(_north.trainNo), findsNothing);
+      expect(find.byType(TransitErrorState), findsNothing);
+      expect(
+        find.text('No trains found for these stations on this date.'),
+        findsOneWidget,
+      );
+
+      await _search(tester);
+      repo.requests.last.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransitErrorState), findsOneWidget);
+      expect(find.text(stale), findsNothing);
+      expect(
+        find.text('No trains found for these stations on this date.'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('a failed reverse search cannot reuse earlier retained trains', (
+    tester,
+  ) async {
+    final repo = await _open(tester);
+    await _search(tester);
+    repo.requests.single.complete([_north]);
+    await _reveal(tester, _north.trainNo);
+    await _search(tester);
+    repo.requests.last.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text(stale), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.swap_vert_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text(stale), findsNothing);
+    expect(find.text(_north.trainNo), findsNothing);
+    await _search(tester);
+    repo.requests.last.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TransitErrorState), findsOneWidget);
+    expect(find.text(stale), findsNothing);
+    expect(find.text(_north.trainNo), findsNothing);
+    expect(find.byKey(const ValueKey('thsr-past-toggle')), findsNothing);
+  });
+
   testWidgets('swapping clears the previous direction without auto-searching', (
     tester,
   ) async {

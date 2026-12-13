@@ -347,8 +347,9 @@ class _ThsrScreenState extends State<ThsrScreen> {
     }
     final request = _timetableRequest.next();
     setState(() {
+      // Only a changed station pair or day invalidates the last result.
+      // Keep it available if this same-query refresh fails.
       _searching = true;
-      _results = null;
       _queryError = null;
     });
     try {
@@ -675,9 +676,13 @@ class _ThsrScreenState extends State<ThsrScreen> {
             icon: Icons.schedule_rounded,
             label: l10n.traSearching,
           )
-        else if (_queryError != null)
-          TransitErrorState(message: _queryError!, onRetry: _search)
-        else if (_results == null) ...[
+        else if (_queryError != null) ...[
+          TransitErrorState(message: _queryError!, onRetry: _search),
+          if (results.isNotEmpty) ...[
+            Text(l10n.favoritesUpdateFailedKeepingData),
+            const SizedBox(height: 10),
+          ],
+        ] else if (_results == null) ...[
           Text(
             l10n.thsrNotSearched,
             style: theme.textTheme.titleMedium?.copyWith(
@@ -693,8 +698,8 @@ class _ThsrScreenState extends State<ThsrScreen> {
           TransitEmptyPanel(
             icon: Icons.schedule_rounded,
             label: l10n.thsrNoServices,
-          )
-        else ...[
+          ),
+        if (!_searching && results.isNotEmpty) ...[
           Text(
             l10n.thsrServicesSummary(upcoming.length, results.length),
             style: theme.textTheme.titleMedium?.copyWith(
