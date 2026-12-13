@@ -340,7 +340,9 @@ class _BusPkScreenState extends State<BusPkScreen> {
       context,
       excludeRoute: isRouteA ? _routeB : _routeA,
     );
-    if (!mounted || picked == null) {
+    if (!mounted ||
+        picked == null ||
+        picked.matches(isRouteA ? _routeA : _routeB)) {
       return;
     }
     setState(() {

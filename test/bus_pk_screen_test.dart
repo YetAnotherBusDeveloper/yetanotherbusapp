@@ -443,6 +443,45 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('reselecting either route keeps swapped directions and data', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    for (final key in [101, 202]) {
+      await controller.addHistoryEntry(
+        repository.detailsByKey[key]!.route,
+        provider: BusProvider.tpe,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+
+    for (final (column, route) in [('a', '265'), ('b', '307')]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey<String>('bus-pk-header-$column')),
+          matching: find.byType(IconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(route),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('第一站'), findsOneWidget);
+      expect(find.text('第二站'), findsNothing);
+      expect(repository.calls, [(101, false), (202, false)]);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('replacing the left route after a swap rematches the right', (
     tester,
   ) async {
