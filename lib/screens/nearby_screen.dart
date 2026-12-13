@@ -41,7 +41,7 @@ class _NearbyApproachDialog extends StatefulWidget {
   });
 
   final NearbyStopResult item;
-  final StopInfo Function() liveStop;
+  final StopInfo? Function() liveStop;
   final Position position;
   final Future<YouBikeApproach?> bike;
 
@@ -105,14 +105,15 @@ class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
     final userPoint = '${position.latitude},${position.longitude}';
     final stopPoint = '${stop.lat},${stop.lon}';
     String timeAndStatus(int seconds) {
+      final minutes = seconds <= 60 ? 1 : (seconds / 60).ceil();
+      final time = isChinese ? '約 $minutes 分鐘' : 'About $minutes min';
+      if (liveStop == null) return time;
       final assessment = estimateStopTravelCatchability(
         liveStop,
         travelSeconds: seconds,
         locationAccuracyMeters: position.accuracy,
         now: now,
       );
-      final minutes = seconds <= 60 ? 1 : (seconds / 60).ceil();
-      final time = isChinese ? '約 $minutes 分鐘' : 'About $minutes min';
       if (assessment == null) return time;
       final status = switch (assessment.status) {
         CatchabilityStatus.likely => l10n.nearbyCatchLikely(
@@ -622,6 +623,23 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   void _showApproach(NearbyStopResult item, Position position) {
+    // Station expansion can replace the seed while the dialog is open.
+    // Read the same row as the list; another platform is not a substitute.
+    final key = _nearbyResultKey(item);
+    var results = _results;
+    NearbyStopResult? selected = item;
+    StopInfo? liveStop() {
+      if (!mounted) return null;
+      if (!identical(results, _results)) {
+        results = _results;
+        selected = results
+            .where((current) => _nearbyResultKey(current) == key)
+            .firstOrNull;
+      }
+      final current = selected;
+      return current == null ? null : _liveStop(current);
+    }
+
     final bike = loadYouBikeApproach(
       startLat: position.latitude,
       startLon: position.longitude,
@@ -633,7 +651,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
         context: context,
         builder: (_) => _NearbyApproachDialog(
           item: item,
-          liveStop: () => _liveStop(item),
+          liveStop: liveStop,
           position: position,
           bike: bike,
         ),
