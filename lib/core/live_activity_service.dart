@@ -132,10 +132,11 @@ class LiveActivityService {
     LiveActivityDisplayState state, {
     String? ownerActivityId,
   }) async {
-    if (!_isIOS || _activeActivityId == null) {
+    final activityId = _activeActivityId;
+    if (!_isIOS || activityId == null) {
       return false;
     }
-    if (ownerActivityId != null && ownerActivityId != _activeActivityId) {
+    if (ownerActivityId != null && ownerActivityId != activityId) {
       // Another caller owns the current activity; do not overwrite it with
       // data belonging to a different route/bus.
       return false;
@@ -144,8 +145,13 @@ class LiveActivityService {
     try {
       final updated = await _channel.invokeMethod<bool>(
         'updateLiveActivity',
-        state.toArguments(),
+        state.toArguments()..['ownerActivityId'] = activityId,
       );
+      // A replacement can finish starting while this update waits in iOS's
+      // queue. Its failure belongs to the original activity, not the new one.
+      if (!ownsActivity(activityId)) {
+        return false;
+      }
       if (updated == false) {
         // The native side no longer has this activity (dismissed/ended).
         _activeActivityId = null;
@@ -176,7 +182,11 @@ class LiveActivityService {
 
     _activeActivityId = null;
     try {
-      await _channel.invokeMethod<void>('endLiveActivity');
+      // Only a global stop (turning off monitoring) may end all activities.
+      await _channel.invokeMethod<void>(
+        'endLiveActivity',
+        ownerActivityId == null ? null : {'ownerActivityId': ownerActivityId},
+      );
     } on PlatformException {
       // Ignore.
     } on MissingPluginException {
