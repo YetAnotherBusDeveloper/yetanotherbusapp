@@ -49,6 +49,7 @@ StopInfo mergeRouteFamilyStopLiveData(
   List<String>? sharedRouteIds,
 }) {
   final allStops = <StopInfo>[baseStop, ...sharedStops];
+  final now = DateTime.now();
   final routeObservations = <String, StopRouteObservation>{};
   final routeIds =
       baseRouteId != null &&
@@ -59,6 +60,7 @@ StopInfo mergeRouteFamilyStopLiveData(
   if (routeIds != null) {
     for (var index = 0; index < allStops.length; index++) {
       final stop = allStops[index];
+      if (isStopRealtimeStale(stop, now: now)) continue;
       if (stop.sec == null && stop.etaReferenceAt == null && stop.t == null) {
         continue;
       }
@@ -79,23 +81,30 @@ StopInfo mergeRouteFamilyStopLiveData(
   }
   final etaStops =
       allStops
-          .where((stop) => effectiveStopEtaSeconds(stop) != null)
+          .where((stop) => effectiveStopEtaSeconds(stop, now: now) != null)
           .toList(growable: false)
         ..sort(
           (left, right) => effectiveStopEtaSeconds(
             left,
-          )!.compareTo(effectiveStopEtaSeconds(right)!),
+            now: now,
+          )!.compareTo(effectiveStopEtaSeconds(right, now: now)!),
         );
   final primaryEtaStop = etaStops.isEmpty ? null : etaStops.first;
-  final primaryMessageStop = allStops.firstWhere(
-    (stop) => stop.msg?.trim().isNotEmpty == true,
-    orElse: () => baseStop,
-  );
+  // When every estimate is stale, keep the selected stop's original data
+  // and its attribution. Do not turn it into an observation for a variant.
+  final primary =
+      primaryEtaStop ??
+      allStops.firstWhere(
+        (stop) =>
+            !isStopRealtimeStale(stop, now: now) &&
+            stop.msg?.trim().isNotEmpty == true,
+        orElse: () => baseStop,
+      );
   final busesById = <String, BusVehicle>{};
   final etasByKey = <String, StopEta>{};
   for (var index = 0; index < allStops.length; index++) {
     final stop = allStops[index];
-    if (isStopRealtimeStale(stop)) continue;
+    if (isStopRealtimeStale(stop, now: now)) continue;
     for (final bus in stop.buses) {
       busesById.putIfAbsent(
         bus.id.trim().isEmpty ? '${bus.source}:${busesById.length}' : bus.id,
@@ -115,6 +124,7 @@ StopInfo mergeRouteFamilyStopLiveData(
         msg: eta.msg,
         vehicleId: eta.vehicleId,
         source: eta.source,
+        attribution: eta.attribution,
         estimated: eta.estimated,
         isArriving: eta.isArriving,
         // One entry for a bus two routes say the same of, as the first of
@@ -140,12 +150,12 @@ StopInfo mergeRouteFamilyStopLiveData(
     sequence: baseStop.sequence,
     lon: baseStop.lon,
     lat: baseStop.lat,
-    sec: primaryEtaStop?.sec,
-    msg: primaryEtaStop == null ? primaryMessageStop.msg : null,
-    t: (primaryEtaStop ?? primaryMessageStop).t,
-    etaReferenceAt: (primaryEtaStop ?? primaryMessageStop).etaReferenceAt,
-    etaReferenceIsReceipt:
-        (primaryEtaStop ?? primaryMessageStop).etaReferenceIsReceipt,
+    sec: primary.sec,
+    msg: primaryEtaStop == null ? primary.msg : null,
+    t: primary.t,
+    etaReferenceAt: primary.etaReferenceAt,
+    etaReferenceIsReceipt: primary.etaReferenceIsReceipt,
+    etaSnapshot: primary.etaSnapshot,
     buses: busesById.values.toList(growable: false),
     etas: etasByKey.values.toList(growable: false),
     routeObservations: routeObservations.values.toList(growable: false),

@@ -48,6 +48,7 @@ bool shouldResetLiveActivityDismissal({
 /// every downstream stop that merely has an upcoming ETA for that bus — this
 /// only counts stops with a live bus present or an imminent/arriving ETA.
 bool isLiveActivityBusAtStop(StopInfo stop, {DateTime? now}) {
+  if (isStopRealtimeStale(stop, now: now)) return false;
   if (stop.buses.isNotEmpty) {
     return true;
   }
@@ -121,6 +122,7 @@ int? findLiveActivityStopIndexForVehicleId(
 
   for (var index = stops.length - 1; index >= 0; index--) {
     final stop = stops[index];
+    if (isStopRealtimeStale(stop)) continue;
     if (stop.buses.any(
       (vehicle) => normalizeBusVehicleId(vehicle.id) == normalizedVehicleId,
     )) {
@@ -130,6 +132,7 @@ int? findLiveActivityStopIndexForVehicleId(
 
   for (var index = 0; index < stops.length; index++) {
     final stop = stops[index];
+    if (isStopRealtimeStale(stop)) continue;
     final isArrivingHere = stop.etas.any((eta) {
       if (normalizeBusVehicleId(eta.vehicleId) != normalizedVehicleId) {
         return false;
@@ -150,6 +153,7 @@ int? findLiveActivityStopIndexForVehicleId(
 
 /// Picks a vehicle ID for [stop], preferring live vehicles over predictions.
 String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
+  if (isStopRealtimeStale(stop)) return null;
   for (final vehicle in stop.buses) {
     final vehicleId = normalizeBusVehicleId(vehicle.id);
     if (vehicleId != null) {

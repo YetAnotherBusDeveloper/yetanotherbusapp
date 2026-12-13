@@ -443,7 +443,9 @@ void main() {
                             .subtract(const Duration(seconds: 15))
                             .toIso8601String(),
                         'buses': <Object?>[],
-                        'etas': <Object?>[],
+                        'etas': [
+                          {'eta': 630, 'source': 'taipei_opendata'},
+                        ],
                       },
                     ],
                   },
@@ -477,6 +479,7 @@ void main() {
       expect(stationResponse.isCompleted, isFalse);
       expect(find.text('第一站'), findsOneWidget);
       expect(find.text('10分'), findsOneWidget);
+      expect(find.text('北市公運處'), findsOneWidget);
       // Fixed coordinates and a synthetic bike pair. No live map requests.
       await http.runWithClient(
         () => tester.tap(find.byTooltip('比較步行與 YouBike')),

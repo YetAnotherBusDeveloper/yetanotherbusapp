@@ -506,6 +506,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   // Bucket 0: sec ETA  1: HH:MM message  2: other message  3: no data
   int _etaBucket(StopInfo stop) {
+    if (isStopRealtimeStale(stop)) return 3;
     if (stop.sec != null) {
       return 0;
     }
