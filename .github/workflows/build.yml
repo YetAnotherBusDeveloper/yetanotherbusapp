@@ -204,6 +204,7 @@ jobs:
           --tests '*RouteTripMonitorServiceTest'
           --tests '*TripMonitorCadenceTest'
           --tests '*TripPresenceTest'
+          --tests '*TripMonitorEnhancedSurfaceSupportTest'
           --console=plain
 
       - name: Verify packaged AppFunctions
