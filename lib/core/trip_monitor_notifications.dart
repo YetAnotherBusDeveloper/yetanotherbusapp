@@ -54,6 +54,21 @@ class TripMonitorNotifications {
     }
   }
 
+  /// Live Activity and background location are independent of permission
+  /// to post a local alert. This check never displays a system prompt.
+  static Future<bool?> iosNotificationsEnabled() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    try {
+      final permissions = await IOSFlutterLocalNotificationsPlugin()
+          .checkPermissions();
+      return permissions?.isEnabled;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<bool> requestPermission() async {
     if (kIsWeb) {
       return platformNotifications.requestPermission();
@@ -86,7 +101,8 @@ class TripMonitorNotifications {
     }
   }
 
-  static Future<void> showBoardingCheckPrompt({
+  /// True only if the platform accepted the request, not proof of delivery.
+  static Future<bool> showBoardingCheckPrompt({
     required String routeName,
     required String boardingStopName,
     String? destinationStopName,
@@ -101,13 +117,14 @@ class TripMonitorNotifications {
         title: '$routeName 上車確認',
         body: body,
       );
-      return;
+      return true;
     }
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (await iosNotificationsEnabled() != true) return false;
       await initialize();
       if (!_initialized) {
-        return;
+        return false;
       }
       try {
         await _plugin.show(
@@ -124,11 +141,11 @@ class TripMonitorNotifications {
           ),
         );
       } on MissingPluginException {
-        return;
+        return false;
       } on PlatformException {
-        return;
+        return false;
       }
-      return;
+      return true;
     }
 
     // Desktop (Windows / Linux / macOS) — use platform notification service.
@@ -140,8 +157,9 @@ class TripMonitorNotifications {
         title: '$routeName 上車確認',
         body: body,
       );
-      return;
+      return true;
     }
+    return false;
   }
 
   static Future<void> cancelBoardingCheckPrompt() async {
