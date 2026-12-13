@@ -240,6 +240,20 @@ class RouteTripMonitorService : Service() {
             }
 
             ACTION_PAUSE -> {
+                // The app sends a reason or an explicit session. A notification
+                // speaks only for its own trip; an old, unscoped button speaks
+                // for none, even if it starts the service after a stop.
+                val appRequest = intent.data == null && !intent.hasExtra(EXTRA_TRIP_ID) &&
+                    (intent.hasExtra(EXTRA_PAUSE_REASON) || intent.hasExtra(EXTRA_SESSION_JSON))
+                if (!appRequest) {
+                    if (session == null) {
+                        stopSelf(startId)
+                        return START_NOT_STICKY
+                    }
+                    if (!isForTheCurrentTrip(intent) || intent.data != pauseUri(tripId)) {
+                        return START_STICKY
+                    }
+                }
                 val reason = intent.getStringExtra(EXTRA_PAUSE_REASON)
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
@@ -1490,7 +1504,7 @@ class RouteTripMonitorService : Service() {
                 boardingDistanceMeters = ride.boardingStopDistanceMeters,
                 boardingVehicleId = boardingVehicleId,
                 boardingVehiclePassedStop = false,
-                boardingPromptEligible = ride.boardingPromptDue,
+                boardingQuestionId = ride.boardingCheckId.takeIf { ride.boardingPromptDue && it != 0L },
                 destinationName = destinationStop?.stopName,
                 nearestStopDistanceMeters = nearestStopDistanceMeters,
             )
@@ -1747,6 +1761,18 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    /**
+     * The island sometimes shows a question where the ongoing notification
+     * always offers a manual action. Bind both answers to the question in this
+     * snapshot, not a potentially newer one in the detector.
+     */
+    private fun TrackingSnapshot.islandBoardedIntent(manual: PendingIntent): PendingIntent? =
+        when {
+            boardingActions() == null -> null
+            boardingQuestionId != null -> createMarkBoardedPendingIntent(boardingQuestionId)
+            else -> manual
+        }
+
     /** The counterpart button, offered once a ride is being tracked. */
     private fun TrackingSnapshot.notBoardedAction(): String? {
         return if (hasBoarded) "還沒上車" else null
@@ -1921,8 +1947,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -2001,8 +2027,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -2584,9 +2610,18 @@ class RouteTripMonitorService : Service() {
         )
     }
 
+    // A new setup on the same line can keep the detector. Include both
+    // identities in the token itself: FLAG_UPDATE_CURRENT rewrites extras.
+    private fun pauseUri(forTrip: Long): Uri =
+        Uri.parse("yabus-trip-monitor://pause/$forTrip").buildUpon()
+            .appendPath(session?.tripSessionId.orEmpty()).build()
+
     private fun createStopPendingIntent(): PendingIntent {
+        val forTrip = tripId
         val intent = Intent(this, RouteTripMonitorService::class.java).apply {
             action = ACTION_PAUSE
+            data = pauseUri(forTrip)
+            putExtra(EXTRA_TRIP_ID, forTrip)
         }
         return PendingIntent.getService(
             this,
@@ -2658,7 +2693,7 @@ class RouteTripMonitorService : Service() {
     private fun answeredBoardingCheckId(intent: Intent): Long? =
         intent.getLongExtra(EXTRA_BOARDING_CHECK_ID, 0L).takeIf { it != 0L }
 
-    /** Whether a boarding button's [intent] was made for the trip now being tracked. */
+    /** Whether a notification button's [intent] was made for the trip now being tracked. */
     private fun isForTheCurrentTrip(intent: Intent): Boolean =
         intent.getLongExtra(EXTRA_TRIP_ID, 0L).let { it != 0L && it == tripId }
 
@@ -3350,7 +3385,8 @@ data class TrackingSnapshot(
     val boardingDistanceMeters: Double? = null,
     val boardingVehicleId: String? = null,
     val boardingVehiclePassedStop: Boolean = false,
-    val boardingPromptEligible: Boolean = false,
+    /** The specific departure being asked about, never an unseen, pending question. */
+    val boardingQuestionId: Long? = null,
     val destinationName: String? = null,
     /**
      * Stops left to the destination on board. Where the ride's position is
