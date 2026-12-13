@@ -17,15 +17,24 @@ add_executable(${BINARY_NAME} WIN32
   "runner.exe.manifest"
 )
 
-# Flutter encodes YABUS_SUPER_ALPHA=true as one base64 DART_DEFINES entry.
-# Read the generated build settings instead of requiring a second native flag.
+# Reject duplicate flags before choosing the runner identity, just as on
+# Android. The 18-byte key "YABUS_SUPER_ALPHA=" has no base64 padding.
 get_directory_property(flutter_env DIRECTORY "${FLUTTER_MANAGED_DIR}"
                        DEFINITION FLUTTER_TOOL_ENVIRONMENT)
+set(super_alpha_defines "")
 foreach(setting IN LISTS flutter_env)
-  if(setting MATCHES "^DART_DEFINES=(.*,)?WUFCVVNfU1VQRVJfQUxQSEE9dHJ1ZQ==(,|$)")
-    target_compile_definitions(${BINARY_NAME} PRIVATE YABUS_SUPER_ALPHA)
+  if(setting MATCHES "^DART_DEFINES=(.*)$")
+    string(REPLACE "," ";" entries "${CMAKE_MATCH_1}")
+    list(APPEND super_alpha_defines ${entries})
   endif()
 endforeach()
+list(FILTER super_alpha_defines INCLUDE REGEX "^WUFCVVNfU1VQRVJfQUxQSEE9")
+list(LENGTH super_alpha_defines super_alpha_count)
+if(super_alpha_count GREATER 1)
+  message(FATAL_ERROR "Specify YABUS_SUPER_ALPHA only once across --dart-define and --dart-define-from-file.")
+elseif(super_alpha_defines STREQUAL "WUFCVVNfU1VQRVJfQUxQSEE9dHJ1ZQ==")
+  target_compile_definitions(${BINARY_NAME} PRIVATE YABUS_SUPER_ALPHA)
+endif()
 
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
