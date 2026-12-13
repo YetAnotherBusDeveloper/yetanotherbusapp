@@ -142,6 +142,8 @@ class RouteTripMonitorService : Service() {
     private var cachedLivePathId: Int? = null
     private var cachedLiveFetchedAtMs = 0L
     private var cachedLiveStops: Map<Int, LiveStopState> = emptyMap()
+    /** Under refreshLock. Updating one stop must not renew the others for display. */
+    private val stopDisplayDeadlines = mutableMapOf<Int, Long>()
     /** Under refreshLock: a request for the stop feed is out. */
     private var liveStopFetchInFlight = false
     /** Under refreshLock: every family route shares the same polling policy. */
@@ -525,6 +527,8 @@ class RouteTripMonitorService : Service() {
         synchronized(refreshLock) {
             cachedLiveStops = known + news
             val nowElapsed = SystemClock.elapsedRealtime()
+            if (known.isEmpty()) stopDisplayDeadlines.clear()
+            recordStopDisplayDeadlines(news, nowElapsed)
             if (standsInForAFetch) {
                 cachedLiveFetchedAtMs = nowElapsed
             } else if (cachedLiveRouteIds != routeIds || cachedLivePathId != session.pathId) {
@@ -1112,6 +1116,8 @@ class RouteTripMonitorService : Service() {
                     cachedLivePathId = session.pathId
                     cachedLiveFetchedAtMs = requestedAtElapsedMs
                     cachedLiveStops = liveStops
+                    stopDisplayDeadlines.clear()
+                    recordStopDisplayDeadlines(liveStops, requestedAtElapsedMs)
                 }
                 noteStopObservationsTaken(liveStops)
                 feedBoardingEta(trip.detector, session, liveStops, fromTheApp = false)
@@ -2570,10 +2576,26 @@ class RouteTripMonitorService : Service() {
         cachedLivePathId = null
         cachedLiveFetchedAtMs = 0L
         cachedLiveStops = emptyMap()
+        stopDisplayDeadlines.clear()
         busFeedRefreshByRoute.clear()
         liveStopBackoffUntilMs = 0L
         // A request still out is for the trip that was; its answer is dropped.
         liveStopFetchInFlight = false
+    }
+
+    /**
+     * Under refreshLock. Keep the time already spent at the source, then age
+     * on the monotonic clock, including during sleep. A legacy response with
+     * no timestamp can live no longer than 90 seconds from its request.
+     */
+    private fun recordStopDisplayDeadlines(stops: Map<Int, LiveStopState>, requestedAtElapsedMs: Long) {
+        val nowMs = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
+        for ((id, stop) in stops) {
+            val sourceAge = stop.observedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
+            val observed = minOf(requestedAtElapsedMs, elapsed - sourceAge)
+            stopDisplayDeadlines[id] = observed + STOP_OBSERVATION_MAX_AGE_MS
+        }
     }
 
     /**
@@ -2587,7 +2609,10 @@ class RouteTripMonitorService : Service() {
         }
         return synchronized(refreshLock) {
             if (cachedLiveRouteIds == session.realtimeRouteIds && cachedLivePathId == session.pathId) {
-                cachedLiveStops
+                // A failed refresh keeps the last observation for the detector;
+                // expiring its display is not evidence that the bus has left.
+                val elapsed = SystemClock.elapsedRealtime()
+                cachedLiveStops.filterKeys { elapsed <= (stopDisplayDeadlines[it] ?: -1L) }
             } else {
                 emptyMap()
             }
