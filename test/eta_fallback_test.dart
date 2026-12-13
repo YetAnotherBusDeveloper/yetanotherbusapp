@@ -645,19 +645,73 @@ void main() {
     },
   );
 
+  // BusAPI test_route_aliases.py: both directions now use the surviving
+  // route ID, but old favorites and widgets still request the absorbed ID.
+  for (final batch in [false, true]) {
+    test(
+      'a merged route keeps its direction aliases (batch: $batch)',
+      () async {
+        const old = 'INTTHB181502';
+        const canonical = 'INTTHB181501';
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final snapshot = _snapshot(
+          canonical,
+          null,
+          reverse: _row('tdx', seconds: 45, sourceAt: now, referenceAt: now),
+        );
+        var calls = 0;
+        final repo = BusRepository(
+          client: MockClient((request) async {
+            calls++;
+            return _json(
+              batch
+                  ? {
+                      'routes': {canonical: snapshot, old: snapshot},
+                    }
+                  : snapshot,
+            );
+          }),
+        );
+        final map = batch
+            ? (await repo.getBatchLiveStopMaps([old]))[old]!
+            : await repo.getLiveStopMap(old);
+        expect(map.values.single.sec, 45);
+        expect((await repo.getLiveStopMap(old)).values.single.sec, 45);
+        expect(calls, 1);
+      },
+    );
+  }
+
+  test('a known route cannot borrow its neighbor’s snapshot', () async {
+    final repo = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/stops')) return _topology(_tpe);
+        return _json(_snapshot('TPE2', _row('tdx')));
+      }),
+    );
+    await repo.getRouteTopology(
+      307,
+      provider: BusProvider.tpe,
+      routeIdHint: _tpe,
+    );
+    await expectLater(repo.getLiveStopMap(_tpe), throwsFormatException);
+  });
+
   test('invalid route identity is not a successful empty response', () async {
     final repo = BusRepository(
       client: MockClient((request) async {
         final wrong = _snapshot(_txg, _row('taichung_ebus'));
         if (request.url.path.contains('/batchroutes/')) {
           return _json({
-            'routes': {_tpe: wrong, _txg: _snapshot(_txg, null)},
+            'routes': {_tpe: wrong, 'TXG2': wrong, _txg: _snapshot(_txg, null)},
           });
         }
         return _json(wrong);
       }),
     );
-    expect(await repo.getBatchLiveStopMaps([_txg, _tpe]), {_txg: isEmpty});
+    expect(await repo.getBatchLiveStopMaps([_txg, _tpe, 'TXG2']), {
+      _txg: isEmpty,
+    });
     await expectLater(repo.getLiveStopMap(_tpe), throwsFormatException);
   });
 

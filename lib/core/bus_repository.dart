@@ -2887,9 +2887,28 @@ class BusRepository {
     return _parseLiveStopMap(decoded);
   }
 
-  bool _matchesRoute(Map snapshot, String routeId) {
+  bool _matchesRoute(Map snapshot, String routeId, {Map? batch}) {
     final id = _nonEmptyString(snapshot['routeid']);
-    return id == null || id == routeId;
+    if (id == null || id == routeId) return true;
+    // BusAPI resolves direction IDs absorbed by a route merge. The single
+    // endpoint reports only the surviving ID. Keep the requested cache key
+    // and reject a conflicting topology or a change of provider.
+    if (!BusProvider.values.any(
+      (provider) =>
+          routeId.startsWith(provider.prefix) && id.startsWith(provider.prefix),
+    )) {
+      return false;
+    }
+    final topology = _readFreshCache(
+      _routeStopsApiCache,
+      routeId,
+      _routeStopsApiCacheTtl,
+    );
+    final known = _nonEmptyString(topology?['routeid']);
+    if (known != null && known != id) return false;
+    // The batch endpoint echoes the same snapshot under both keys.
+    return batch == null ||
+        (batch[id] is Map && jsonEncode(batch[id]) == jsonEncode(snapshot));
   }
 
   LiveStopMap _parseLiveStopMap(Map snapshot) {
@@ -3344,10 +3363,10 @@ class BusRepository {
         decoded['routes'] as Map<String, dynamic>? ?? const <String, dynamic>{};
 
     final result = <String, LiveStopMap>{};
-    for (final routeEntry in routesRaw.entries) {
-      final routeId = routeEntry.key;
-      final routePayload = routeEntry.value;
-      if (routePayload is! Map || !_matchesRoute(routePayload, routeId)) {
+    for (final routeId in routeIds) {
+      final routePayload = routesRaw[routeId];
+      if (routePayload is! Map ||
+          !_matchesRoute(routePayload, routeId, batch: routesRaw)) {
         continue;
       }
       result[routeId] = _parseLiveStopMap(routePayload);
