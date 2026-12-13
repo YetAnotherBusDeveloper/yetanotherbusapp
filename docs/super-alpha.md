@@ -19,6 +19,8 @@ the checkout being tested, not from a different branch:
   account sync. Discord presence is also disabled even when the desktop app
   is running. Ads and Firebase startup are disabled. Public transit data is
   still available; this is not an offline mode.
+- **Maps:** the isolated mobile app IDs use OpenStreetMap, even if a preference
+  for Google Maps was restored. No production Maps SDK view is created.
 - **Updates:** only manual replacement with another verified test build.
   This is not a Nightly, store or iOS release profile. Omitting the switch
   produces a normal build, not an isolated test artifact.

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -7,6 +8,8 @@ import 'package:taiwanbus_flutter/core/account_sync_service.dart';
 import 'package:taiwanbus_flutter/core/api_user_agent.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/auth_token_store.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/widgets/platform_map_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +37,18 @@ void main() {
       );
     },
   );
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test('Super Alpha isolates map SDK selection on $platform', () {
+      final previous = debugDefaultTargetPlatformOverride;
+      addTearDown(() => debugDefaultTargetPlatformOverride = previous);
+      debugDefaultTargetPlatformOverride = platform;
+      final saved = AppSettings.fromJson({'mobileMapProvider': 'googleMaps'});
+      expect(saved.mobileMapProvider, MobileMapProvider.googleMaps);
+      expect(supportsGoogleMapsProvider, !alpha);
+      expect(useGoogleMapsProviderFor(saved.mobileMapProvider), !alpha);
+    });
+  }
 
   if (!alpha) return;
 

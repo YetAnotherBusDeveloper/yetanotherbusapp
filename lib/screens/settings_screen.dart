@@ -704,7 +704,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: controller.settings.showWeatherInAppBar,
               onChanged: controller.updateShowWeatherInAppBar,
             ),
-            if (isAndroid || isIOS) ...[
+            if (!isSuperAlphaBuild && (isAndroid || isIOS)) ...[
               const SizedBox(height: 12),
               AppDropdownFormField<MobileMapProvider>(
                 isExpanded: true,

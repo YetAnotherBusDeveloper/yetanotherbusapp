@@ -11,12 +11,14 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart' as latlong;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/build_profile.dart';
 import '../core/models.dart';
 
 const double mapBoundsDefaultPadding = 28;
 
 bool get supportsGoogleMapsProvider {
-  if (kIsWeb) {
+  // The isolated application IDs are not authorized for production Maps keys.
+  if (isSuperAlphaBuild || kIsWeb) {
     return false;
   }
   return switch (defaultTargetPlatform) {
