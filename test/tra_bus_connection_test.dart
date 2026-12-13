@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/tra_bus_connection.dart';
+import 'package:taiwanbus_flutter/core/tra_station_provider.dart';
 import 'package:taiwanbus_flutter/core/transit_repository.dart';
 
 const dest = RailStation(
@@ -78,6 +79,20 @@ void main() {
         board: entries,
         now: now,
       );
+  test(
+    'TRA provider keeps leading zeros and falls back only for new stations',
+    () {
+      RailStation station(String id) => RailStation.fromJson({
+        'station_id': id,
+        'name': '百福',
+        'lat': 25.07795,
+        'lon': 121.69379,
+      });
+      expect(traStationBusProvider(station('0940')), BusProvider.kee);
+      expect(traStationBusProvider(station('new')), BusProvider.nwt);
+    },
+  );
+
   test('Taiwan clock, overnight service including 24-hour notation', () {
     expect(traScheduledArrival(train(), service), scheduled);
     for (final stamp in ['00:05:00', '24:05']) {
@@ -96,6 +111,24 @@ void main() {
       canCheckTraConnection(scheduled.subtract(const Duration(days: 1)), now),
       isFalse,
     );
+  });
+
+  test('Taiwan clocks stay fixed across overseas DST changes', () {
+    for (final day in [DateTime.utc(2026, 3, 29), DateTime.utc(2026, 10, 25)]) {
+      final service = train(arrive: '09:05');
+      final scheduled = traScheduledArrival(service, day)!;
+      final clock = day.add(const Duration(hours: 1));
+      expect(scheduled, clock.add(const Duration(minutes: 5)));
+      expect(canCheckTraConnection(scheduled, clock), isTrue);
+      final actual = traArrivalForConnection(
+        train: service,
+        destination: dest,
+        scheduled: scheduled,
+        board: [board(time: '09:05:00')],
+        now: clock,
+      );
+      expect(actual?.at, clock.add(const Duration(minutes: 8)));
+    }
   });
 
   test('only a matching arrival board can contribute a delay', () {
@@ -198,6 +231,28 @@ void main() {
     });
     expect(result.single.followingBus, isTrue);
     expect(result.single.margin.inMinutes, 2);
+  });
+  test('rank before picking one bus per stop, then prefer the earliest', () {
+    final result = compare({
+      '1:1': live(
+        660,
+        etas: const [
+          StopEta(sec: 660, vehicleId: 'A'),
+          StopEta(sec: 820, vehicleId: 'B'),
+          StopEta(sec: 720, vehicleId: 'C'),
+        ],
+      ),
+      '1:2': live(
+        540,
+        etas: const [
+          StopEta(sec: 540, vehicleId: 'D'),
+          StopEta(sec: 719, vehicleId: 'E'),
+        ],
+      ),
+    });
+    expect(result.map((c) => c.margin.inSeconds), [120, 119]);
+    expect(result.map((c) => c.rank), [0, 1]);
+    expect(result.every((c) => c.followingBus), isTrue);
   });
   test('an arriving vehicle cannot double as a later service', () {
     const atStop = BusVehicle(

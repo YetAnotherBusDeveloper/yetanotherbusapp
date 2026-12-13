@@ -37,6 +37,7 @@ class _Buses extends BusRepository {
     int limit = 20,
   }) async {
     queries.add((provider, latitude, longitude, radiusMeters, limit));
+    if (provider != BusProvider.txg) return [];
     return [
       for (final path in [0, 1])
         NearbyStopResult(
@@ -64,6 +65,9 @@ class _Buses extends BusRepository {
 }
 
 class _Case {
+  _Case({this.destination = '3300', this.tightFirst = false});
+  final String destination;
+  final bool tightFirst;
   DateTime now = DateTime.utc(2026, 12, 13, 1);
   final observer = _Observer();
   final paths = <String>[];
@@ -87,6 +91,8 @@ class _Case {
     if (path.endsWith('/tra/stations')) {
       return json([
         {'station_id': '1000', 'name': '臺北', 'lat': 25.04, 'lon': 121.5},
+        {'station_id': '1010', 'name': '萬華', 'lat': 25.03339, 'lon': 121.49996},
+        {'station_id': '1070', 'name': '鶯歌', 'lat': 24.95455, 'lon': 121.35517},
         {
           'station_id': '3300',
           'name': '臺中',
@@ -128,12 +134,12 @@ class _Case {
         },
       ]);
     }
-    if (path.endsWith('/liveboard/3300')) {
+    if (path.endsWith('/liveboard/$destination')) {
       await hold?.future;
       if (boardDown) return http.Response('offline', 503);
       return json([
         {
-          'station_id': '3300',
+          'station_id': destination,
           'train_no': '123',
           'direction': 1,
           'end_station': wrongTerminal ? '臺南' : '高雄',
@@ -155,7 +161,12 @@ class _Case {
                   'stops': [
                     {
                       'stopid': '88',
-                      'eta': pathId == 1 ? 960 : 720,
+                      'eta': pathId == 1 ? (tightFirst ? 840 : 960) : 720,
+                      if (tightFirst && pathId == 1)
+                        'etas': [
+                          {'eta': 840, 'plate': 'CAA-0001'},
+                          {'eta': 960, 'plate': 'CAA-0002'},
+                        ],
                       'updated_at': source.toIso8601String(),
                       'eta_reference_at': now.toIso8601String(),
                     },
@@ -176,7 +187,7 @@ class _Case {
     await controller.storage.saveRailOdSelection(
       'tra',
       origin: '1000',
-      dest: '3300',
+      dest: destination,
     );
     tester.view.physicalSize = const Size(320, 740);
     tester.view.devicePixelRatio = 1;
@@ -207,7 +218,7 @@ class _Case {
     }
     expect(action, findsOneWidget);
     expect(find.byKey(const ValueKey('tra-bus-789')), findsNothing);
-    expect(paths.where((p) => p.endsWith('/liveboard/3300')), isEmpty);
+    expect(paths.where((p) => p.endsWith('/liveboard/$destination')), isEmpty);
     expect(buses.queries, isEmpty);
     await tester.ensureVisible(action);
     await tester.pumpAndSettle();
@@ -268,6 +279,36 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final (id, city) in [
+    ('1010', BusProvider.tpe),
+    ('1070', BusProvider.nwt),
+  ]) {
+    testWidgets('TRA $id only looks up the station municipality', (
+      tester,
+    ) async {
+      final data = _Case(destination: id);
+      await data.open(tester);
+      expect(data.buses.queries.single.$1, city);
+      expect(
+        data.paths.where((p) => p.endsWith('/liveboard/$id')),
+        hasLength(1),
+      );
+      expect(data.paths.where((p) => p.contains('/batchroutes/')), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+  testWidgets('TRA shows the safer following bus at the same platform', (
+    tester,
+  ) async {
+    final data = _Case(tightFirst: true);
+    await data.open(tester);
+    expect(find.textContaining('後續班次約 09:16 到站'), findsOneWidget);
+    expect(find.textContaining('可能還有約 3 分鐘餘裕'), findsOneWidget);
+    expect(find.textContaining('公車約 09:14 到站'), findsNothing);
+    expect(data.paths.where((p) => p.contains('/batchroutes/')), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'no arrival board means a labelled timetable comparison; expires without polling',

@@ -6,6 +6,7 @@ import '../app/bus_app.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
 import '../core/tra_bus_connection.dart';
+import '../core/tra_station_provider.dart';
 import '../core/transit_repository.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
@@ -76,10 +77,7 @@ class _TraBusConnectionSheetState extends State<TraBusConnectionSheet>
   TraArrival? _arrival;
   bool _loading = false;
   bool _failed = false;
-  late final _provider = nearestBusProvider(
-    latitude: widget.destination.lat,
-    longitude: widget.destination.lon,
-  );
+  late final _provider = traStationBusProvider(widget.destination);
   List<NearbyStopResult> _stops = const [];
   BatchLiveStopMap _live = const {};
 

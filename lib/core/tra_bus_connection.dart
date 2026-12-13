@@ -1,6 +1,5 @@
 import 'bus_repository.dart';
 import 'models.dart';
-import 'rail_time.dart';
 import 'transit_repository.dart';
 
 const traConnectionLimit = 25;
@@ -9,9 +8,21 @@ const traConnectionLifetime = Duration(seconds: 45);
 const _horizon = Duration(hours: 1);
 const _taiwanOffset = Duration(hours: 8);
 
-final _clockFormat = RegExp(r'^(?:[01]?\d|2[0-7]):[0-5]\d(?::[0-5]\d)?$');
-DateTime? _railClock(String value, DateTime day) =>
-    _clockFormat.hasMatch(value.trim()) ? parseRailClockTime(value, day) : null;
+final _clockFormat = RegExp(r'^([01]?\d|2[0-7]):([0-5]\d)(?::[0-5]\d)?$');
+
+// Use UTC as a wall-clock calendar here. Adding elapsed hours to device-local
+// midnight would shift Taiwan train times on a device's DST transition days.
+DateTime? _railClock(String value, DateTime day) {
+  final match = _clockFormat.firstMatch(value.trim());
+  if (match == null) return null;
+  return DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+    int.parse(match[1]!),
+    int.parse(match[2]!),
+  );
+}
 
 /// Timetable clocks have no zone. Keep the transfer arithmetic on the same
 /// absolute clock as the bus feed even when the device is abroad.
@@ -26,13 +37,7 @@ DateTime? traScheduledArrival(TraOdTrain train, DateTime serviceDate) {
       arrival.difference(departure).inHours >= 24) {
     return null;
   }
-  return DateTime.utc(
-    arrival.year,
-    arrival.month,
-    arrival.day,
-    arrival.hour,
-    arrival.minute,
-  ).subtract(_taiwanOffset);
+  return arrival.subtract(_taiwanOffset);
 }
 
 bool canCheckTraConnection(DateTime? scheduled, DateTime now) =>
@@ -192,36 +197,36 @@ List<TraBusConnection> traBusConnections({
         seconds.add(sec);
       }
     }
-    final times =
-        seconds
-            .where((s) => s <= _horizon.inSeconds)
-            .map((s) => observed.add(Duration(seconds: s)))
-            .where((at) => at.isAfter(now))
-            .toList()
-          ..sort();
-    if (times.isEmpty) continue;
     final walk = 3 + (item.distanceMeters / 60).ceil();
     final ready = (trainArrival.isBefore(now) ? now : trainArrival).add(
       Duration(minutes: walk),
     );
-    final arrival = times.firstWhere(
-      (at) => !at.isBefore(ready),
-      orElse: () => times.first,
-    );
-    results.add(
-      TraBusConnection(
+    // Apply the same preference within a platform as across platforms.
+    // A very tight first connection must not hide a safer following bus.
+    TraBusConnection? best;
+    for (final sec in seconds) {
+      if (sec > _horizon.inSeconds) continue;
+      final arrival = observed.add(Duration(seconds: sec));
+      if (!arrival.isAfter(now)) continue;
+      final candidate = TraBusConnection(
         item: item,
         arrival: arrival,
         walkMinutes: walk,
         margin: arrival.difference(ready),
-        followingBus: arrival.difference(observed).inSeconds > first,
-      ),
-    );
+        followingBus: sec > first,
+      );
+      if (best == null || _compareConnections(candidate, best) < 0) {
+        best = candidate;
+      }
+    }
+    if (best != null) results.add(best);
   }
-  return results..sort((a, b) {
-    final byRank = a.rank.compareTo(b.rank);
-    return byRank != 0 ? byRank : a.arrival.compareTo(b.arrival);
-  });
+  return results..sort(_compareConnections);
+}
+
+int _compareConnections(TraBusConnection a, TraBusConnection b) {
+  final byRank = a.rank.compareTo(b.rank);
+  return byRank != 0 ? byRank : a.arrival.compareTo(b.arrival);
 }
 
 bool _usable(StopEta eta) =>
