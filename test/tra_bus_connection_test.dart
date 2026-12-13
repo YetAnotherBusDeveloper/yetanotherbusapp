@@ -1,0 +1,217 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/tra_bus_connection.dart';
+import 'package:taiwanbus_flutter/core/transit_repository.dart';
+
+const dest = RailStation(
+  stationId: '3300',
+  name: '臺中',
+  nameEn: 'Taichung',
+  stationClass: '',
+  lat: 24.136,
+  lon: 120.685,
+);
+TraOdTrain train({String depart = '07:20', String arrive = '08:05'}) =>
+    TraOdTrain(
+      trainNo: '123',
+      trainType: '',
+      direction: 1,
+      startStation: '臺北',
+      endStation: '高雄',
+      originDeparture: depart,
+      destArrival: arrive,
+    );
+TraLiveBoardEntry board({
+  String station = '3300',
+  String trainNo = '123',
+  int dir = 1,
+  String time = '08:05:00',
+  String end = '高雄',
+  int delay = 3,
+}) => TraLiveBoardEntry(
+  trainNo: trainNo,
+  trainType: '',
+  stationId: station,
+  stationName: '',
+  endStation: end,
+  direction: dir,
+  scheduledArrival: time,
+  scheduledDeparture: '',
+  delayMinutes: delay,
+);
+
+NearbyStopResult nearby(
+  int stopId, {
+  int path = 1,
+  int routePath = 1,
+  double meters = 120,
+}) => NearbyStopResult(
+  route: RouteSummary.fromMap({
+    'provider': 'txg',
+    'route_key': 101,
+    'route_id': 'TXG101',
+    'route_name': '101',
+    'sequence': routePath,
+  }),
+  stop: StopInfo(
+    routeKey: 101,
+    pathId: path,
+    stopId: stopId,
+    stopName: '站',
+    sequence: 2,
+    lon: 120.685,
+    lat: 24.136,
+  ),
+  distanceMeters: meters,
+);
+
+void main() {
+  final now = DateTime.utc(2026, 12, 13);
+  final service = DateTime(2026, 12, 13);
+  final scheduled = now.add(const Duration(minutes: 5));
+  TraArrival? arrival(List<TraLiveBoardEntry> entries) =>
+      traArrivalForConnection(
+        train: train(),
+        destination: dest,
+        scheduled: scheduled,
+        board: entries,
+        now: now,
+      );
+  test('Taiwan clock, overnight service including 24-hour notation', () {
+    expect(traScheduledArrival(train(), service), scheduled);
+    for (final stamp in ['00:05:00', '24:05']) {
+      expect(
+        traScheduledArrival(train(depart: '23:10', arrive: stamp), service),
+        DateTime.utc(2026, 12, 13, 16, 5),
+      );
+    }
+    expect(traScheduledArrival(train(arrive: 'bad'), service), isNull);
+    expect(canCheckTraConnection(null, now), isFalse);
+    expect(
+      canCheckTraConnection(scheduled.add(const Duration(days: 1)), now),
+      isFalse,
+    );
+    expect(
+      canCheckTraConnection(scheduled.subtract(const Duration(days: 1)), now),
+      isFalse,
+    );
+  });
+
+  test('only a matching arrival board can contribute a delay', () {
+    expect(arrival([board()]), (
+      at: now.add(const Duration(minutes: 8)),
+      delayMinutes: 3,
+    ));
+    for (final entries in [
+      <TraLiveBoardEntry>[],
+      [board(trainNo: '999')],
+      [board(delay: 0)],
+    ]) {
+      expect(arrival(entries), (at: scheduled, delayMinutes: null));
+    }
+    for (final entries in [
+      [board(station: '1000')],
+      [board(dir: 0)],
+      [board(end: '臺南')],
+      [board(time: '08:15:00')],
+      [board(time: '')],
+      [board(time: '08:05:80')],
+      [board(delay: -1)],
+      [board(delay: 999)],
+      [board(), board()],
+    ]) {
+      expect(arrival(entries), isNull);
+    }
+  });
+
+  test(
+    'one bounded batch, no duplicates, foreign provider or incorrect direction',
+    () {
+      final stops = traConnectionStops([
+        nearby(1),
+        nearby(1),
+        nearby(2, path: 0),
+        nearby(3, meters: 501),
+        nearby(4, meters: double.nan),
+        for (var n = 5; n < 45; n++) nearby(n),
+      ], BusProvider.txg);
+      expect(stops.length, 25);
+      expect(stops[1].stop.stopId, 5);
+      expect(traConnectionStops([nearby(1)], BusProvider.tpe), isEmpty);
+    },
+  );
+
+  LiveStopPayload live(
+    int sec, {
+    int age = 0,
+    String? msg,
+    List<StopEta> etas = const [],
+    String? stamp,
+  }) => LiveStopPayload(
+    sec: sec,
+    msg: msg,
+    t: stamp ?? now.subtract(Duration(seconds: age)).toIso8601String(),
+    buses: const [],
+    etas: etas,
+  );
+
+  List<TraBusConnection> compare(
+    Map<String, LiveStopPayload> data, {
+    int delay = 0,
+  }) => traBusConnections(
+    trainArrival: arrival([board(delay: delay)])!.at,
+    stops: [nearby(1), nearby(2), nearby(3)],
+    live: {'TXG101': data},
+    now: now,
+  );
+  test(
+    'delay can turn a comfortable handoff into a miss; no rounding up a countdown',
+    () {
+      final data = {
+        '1:1': live(740, age: 20),
+        '1:2': live(719),
+        '1:3': live(599),
+      };
+      final result = compare(data);
+      expect(result.map((c) => c.rank), [0, 1, 2]);
+      expect(result.first.walkMinutes, 5);
+      expect(result.first.margin.inSeconds, 120);
+      expect(compare(data, delay: 3).every((c) => c.rank == 2), isTrue);
+    },
+  );
+  test('a later identified service can be boarded instead', () {
+    final result = compare({
+      '1:1': live(
+        80,
+        etas: const [
+          StopEta(sec: 610, vehicleId: 'CAA-0001', estimated: true),
+          StopEta(
+            sec: 620,
+            vehicleId: 'CAA-0002',
+            source: backfillBusesDataSource,
+          ),
+          StopEta(sec: 720, vehicleId: 'CAA-0003'),
+        ],
+      ),
+    });
+    expect(result.single.followingBus, isTrue);
+    expect(result.single.margin.inMinutes, 2);
+  });
+  test('no advice for wrong platform, stale, missing or synthetic service', () {
+    for (final data in [
+      {'0:1': live(750), '1:4': live(750)},
+      {'1:1': live(750, age: 91)},
+      {'1:1': live(750, msg: '今日未營運')},
+      {'1:1': live(750, stamp: '')},
+      {
+        '1:1': live(750, etas: const [StopEta(sec: 750, estimated: true)]),
+      },
+      {
+        '1:1': live(750, etas: const [StopEta(sec: 750, isArriving: true)]),
+      },
+    ]) {
+      expect(compare(data), isEmpty);
+    }
+  });
+}

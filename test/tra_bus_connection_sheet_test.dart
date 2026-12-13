@@ -1,0 +1,338 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/transit_repository.dart';
+import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/tra_screen.dart';
+import 'package:taiwanbus_flutter/widgets/tra_bus_connection_sheet.dart';
+
+import 'support/ad_test_controller.dart';
+
+class _Observer extends NavigatorObserver {
+  Route<dynamic>? last;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    last = route;
+  }
+}
+
+class _Buses extends BusRepository {
+  _Buses({required super.client});
+  final queries = <(BusProvider, double, double, double, int)>[];
+
+  @override
+  Future<List<NearbyStopResult>> fetchNearbyStops({
+    required BusProvider provider,
+    required double latitude,
+    required double longitude,
+    double radiusMeters = 500,
+    int limit = 20,
+  }) async {
+    queries.add((provider, latitude, longitude, radiusMeters, limit));
+    return [
+      for (final path in [0, 1])
+        NearbyStopResult(
+          route: RouteSummary.fromMap({
+            'route_id': 'TXG101',
+            'route_key': 101,
+            'provider': 'txg',
+            'route_name': '101',
+            'sequence': path,
+            'description': path == 1 ? '公共資訊圖書館' : '高鐵臺中站',
+          }),
+          stop: StopInfo(
+            routeKey: 101,
+            pathId: path,
+            stopId: 88,
+            stopName: '臺中車站（民族路）',
+            sequence: 4,
+            lat: 24.136,
+            lon: 120.686,
+          ),
+          distanceMeters: 120,
+        ),
+    ];
+  }
+}
+
+class _Case {
+  DateTime now = DateTime.utc(2026, 12, 13, 1);
+  final observer = _Observer();
+  final paths = <String>[];
+  late final client = MockClient(_handle);
+  late final buses = _Buses(client: client);
+  late final rail = TransitRepository(client: client);
+  bool boardDown = false;
+  bool wrongTerminal = false;
+  bool expired = false;
+  bool batchDown = false;
+  Completer<void>? hold;
+
+  Future<http.Response> _handle(http.Request request) async {
+    final path = request.url.path;
+    paths.add(path);
+    http.Response json(Object data) => http.Response.bytes(
+      utf8.encode(jsonEncode(data)),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+    if (path.endsWith('/tra/stations')) {
+      return json([
+        {'station_id': '1000', 'name': '臺北', 'lat': 25.04, 'lon': 121.5},
+        {
+          'station_id': '3300',
+          'name': '臺中',
+          'name_en': 'Taichung',
+          'lat': 24.136,
+          'lon': 120.685,
+        },
+      ]);
+    }
+    if (path.endsWith('/tra/timetable/od')) {
+      return json([
+        {
+          'train_no': '123',
+          'direction': 1,
+          'end_station': '高雄',
+          'train_type': '自強',
+          'origin_departure': '09:01',
+          'dest_arrival': '09:05',
+        },
+        {
+          'train_no': '789',
+          'direction': 1,
+          'end_station': '高雄',
+          'train_type': '自強',
+          'origin_departure': '19:10',
+          'dest_arrival': '20:40',
+        },
+      ]);
+    }
+    if (path.endsWith('/liveboard/1000')) {
+      return json([
+        {
+          'station_id': '1000',
+          'train_no': '123',
+          'direction': 1,
+          'scheduled_departure': '09:01:00',
+          'delay_minutes': 9,
+          'end_station': '高雄',
+        },
+      ]);
+    }
+    if (path.endsWith('/liveboard/3300')) {
+      await hold?.future;
+      if (boardDown) return http.Response('offline', 503);
+      return json([
+        {
+          'station_id': '3300',
+          'train_no': '123',
+          'direction': 1,
+          'end_station': wrongTerminal ? '臺南' : '高雄',
+          'scheduled_arrival': '09:05:00',
+          'delay_minutes': 3,
+        },
+      ]);
+    }
+    if (path.contains('/batchroutes/')) {
+      if (batchDown) return http.Response('unavailable', 503);
+      final source = now.subtract(Duration(seconds: expired ? 91 : 0));
+      return json({
+        'routes': {
+          'TXG101': {
+            'paths': [
+              for (final pathId in [0, 1])
+                {
+                  'pathid': pathId,
+                  'stops': [
+                    {
+                      'stopid': '88',
+                      'eta': pathId == 1 ? 960 : 720,
+                      'updated_at': source.toIso8601String(),
+                      'eta_reference_at': now.toIso8601String(),
+                    },
+                  ],
+                },
+            ],
+          },
+        },
+      });
+    }
+    return json([]);
+  }
+
+  Future<void> open(WidgetTester tester, {bool english = false}) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = await createAdTestController(repository: buses);
+    addTearDown(controller.dispose);
+    await controller.storage.saveRailOdSelection(
+      'tra',
+      origin: '1000',
+      dest: '3300',
+    );
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: english ? const Locale('en') : const Locale('zh', 'TW'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        navigatorObservers: [observer],
+        builder: (_, child) =>
+            AppControllerScope(controller: controller, child: child!),
+        home: TraScreen(
+          isActive: true,
+          showAdBanner: false,
+          repository: rail,
+          clock: () => now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('tra-bus-123'));
+    if (action.evaluate().isEmpty &&
+        find.byKey(const ValueKey('tra-past-toggle')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('tra-past-toggle')));
+      await tester.pumpAndSettle();
+    }
+    expect(action, findsOneWidget);
+    expect(find.byKey(const ValueKey('tra-bus-789')), findsNothing);
+    expect(paths.where((p) => p.endsWith('/liveboard/3300')), isEmpty);
+    expect(buses.queries, isEmpty);
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    if (hold == null) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.byType(TraBusConnectionSheet), findsOneWidget);
+  }
+}
+
+void main() {
+  testWidgets(
+    'TRA OD to station board to one live batch to exact bus platform',
+    (tester) async {
+      final data = _Case();
+      await data.open(tester);
+      expect(
+        data.paths.where((p) => p.endsWith('/liveboard/3300')),
+        hasLength(1),
+      );
+      expect(data.buses.queries, [
+        (BusProvider.txg, 24.136, 120.685, 500.0, 25),
+      ]);
+      expect(data.paths.where((p) => p.contains('/batchroutes/')), [
+        '/api/v1/batchroutes/TXG101/realtime',
+      ]);
+      expect(find.textContaining('下車站看板顯示晚 3 分，推估 09:08'), findsOneWidget);
+      expect(find.textContaining('公車約 09:16 到站'), findsOneWidget);
+      expect(find.textContaining('可能還有約 3 分鐘餘裕'), findsOneWidget);
+      expect(find.textContaining('這班可能趕不上'), findsOneWidget);
+      final choice = find.byKey(const ValueKey('tra-bus-TXG101-1-88'));
+      final missed = find.byKey(const ValueKey('tra-bus-TXG101-0-88'));
+      expect(
+        tester.getTopLeft(choice).dy,
+        lessThan(tester.getTopLeft(missed).dy),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      // Verify the actual navigation arguments, not the next screen's
+      // unrelated platform services (notifications, desktop presence).
+      await tester.tap(choice);
+      await tester.idle();
+      final location = Uri.parse(data.observer.last!.settings.name!);
+      expect(
+        location.pathSegments,
+        containsAllInOrder(['route', 'txg', '101']),
+      );
+      expect(location.queryParameters, {
+        'routeId': 'TXG101',
+        'pathId': '1',
+        'stopId': '88',
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'no arrival board means a labelled timetable comparison; expires without polling',
+    (tester) async {
+      final data = _Case()..boardDown = true;
+      await data.open(tester);
+      expect(find.textContaining('若列車依表定 09:05'), findsOneWidget);
+      expect(find.textContaining('約 6 分鐘餘裕'), findsOneWidget);
+      data.now = data.now.add(const Duration(seconds: 46));
+      await tester.pump(const Duration(seconds: 46));
+      expect(find.textContaining('預估時間已過期'), findsOneWidget);
+      expect(find.textContaining('餘裕'), findsNothing);
+      expect(
+        data.paths.where((p) => p.endsWith('/liveboard/3300')),
+        hasLength(1),
+      );
+      expect(data.buses.queries, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('wrong train destination never leads to nearby or bus requests', (
+    tester,
+  ) async {
+    final data = _Case()..wrongTerminal = true;
+    await data.open(tester);
+    expect(find.textContaining('無法核對'), findsOneWidget);
+    expect(data.buses.queries, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'fresh receipt cannot revive old bus data; English UI stays narrow',
+    (tester) async {
+      final data = _Case()..expired = true;
+      await data.open(tester, english: true);
+      expect(find.textContaining('No usable bus estimates'), findsOneWidget);
+      expect(find.textContaining('min to spare'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('no per-route retry storm after a failed batch', (tester) async {
+    final data = _Case()..batchDown = true;
+    await data.open(tester);
+    expect(find.textContaining('附近暫無可比對'), findsOneWidget);
+    expect(data.paths.where((p) => p.contains('/realtime')), hasLength(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'closing while checking the train cancels the remaining lookups',
+    (tester) async {
+      final data = _Case()..hold = Completer<void>();
+      await data.open(tester);
+      await tester.tap(find.byTooltip('關閉'));
+      await tester.pumpAndSettle();
+      data.hold!.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(data.buses.queries, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

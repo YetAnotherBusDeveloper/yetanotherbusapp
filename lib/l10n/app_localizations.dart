@@ -6098,6 +6098,96 @@ abstract class AppLocalizations {
   /// **'All trains from {origin} to {destination} have departed today.'**
   String traAllServicesDeparted(String origin, String destination);
 
+  /// No description provided for @traBusAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus transfers'**
+  String get traBusAction;
+
+  /// No description provided for @traBusTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Train {train} · buses near {station}'**
+  String traBusTitle(String train, String station);
+
+  /// No description provided for @traBusScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'If the train arrives as scheduled at {time}. No delay confirmed. Check that your train is running.'**
+  String traBusScheduled(String time);
+
+  /// No description provided for @traBusDelayed.
+  ///
+  /// In en, this message translates to:
+  /// **'The arrival board reports a {minutes} min delay. Estimated arrival: {time}. Confirm service before transferring.'**
+  String traBusDelayed(int minutes, String time);
+
+  /// No description provided for @traBusInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 25 stop and route pairs within 500 m in the {city} bus network. Allow 3 min to exit, then 1 m/s in a straight line. Exits and crossings may take longer.'**
+  String traBusInfo(String city);
+
+  /// No description provided for @traBusMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to verify this train and arrival time. Check the timetable again.'**
+  String get traBusMismatch;
+
+  /// No description provided for @traBusEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No usable bus estimates near this station. Try again closer to arrival.'**
+  String get traBusEmpty;
+
+  /// No description provided for @traBusUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to load nearby buses right now.'**
+  String get traBusUnavailable;
+
+  /// No description provided for @traBusExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'These estimates have expired. Refresh to compare again.'**
+  String get traBusExpired;
+
+  /// No description provided for @traBusWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'{meters} m · exit and walk about {minutes} min'**
+  String traBusWalk(int meters, int minutes);
+
+  /// No description provided for @traBusArrival.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus due around {time}'**
+  String traBusArrival(String time);
+
+  /// No description provided for @traBusLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later bus due around {time}'**
+  String traBusLater(String time);
+
+  /// No description provided for @traBusMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'About {minutes} min to spare'**
+  String traBusMargin(int minutes);
+
+  /// No description provided for @traBusTight.
+  ///
+  /// In en, this message translates to:
+  /// **'Tight connection (under 2 min)'**
+  String get traBusTight;
+
+  /// No description provided for @traBusMiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely to miss this bus'**
+  String get traBusMiss;
+
   /// No description provided for @traViewTomorrow.
   ///
   /// In en, this message translates to:
