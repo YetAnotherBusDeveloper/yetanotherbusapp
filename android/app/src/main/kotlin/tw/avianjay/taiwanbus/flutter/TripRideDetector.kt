@@ -3,6 +3,17 @@ package tw.avianjay.taiwanbus.flutter
 import kotlin.math.abs
 
 /**
+ * The furthest a bus is believed to have travelled between observations.
+ * Recorded city buses reach 19 m/s at the 99.9th percentile; allow for a
+ * motorway stretch and GPS error. Also bound the gap between reminder fixes.
+ */
+internal fun maxBusStepMeters(seconds: Double): Double {
+    val maxPlausibleSpeedMps = 35.0
+    val gpsAllowanceMeters = 150.0
+    return gpsAllowanceMeters + maxPlausibleSpeedMps * seconds
+}
+
+/**
  * One user position fix. Deliberately free of android.location types so the
  * detection logic can be replayed against recorded feeds in plain JVM tests.
  */
@@ -107,6 +118,9 @@ internal data class RideSnapshot(
     val evidence: BoardingEvidence = BoardingEvidence.NONE,
     val trackedVehicleId: String? = null,
     val hasUsableLocation: Boolean = false,
+    // Use the same accepted sample as progress, never a newer rejected/cached fix.
+    val onRouteFixAtMs: Long? = null,
+    val onRouteSpeedMps: Float? = null,
     val boardingStopIndex: Int = -1,
     val boardingStopDistanceMeters: Double? = null,
     /** Last stop reached by the rider (their own fix, else the tracked vehicle); -1 when unknown. */
@@ -121,6 +135,8 @@ internal data class RideSnapshot(
     val remainingStops: Int? = null,
     val passedDestinationByStops: Int? = null,
     val destinationDistanceMeters: Double? = null,
+    /** Along the route to the point where the two-stop warning becomes due. */
+    val twoStopWarningDistanceMeters: Double? = null,
     /** Validity of the same fresh phone/bus sample that supplied the progress. */
     val hasRouteValidProgress: Boolean = false,
     /**
@@ -424,7 +440,7 @@ internal class TripRideDetector(
             return false
         }
         val meters = line.metersBetween(from.latitude, from.longitude, report.latitude, report.longitude)
-        return meters <= MAX_BUS_STEP_ALLOWANCE_METERS + MAX_PLAUSIBLE_BUS_SPEED_MPS * elapsedSeconds
+        return meters <= maxBusStepMeters(elapsedSeconds)
     }
 
     /**
@@ -874,6 +890,8 @@ internal class TripRideDetector(
             evidence = evidence,
             trackedVehicleId = trackedVehicleId,
             hasUsableLocation = usableUser != null,
+            onRouteFixAtMs = usableUser?.takeIf { it.onRoute }?.timestampMs,
+            onRouteSpeedMps = usableUser?.speedMetersPerSecond,
             boardingStopIndex = boardingStop,
             boardingStopDistanceMeters = if (usableUser != null && boardingStop >= 0) {
                 line.metersToStop(usableUser.latitude, usableUser.longitude, boardingStop)
@@ -895,6 +913,11 @@ internal class TripRideDetector(
             remainingStops = stopsToGo?.coerceAtLeast(0),
             passedDestinationByStops = stopsToGo?.let { -it }?.takeIf { it > 0 },
             destinationDistanceMeters = destinationDistanceMeters,
+            twoStopWarningDistanceMeters = if (destinationStop >= 2 && progressAlong != null) {
+                line.metersUntilStopReached(progressAlong, destinationStop - 2)
+            } else {
+                null
+            },
             // Keep the phone's existing near-stop guard. Without a usable phone
             // fix, the tracked bus's direction and route geometry are the guard;
             // an unrelated cached phone location must not veto its progress.
@@ -1818,14 +1841,6 @@ internal class TripRideDetector(
         const val USER_STOP_PROXIMITY_MAX_METERS = 100.0
         const val MAX_PLAUSIBLE_SPEED_MPS = 55.0
 
-        /**
-         * The furthest a vehicle is believed to have gone between two reports.
-         * City buses in the recorded feeds reach 19 m/s at the 99.9th
-         * percentile; 35 m/s leaves room for a motorway stretch, and the fixed
-         * allowance for GPS error over a short interval.
-         */
-        const val MAX_PLAUSIBLE_BUS_SPEED_MPS = 35.0
-        const val MAX_BUS_STEP_ALLOWANCE_METERS = 150.0
         const val INTERPOLATION_TOLERANCE_MS = 6_000L
         const val MAX_INTERPOLATION_SPAN_MS = 30_000L
 
