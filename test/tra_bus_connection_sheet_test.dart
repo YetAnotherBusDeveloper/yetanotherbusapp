@@ -68,6 +68,10 @@ class _Case {
   _Case({this.destination = '3300', this.tightFirst = false});
   final String destination;
   final bool tightFirst;
+  final odDates = <String?>[];
+  String departure = '09:01';
+  String arrival = '09:05';
+  bool originBoard = true;
   DateTime now = DateTime.utc(2026, 12, 13, 1);
   final observer = _Observer();
   final paths = <String>[];
@@ -103,14 +107,15 @@ class _Case {
       ]);
     }
     if (path.endsWith('/tra/timetable/od')) {
+      odDates.add(request.url.queryParameters['date']);
       return json([
         {
           'train_no': '123',
           'direction': 1,
           'end_station': '高雄',
           'train_type': '自強',
-          'origin_departure': '09:01',
-          'dest_arrival': '09:05',
+          'origin_departure': departure,
+          'dest_arrival': arrival,
         },
         {
           'train_no': '789',
@@ -123,12 +128,13 @@ class _Case {
       ]);
     }
     if (path.endsWith('/liveboard/1000')) {
+      if (!originBoard) return json([]);
       return json([
         {
           'station_id': '1000',
           'train_no': '123',
           'direction': 1,
-          'scheduled_departure': '09:01:00',
+          'scheduled_departure': '$departure:00',
           'delay_minutes': 9,
           'end_station': '高雄',
         },
@@ -143,7 +149,7 @@ class _Case {
           'train_no': '123',
           'direction': 1,
           'end_station': wrongTerminal ? '臺南' : '高雄',
-          'scheduled_arrival': '09:05:00',
+          'scheduled_arrival': '$arrival:00',
           'delay_minutes': 3,
         },
       ]);
@@ -307,6 +313,46 @@ void main() {
     expect(find.textContaining('可能還有約 3 分鐘餘裕'), findsOneWidget);
     expect(find.textContaining('公車約 09:14 到站'), findsNothing);
     expect(data.paths.where((p) => p.contains('/batchroutes/')), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Taipei service date, countdown, and picker agree at midnight', (
+    tester,
+  ) async {
+    // The device is still on Dec 12. Taiwan is already Dec 13 at 00:01.
+    final data = _Case()
+      ..now = DateTime.utc(2026, 12, 12, 16, 1)
+      ..departure = '00:02'
+      ..arrival = '00:05'
+      ..originBoard = false;
+    await data.open(tester);
+    expect(data.odDates, ['2026-12-13']);
+    expect(
+      data.paths.where((p) => p.endsWith('/liveboard/1000')),
+      hasLength(1),
+    );
+    expect(find.textContaining('下車站看板顯示晚 3 分，推估 00:08'), findsOneWidget);
+    await tester.tap(find.byTooltip('關閉'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 分後'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tra-past-toggle')), findsNothing);
+
+    data.now = data.now.add(const Duration(minutes: 2));
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tra-past-toggle')), findsOneWidget);
+    final button = find.byKey(const ValueKey('tra-date'));
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    final picker = tester.widget<DatePickerDialog>(
+      find.byType(DatePickerDialog),
+    );
+    expect(picker.initialDate, DateTime(2026, 12, 13));
+    expect(picker.currentDate, DateTime(2026, 12, 13));
+    expect(picker.firstDate, DateTime(2026, 12, 12));
+    expect(picker.lastDate, DateTime(2026, 12, 27));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

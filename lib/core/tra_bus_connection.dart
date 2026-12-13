@@ -10,9 +10,12 @@ const _taiwanOffset = Duration(hours: 8);
 
 final _clockFormat = RegExp(r'^([01]?\d|2[0-7]):([0-5]\d)(?::[0-5]\d)?$');
 
-// Use UTC as a wall-clock calendar here. Adding elapsed hours to device-local
-// midnight would shift Taiwan train times on a device's DST transition days.
-DateTime? _railClock(String value, DateTime day) {
+/// Taiwan calendar fields carried in UTC, independent of device-local DST.
+/// Compare only with [parseTraWallClock], not absolute bus timestamps.
+DateTime traWallClock(DateTime instant) => instant.toUtc().add(_taiwanOffset);
+
+/// A service-day clock in the same wall-clock calendar as [traWallClock].
+DateTime? parseTraWallClock(String value, DateTime day) {
   final match = _clockFormat.firstMatch(value.trim());
   if (match == null) return null;
   return DateTime.utc(
@@ -27,8 +30,8 @@ DateTime? _railClock(String value, DateTime day) {
 /// Timetable clocks have no zone. Keep the transfer arithmetic on the same
 /// absolute clock as the bus feed even when the device is abroad.
 DateTime? traScheduledArrival(TraOdTrain train, DateTime serviceDate) {
-  final departure = _railClock(train.originDeparture, serviceDate);
-  var arrival = _railClock(train.destArrival, serviceDate);
+  final departure = parseTraWallClock(train.originDeparture, serviceDate);
+  var arrival = parseTraWallClock(train.destArrival, serviceDate);
   if (arrival == null || departure == null) return null;
   if (arrival.isBefore(departure)) {
     arrival = arrival.add(const Duration(days: 1));
@@ -66,8 +69,8 @@ TraArrival? traArrivalForConnection({
   if (matches.isNotEmpty) {
     if (matches.length != 1) return null;
     final entry = matches.single;
-    final local = scheduled.toUtc().add(_taiwanOffset);
-    final clock = _railClock(entry.scheduledArrival, local);
+    final local = traWallClock(scheduled);
+    final clock = parseTraWallClock(entry.scheduledArrival, local);
     if (entry.stationId != destination.stationId ||
         entry.direction != train.direction ||
         entry.endStation.trim().isEmpty ||
