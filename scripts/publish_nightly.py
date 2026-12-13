@@ -68,10 +68,33 @@ def assets(release):
     return indexed
 
 
+def publisher(actor):
+    return (isinstance(actor, dict) and actor.get("id") == 41898282
+            and actor.get("login") == "github-actions[bot]" and actor.get("type") == "Bot")
+
+
+def identity(row):
+    # Capture upload receipts even for an incomplete or bad-digest upload.
+    require(type(row["id"]) is int and row["id"] > 0, "Invalid asset ID")
+    return (row["id"], row["size"], row.get("digest"), row["state"],
+            publisher(row.get("uploader")))
+
+
 def fingerprint(row):
-    require(isinstance(row["id"], int) and row["id"] > 0
-            and row["state"] == "uploaded" and row["size"] > 0, "Invalid asset")
-    return row["id"], row["size"], row.get("digest")
+    require(row["state"] == "uploaded" and type(row["size"]) is int
+            and row["size"] > 0, "Invalid asset")
+    return identity(row)
+
+
+def starter(row):
+    # GitHub can leave a zero-byte reservation after HTTP 502.
+    return (row["state"] == "starter" and row["size"] == 0
+            and not row.get("digest") and publisher(row.get("uploader")))
+
+
+def generated(sha, *, draft=False):
+    return dict(tag_name=f"nightly-{sha}", name=f"Nightly {sha[:7]}", prerelease=True,
+                body=f"{MARKER}\n\nNightly build for commit `{sha}`.", draft=draft)
 
 
 class Nightly:
@@ -81,8 +104,7 @@ class Nightly:
         self.tag = f"nightly-{sha}"
         self.directory = directory
         require(TAG.fullmatch(self.tag), "Invalid source commit")
-        self.new = dict(tag_name=self.tag, name=f"Nightly {sha[:7]}", prerelease=True,
-                        body=f"{MARKER}\n\nNightly build for commit `{sha}`.", draft=False)
+        self.new = generated(sha)
         self.release_id = None
 
     def api(self, path, method="GET", payload=None, pages=False):
@@ -127,10 +149,19 @@ class Nightly:
     def snapshot(self, expected, identities, *, check_tag=True):
         current = self.api(f"releases/{self.release_id}")
         require(current["id"] == self.release_id and metadata(current) == expected
-                and not current.get("immutable"), "Release identity or metadata changed")
+                and publisher(current.get("author")) and not current.get("immutable"),
+                "Release identity or metadata changed")
         rows = assets(current)
-        for name, identity in identities.items():
-            require(name in rows and fingerprint(rows[name]) == identity, f"Asset changed: {name}")
+        if expected["draft"]:
+            sha = expected["tag_name"].removeprefix("nightly-")
+            require(current["target_commitish"] == sha and expected == generated(sha, draft=True),
+                    "Unrelated draft")
+            # Never publish or discard someone else's private attachments.
+            require(rows.keys() <= set(filenames(expected["tag_name"]))
+                    and all(publisher(r.get("uploader")) for r in rows.values()),
+                    "Unowned draft asset")
+        for name, observed in identities.items():
+            require(name in rows and identity(rows[name]) == observed, f"Asset changed: {name}")
         if check_tag and not expected["draft"]:
             tag = expected["tag_name"]
             if self.api(f"releases/tags/{tag}")["id"] != self.release_id:
@@ -162,9 +193,26 @@ class Nightly:
         # each deletion; an ambiguous read leaves the remaining files intact.
         remaining = identities.copy()
         for name in obsolete:
-            self.snapshot(expected, remaining)
+            current = self.snapshot(expected, remaining)
+            require(publisher(current[name].get("uploader")), "Unowned asset")
             asset_id = remaining.pop(name)[0]
             self.api(f"releases/assets/{asset_id}", "DELETE")
+
+    def advance_draft(self, before, rows, draft):
+        # A superseded first build can leave a private draft. Keep its ID;
+        # only clear its own canonical, recorded uploads before retargeting.
+        old = {}
+        for name, item in rows.items():
+            if not starter(item):
+                require(re.fullmatch("sha256:[0-9a-f]{64}", item.get("digest") or ""),
+                        "Unrecognized draft asset")
+                fingerprint(item)
+            old[name] = identity(item)
+        self.retire(before, old, old)
+        self.source()
+        require(not self.snapshot(before, {}), "Draft changed during recovery")
+        self.patch(dict(draft, target_commitish=self.sha))
+        require(not self.snapshot(draft, {}), "Draft changed during retarget")
 
     def publish(self, ipa_sha):
         names = filenames(self.tag)
@@ -188,12 +236,21 @@ class Nightly:
         before = metadata(release)
         old_tag = before["tag_name"]
         self.release_id = release["id"]
-        require(isinstance(self.release_id, int) and self.release_id > 0 and before["prerelease"]
-                and TAG.fullmatch(old_tag) and MARKER in before["body"], "Unowned Nightly")
+        require(type(self.release_id) is int and self.release_id > 0 and before["prerelease"]
+                and TAG.fullmatch(old_tag) and MARKER in (before["body"] or "")
+                and publisher(release.get("author")), "Unowned Nightly")
         if before["draft"]:
-            require(before == draft and release["target_commitish"] == self.sha, "Unrelated draft")
+            require(release.get("target_commitish") == old_tag.removeprefix("nightly-")
+                    and before == generated(release["target_commitish"], draft=True), "Unrelated draft")
 
         rows = self.snapshot(before, {})
+        listed = assets(release)
+        for name in set(names + filenames(old_tag)) & (rows.keys() | listed.keys()):
+            require(name in rows and name in listed and identity(rows[name]) == identity(listed[name]),
+                    "Asset changed during discovery")
+        if before["draft"] and old_tag != self.tag:
+            self.advance_draft(before, rows, draft)
+            before, old_tag, rows = draft, self.tag, {}
         if old_tag == self.tag and not before["draft"]:
             # A rebuilt ZIP need not be byte-identical. Never overwrite an existing publication.
             live = {name: fingerprint(rows[name]) for name in names}
@@ -206,19 +263,40 @@ class Nightly:
         # selects by tag. Never rename or delete any current name while staging.
         previous = {}
         if not before["draft"]:
-            for name in filenames(old_tag):
-                if name.endswith(".ipa") and name not in rows:  # Pre-IPA Nightlies.
-                    continue
-                previous[name] = fingerprint(rows[name])
+            previous = {n: fingerprint(rows[n]) for n in filenames(old_tag) if n in rows}
 
-        staged = {}
+        # A previous process may have died after GitHub reserved a name.
+        # Never replace existing bytes, a live name or another uploader's row.
+        orphans = {}
+        for name in names:
+            if name not in rows:
+                continue
+            if starter(rows[name]):
+                orphans[name] = identity(rows[name])
+            else:
+                require(publisher(rows[name].get("uploader"))
+                        and fingerprint(rows[name])[1:3] == local[name], "Conflicting staged asset")
+        self.retire(before, previous | orphans, orphans)
+        initial_ids = {row["id"] for row in rows.values()}
+        staged, attempted = {}, {}
         switching = False
         try:
             for name in names:
-                item = rows[name] if name in rows else self.upload(name)
-                require(item["name"] == name and fingerprint(item)[1:] == local[name],
-                        f"Unexpected staged bytes: {name}")
-                staged[name] = fingerprint(item)
+                if name in rows and name not in orphans:
+                    staged[name] = fingerprint(rows[name])
+                    continue
+                try:
+                    item = self.upload(name)
+                except Exception:
+                    # No receipt. A mismatching 201 below is not a missing
+                    # receipt and must never claim a different starter ID.
+                    attempted[name] = None
+                    raise
+                require(item["name"] == name and item["id"] not in initial_ids
+                        and publisher(item.get("uploader")), "Unrecognized upload receipt")
+                attempted[name] = identity(item)
+                require(fingerprint(item)[1:3] == local[name], f"Unexpected staged bytes: {name}")
+                staged[name] = attempted[name]
             identities = previous | staged
             self.verify(before, identities, names)
             self.source()
@@ -238,15 +316,20 @@ class Nightly:
                     self.tag_ref(old_tag)
                 self.patch(before)
             restored = self.verify(before, previous, previous)
-            owned = {n: identity for n, identity in staged.items()
-                     if n not in rows and n in restored and fingerprint(restored[n]) == identity}
+            owned = {}
+            for name, receipt in attempted.items():
+                item = restored.get(name)
+                if item and item["id"] not in initial_ids and (
+                        (receipt is None and starter(item)) or receipt == identity(item)):
+                    owned[name] = identity(item)
             self.retire(before, previous | owned, owned)
             raise
 
         # Commit point. A cleanup failure must never retag a partially retired
         # generation; only touch the specific old IDs we captured before staging.
-        if previous:
-            self.retire(self.new, identities, previous)
+        if not before["draft"]:
+            obsolete = [n for n in previous if publisher(rows[n].get("uploader"))]
+            self.retire(self.new, identities, obsolete)
             self.snapshot(self.new, staged)
             self.tag_ref(old_tag)
             self.api(f"git/refs/tags/{old_tag}", "DELETE")
