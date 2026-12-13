@@ -47,6 +47,7 @@ class _Repository extends BusRepository {
   bool partialRealtime = false;
   RouteEtaAccuracy? etaAccuracy;
   List<NearbyStopResult> nearbyStops = const [];
+  Object? nearbyError;
   final nearbyRequests = <(BusProvider, double, double)>[];
 
   @override
@@ -58,6 +59,7 @@ class _Repository extends BusRepository {
     int limit = 20,
   }) async {
     nearbyRequests.add((provider, latitude, longitude));
+    if (nearbyError case final error?) throw error;
     return nearbyStops;
   }
 
@@ -1402,6 +1404,35 @@ void main() {
       stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
       expect(stop.sec, 120);
       expect(stop.t, stale.toIso8601String());
+    },
+  );
+
+  _screenTest(
+    'stop dialog can retry failed bus transfers instead of showing no routes',
+    (tester, repository) async {
+      final detail = _detail();
+      repository.nearbyError = TimeoutException('test bus API failure');
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      final retry = find.byKey(const ValueKey('retry-nearby-bus-transfers'));
+      final l10n = AppLocalizations.of(tester.element(retry));
+      expect(retry, findsOneWidget);
+      expect(find.text(l10n.errorTimeout), findsOneWidget);
+      expect(find.text(l10n.transferEmpty), findsNothing);
+      expect(repository.nearbyRequests, hasLength(1));
+
+      repository.nearbyError = null;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await _frames(tester);
+      expect(retry, findsNothing);
+      expect(find.text(l10n.errorTimeout), findsNothing);
+      expect(repository.nearbyRequests, hasLength(2));
     },
   );
 

@@ -38,21 +38,16 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
   List<NearbyTransferStopGroup> _busGroups = const [];
   List<BikeStation> _bikeStations = const [];
   bool get _missingCoordinates => widget.stop.lat == 0 && widget.stop.lon == 0;
-  bool _loading = true;
+  bool _busLoading = true;
+  bool _bikeLoading = true;
+  Object? _busError;
 
   @override
   void initState() {
     super.initState();
     if (!_missingCoordinates) {
-      unawaited(_load());
-    }
-  }
-
-  Future<void> _load() async {
-    final stop = widget.stop;
-    await Future.wait([_loadBusTransfers(stop), _loadBikeTransfers(stop)]);
-    if (mounted) {
-      setState(() => _loading = false);
+      unawaited(_loadBusTransfers(widget.stop));
+      unawaited(_loadBikeTransfers(widget.stop));
     }
   }
 
@@ -65,35 +60,50 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
         radiusMeters: 250,
         limit: 80,
       );
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
+      final groups = groupNearbyTransferStops(
+        nearby
+            .where((result) => result.route.routeId != widget.currentRouteId)
+            .toList(growable: false),
+      );
       setState(() {
-        _busGroups = groupNearbyTransferStops(
-          nearby
-              .where((result) => result.route.routeId != widget.currentRouteId)
-              .toList(growable: false),
-        );
+        _busGroups = groups;
+        _busLoading = false;
       });
-    } catch (_) {
-      // Bike transfers can still be available without bus results.
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busError = error;
+        _busLoading = false;
+      });
     }
   }
 
+  void _retryBusTransfers() {
+    if (_busLoading) return;
+    setState(() {
+      _busError = null;
+      _busLoading = true;
+    });
+    unawaited(_loadBusTransfers(widget.stop));
+  }
+
   Future<void> _loadBikeTransfers(StopInfo stop) async {
+    List<BikeStation> bikes = const [];
     try {
-      final bikes = await TransitRepository.shared.getBikeNearby(
+      bikes = await TransitRepository.shared.getBikeNearby(
         lat: stop.lat,
         lon: stop.lon,
         radius: 300,
       );
-      if (!mounted) {
-        return;
-      }
-      setState(() => _bikeStations = bikes);
     } catch (_) {
       // YouBike is optional for this view.
     }
+    if (!mounted) return;
+    setState(() {
+      _bikeStations = bikes;
+      _bikeLoading = false;
+    });
   }
 
   @override
@@ -102,6 +112,7 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final hasResults = _busGroups.isNotEmpty || _bikeStations.isNotEmpty;
+    final loading = _busLoading || _bikeLoading;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -112,9 +123,9 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
             l10n.transferMissingCoordinates,
             style: theme.textTheme.bodyMedium,
           )
-        else if (_loading && !hasResults)
+        else if (_busError == null && loading && !hasResults)
           const Center(child: CircularProgressIndicator.adaptive())
-        else if (!hasResults)
+        else if (_busError == null && !hasResults)
           Text(l10n.transferEmpty, style: theme.textTheme.bodyMedium)
         else ...[
           const SizedBox(height: 4),
@@ -129,6 +140,17 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+          if (_busError case final error?) ...[
+            Text(localizedFriendlyError(l10n, error)),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const ValueKey('retry-nearby-bus-transfers'),
+                onPressed: _retryBusTransfers,
+                child: Text(l10n.commonRetry),
+              ),
+            ),
+          ],
           if (_busGroups.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text(l10n.transitBus, style: theme.textTheme.titleSmall),

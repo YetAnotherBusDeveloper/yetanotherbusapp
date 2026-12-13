@@ -2126,6 +2126,11 @@ class BusRepository {
     if (response.statusCode == 429) {
       throw const HttpException(rateLimitedErrorMessage);
     }
+    if (response.statusCode >= 500) {
+      throw HttpException(
+        'Nearby stops request failed (${response.statusCode})',
+      );
+    }
     if (response.statusCode != 200) {
       return const [];
     }
