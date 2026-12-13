@@ -34,7 +34,7 @@ final class LiveActivityBridge {
       return
     }
     enqueueOperation { [weak self] in
-      await self?.endAllActivitiesAsync()
+      await self?.endActivitiesAsync()
     }
   }
 
@@ -64,7 +64,7 @@ final class LiveActivityBridge {
     case "updateLiveActivity":
       handleUpdate(call: call, result: result)
     case "endLiveActivity":
-      handleEnd(result: result)
+      handleEnd(call: call, result: result)
     case "isLiveActivityActive":
       handleIsActive(result: result)
     default:
@@ -146,7 +146,7 @@ final class LiveActivityBridge {
         }
         return
       }
-      await self.endAllActivitiesAsync()
+      await self.endActivitiesAsync()
 
       guard ActivityAuthorizationInfo().areActivitiesEnabled else {
         await MainActor.run {
@@ -198,6 +198,7 @@ final class LiveActivityBridge {
     let lineHighlightedStopIndex = args["lineHighlightedStopIndex"] as? Int
     let modeLabel = args["modeLabel"] as? String
     let statusText = args["statusText"] as? String
+    let ownerActivityId = args["ownerActivityId"] as? String
     let alertKind = args["alertKind"] as? String
     let etaSeconds = args["etaSeconds"] as? Int
     let etaMessage = args["etaMessage"] as? String
@@ -225,7 +226,9 @@ final class LiveActivityBridge {
     )
 
     enqueueOperation { [weak self] in
-      guard let self, let activityId = self.currentActivityId else {
+      // Check inside the queue: a preceding start can still be ending the
+      // old activity when the next update reaches the method channel.
+      guard let self, let activityId = self.currentActivityId, activityId == ownerActivityId else {
         await MainActor.run { result(false) }
         return
       }
@@ -260,14 +263,20 @@ final class LiveActivityBridge {
 
   // MARK: - End
 
-  private func handleEnd(result: @escaping FlutterResult) {
+  private func handleEnd(call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard #available(iOS 16.2, *) else {
       result(nil)
       return
     }
 
+    let ownerActivityId = (call.arguments as? [String: Any])?["ownerActivityId"] as? String
+    // Only the argument-free settings command is a global stop.
+    guard call.arguments == nil || ownerActivityId != nil else {
+      result(nil)
+      return
+    }
     enqueueOperation { [weak self] in
-      await self?.endAllActivitiesAsync()
+      await self?.endActivitiesAsync(ownerActivityId: ownerActivityId)
       await MainActor.run { result(nil) }
     }
   }
@@ -289,7 +298,8 @@ final class LiveActivityBridge {
   // MARK: - Helpers
 
   @available(iOS 16.2, *)
-  private func endAllActivitiesAsync() async {
+  private func endActivitiesAsync(ownerActivityId: String? = nil) async {
+    if let ownerActivityId, ownerActivityId != currentActivityId { return }
     let activities = Activity<BusArrivalAttributes>.activities
     let finalState = BusArrivalAttributes.ContentState(
       displayStopId: 0,
@@ -309,7 +319,7 @@ final class LiveActivityBridge {
       progressTotal: nil,
       updatedAt: Date()
     )
-    for activity in activities {
+    for activity in activities where ownerActivityId == nil || activity.id == ownerActivityId {
       let content = ActivityContent(state: finalState, staleDate: nil)
       await activity.end(content, dismissalPolicy: .immediate)
     }

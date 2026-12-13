@@ -3712,16 +3712,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   Future<void> _stopLiveActivity() async {
+    final endingId = _liveActivityId;
     _stopIOSBackgroundRefreshTimer();
     await TripMonitorNotifications.cancelBoardingCheckPrompt();
     // Only end the activity this screen started; another route screen may
     // own the currently visible Live Activity.
-    if (_liveActivityId != null) {
-      await LiveActivityService.endLiveActivity(
-        ownerActivityId: _liveActivityId,
-      );
+    if (endingId != null) {
+      await LiveActivityService.endLiveActivity(ownerActivityId: endingId);
     }
-    if (!mounted) {
+    if (!mounted || _liveActivityId != endingId) {
       return;
     }
     setState(() {
@@ -4295,11 +4294,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
+    final updatingId = _liveActivityId;
     final updated = await LiveActivityService.updateLiveActivity(
       displayState,
-      ownerActivityId: _liveActivityId,
+      ownerActivityId: updatingId,
     );
-    if (!mounted) {
+    // A replacement here or on another screen is not a user dismissal.
+    if (!mounted ||
+        _liveActivityId != updatingId ||
+        (LiveActivityService.isActive &&
+            !LiveActivityService.ownsActivity(updatingId))) {
       return;
     }
     if (!updated) {

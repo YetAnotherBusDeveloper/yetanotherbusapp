@@ -21,6 +21,7 @@ import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
+import 'package:taiwanbus_flutter/core/live_activity_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
@@ -855,6 +856,79 @@ void main() {
       expect(replacementStarts, 1);
     },
     initialStopId: 1,
+  );
+
+  _screenTest(
+    'an update rejected after a route replacement is not a user dismissal',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      GeolocatorPlatform.instance = _IOSLocation();
+      const channel = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final startB = Completer<String>();
+      final lateUpdate = Completer<bool>();
+      var routeStarts = 0;
+      var pendingUpdates = 0;
+      var replacing = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'startLiveActivity') {
+          if ((call.arguments as Map)['routeName'] == 'B') {
+            return startB.future;
+          }
+          return 'A-${++routeStarts}';
+        }
+        if (call.method == 'updateLiveActivity') {
+          if (replacing) {
+            pendingUpdates++;
+            return lateUpdate.future;
+          }
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      final initialStarts = routeStarts;
+      expect(initialStarts, greaterThan(0));
+
+      // Another owner starts while A still has its final update to deliver.
+      replacing = true;
+      final other = LiveActivityService.startLiveActivity(
+        routeName: 'B',
+        pathName: 'Outbound',
+        routeKey: 2,
+        provider: 'txg',
+        pathId: 0,
+        state: const LiveActivityDisplayState(stopId: 2, stopName: 'B'),
+      );
+      final family = repository.familyRequests.single;
+      family.completer.complete(family.selected);
+      await _frames(tester);
+      expect(pendingUpdates, greaterThan(0));
+      startB.complete('B');
+      expect(await other, isTrue);
+      lateUpdate.complete(false);
+      await _frames(tester);
+      expect(LiveActivityService.activeActivityId, 'B');
+
+      replacing = false;
+      await LiveActivityService.endLiveActivity(ownerActivityId: 'B');
+      await _resumeRoute(tester);
+      repository.primaryRequests.last.complete(_detail(eta: 240));
+      await _frames(tester, 8);
+      expect(routeStarts, greaterThan(initialStarts));
+    },
+    initialStopId: 1,
+    initialDestinationStopId: 8,
   );
 
   _screenTest(
