@@ -744,6 +744,7 @@ class _TraScreenState extends State<TraScreen> {
       children: [
         if (_odError != null) ...[
           Text(_odError!, style: TextStyle(color: theme.colorScheme.error)),
+          if (rows.isNotEmpty) Text(l10n.favoritesUpdateFailedKeepingData),
           const SizedBox(height: 12),
         ] else if (_origin == null || _dest == null)
           TransitEmptyPanel(
@@ -762,8 +763,10 @@ class _TraScreenState extends State<TraScreen> {
             label: _loadingOd
                 ? l10n.traSearching
                 : l10n.traNoDirectServices,
-          )
-        else ...[
+          ),
+        // _applyOd clears rows on a station or date change. A failed refresh
+        // of the same selection can still show the last timetable.
+        if (rows.isNotEmpty) ...[
           if (past.isNotEmpty) ...[
             PastTrainsDisclosure(
               key: const ValueKey('tra-past-toggle'),
