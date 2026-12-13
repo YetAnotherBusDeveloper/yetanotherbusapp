@@ -27,8 +27,8 @@ internal enum class TripMonitorCadence(
         if (nowMs - fixAt !in 0L..40_000L || !distance.isFinite()) return NORMAL
         // At 20 m/s the bus travels 600 m per slower sample. Keep several
         // samples in reserve, and resume normal polling early on fast roads.
-        val speed = ride.onRouteSpeedMps
-        if (speed != null && (!speed.isFinite() || speed >= 20f)) return NORMAL
+        val speed = ride.onRouteSpeedMps ?: return NORMAL
+        if (!speed.isFinite() || speed < 0f || speed >= 20f) return NORMAL
 
         // Hysteresis prevents toggling the location subscription around a boundary.
         return when {

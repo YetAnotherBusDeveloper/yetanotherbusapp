@@ -11,6 +11,7 @@ class TripMonitorCadenceTest {
         hasBoarded = true,
         hasUsableLocation = true,
         onRouteFixAtMs = now - 5_000,
+        onRouteSpeedMps = 9f,
         remainingStops = 12,
         destinationDistanceMeters = 4_500.0,
     )
@@ -26,6 +27,8 @@ class TripMonitorCadenceTest {
                 far.copy(onRouteFixAtMs = null),
                 far.copy(onRouteFixAtMs = now - 40_001),
                 far.copy(onRouteFixAtMs = now + 1),
+                far.copy(onRouteSpeedMps = null),
+                far.copy(onRouteSpeedMps = -1f),
                 far.copy(onRouteSpeedMps = 20f),
                 far.copy(onRouteSpeedMps = Float.NaN),
                 far.copy(remainingStops = null),

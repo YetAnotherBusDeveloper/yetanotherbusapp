@@ -427,6 +427,7 @@ class RouteTripMonitorServiceTest {
         val requests = mutableListOf<Long>()
         val registration = TaskCompletionSource<Void>()
         lateinit var callback: LocationCallback
+        val removed = mutableListOf<LocationCallback>()
         val fused = Proxy.newProxyInstance(
             FusedLocationProviderClient::class.java.classLoader,
             arrayOf(FusedLocationProviderClient::class.java),
@@ -439,7 +440,10 @@ class RouteTripMonitorServiceTest {
                     if (interval == 30_000L) registration.task else Tasks.forResult<Void>(null)
                 }
                 "getLastLocation" -> Tasks.forResult<Location?>(null)
-                "removeLocationUpdates" -> Tasks.forResult<Void>(null)
+                "removeLocationUpdates" -> {
+                    removed += args!![0] as LocationCallback
+                    Tasks.forResult<Void>(null)
+                }
                 else -> error("unexpected fused call: " + method.name)
             }
         }
@@ -460,7 +464,16 @@ class RouteTripMonitorServiceTest {
         )
         service.onStartCommand(startIntent(trip), 0, 1)
         awaitQueuedRefreshes()
-        feedFix(stopIndex = 0, ageMinutes = 0)
+        val firstFix = Location("fused").apply {
+            latitude = 24.1
+            longitude = 120.6
+            accuracy = 10f
+            speed = 8f
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            time = System.currentTimeMillis()
+        }
+        callback.onLocationResult(LocationResult.create(listOf(firstFix)))
+        refreshRide()
         assertEquals(listOf(12_000L), requests)
         assertTrue(awake())
 
@@ -470,7 +483,7 @@ class RouteTripMonitorServiceTest {
         assertTrue("never sleep while the new registration is still pending", awake())
         registration.setResult(null)
         shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(awake())
+        assertTrue("registration success cannot guarantee a future fix", awake())
 
         // A screen refresh must not stack a duplicate GPS subscription.
         service.onStartCommand(startIntent(trip), 0, 3)
@@ -482,7 +495,16 @@ class RouteTripMonitorServiceTest {
         assertTrue(awake())
         assertEquals(2, ReflectionHelpers.getField<Int>(service, "destinationAlertStage"))
 
-        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 5)
+        val previous = callback
+        service.onStartCommand(startIntent(trip + ("boardingStopId" to 2)), 0, 5)
+        assertNotEquals(previous, callback)
+        assertEquals(listOf(previous), removed)
+        val latest = ReflectionHelpers.getField<Location?>(service, "latestLocation")
+        previous.onLocationResult(LocationResult.create(listOf(Location("late"))))
+        assertEquals(latest, ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 6)
+        assertEquals(listOf(previous, callback), removed)
         callback.onLocationResult(LocationResult.create(listOf(Location("fused"))))
         shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
         assertFalse(awake())

@@ -169,10 +169,12 @@ class RouteTripMonitorService : Service() {
         }
     }
 
-    private val locationCallback = object : LocationCallback() {
+    private var locationCallback: LocationCallback? = null
+
+    private fun newLocationCallback() = object : LocationCallback() {
         override fun onLocationResult(locationResult: LocationResult) {
-            // Fused callbacks already queued before a stop must not restart work.
-            if (!foregroundStarted || session == null) return
+            // A callback already queued before a stop must not feed a later trip.
+            if (locationCallback !== this || !foregroundStarted || session == null) return
             val location = locationResult.lastLocation ?: return
             latestLocation = location
             onUserLocation(location)
@@ -484,7 +486,11 @@ class RouteTripMonitorService : Service() {
                 }
 
                 createAlertNotificationChannel()
-                if (startsNewTrip) cruiseUnavailable = false
+                if (startsNewTrip) {
+                    stopLocationUpdates()
+                    cruiseUnavailable = false
+                }
+                acquireWakeLock()
                 // A changed destination invalidates the old distance until the
                 // detector has a snapshot for the replacement.
                 val ride = if (destinationChanged || startsNewTrip) RideSnapshot() else currentRideSnapshot()
@@ -669,14 +675,14 @@ class RouteTripMonitorService : Service() {
     }
 
     /**
-     * Keep the CPU awake while waiting, approaching the destination or
-     * tracking without reliable phone fixes. On a long, confirmed ride a
-     * successful unbatched location subscription can drive the next check.
+     * Preserve the bounded lock for an active trip, including slower polling.
+     * A successful Fused registration cannot guarantee the next fix arrives.
+     * The timer must still notice a lost fix and restore normal polling.
      *
      * With the screen off and the phone still, the CPU suspends between wakeups
-     * and the 15-second refresh loop stalls — the app cannot then tell "still
+     * and the refresh loop stalls — the app cannot then tell "still
      * waiting at the stop" from "already on the bus". Holding this keeps the
-     * loop and the detector's timers running through those critical stages.
+     * loop and the detector's timers running for the length of the trip.
      *
      * This covers the idle/screen-off case. Deep Doze ignores wake locks
      * outright, so a phone that has been motionless for half an hour is still
@@ -814,7 +820,6 @@ class RouteTripMonitorService : Service() {
         }
         if (!restart && next == cadence) return
         cadence = next
-        if (next == TripMonitorCadence.NORMAL) acquireWakeLock()
         requestLocationUpdates()
         startPolling()
     }
@@ -823,8 +828,10 @@ class RouteTripMonitorService : Service() {
         locationGeneration++
         requestedCadence = null
         cadence = TripMonitorCadence.NORMAL
+        val callback = locationCallback ?: return
+        locationCallback = null
         if (::fusedLocationClient.isInitialized) {
-            runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
+            runCatching { fusedLocationClient.removeLocationUpdates(callback) }
         }
     }
 
@@ -847,24 +854,21 @@ class RouteTripMonitorService : Service() {
             .setWaitForAccurateLocation(false)
             .build()
         val first = requestedCadence == null
+        val callback = locationCallback ?: newLocationCallback().also { locationCallback = it }
         val generation = ++locationGeneration
         requestedCadence = target
         fun registrationFinished(success: Boolean) {
-            if (generation != locationGeneration || session == null) return
-            if (!success) requestedCadence = null
-            if (target != TripMonitorCadence.CRUISE) return
-            if (success) {
-                releaseWakeLock()
-            } else {
-                // Without a reliable wake source, keep the CPU and normal
-                // timer active. Do not retry a failing mode on every fix.
+            if (success || generation != locationGeneration || session == null) return
+            requestedCadence = null
+            if (target == TripMonitorCadence.CRUISE) {
+                // Keep the normal timer. Do not retry a failing mode on every fix.
                 cruiseUnavailable = true
                 updateCadence(currentRideSnapshot())
             }
         }
         // Reusing the callback replaces, rather than stacks, the previous request.
         runCatching {
-            fusedLocationClient.requestLocationUpdates(request, locationCallback, Looper.getMainLooper())
+            fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
                 .addOnCompleteListener { registrationFinished(it.isSuccessful) }
         }.onFailure { registrationFinished(false) }
 
