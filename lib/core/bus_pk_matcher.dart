@@ -123,15 +123,19 @@ double busPkDistanceMeters(
 
 BusPkSideEta extractBusPkSideEta(StopInfo stop, {DateTime? now}) {
   final clock = now ?? DateTime.now();
+  if (isStopRealtimeStale(stop, now: clock)) {
+    // An unavailable side cannot win, or make the other side a winner.
+    return const BusPkSideEta(etaSeconds: []);
+  }
   final byVehicle = <String, int>{};
   final anonymousSeconds = <int>{};
 
   for (final eta in stop.etas) {
-    final effective = _effectiveSingleEtaSeconds(
-      eta.sec ?? (eta.isArriving ? 0 : null),
-      eta.updatedAt ?? stop.t,
-      eta.etaReferenceAt ?? stop.etaReferenceAt,
-      clock,
+    final effective = effectiveStopEtaSecondsForReport(
+      stop,
+      eta,
+      now: clock,
+      includeArrivals: true,
     );
     if (effective == null) {
       continue;
@@ -447,30 +451,4 @@ class _StopPairCandidate {
   final int indexB;
   final BusPkStopMatchKind matchKind;
   final double? distanceMeters;
-}
-
-int? _effectiveSingleEtaSeconds(
-  int? seconds,
-  String? updatedAtText,
-  String? referenceAtText,
-  DateTime now,
-) {
-  if (seconds == null || seconds <= 0) {
-    return seconds;
-  }
-  final updatedAt =
-      realtimeSourceTime(etaReferenceAt: referenceAtText, now: now) ??
-      realtimeSourceTime(updatedAt: updatedAtText, now: now);
-  if (updatedAt == null) {
-    return seconds;
-  }
-  final elapsedSeconds = now.difference(updatedAt).inSeconds;
-  if (elapsedSeconds <= 0) {
-    return seconds;
-  }
-  final effectiveElapsed = math.min(
-    elapsedSeconds,
-    maxRealtimeStopAge.inSeconds,
-  );
-  return math.max(0, seconds - effectiveElapsed);
 }

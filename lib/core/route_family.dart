@@ -60,7 +60,8 @@ StopInfo mergeRouteFamilyStopLiveData(
   if (routeIds != null) {
     for (var index = 0; index < allStops.length; index++) {
       final stop = allStops[index];
-      if (isStopRealtimeStale(stop, now: now)) continue;
+      // Keep the individual member's provenance, not just the winner's.
+      // Consumers must not use a stale member as live arrival evidence.
       if (stop.sec == null && stop.etaReferenceAt == null && stop.t == null) {
         continue;
       }
@@ -74,6 +75,7 @@ StopInfo mergeRouteFamilyStopLiveData(
           carOnStop: stop.buses.any((bus) => bus.carOnStop),
           etaReferenceAt: stop.etaReferenceAt,
           etaReferenceIsReceipt: stop.etaReferenceIsReceipt,
+          etaSnapshot: stop.etaSnapshot,
           updatedAt: stop.t,
         ),
       );

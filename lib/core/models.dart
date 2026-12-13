@@ -2267,6 +2267,7 @@ class StopRouteObservation {
     this.carOnStop = false,
     this.etaReferenceAt,
     this.etaReferenceIsReceipt = false,
+    this.etaSnapshot = const EtaSnapshot(),
     this.updatedAt,
   });
 
@@ -2281,7 +2282,12 @@ class StopRouteObservation {
   final bool carOnStop;
   final String? etaReferenceAt;
   final bool etaReferenceIsReceipt;
+  final EtaSnapshot etaSnapshot;
   final String? updatedAt;
+
+  bool isStaleAt(DateTime now) =>
+      etaSnapshot.state != EtaSnapshotState.normal ||
+      _hasExpired(updatedAt, etaReferenceAt, now);
 
   /// As [stopRealtimeObservedAt] is for a stop.
   DateTime? observedAt({DateTime? now}) {
@@ -2868,10 +2874,11 @@ int? effectiveStopEtaSecondsForReport(
   StopInfo stop,
   StopEta eta, {
   DateTime? now,
+  bool includeArrivals = false,
 }) {
   if (stop.etaSnapshot.state != EtaSnapshotState.normal) return null;
   return _effectiveEtaSeconds(
-    eta.sec,
+    eta.sec ?? (includeArrivals && eta.isArriving ? 0 : null),
     eta.updatedAt ?? stop.t,
     eta.etaReferenceAt ?? stop.etaReferenceAt,
     now ?? DateTime.now(),

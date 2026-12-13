@@ -1136,9 +1136,9 @@ void main() {
 
   for (final cached in [false, true]) {
     final phase = cached ? 'cachedEta' : 'prefetchedEta';
-    for (final replaced in [false, true]) {
+    for (final response in ['pending', 'failed', 'stale', 'eta']) {
       _screenTest(
-        'times $phase only if still visible after reveal (replaced: $replaced)',
+        'times $phase only if still visible after reveal ($response)',
         (tester, repository) async {
           final lines = <String>[];
           final previousDebugPrint = debugPrint;
@@ -1155,18 +1155,38 @@ void main() {
             expect(opacity.value, lessThan(1));
             expect(lines, isEmpty);
 
-            repository.primaryRequests.single.complete(
-              _detail(eta: replaced ? 60 : null),
-            );
+            if (response != 'pending') {
+              repository.primaryRequests.single.complete(
+                response == 'stale'
+                    ? _detail(
+                        eta: 60,
+                        updatedAt: DateTime.now().subtract(
+                          const Duration(seconds: 91),
+                        ),
+                      )
+                    : _detail(eta: response == 'eta' ? 60 : null),
+              );
+            }
             await tester.pump();
             await _frames(tester, 8);
             final marks = lines.map((line) => line.split(':').first);
             expect(marks, unorderedEquals([
               '[route-load] TPE500 stops',
-              if (!replaced) '[route-load] TPE500 $phase',
-              '[route-load] TPE500 ${replaced ? 'eta' : 'failed'}',
+              // A failure before the first visible frame invalidates the
+              // preview. Never claim a live ETA milestone for a stale label.
+              if (response == 'pending')
+                '[route-load] TPE500 $phase'
+              else if (response == 'eta')
+                '[route-load] TPE500 eta'
+              else
+                '[route-load] TPE500 failed',
             ]));
-            expect(find.text(replaced ? '1分' : '2分'), findsWidgets);
+            final visible = switch (response) {
+              'pending' => '2分',
+              'failed' || 'stale' => '資料已過期',
+              _ => '1分',
+            };
+            expect(find.text(visible), findsWidgets);
           } finally {
             debugPrint = previousDebugPrint;
           }

@@ -153,7 +153,11 @@ List<TraBusConnection> traBusConnections({
   for (final item in stops) {
     final stop = item.stop;
     final data = live[item.route.routeId]?['${stop.pathId}:${stop.stopId}'];
-    if (data == null || data.msg?.trim().isNotEmpty == true) continue;
+    if (data == null ||
+        data.etaSnapshot.state != EtaSnapshotState.normal ||
+        data.msg?.trim().isNotEmpty == true) {
+      continue;
+    }
     // The repository may substitute *receipt time* for etaReferenceAt on
     // older servers; that is not proof that the upstream data is fresh.
     final updated = StopRouteObservation(
