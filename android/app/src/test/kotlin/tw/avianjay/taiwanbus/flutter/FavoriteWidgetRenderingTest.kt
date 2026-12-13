@@ -145,6 +145,65 @@ class FavoriteWidgetRenderingTest {
         assertNotEquals(previousUpdate, lastUpdate(id))
     }
 
+    @Test
+    fun aLatePeriodicRefreshDoesNotReplaceANewerArrival() {
+        val id = widget(boarding)
+        var newerEta: String? = null
+        // The Worker and the receiver both call updateWidgetsNow. Complete
+        // the newer request while the older one is waiting for its response.
+        val finalView = refresh(id, "", routeWithEta(480)) {
+            newerEta = eta(refresh(id, "", routeWithEta(60)), 0)
+        }
+        assertEquals("1分", newerEta)
+        assertEquals("1分", eta(finalView, 0))
+    }
+
+    @Test
+    fun aLateSuccessCannotHideANewerFailedRefresh() {
+        val id = widget(boarding)
+        val finalView = refresh(id, "", routeWithEta(480)) {
+            refresh(id, "", """{"error":"unavailable"}""")
+        }
+        assertEquals("更新失敗", eta(finalView, 0))
+        assertEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
+    fun aLateRefreshCannotRestoreTheTimestampOfADeletedWidget() {
+        val id = widget(boarding)
+        refresh(id, "", routeWithEta(480)) {
+            FavoriteGroupWidgetProvider().onDeleted(context, intArrayOf(id))
+        }
+        assertFalse(preferences.contains("group_$id"))
+        assertFalse(preferences.contains("last_updated_$id"))
+    }
+
+    @Test
+    fun aChangedGroupDoesNotInheritTheOldGroupsUpdateTime() {
+        val id = widget(boarding)
+        refresh(id, "", routeWithEta(480)) {
+            FavoriteGroupWidgetSupport.saveConfiguredGroup(context, id, "Other")
+        }
+        assertEquals("Other", FavoriteGroupWidgetSupport.loadConfiguredGroup(context, id))
+        assertFalse(preferences.contains("last_updated_$id"))
+    }
+
+    @Test
+    fun independentWidgetsCanBothFinish() {
+        val first = widget(boarding)
+        val second = widget(boarding)
+        val firstView = refresh(first, "", routeWithEta(480)) {
+            refresh(second, "", routeWithEta(60))
+        }
+        assertEquals("8分", eta(firstView, 0))
+        assertEquals("1分", eta(manager.getViewFor(second), 0))
+        assertNotEquals(previousUpdate, lastUpdate(first))
+        assertNotEquals(previousUpdate, lastUpdate(second))
+    }
+
+    private fun routeWithEta(seconds: Int) =
+        """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":$seconds}]}]}"""
+
     private val station = """{"type":"station","provider":"txg","stationId":"abc"}"""
     private val boarding = savedStop(1)
     private fun savedStop(id: Int) =
@@ -166,13 +225,19 @@ class FavoriteWidgetRenderingTest {
 
     private fun lastUpdate(id: Int) = preferences.getLong("last_updated_$id", 0)
 
-    private fun refresh(id: Int, stationBody: String, routeBody: String): View {
+    private fun refresh(
+        id: Int,
+        stationBody: String,
+        routeBody: String,
+        beforeReply: () -> Unit = {},
+    ): View {
         FavoriteGroupWidgetSupport.updateWidgetsNow(context, intArrayOf(id)) { url ->
             val body = when (url.path) {
                 "/api/v1/stations/abc/passby" -> stationBody
                 "/api/v1/routes/73/realtime" -> routeBody
                 else -> error("Unexpected request: $url")
             }
+            beforeReply()
             object : HttpURLConnection(url) {
                 override fun connect() {}
                 override fun disconnect() {}

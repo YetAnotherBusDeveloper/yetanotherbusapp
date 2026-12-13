@@ -85,11 +85,20 @@ object FavoriteGroupWidgetSupport {
 
     private val executor = Executors.newSingleThreadExecutor()
 
+    // WorkManager calls updateWidgetsNow outside the receiver's executor.
+    // Claim each widget before fetching, then publish only if still current.
+    // Never hold the lock across the network requests.
+    private val activeRefreshes = mutableMapOf<Int, Any>()
+
     fun saveConfiguredGroup(context: Context, appWidgetId: Int, groupName: String) {
-        widgetPreferences(context)
-            .edit()
-            .putString(widgetGroupKey(appWidgetId), groupName)
-            .apply()
+        synchronized(activeRefreshes) {
+            val editor = widgetPreferences(context).edit()
+            if (loadConfiguredGroup(context, appWidgetId) != groupName) {
+                activeRefreshes.remove(appWidgetId)
+                editor.remove(widgetLastUpdatedKey(appWidgetId))
+            }
+            editor.putString(widgetGroupKey(appWidgetId), groupName).apply()
+        }
     }
 
     fun loadConfiguredGroup(context: Context, appWidgetId: Int): String? {
@@ -97,11 +106,14 @@ object FavoriteGroupWidgetSupport {
     }
 
     fun deleteConfiguredGroup(context: Context, appWidgetId: Int) {
-        widgetPreferences(context)
-            .edit()
-            .remove(widgetGroupKey(appWidgetId))
-            .remove(widgetLastUpdatedKey(appWidgetId))
-            .apply()
+        synchronized(activeRefreshes) {
+            activeRefreshes.remove(appWidgetId)
+            widgetPreferences(context)
+                .edit()
+                .remove(widgetGroupKey(appWidgetId))
+                .remove(widgetLastUpdatedKey(appWidgetId))
+                .apply()
+        }
     }
 
     fun loadFavoriteGroupNames(context: Context): List<String> {
@@ -143,9 +155,8 @@ object FavoriteGroupWidgetSupport {
                 try {
                     updateWidgetsNow(appContext, appWidgetIds)
                 } catch (_: Exception) {
-                    // Never let a widget refresh take the whole process down;
-                    // leave whatever state is currently rendered.
-                    runCatching { renderErrorState(appContext, appWidgetIds) }
+                    // Errors are rendered per widget. Repainting the whole
+                    // batch here could undo a newer, successful refresh.
                 } finally {
                     pendingResult?.finish()
                 }
@@ -168,39 +179,32 @@ object FavoriteGroupWidgetSupport {
     ) {
         val appWidgetManager = AppWidgetManager.getInstance(context)
         appWidgetIds.forEach { appWidgetId ->
+            val request = Any()
+            synchronized(activeRefreshes) { activeRefreshes[appWidgetId] = request }
             val renderResult = runCatching {
                 buildWidgetRenderResult(context, appWidgetId, openConnection)
-            }.getOrElse {
+            }.recoverCatching {
                 WidgetRenderResult(
                     views = buildErrorRemoteViews(context, appWidgetId),
                     updateTimestamp = false,
                 )
-            }
-            val timestamp = if (renderResult.updateTimestamp) System.currentTimeMillis() else null
-            if (timestamp != null) {
-                renderResult.views.setTextViewText(
-                    R.id.favorite_widget_updated_at,
-                    formatLastUpdated(context, timestamp),
-                )
-            }
-            runCatching {
-                appWidgetManager.updateAppWidget(
-                    appWidgetId,
-                    renderResult.views,
-                )
-                if (timestamp != null) saveLastUpdated(context, appWidgetId, timestamp)
-            }
-        }
-    }
+            }.getOrNull()
 
-    private fun renderErrorState(context: Context, appWidgetIds: IntArray) {
-        val appWidgetManager = AppWidgetManager.getInstance(context)
-        appWidgetIds.forEach { appWidgetId ->
-            runCatching {
-                appWidgetManager.updateAppWidget(
-                    appWidgetId,
-                    buildErrorRemoteViews(context, appWidgetId),
-                )
+            synchronized(activeRefreshes) {
+                if (activeRefreshes[appWidgetId] !== request) return@forEach
+                activeRefreshes.remove(appWidgetId)
+                if (renderResult == null) return@forEach
+                runCatching {
+                    val timestamp = if (renderResult.updateTimestamp) System.currentTimeMillis() else null
+                    if (timestamp != null) {
+                        renderResult.views.setTextViewText(
+                            R.id.favorite_widget_updated_at,
+                            formatLastUpdated(context, timestamp),
+                        )
+                    }
+                    appWidgetManager.updateAppWidget(appWidgetId, renderResult.views)
+                    if (timestamp != null) saveLastUpdated(context, appWidgetId, timestamp)
+                }
             }
         }
     }
