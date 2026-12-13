@@ -1435,7 +1435,7 @@ class RouteTripMonitorService : Service() {
                 boardingDistanceMeters = ride.boardingStopDistanceMeters,
                 boardingVehicleId = boardingVehicleId,
                 boardingVehiclePassedStop = false,
-                boardingPromptEligible = ride.boardingPromptDue,
+                boardingQuestionId = ride.boardingCheckId.takeIf { ride.boardingPromptDue && it != 0L },
                 destinationName = destinationStop?.stopName,
                 nearestStopDistanceMeters = nearestStopDistanceMeters,
             )
@@ -1682,6 +1682,18 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    /**
+     * The island sometimes shows a question where the ongoing notification
+     * always offers a manual action. Bind both answers to the question in this
+     * snapshot, not a potentially newer one in the detector.
+     */
+    private fun TrackingSnapshot.islandBoardedIntent(manual: PendingIntent): PendingIntent? =
+        when {
+            boardingActions() == null -> null
+            boardingQuestionId != null -> createMarkBoardedPendingIntent(boardingQuestionId)
+            else -> manual
+        }
+
     /** The counterpart button, offered once a ride is being tracked. */
     private fun TrackingSnapshot.notBoardedAction(): String? {
         return if (hasBoarded) "還沒上車" else null
@@ -1856,8 +1868,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -1936,8 +1948,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -3159,7 +3171,8 @@ data class TrackingSnapshot(
     val boardingDistanceMeters: Double? = null,
     val boardingVehicleId: String? = null,
     val boardingVehiclePassedStop: Boolean = false,
-    val boardingPromptEligible: Boolean = false,
+    /** The specific departure being asked about, never an unseen, pending question. */
+    val boardingQuestionId: Long? = null,
     val destinationName: String? = null,
     val remainingStops: Int? = null,
     val destinationDistanceMeters: Double? = null,

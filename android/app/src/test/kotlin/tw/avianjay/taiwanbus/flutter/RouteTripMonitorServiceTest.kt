@@ -5,14 +5,23 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
+import android.database.Cursor
 import android.location.Location
+import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
+import org.json.JSONObject
 import android.os.SystemClock
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowSystemProperties
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
@@ -877,6 +886,129 @@ class RouteTripMonitorServiceTest {
         refreshAndDeliverAlerts()
         assertEquals("你有上車嗎？", notifications.getNotification(6023)?.extras?.getString(Notification.EXTRA_TITLE))
         assertEquals("準備上車", notifications.getNotification(6022)?.extras?.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Only the device capability check is simulated. Run the real vendor builder and service. */
+    private fun enableHyperIsland() {
+        ShadowBuild.setManufacturer("Xiaomi")
+        ShadowSystemProperties.override("persist.sys.feature.island", "true")
+        Robolectric.buildContentProvider(IslandFocusProvider::class.java)
+            .create(ProviderInfo().apply { authority = "miui.statusbar.notification.public" })
+    }
+
+    class IslandFocusProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun call(method: String, arg: String?, extras: Bundle?) =
+            Bundle().apply { putBoolean("canShowFocus", method == "canShowFocus") }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(
+            uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?,
+        ) = 0
+        override fun query(
+            uri: Uri, projection: Array<out String>?, selection: String?,
+            selectionArgs: Array<out String>?, sortOrder: String?,
+        ): Cursor? = null
+    }
+
+    /** Resolve only visible text buttons, not merely actions present in the extras. */
+    @Suppress("DEPRECATION")
+    private fun islandButtons(): Map<String, Intent> {
+        val notification = shadowOf(service.getSystemService(NotificationManager::class.java))
+            .getNotification(6021)
+        val extras = notification.extras
+        val payload = JSONObject(requireNotNull(extras.getString("miui.focus.param")))
+            .getJSONObject("param_v2")
+        val buttons = payload.getJSONArray("textButton")
+        val actions = requireNotNull(extras.getBundle("miui.focus.actions"))
+        return (0 until buttons.length()).associate { index ->
+            val button = buttons.getJSONObject(index)
+            val key = button.getString("actionIntent")
+            val action = requireNotNull(actions.getParcelable<Notification.Action>(key))
+            assertEquals(3, button.getInt("actionIntentType"))
+            val title = button.getString("actionTitle")
+            assertEquals(title, action.title.toString())
+            title to shadowOf(action.actionIntent).savedIntent
+        }
+    }
+
+    @Test
+    fun hyperIslandManualBoardingKeepsPauseAndSwitchesToTheDestination() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG200", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        val waiting = islandButtons()
+        assertEquals(listOf("我已上車", "暫停"), waiting.keys.toList())
+        assertFalse(waiting.getValue("我已上車").hasExtra("boarding_check_id"))
+        assertEquals(buttonIntent(6021, "我已上車").data, waiting.getValue("我已上車").data)
+        assertEquals(buttonIntent(6021, "停止").action, waiting.getValue("暫停").action)
+        service.onStartCommand(waiting.getValue("我已上車"), 0, 2)
+        assertTrue(ride(service).hasBoarded)
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
+        awaitOnMainThread("manual boarding should publish the destination without a new feed") {
+            notifications.getNotification(6021)?.actions.orEmpty().any { it.title == "還沒上車" }
+        }
+        assertEquals(listOf("暫停"), islandButtons().keys.toList())
+        val title = notifications.getNotification(6021).extras.getCharSequence(Notification.EXTRA_TITLE)
+        assertTrue(title.toString().contains("三站"))
+    }
+
+    @Test
+    fun hyperIslandAnswersOnlyTheQuestionItDisplayed() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        val id = raiseAQuestionAbout("BUS-A", trip)
+        assertNotEquals(0L, id)
+        val prompt = islandButtons()
+        assertEquals(listOf("我已上車", "還沒上車"), prompt.keys.toList())
+        for ((title, intent) in prompt) {
+            assertEquals(id, intent.getLongExtra("boarding_check_id", 0L))
+            assertEquals(buttonIntent(6023, title).data, intent.data)
+        }
+        assertFalse(buttonIntent(6021, "我已上車").hasExtra("boarding_check_id"))
+        service.onStartCommand(prompt.getValue("我已上車"), 0, 2)
+        assertEquals("BUS-A", ride(service).trackedVehicleId)
+        service.onStartCommand(prompt.getValue("還沒上車"), 0, 3)
+        assertTrue("a stale answer must not undo the ride", ride(service).hasBoarded)
+    }
+
+    @Test
+    fun hyperIslandDeclineDoesNotLetAnOldYesBoardTheRider() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        assertNotEquals(0L, raiseAQuestionAbout("BUS-A", trip))
+        val prompt = islandButtons()
+        service.onStartCommand(prompt.getValue("還沒上車"), 0, 2)
+        service.onStartCommand(prompt.getValue("我已上車"), 0, 3)
+        assertFalse(ride(service).hasBoarded)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf("我已上車", "暫停"), islandButtons().keys.toList())
+    }
+
+    @Test
+    fun hyperIslandManualBoardingWithoutADestinationAsksForOne() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf("routeId" to "TXG200")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf("暫停"), islandButtons().keys.toList())
+        service.onStartCommand(startIntent(trip + mapOf("boardingStopId" to 1)), 0, 2)
+        refreshAndDeliverAlerts()
+        service.onStartCommand(islandButtons().getValue("我已上車"), 0, 3)
+        assertTrue(ride(service).hasBoarded)
+        assertEquals("boarded_no_destination", awaitPause().reason)
+        val prompt = shadowOf(service.getSystemService(NotificationManager::class.java))
+            .getNotification(6022)
+        assertEquals("已偵測上車", prompt.extras.getString(Notification.EXTRA_TITLE))
     }
 
     @Test
