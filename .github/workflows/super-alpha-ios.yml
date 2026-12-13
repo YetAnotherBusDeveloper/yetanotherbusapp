@@ -1,0 +1,154 @@
+name: Verify unsigned YABus host-only replacement
+
+# Reached through the existing Build dispatch. No inherited credentials,
+# Nightly environment, cache, signing, release or deployment steps.
+on:
+  workflow_call:
+    inputs:
+      bundle:
+        type: string
+        default: ''
+      recipient:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'YetAnotherBusDeveloper/yetanotherbusapp' &&
+      github.ref == 'refs/heads/super-alpha' &&
+      github.event.repository.default_branch != 'super-alpha'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # The workflow commit is NOT the app revision. Pin the reviewed export.
+      APP_GIT_SHA: 899a9bc9fcfa45c4ab15c3e2f43304ad0014c0c9
+      COCOAPODS_DISABLE_STATS: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check replacement target and optional delivery
+        env:
+          REQUESTED_ID: ${{ inputs.bundle }}
+          RECIPIENT: ${{ inputs.recipient }}
+          HOMEBREW_NO_ANALYTICS: '1'
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          if [[ -z $RECIPIENT && -z $REQUESTED_ID ]]; then exit 0; fi
+          [[ $REQUESTED_ID == tw.avianjay.taiwanbus.flutter ]] || {
+            echo 'Only the exact YABus replacement ID is supported.' >&2
+            exit 1
+          }
+          if [[ -z $RECIPIENT ]]; then exit 0; fi
+          [[ $RECIPIENT =~ ^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$ ]] || {
+            echo 'Expected one public age X25519 recipient.' >&2
+            exit 1
+          }
+          command -v age >/dev/null || brew install age
+          # Let age validate the encoding and checksum before starting the build.
+          printf 'preflight' | age -r "$RECIPIENT" >/dev/null
+
+      - name: Check out only the archive helper from the dispatch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          path: ci
+          sparse-checkout: tool/ios-replacement
+          persist-credentials: false
+
+      - name: Check out reviewed app revision
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: YetAnotherBusDeveloper/yetanotherbusapp
+          ref: ${{ env.APP_GIT_SHA }}
+          path: app
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/ios/YABus/GoogleService-Info.plist
+          persist-credentials: false
+
+      - name: Derive the original-ID host without WidgetKit or Live Activities
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APP_GIT_SHA"
+          python3 -B ../ci/tool/ios-replacement/prepare.py export "$RUNNER_TEMP/alpha-src"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: false
+
+      - name: Build unsigned device archive
+        run: |
+          set -euo pipefail
+          source_root="$GITHUB_WORKSPACE/app"
+          helper="$GITHUB_WORKSPACE/ci/tool/ios-replacement/prepare.py"
+          cd "$RUNNER_TEMP/alpha-src"
+          flutter pub get --enforce-lockfile
+          flutter precache --ios
+          flutter build ios --release --no-pub --no-codesign --config-only --flavor=YABus \
+            --build-name=9.9.9 --build-number=2 \
+            --dart-define=YABUS_SUPER_ALPHA=true --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
+            --dart-define=APP_UPDATE_CHANNEL=developer
+          defines=$(cd "$source_root" && python3 -B "$helper" defines "$RUNNER_TEMP/alpha-src/ios/Flutter/Generated.xcconfig")
+          xcodebuild -hideShellScriptEnvironment -workspace ios/YABus.xcworkspace \
+            -scheme YABus -configuration Release-YABus -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Alpha.xcarchive" \
+            APP_GIT_SHA="$APP_GIT_SHA" DART_DEFINES="$defines" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+
+      - name: Check archive identity, version, revision and unsigned host
+        working-directory: app
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/Alpha.xcarchive/Products/Applications/YABus.app"
+          python3 -B ../ci/tool/ios-replacement/prepare.py check "$app"
+          test ! -e "$app/_CodeSignature"
+          exe=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
+          [[ $exe =~ ^[A-Za-z0-9_-]+$ ]]
+          xcrun lipo "$app/$exe" -verify_arch arm64
+          if LC_ALL=C codesign -d "$app" 2>"$RUNNER_TEMP/alpha-status"; then
+            echo 'Refusing a signed target.' >&2
+            exit 1
+          fi
+          grep -Fq 'code object is not signed at all' "$RUNNER_TEMP/alpha-status"
+          echo "Verified unsigned host-only YABus 9.9.9+2 from $APP_GIT_SHA" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Package and encrypt for one recipient
+        if: inputs.recipient != ''
+        env:
+          RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          mkdir Payload
+          ditto --norsrc Alpha.xcarchive/Products/Applications/YABus.app Payload/YABus.app
+          ditto -c -k --norsrc --keepParent Payload super-alpha.ipa
+          unzip -tq super-alpha.ipa
+          unzip -Z1 super-alpha.ipa >members
+          grep -Fxq 'Payload/YABus.app/Info.plist' members
+          age -r "$RECIPIENT" -o super-alpha.ipa.age super-alpha.ipa
+          test "$(head -n 1 super-alpha.ipa.age)" = age-encryption.org/v1
+          shasum -a 256 super-alpha.ipa super-alpha.ipa.age >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ciphertext only
+        if: success() && inputs.recipient != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: yabus-host-only-ios-unsigned-${{ env.APP_GIT_SHA }}
+          path: ${{ runner.temp }}/super-alpha.ipa.age
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

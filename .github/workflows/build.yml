@@ -6,6 +6,17 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      super_alpha_bundle:
+        description: 'super-alpha only: confirm tw.avianjay.taiwanbus.flutter for encrypted host-only replacement; blank verifies only.'
+        required: false
+        type: string
+        default: ''
+      super_alpha_age:
+        description: 'super-alpha only: public age1… recipient for encrypted IPA; blank verifies only. Never enter a private key.'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -26,7 +37,25 @@ env:
   YABUS_GOOGLE_IOS_CLIENT_ID: ${{ secrets.YABUS_GOOGLE_IOS_CLIENT_ID }}
 
 jobs:
+  super-alpha-ios:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'YetAnotherBusDeveloper/yetanotherbusapp' &&
+      github.ref == 'refs/heads/super-alpha' &&
+      github.event.repository.default_branch != 'super-alpha'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/super-alpha-ios.yml
+    with:
+      bundle: ${{ inputs.super_alpha_bundle }}
+      recipient: ${{ inputs.super_alpha_age }}
+
   verify:
+    # All normal build jobs depend on this gate. An alpha dispatch must never
+    # enter the signing, upload or Nightly path, even if its recipient is bad.
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      (github.ref_name != 'super-alpha' && inputs.super_alpha_age == '' && inputs.super_alpha_bundle == '')
     name: Verify
     runs-on: ubuntu-latest
 
