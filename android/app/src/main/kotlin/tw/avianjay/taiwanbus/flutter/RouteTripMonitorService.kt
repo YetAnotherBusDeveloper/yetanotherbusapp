@@ -1151,6 +1151,12 @@ class RouteTripMonitorService : Service() {
             if (detector !== trip.detector) {
                 return
             }
+            // A confirmed ride keeps its detector when its family changes.
+            // Don't let an older refresh recreate a feed just removed under
+            // this same lock; the updated session schedules its own refresh.
+            if (this.session !== session && this.session?.realtimeRouteIds != routeIds) {
+                return
+            }
             synchronized(refreshLock) {
                 val intervals = cadence
                 val stopsDue = !liveStopFetchInFlight && nowElapsed >= liveStopBackoffUntilMs && (

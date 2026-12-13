@@ -3745,6 +3745,60 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun aQueuedRefreshCannotRestartARemovedFamilyFeedAfterBoarding() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG2"),
+            "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        backend = { path ->
+            if (path.endsWith("/realtime/buses")) {
+                requests += path
+                "[]"
+            } else null
+        }
+        service.onStartCommand(startIntent(trip), 0, 1)
+        awaitQueuedRefreshes()
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        awaitQueuedRefreshes()
+        assertTrue(ride(service).hasBoarded)
+        assertTrue(requests.any { it.contains("/TXG2/") })
+        requests.clear()
+        backend = { path ->
+            requests += path
+            when (path) {
+                "/api/v1/routes/TXG1/realtime/buses" -> "[]"
+                "/api/v1/routes/TXG2/realtime/buses" -> busFeed("REMOVED", stopsOf(trip).first())
+                "/api/v1/routes/TXG2/stops" -> variantTopology(trip, 0, 1, 2)
+                else -> null
+            }
+        }
+
+        // A refresh read the old family on the IO thread. Removing a variant
+        // keeps the confirmed detector but must invalidate that request plan.
+        val oldTrip = ReflectionHelpers.callInstanceMethod<Any>(service, "currentTrip")
+        beforeTheNextRefresh {
+            service.onStartCommand(startIntent(trip + mapOf("familyRouteIds" to emptyList<String>())), 0, 3)
+            ReflectionHelpers.callInstanceMethod<Any?>(
+                service,
+                "requestLiveData",
+                ReflectionHelpers.ClassParameter.from(oldTrip.javaClass, oldTrip),
+            )
+        }
+        awaitQueuedRefreshes()
+        val state = ReflectionHelpers.getField<Map<String, Any>>(service, "busFeedRefreshByRoute")
+        assertNull("the ride must not lock onto a removed variant", ride(service).trackedVehicleId)
+        assertFalse("a stale refresh must not request the removed variant", requests.any { it.contains("/TXG2/") })
+        assertFalse("a stale refresh must not recreate the removed feed", "TXG2" in state)
+        assertTrue(ride(service).hasBoarded)
+
+        // Putting the variant back is a new request, not a stale cache hit.
+        service.onStartCommand(startIntent(trip), 0, 4)
+        awaitQueuedRefreshes()
+        assertEquals("REMOVED", ride(service).trackedVehicleId)
+    }
+
+    @Test
     fun aRemovedFamilyVariantsInFlightResponseCannotReachTheConfirmedRide() {
         val trip = threeStopSession() + mapOf(
             "routeId" to "TXG1", "familyRouteIds" to listOf("TXG2"),
