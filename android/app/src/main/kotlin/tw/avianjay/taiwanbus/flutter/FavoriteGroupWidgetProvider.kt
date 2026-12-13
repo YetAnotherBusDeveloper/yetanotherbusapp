@@ -159,20 +159,25 @@ object FavoriteGroupWidgetSupport {
     fun updateWidgetsNow(
         context: Context,
         appWidgetIds: IntArray,
+    ) = updateWidgetsNow(context, appWidgetIds) { it.openConnection() as HttpURLConnection }
+
+    internal fun updateWidgetsNow(
+        context: Context,
+        appWidgetIds: IntArray,
+        openConnection: (URL) -> HttpURLConnection,
     ) {
         val appWidgetManager = AppWidgetManager.getInstance(context)
         appWidgetIds.forEach { appWidgetId ->
             val renderResult = runCatching {
-                buildWidgetRenderResult(context, appWidgetId)
+                buildWidgetRenderResult(context, appWidgetId, openConnection)
             }.getOrElse {
                 WidgetRenderResult(
                     views = buildErrorRemoteViews(context, appWidgetId),
                     updateTimestamp = false,
                 )
             }
-            if (renderResult.updateTimestamp) {
-                val timestamp = System.currentTimeMillis()
-                saveLastUpdated(context, appWidgetId, timestamp)
+            val timestamp = if (renderResult.updateTimestamp) System.currentTimeMillis() else null
+            if (timestamp != null) {
                 renderResult.views.setTextViewText(
                     R.id.favorite_widget_updated_at,
                     formatLastUpdated(context, timestamp),
@@ -183,6 +188,7 @@ object FavoriteGroupWidgetSupport {
                     appWidgetId,
                     renderResult.views,
                 )
+                if (timestamp != null) saveLastUpdated(context, appWidgetId, timestamp)
             }
         }
     }
@@ -212,6 +218,7 @@ object FavoriteGroupWidgetSupport {
     private fun buildWidgetRenderResult(
         context: Context,
         appWidgetId: Int,
+        openConnection: (URL) -> HttpURLConnection,
     ): WidgetRenderResult {
         val groupName = loadConfiguredGroup(context, appWidgetId)
         return when {
@@ -239,7 +246,7 @@ object FavoriteGroupWidgetSupport {
                         updateTimestamp = false,
                     )
                 } else {
-                    buildContentRemoteViews(context, appWidgetId, groupName, items)
+                    buildContentRemoteViews(context, appWidgetId, groupName, items, openConnection)
                 }
             }
         }
@@ -254,11 +261,12 @@ object FavoriteGroupWidgetSupport {
         }
     }
 
-    private fun buildContentRemoteViews(
+    internal fun buildContentRemoteViews(
         context: Context,
         appWidgetId: Int,
         groupName: String,
         items: List<FavoriteWidgetItem>,
+        openConnection: (URL) -> HttpURLConnection,
     ): WidgetRenderResult {
         val views = buildBaseRemoteViews(context, appWidgetId, groupName)
         if (items.isEmpty()) {
@@ -274,7 +282,7 @@ object FavoriteGroupWidgetSupport {
         val failedStations = mutableSetOf<String>()
         var successfulFetches = 0
         boardingItems.associateBy(::routeRequestKey).forEach { (requestKey, item) ->
-            val fetchResult = fetchLiveStopMap(context, item)
+            val fetchResult = fetchLiveStopMap(context, item, openConnection)
             if (fetchResult.success) {
                 successfulFetches += 1
             } else {
@@ -284,7 +292,7 @@ object FavoriteGroupWidgetSupport {
         }
         val stationArrivals = linkedMapOf<String, WidgetStationArrival?>()
         visibleItems.filter { it.type == "station" }.associateBy(::stationRequestKey).forEach { (requestKey, item) ->
-            val fetchResult = fetchStationArrival(item)
+            val fetchResult = fetchStationArrival(item, openConnection)
             if (fetchResult.success) successfulFetches += 1
             else failedStations += requestKey
             stationArrivals[requestKey] = fetchResult.arrival
@@ -529,7 +537,10 @@ object FavoriteGroupWidgetSupport {
         return result
     }
 
-    private fun fetchStationArrival(item: FavoriteWidgetItem): WidgetStationFetchResult {
+    private fun fetchStationArrival(
+        item: FavoriteWidgetItem,
+        openConnection: (URL) -> HttpURLConnection,
+    ): WidgetStationFetchResult {
         if (item.stationId.isBlank() || item.provider.isBlank()) {
             return WidgetStationFetchResult(success = false, arrival = null)
         }
@@ -537,9 +548,9 @@ object FavoriteGroupWidgetSupport {
         return try {
             val encodedStationId = URLEncoder.encode(item.stationId, Charsets.UTF_8.name())
             val encodedCity = URLEncoder.encode(item.provider.uppercase(), Charsets.UTF_8.name())
-            connection = URL(
-                "$API_BASE_URL/api/v1/stations/$encodedStationId/passby?city=$encodedCity",
-            ).openConnection() as HttpURLConnection
+            connection = openConnection(
+                URL("$API_BASE_URL/api/v1/stations/$encodedStationId/passby?city=$encodedCity"),
+            )
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             connection.requestMethod = "GET"
@@ -553,15 +564,17 @@ object FavoriteGroupWidgetSupport {
             val root = JSONObject(
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() },
             )
-            val sides = root.optJSONArray("sides") ?: JSONArray()
+            // Only a real array (including []) means the server answered.
+            // A 2xx error envelope must not advance the last good update.
+            val sides = root.getJSONArray("sides")
             var bestEta: Int? = null
             var best: WidgetStationArrival? = null
             for (sideIndex in 0 until sides.length()) {
-                val side = sides.optJSONObject(sideIndex) ?: continue
+                val side = sides.getJSONObject(sideIndex)
                 val sideLabel = side.optString("label", "?").trim().ifEmpty { "?" }
-                val routes = side.optJSONArray("routes") ?: continue
+                val routes = side.getJSONArray("routes")
                 for (routeIndex in 0 until routes.length()) {
-                    val route = routes.optJSONObject(routeIndex) ?: continue
+                    val route = routes.getJSONObject(routeIndex)
                     val eta = toIntOrNull(route.opt("eta")) ?: continue
                     if (eta < 0 || (bestEta != null && eta >= bestEta)) continue
                     val message = route.optString("message", "")
@@ -591,6 +604,7 @@ object FavoriteGroupWidgetSupport {
     private fun fetchLiveStopMap(
         context: Context,
         item: FavoriteWidgetItem,
+        openConnection: (URL) -> HttpURLConnection,
     ): WidgetRouteFetchResult {
         val failure = WidgetRouteFetchResult(success = false, liveStops = emptyMap())
         val routeId = runCatching { resolveRouteId(context, item) }.getOrNull()
@@ -598,8 +612,7 @@ object FavoriteGroupWidgetSupport {
         var connection: HttpURLConnection? = null
         return try {
             val encodedRouteId = URLEncoder.encode(routeId, Charsets.UTF_8.name())
-            connection = URL("$API_BASE_URL/api/v1/routes/$encodedRouteId/realtime")
-                .openConnection() as HttpURLConnection
+            connection = openConnection(URL("$API_BASE_URL/api/v1/routes/$encodedRouteId/realtime"))
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
             connection.requestMethod = "GET"
@@ -615,7 +628,7 @@ object FavoriteGroupWidgetSupport {
             }
             WidgetRouteFetchResult(
                 success = true,
-                liveStops = parseLiveStopMap(jsonText, item.pathId),
+                liveStops = parseLiveStopMap(jsonText),
             )
         } catch (_: Exception) {
             failure
@@ -688,23 +701,19 @@ object FavoriteGroupWidgetSupport {
         return candidates.firstOrNull { it.exists() } ?: candidates.first()
     }
 
-    private fun parseLiveStopMap(
-        jsonText: String,
-        preferredPathId: Int,
-    ): Map<String, WidgetLiveStop> {
-        val root = JSONObject(jsonText)
-        val paths = root.optJSONArray("paths") ?: return emptyMap()
+    private fun parseLiveStopMap(jsonText: String): Map<String, WidgetLiveStop> {
+        // As for stations, absent or malformed data is not a successful empty feed.
+        val paths = JSONObject(jsonText).getJSONArray("paths")
         val result = mutableMapOf<String, WidgetLiveStop>()
 
-        fun appendPath(pathObject: JSONObject) {
-            val pathId = toIntOrNull(pathObject.opt("pathid")) ?: return
-            val stops = pathObject.optJSONArray("stops") ?: return
+        for (index in 0 until paths.length()) {
+            val pathObject = paths.getJSONObject(index)
+            val pathId = requireNotNull(toIntOrNull(pathObject.opt("pathid")))
+            val stops = pathObject.getJSONArray("stops")
             for (stopIndex in 0 until stops.length()) {
-                val stopObject = stops.optJSONObject(stopIndex) ?: continue
+                val stopObject = stops.getJSONObject(stopIndex)
                 val stopId = parseStopId(stopObject.opt("stopid"))
-                if (stopId <= 0) {
-                    continue
-                }
+                require(stopId > 0)
                 val message = stopObject.opt("message")
                     ?.toString()
                     ?.trim()
@@ -715,11 +724,6 @@ object FavoriteGroupWidgetSupport {
                     vehicleId = firstVehicleId(stopObject.optJSONArray("buses")),
                 )
             }
-        }
-
-        for (index in 0 until paths.length()) {
-            val pathObject = paths.optJSONObject(index) ?: continue
-            appendPath(pathObject)
         }
 
         return result

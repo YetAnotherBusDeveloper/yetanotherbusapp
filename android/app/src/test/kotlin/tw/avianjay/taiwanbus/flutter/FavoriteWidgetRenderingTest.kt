@@ -1,16 +1,21 @@
 package tw.avianjay.taiwanbus.flutter
 
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.net.HttpURLConnection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,14 +42,97 @@ class FavoriteWidgetRenderingTest {
         assertEquals(View.GONE, root.findViewById<View>(R.id.favorite_widget_empty).visibility)
     }
 
-    private fun render(items: List<FavoriteWidgetItem>): WidgetRenderResult {
-        val method = FavoriteGroupWidgetSupport::class.java.getDeclaredMethod(
-            "buildContentRemoteViews", Context::class.java, Int::class.javaPrimitiveType,
-            String::class.java, List::class.java,
-        )
-        method.isAccessible = true
-        return method.invoke(FavoriteGroupWidgetSupport, context, 1, "Test", items) as WidgetRenderResult
+    @Test
+    fun malformedSuccessfulResponsesDoNotMasqueradeAsEmptyService() {
+        val id = widget(station, boarding)
+        for ((stationBody, routeBody) in listOf(
+            "{}" to "{}",
+            """{"sides":null}""" to """{"paths":null}""",
+            """{"sides":{}}""" to """{"paths":false}""",
+            """{"sides":[{}]}""" to """{"paths":[{"pathid":0}]}""",
+        )) {
+            val view = refresh(id, stationBody, routeBody)
+            assertEquals("更新失敗", eta(view, 0))
+            assertEquals("更新失敗", eta(view, 1))
+            assertEquals(View.VISIBLE, view.findViewById<View>(R.id.favorite_widget_empty).visibility)
+            assertEquals(previousUpdate, lastUpdate(id))
+        }
     }
+
+    @Test
+    fun aFailedFetchKeepsThePreviousTimeAndDoesNotHideValidArrivals() {
+        val id = widget(station, boarding)
+        val stationOk = """{"sides":[{"routes":[{"eta":-1},{"eta":120}]}]}"""
+        val routeOk = """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":0}]}]}"""
+        val stationOnly = refresh(id, stationOk, "{}")
+        assertEquals("2分", eta(stationOnly, 0))
+        assertEquals("更新失敗", eta(stationOnly, 1))
+        assertEquals(previousUpdate, lastUpdate(id))
+        val routeOnly = refresh(id, "{}", routeOk)
+        assertEquals("更新失敗", eta(routeOnly, 0))
+        assertEquals("進站中", eta(routeOnly, 1))
+        assertEquals(previousUpdate, lastUpdate(id))
+        val recovered = refresh(id, stationOk, routeOk)
+        assertEquals(View.GONE, recovered.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertNotEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
+    fun explicitEmptyArraysAreSuccessfulNoServiceUpdates() {
+        val id = widget(station, boarding)
+        val view = refresh(id, """{"sides":[]}""", """{"paths":[]}""")
+        assertEquals("--", eta(view, 0))
+        assertEquals("--", eta(view, 1))
+        assertEquals("目前沒有即將抵達班次", view.findViewById<TextView>(R.id.favorite_widget_item_stop).text.toString())
+        assertEquals(View.GONE, view.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertNotEquals(previousUpdate, lastUpdate(id))
+    }
+
+    private val station = """{"type":"station","provider":"txg","stationId":"abc"}"""
+    private val boarding = """{"type":"boarding","routeKey":73,"routeId":"73","pathId":0,"stopId":1}"""
+    private val previousUpdate = 1_500_000_000_000L
+    private val manager get() = shadowOf(AppWidgetManager.getInstance(context))
+    private val preferences get() = context.getSharedPreferences("favorite_group_widget", Context.MODE_PRIVATE)
+
+    private fun widget(vararg items: String): Int {
+        // Bind an inert host so only the explicit refresh issues requests.
+        val id = manager.createWidget(AppWidgetProvider::class.java, R.layout.favorite_group_widget)
+        FavoriteGroupWidgetSupport.saveConfiguredGroup(context, id, "Test")
+        context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).edit()
+            .putString("flutter.favorite_groups", """{"Test":[${items.joinToString()}]}""")
+            .apply()
+        preferences.edit().putLong("last_updated_$id", previousUpdate).apply()
+        return id
+    }
+
+    private fun lastUpdate(id: Int) = preferences.getLong("last_updated_$id", 0)
+
+    private fun refresh(id: Int, stationBody: String, routeBody: String): View {
+        FavoriteGroupWidgetSupport.updateWidgetsNow(context, intArrayOf(id)) { url ->
+            val body = when (url.path) {
+                "/api/v1/stations/abc/passby" -> stationBody
+                "/api/v1/routes/73/realtime" -> routeBody
+                else -> error("Unexpected request: $url")
+            }
+            object : HttpURLConnection(url) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy() = false
+                override fun getResponseCode() = 200
+                override fun getInputStream() = body.byteInputStream()
+            }
+        }
+        return manager.getViewFor(id)
+    }
+
+    private fun eta(view: View, index: Int) =
+        view.findViewById<LinearLayout>(R.id.favorite_widget_items_container).getChildAt(index)
+            .findViewById<TextView>(R.id.favorite_widget_item_eta).text.toString()
+
+    private fun render(items: List<FavoriteWidgetItem>): WidgetRenderResult =
+        FavoriteGroupWidgetSupport.buildContentRemoteViews(context, 1, "Test", items) {
+            error("No network request expected")
+        }
 
     private fun item(type: String) = FavoriteWidgetItem(
         type = type, provider = "", routeKey = 1, pathId = 0, stopId = 1, launchStopId = 1L,
