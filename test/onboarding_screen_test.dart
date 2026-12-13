@@ -222,6 +222,46 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final screen in const [
+    (size: Size(568, 320), language: Locale('en'), scale: 1.0),
+    (size: Size(844, 340), language: Locale('zh', 'TW'), scale: 1.3),
+  ]) {
+    testWidgets('short windows can choose and skip databases at $screen', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = screen.size;
+      addTearDown(() {
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPhysicalSize();
+      });
+      final controller = await openApp(
+        tester,
+        settings: AppSettings.defaults().copyWith(
+          language: screen.language,
+          interfaceScale: screen.scale,
+        ),
+      );
+      final l10n = labels(tester);
+      Future<void> tapVisible(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        expect(target.hitTestable(), findsOneWidget);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tapVisible(find.text(l10n.onboardingStart));
+      await tapVisible(find.text(l10n.onboardingChooseManually));
+      await tapVisible(find.widgetWithText(FilterChip, BusProvider.nwt.label));
+      expect(controller.selectedProviders, contains(BusProvider.nwt));
+      await tapVisible(find.text(l10n.commonLater));
+      expect(controller.needsOnboarding, isFalse);
+      expect(location.requests, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final locale in const [Locale('zh', 'TW'), Locale('en')]) {
     for (final configuration in const [
       (size: Size(320, 568), scale: 1.0),

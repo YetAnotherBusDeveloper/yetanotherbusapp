@@ -565,7 +565,42 @@ class _DatabaseStep extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 600;
-        return Padding(
+        // In short landscape windows, a pinned footer leaves no usable
+        // height for the region list. Scroll everything as one page instead.
+        final scrollPage = constraints.maxHeight < 420;
+        final chips = Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: downloadableBusProviders().map((item) {
+              return FilterChip(
+                label: Text(item.label),
+                selected: selectedProviders.contains(item),
+                onSelected: (selected) {
+                  onProviderToggled(item, selected);
+                },
+                avatar: controller.isDatabaseReady(item)
+                    ? const Icon(Icons.download_done_rounded, size: 18)
+                    : const Icon(Icons.cloud_outlined, size: 18),
+              );
+            }).toList(),
+          ),
+        );
+        final regions = DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: scrollPage
+              ? chips
+              : SingleChildScrollView(
+                  primary: false,
+                  physics: const ClampingScrollPhysics(),
+                  child: chips,
+                ),
+        );
+        final page = Padding(
           padding: EdgeInsets.only(bottom: compact ? 12 : 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -592,38 +627,7 @@ class _DatabaseStep extends StatelessWidget {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: theme.colorScheme.outlineVariant),
-                  ),
-                  child: SingleChildScrollView(
-                    primary: false,
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: downloadableBusProviders().map((item) {
-                        return FilterChip(
-                          label: Text(item.label),
-                          selected: selectedProviders.contains(item),
-                          onSelected: (selected) {
-                            onProviderToggled(item, selected);
-                          },
-                          avatar: controller.isDatabaseReady(item)
-                              ? const Icon(
-                                  Icons.download_done_rounded,
-                                  size: 18,
-                                )
-                              : const Icon(Icons.cloud_outlined, size: 18),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
-              ),
+              if (scrollPage) regions else Expanded(child: regions),
               if (suggestedProvider != null) ...[
                 SizedBox(height: compact ? 8 : 12),
                 Text(
@@ -733,6 +737,9 @@ class _DatabaseStep extends StatelessWidget {
             ],
           ),
         );
+        return scrollPage
+            ? SingleChildScrollView(primary: false, child: page)
+            : page;
       },
     );
   }
