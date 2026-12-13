@@ -216,6 +216,8 @@ void main() {
       final android = TripMonitorStop.fromStop(stale).liveData!;
       expect(android['eta'], isNull);
       expect(android['observedEta'], isNull);
+      // A new clock plus a missing ETA is a departure to the native monitor.
+      expect(android['observedAtMs'], isNull);
       expect(android['etas'], isEmpty);
       expect(
         repo.getRecentRouteDetail(
@@ -327,6 +329,12 @@ void main() {
     await _show(tester, stop);
     expect(find.text('時間不明'), findsOneWidget);
     expect(find.text('中市 eBus'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 2));
+    expect(find.text('93秒'), findsOneWidget);
+    expect(find.text('進站中'), findsNothing);
+    await _show(tester, stop.copyWith(sec: 0));
+    expect(find.text('0秒'), findsNothing);
+    expect(find.text('進站中'), findsNothing);
     expect(etaAccuracyShownSeconds(stop, routeId: _txg), isNull);
     expect(stopRealtimeObservedAt(stop), isNull);
   });
@@ -377,6 +385,60 @@ void main() {
         greaterThan(290),
       );
       expect(etaAccuracyShownSeconds(stale, routeId: _tpe), isNull);
+    },
+  );
+
+  test(
+    'a live arrival-only family member survives a stale selected route',
+    () async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final repo = BusRepository(
+        client: MockClient(
+          (_) async => _json({
+            'routes': {
+              _tpe: _snapshot(
+                _tpe,
+                _row('taipei_opendata', sourceAt: now, referenceAt: now),
+                stale: true,
+              ),
+              'TPE2': _snapshot('TPE2', {
+                'stopid': '33210',
+                'updated_at': now - 2,
+                'eta_reference_at': now,
+                'etas': [
+                  {'is_arriving': true, 'source': 'tdx'},
+                ],
+              }),
+            },
+          }),
+        ),
+      );
+      final live = await repo.getBatchLiveStopMaps([_tpe, 'TPE2']);
+      const topology = StopInfo(
+        routeKey: 1,
+        pathId: 0,
+        stopId: 33210,
+        stopName: 'Station',
+        sequence: 1,
+        lat: 25,
+        lon: 121,
+      );
+      final merged = mergeRouteFamilyStopLiveData(
+        live[_tpe]!.values.single.replaceRealtimeFor(topology),
+        [live['TPE2']!.values.single.replaceRealtimeFor(topology)],
+        baseRouteId: _tpe,
+        sharedRouteIds: ['TPE2'],
+      );
+      expect(isLiveActivityBusAtStop(merged), isTrue);
+      expect(merged.etaSnapshot.report, isNull);
+      expect(merged.t, (now - 2).toString());
+      expect(merged.sec, isNull);
+      expect(etaAccuracyShownSeconds(merged, routeId: _tpe), isNull);
+      expect(
+        (TripMonitorStop.fromStop(merged).liveData!['etas'] as List)
+            .single['is_arriving'],
+        isTrue,
+      );
     },
   );
 

@@ -89,16 +89,23 @@ StopInfo mergeRouteFamilyStopLiveData(
           )!.compareTo(effectiveStopEtaSeconds(right, now: now)!),
         );
   final primaryEtaStop = etaStops.isEmpty ? null : etaStops.first;
-  // When every estimate is stale, keep the selected stop's original data
-  // and its attribution. Do not turn it into an observation for a variant.
+  // Some live buses have only an arrival flag, without a plate, message
+  // or summary ETA. Use that member's clock rather than the stale base.
+  final fresh = allStops.where((stop) => !isStopRealtimeStale(stop, now: now));
   final primary =
       primaryEtaStop ??
-      allStops.firstWhere(
-        (stop) =>
-            !isStopRealtimeStale(stop, now: now) &&
-            stop.msg?.trim().isNotEmpty == true,
-        orElse: () => baseStop,
-      );
+      fresh
+          .where(
+            (stop) =>
+                stop.etas.any((eta) => eta.isArriving) ||
+                stop.buses.any((bus) => bus.carOnStop),
+          )
+          .firstOrNull ??
+      fresh.where((stop) => stop.msg?.trim().isNotEmpty == true).firstOrNull ??
+      fresh
+          .where((stop) => stop.buses.isNotEmpty || stop.etas.isNotEmpty)
+          .firstOrNull ??
+      baseStop;
   final busesById = <String, BusVehicle>{};
   final etasByKey = <String, StopEta>{};
   for (var index = 0; index < allStops.length; index++) {
