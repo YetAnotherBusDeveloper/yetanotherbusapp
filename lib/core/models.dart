@@ -2593,6 +2593,8 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   final numericValue = int.tryParse(text);
   DateTime? parsed;
   if (numericValue != null) {
+    // Reject out-of-range epoch values rather than throwing during parsing.
+    if (numericValue > 8640000000000000) return null;
     if (numericValue > 1000000000000) {
       parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,

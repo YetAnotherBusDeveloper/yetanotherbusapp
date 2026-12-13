@@ -8,7 +8,7 @@ const traConnectionLifetime = Duration(seconds: 45);
 const _horizon = Duration(hours: 1);
 const _taiwanOffset = Duration(hours: 8);
 
-final _clockFormat = RegExp(r'^([01]?\d|2[0-7]):([0-5]\d)(?::[0-5]\d)?$');
+final _clockFormat = RegExp(r'^([01]?\d|2[0-7]):([0-5]\d)(?::([0-5]\d))?$');
 
 /// Taiwan calendar fields carried in UTC, independent of device-local DST.
 /// Compare only with [parseTraWallClock], not absolute bus timestamps.
@@ -24,6 +24,7 @@ DateTime? parseTraWallClock(String value, DateTime day) {
     day.day,
     int.parse(match[1]!),
     int.parse(match[2]!),
+    int.parse(match[3] ?? '0'),
   );
 }
 

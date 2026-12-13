@@ -214,6 +214,38 @@ void main() {
       expect(compare(data, delay: 3).every((c) => c.rank == 2), isTrue);
     },
   );
+  test('TRA arrival seconds count at the two-minute transfer boundary', () {
+    final clock = DateTime.utc(2026, 12, 13, 4);
+    final trip = train(depart: '11:30:00', arrive: '12:10:50');
+    final arrival = traScheduledArrival(trip, service)!;
+    final buses = traBusConnections(
+      trainArrival: arrival,
+      stops: [nearby(1, meters: 60), nearby(2, meters: 60)],
+      live: {
+        'TXG101': {
+          '1:1': live(960, stamp: clock.toIso8601String()),
+          '1:2': live(1010, stamp: clock.toIso8601String()),
+        },
+      },
+      now: clock,
+    );
+    expect(arrival, DateTime.utc(2026, 12, 13, 4, 10, 50));
+    expect(buses.map((bus) => bus.margin.inSeconds), [120, 70]);
+    expect(buses.map((bus) => bus.rank), [0, 1]);
+    expect(
+      traScheduledArrival(train(depart: '23:45', arrive: '24:07:35'), service),
+      DateTime.utc(2026, 12, 13, 16, 7, 35),
+    );
+  });
+
+  test('an out-of-range observation skips only the affected bus', () {
+    final buses = compare({
+      '1:1': live(710, stamp: '8640000000000001'),
+      '1:2': live(720),
+    });
+    expect(buses.single.item.stop.stopId, 2);
+  });
+
   test('a later identified service can be boarded instead', () {
     final result = compare({
       '1:1': live(
