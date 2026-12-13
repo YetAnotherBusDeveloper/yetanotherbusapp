@@ -136,6 +136,59 @@ void main() {
     expect(_stopIdsIn(controller, 'Stops'), [2, 3, 1]);
   });
 
+  testWidgets('editing a saved stop on Windows never starts trip alerts', (
+    tester,
+  ) async {
+    try {
+      final repository = _DestinationRepository();
+      final controller = await _buildController(repository: repository);
+      await _seedStops(controller, 'Stops', count: 1);
+      FavoriteStop saved() =>
+          controller.favoritesInGroup('Stops').single as FavoriteStop;
+      final identity = saved().stableKey;
+      await _pumpFavoritesScreen(
+        tester,
+        controller,
+        size: const Size(320, 568),
+      );
+      await tester.tap(find.text('選下車站'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('不會自動開啟提醒'), findsOneWidget);
+      expect(
+        tester.widget<ListTile>(find.widgetWithText(ListTile, '站牌 1')).enabled,
+        isFalse,
+      );
+      // Two stops share a name. Preserve the sequence and save the tapped ID.
+      final duplicates = find.widgetWithText(ListTile, '同名站');
+      expect(duplicates, findsNWidgets(2));
+      await tester.tap(duplicates.last);
+      await tester.pumpAndSettle();
+      expect(saved().stableKey, identity);
+      expect(saved().destinationStopId, 3);
+      expect(saved().destinationPathId, 0);
+      expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+
+      await tester.tap(find.text('下車站：同名站'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ListTile>(duplicates.last).selected, isTrue);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(saved().destinationStopId, 3);
+
+      await tester.tap(find.byTooltip('清除下車站'));
+      await tester.pumpAndSettle();
+      expect(repository.lookups, 2, reason: 'No route lookup needed to clear');
+      expect(saved().stableKey, identity);
+      expect(saved().destinationStopId, isNull);
+      expect(saved().destinationPathId, isNull);
+      expect(find.text('選下車站'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('long-press dragging a card reorders the group', (tester) async {
     try {
       final controller = await _buildController();
@@ -194,10 +247,11 @@ void main() {
 
 Future<void> _pumpFavoritesScreen(
   WidgetTester tester,
-  AppController controller,
-) async {
+  AppController controller, {
+  Size size = const Size(500, 900),
+}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(500, 900);
+  tester.view.physicalSize = size;
   addTearDown(() {
     tester.view.resetDevicePixelRatio();
     tester.view.resetPhysicalSize();
@@ -276,7 +330,71 @@ Future<void> _seedStops(
   );
 }
 
-Future<AppController> _buildController() async {
+class _DestinationRepository extends BusRepository {
+  _DestinationRepository()
+    : super(client: MockClient((_) async => http.Response('{}', 404)));
+
+  int lookups = 0;
+  final detail = RouteDetailData(
+    route: const RouteSummary(
+      sourceProvider: 'TPE',
+      hashMd5: '',
+      routeKey: 100,
+      routeId: 'TPE-100',
+      routeName: '307',
+      officialRouteName: '307',
+      description: '',
+      category: '',
+      sequence: 0,
+      rtrip: 0,
+    ),
+    paths: const [PathInfo(routeKey: 100, pathId: 0, name: '去程')],
+    stopsByPath: {
+      0: [
+        for (var i = 1; i <= 3; i++)
+          StopInfo(
+            routeKey: 100,
+            pathId: 0,
+            stopId: i,
+            stopName: i == 1 ? '站牌 1' : '同名站',
+            sequence: i,
+            lat: 25,
+            lon: 121,
+          ),
+      ],
+    },
+    hasLiveData: false,
+  );
+
+  @override
+  Future<List<FavoriteResolvedItem>> resolveFavoriteGroup(
+    List<FavoriteStop> references,
+  ) async => [
+    for (final item in references)
+      FavoriteResolvedItem(
+        reference: item,
+        route: detail.route,
+        stop: detail.stopsByPath[0]!.first,
+      ),
+  ];
+
+  @override
+  Future<BatchLiveStopMap> getBatchLiveStopMaps(List<String> routeIds) async =>
+      {};
+
+  @override
+  Future<RouteDetailData> getCompleteRouteFamilyBusInfo(
+    int routeKey, {
+    required BusProvider provider,
+    String? routeIdHint,
+    String? routeNameHint,
+  }) async {
+    lookups++;
+    return detail;
+  }
+}
+
+Future<AppController> _buildController({BusRepository? repository}) async {
   const buildInfo = AppBuildInfo(
     version: '1.0.0',
     buildNumber: '1',
@@ -285,7 +403,7 @@ Future<AppController> _buildController() async {
   );
   final client = MockClient((_) async => http.Response('{}', 200));
   final controller = AppController(
-    repository: BusRepository(client: client),
+    repository: repository ?? BusRepository(client: client),
     storage: StorageService(),
     analytics: await AppAnalytics.initialize(),
     buildInfo: buildInfo,

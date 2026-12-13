@@ -24,7 +24,6 @@ import '../core/ios_widget_integration.dart';
 import '../core/interface_scale_text_scaler.dart';
 import '../core/models.dart';
 import '../core/route_detail_launch_bridge.dart';
-import '../core/startup_permission_service.dart';
 import '../core/web_update_checker_stub.dart'
     if (dart.library.html) '../core/web_update_checker_web.dart'
     as web_update;
@@ -549,6 +548,7 @@ class _AppHome extends StatefulWidget {
 
 class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   bool _startupCheckScheduled = false;
+  bool _quickSearchActive = false;
   bool _widgetSyncScheduled = false;
   bool _announcementCheckScheduled = false;
   bool _accountSyncPromptScheduled = false;
@@ -582,14 +582,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
           _maybeScheduleAnnouncementOpen();
         });
     _scheduleIOSWidgetSync();
-    _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
-  }
-
-  void _scheduleStartupPermissionPrompt() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(StartupPermissionService.instance.requestInitialPermissions());
-    });
   }
 
   void _initWebUpdateChecker() {
@@ -646,6 +639,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     };
     unawaited(AndroidHomeIntegration.setApplicationInForeground(isForeground));
     if (state == AppLifecycleState.resumed) {
+      AnnouncementPushService.instance.refreshAuthorization();
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
     }
@@ -682,7 +676,9 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _maybeScheduleStartupCheck() {
-    if (_startupCheckScheduled || widget.controller.needsOnboarding) {
+    if (_quickSearchActive ||
+        _startupCheckScheduled ||
+        widget.controller.needsOnboarding) {
       return;
     }
 
@@ -813,7 +809,9 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _maybeScheduleAnnouncementChecks() {
-    if (_announcementCheckScheduled || widget.controller.needsOnboarding) {
+    if (_quickSearchActive ||
+        _announcementCheckScheduled ||
+        widget.controller.needsOnboarding) {
       return;
     }
 
@@ -1317,11 +1315,33 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _quickStart() async {
+    // Do not cover the first search with database downloads or update dialogs.
+    _quickSearchActive = true;
+    try {
+      await widget.controller.completeOnboarding();
+      // A notification or deep link waiting for onboarding takes precedence.
+      if (!mounted ||
+          _pendingLaunchAction != null ||
+          _pendingAnnouncementOpenId != null ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await Navigator.of(context).pushNamed<void>(AppRoutes.search);
+    } finally {
+      _quickSearchActive = false;
+      if (mounted) {
+        _maybeScheduleStartupCheck();
+        _maybeScheduleAnnouncementChecks();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
     return controller.needsOnboarding
-        ? const OnboardingScreen()
+        ? OnboardingScreen(onQuickStart: _quickStart)
         : const MainTransitShell();
   }
 }

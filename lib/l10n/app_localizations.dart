@@ -474,7 +474,7 @@ abstract class AppLocalizations {
   /// No description provided for @restartOnboardingDescription.
   ///
   /// In en, this message translates to:
-  /// **'Run the first-time setup again to review features, location permissions and database selection. This closes Settings and returns to setup. It does not reset all your existing favorites and preferences.'**
+  /// **'Return to the welcome screen to adjust your region or location settings. Favorites and other preferences are kept.'**
   String get restartOnboardingDescription;
 
   /// No description provided for @languageSystem.
@@ -918,7 +918,7 @@ abstract class AppLocalizations {
   /// No description provided for @destinationValue.
   ///
   /// In en, this message translates to:
-  /// **'Destination: {destination}'**
+  /// **'Get off at: {destination}'**
   String destinationValue(String destination);
 
   /// No description provided for @approximateDistance.
@@ -1113,6 +1113,36 @@ abstract class AppLocalizations {
   /// **'Permission settings'**
   String get nearbyPermissionSettings;
 
+  /// No description provided for @nearbyCatchLikely.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely in time, about {minutes} min to spare'**
+  String nearbyCatchLikely(int minutes);
+
+  /// No description provided for @nearbyCatchPossible.
+  ///
+  /// In en, this message translates to:
+  /// **'Might make it, about {minutes} min walk'**
+  String nearbyCatchPossible(int minutes);
+
+  /// No description provided for @nearbyCatchUnlikely.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely to miss it, about {minutes} min walk. Try the next bus'**
+  String nearbyCatchUnlikely(int minutes);
+
+  /// No description provided for @nearbyCatchDeparted.
+  ///
+  /// In en, this message translates to:
+  /// **'The bus may already be at or past the stop'**
+  String get nearbyCatchDeparted;
+
+  /// No description provided for @nearbyCatchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Walking time is an estimate with margins for location error and realtime delay.'**
+  String get nearbyCatchHint;
+
   /// No description provided for @nearbyEmpty.
   ///
   /// In en, this message translates to:
@@ -1236,13 +1266,13 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteDestinationSet.
   ///
   /// In en, this message translates to:
-  /// **'Destination set to {stopName}'**
+  /// **'Saved {stopName} as the stop to get off at for this favorite.'**
   String favoriteDestinationSet(String stopName);
 
   /// No description provided for @favoriteDestinationCleared.
   ///
   /// In en, this message translates to:
-  /// **'The destination was cleared for this favorite.'**
+  /// **'Removed the saved drop-off stop from this favorite.'**
   String get favoriteDestinationCleared;
 
   /// No description provided for @favoritesFinishSorting.
@@ -1296,19 +1326,19 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteDestinationSettings.
   ///
   /// In en, this message translates to:
-  /// **'Destination settings'**
+  /// **'Change where to get off'**
   String get favoriteDestinationSettings;
 
   /// No description provided for @favoriteSetDestination.
   ///
   /// In en, this message translates to:
-  /// **'Set destination'**
+  /// **'Get off at…'**
   String get favoriteSetDestination;
 
   /// No description provided for @favoriteClearDestination.
   ///
   /// In en, this message translates to:
-  /// **'Clear destination'**
+  /// **'Clear drop-off stop'**
   String get favoriteClearDestination;
 
   /// No description provided for @favoritesEmptyMessage.
@@ -2160,26 +2190,14 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSearchDescription.
   ///
   /// In en, this message translates to:
-  /// **'Enter a bus name or number to open live stop information.'**
+  /// **'See when your bus arrives, even without location access.'**
   String get onboardingSearchDescription;
 
-  /// No description provided for @onboardingFavoritesTitle.
+  /// No description provided for @onboardingQuickStart.
   ///
   /// In en, this message translates to:
-  /// **'Save stops'**
-  String get onboardingFavoritesTitle;
-
-  /// No description provided for @onboardingFavoritesDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Organize regular stops into groups and return with one tap.'**
-  String get onboardingFavoritesDescription;
-
-  /// No description provided for @onboardingNearbyDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Use location access to quickly find nearby stops.'**
-  String get onboardingNearbyDescription;
+  /// **'Search buses'**
+  String get onboardingQuickStart;
 
   /// No description provided for @onboardingLegalPrefix.
   ///
@@ -2202,7 +2220,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingStart.
   ///
   /// In en, this message translates to:
-  /// **'Start setup'**
+  /// **'More options'**
   String get onboardingStart;
 
   /// No description provided for @onboardingLocationTitle.
@@ -3115,6 +3133,126 @@ abstract class AppLocalizations {
     int returns,
   );
 
+  /// No description provided for @busPkTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus PK'**
+  String get busPkTitle;
+
+  /// No description provided for @busPkButtonTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare with another route (PK)'**
+  String get busPkButtonTooltip;
+
+  /// No description provided for @busPkPickerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose route to compare'**
+  String get busPkPickerTitle;
+
+  /// No description provided for @busPkPickerSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search route number or name'**
+  String get busPkPickerSearchHint;
+
+  /// No description provided for @busPkPickerFavoritesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite routes'**
+  String get busPkPickerFavoritesSection;
+
+  /// No description provided for @busPkPickerRecentSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent routes'**
+  String get busPkPickerRecentSection;
+
+  /// No description provided for @busPkPickerEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a bus route to compare arrival times.'**
+  String get busPkPickerEmpty;
+
+  /// No description provided for @busPkPickerNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching routes found'**
+  String get busPkPickerNoResults;
+
+  /// No description provided for @busPkSwapRoutesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap routes'**
+  String get busPkSwapRoutesTooltip;
+
+  /// No description provided for @busPkRefreshTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh now'**
+  String get busPkRefreshTooltip;
+
+  /// No description provided for @busPkChangeRouteTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Change route'**
+  String get busPkChangeRouteTooltip;
+
+  /// No description provided for @busPkCommonStopsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 common stop} other{{count} common stops}}'**
+  String busPkCommonStopsCount(int count);
+
+  /// No description provided for @busPkFasterBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Faster'**
+  String get busPkFasterBadge;
+
+  /// No description provided for @busPkTieBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Tie'**
+  String get busPkTieBadge;
+
+  /// No description provided for @busPkNoCommonStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No common stops in these directions'**
+  String get busPkNoCommonStopsTitle;
+
+  /// No description provided for @busPkNoCommonStopsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Try switching the direction of either route or picking another route.'**
+  String get busPkNoCommonStopsSubtitle;
+
+  /// No description provided for @busPkSwitchBestDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to direction with {count, plural, =1{1 common stop} other{{count} common stops}}'**
+  String busPkSwitchBestDirection(int count);
+
+  /// No description provided for @busPkNearbyStopNote.
+  ///
+  /// In en, this message translates to:
+  /// **'{route}: {stop} · {distance}'**
+  String busPkNearbyStopNote(String route, String stop, String distance);
+
+  /// No description provided for @busPkLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading route data...'**
+  String get busPkLoading;
+
+  /// No description provided for @busPkLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load route data'**
+  String get busPkLoadFailed;
+
   /// No description provided for @routeDetailTitle.
   ///
   /// In en, this message translates to:
@@ -3220,19 +3358,19 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBackgroundPromptTitle.
   ///
   /// In en, this message translates to:
-  /// **'Enable background trip alerts?'**
+  /// **'Turn on background trip alerts?'**
   String get routeDetailBackgroundPromptTitle;
 
   /// No description provided for @routeDetailBackgroundPromptMessage.
   ///
   /// In en, this message translates to:
-  /// **'YABus can keep tracking this route in the background and alert you as you approach your destination.'**
+  /// **'YABus uses your location to follow this trip. Choose where to get off and allow notifications and background location for an alert as you approach.'**
   String get routeDetailBackgroundPromptMessage;
 
   /// No description provided for @routeDetailBackgroundNotificationPermission.
   ///
   /// In en, this message translates to:
-  /// **'Background trip alerts need notification permission to appear.'**
+  /// **'Allow notifications in system settings to receive background trip alerts.'**
   String get routeDetailBackgroundNotificationPermission;
 
   /// No description provided for @routeDetailOppoPromptTitle.
@@ -3352,19 +3490,19 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationPromptTitle.
   ///
   /// In en, this message translates to:
-  /// **'Set a destination alert?'**
+  /// **'Where are you getting off?'**
   String get routeDetailDestinationPromptTitle;
 
   /// No description provided for @routeDetailDestinationPromptMessage.
   ///
   /// In en, this message translates to:
-  /// **'Choose where you plan to get off and YABus will alert you as you approach.'**
+  /// **'With background trip alerts on, you can get a reminder as you approach your stop.'**
   String get routeDetailDestinationPromptMessage;
 
   /// No description provided for @routeDetailSetBoardingStop.
   ///
   /// In en, this message translates to:
-  /// **'Board here'**
+  /// **'Get on at…'**
   String get routeDetailSetBoardingStop;
 
   /// No description provided for @routeDetailChangeBoardingStop.
@@ -3376,8 +3514,32 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailSetDestinationAlert.
   ///
   /// In en, this message translates to:
-  /// **'Set destination'**
+  /// **'Get off at…'**
   String get routeDetailSetDestinationAlert;
+
+  /// No description provided for @routeDetailDestinationOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your stop will be marked on this route.'**
+  String get routeDetailDestinationOnlyHint;
+
+  /// No description provided for @routeDetailEnableTripAlerts.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on background trip alerts'**
+  String get routeDetailEnableTripAlerts;
+
+  /// No description provided for @routeDetailCheckAlertPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Check alert permissions'**
+  String get routeDetailCheckAlertPermissions;
+
+  /// No description provided for @routeDetailEnableAlertAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable alerts'**
+  String get routeDetailEnableAlertAction;
 
   /// No description provided for @routeDetailBlockedDestination.
   ///
@@ -3406,7 +3568,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationSet.
   ///
   /// In en, this message translates to:
-  /// **'Destination alert set to {stopName}.'**
+  /// **'Get off at {stopName}.'**
   String routeDetailDestinationSet(String stopName);
 
   /// No description provided for @routeDetailManualBoardingCleared.
@@ -3454,13 +3616,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBoardingStopValue.
   ///
   /// In en, this message translates to:
-  /// **'Boarding stop: {stopName}'**
+  /// **'Get on at: {stopName}'**
   String routeDetailBoardingStopValue(String stopName);
 
   /// No description provided for @routeDetailDestinationValue.
   ///
   /// In en, this message translates to:
-  /// **'Destination: {stopName}'**
+  /// **'Get off at: {stopName}'**
   String routeDetailDestinationValue(String stopName);
 
   /// No description provided for @routeDetailWaitingForLocation.
@@ -3580,7 +3742,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailFavoriteAddedWithDestination.
   ///
   /// In en, this message translates to:
-  /// **'Added to {group}; destination: {destination}'**
+  /// **'Added to {group}. Get off at: {destination}'**
   String routeDetailFavoriteAddedWithDestination(
     String group,
     String destination,
@@ -3589,13 +3751,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailFavoriteDestinationTitle.
   ///
   /// In en, this message translates to:
-  /// **'Set a destination for this favorite?'**
+  /// **'Save where to get off?'**
   String get routeDetailFavoriteDestinationTitle;
 
   /// No description provided for @routeDetailFavoriteDestinationMessage.
   ///
   /// In en, this message translates to:
-  /// **'When you open it from Favorites or a widget, its destination alert will be applied automatically.'**
+  /// **'This stop will be selected next time you open the favorite or widget. Saving it does not turn on alerts.'**
   String get routeDetailFavoriteDestinationMessage;
 
   /// No description provided for @routeDetailNoSelectableStops.
@@ -3619,7 +3781,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationCleared.
   ///
   /// In en, this message translates to:
-  /// **'Destination alert cleared.'**
+  /// **'Drop-off stop cleared.'**
   String get routeDetailDestinationCleared;
 
   /// No description provided for @routeDetailGoogleMapsFailed.
@@ -3667,7 +3829,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBackgroundDrawerMessage.
   ///
   /// In en, this message translates to:
-  /// **'Manage background tracking and destination alerts here.'**
+  /// **'Check where to get on and off, or pause alerts for this trip.'**
   String get routeDetailBackgroundDrawerMessage;
 
   /// No description provided for @routeDetailPauseBackground.
@@ -3703,13 +3865,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBoardingStopHint.
   ///
   /// In en, this message translates to:
-  /// **'If location is unavailable, you can choose a boarding stop manually.'**
+  /// **'Choose where you will board. No location permission needed.'**
   String get routeDetailBoardingStopHint;
 
   /// No description provided for @routeDetailDestinationHint.
   ///
   /// In en, this message translates to:
-  /// **'Choose a stop for the destination alert.'**
+  /// **'With background alerts, notifications and location enabled, you can get a reminder as you approach your stop.'**
   String get routeDetailDestinationHint;
 
   /// No description provided for @routeDetailClearManualBoarding.
@@ -3739,7 +3901,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailClearDestinationAlert.
   ///
   /// In en, this message translates to:
-  /// **'Clear destination alert'**
+  /// **'Clear drop-off stop'**
   String get routeDetailClearDestinationAlert;
 
   /// No description provided for @routeDetailVehicleBackfill.
@@ -4201,7 +4363,7 @@ abstract class AppLocalizations {
   /// No description provided for @stopActionSetDestination.
   ///
   /// In en, this message translates to:
-  /// **'Set as destination alert'**
+  /// **'Get off here'**
   String get stopActionSetDestination;
 
   /// No description provided for @stopActionSchedule.
@@ -4269,6 +4431,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Notification sound'**
   String get announcementSound;
+
+  /// No description provided for @announcementEnableNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable announcement notifications'**
+  String get announcementEnableNotifications;
+
+  /// No description provided for @announcementNotificationDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Get notified when YABus posts an announcement. You can still read announcements here without notifications.'**
+  String get announcementNotificationDescription;
+
+  /// No description provided for @announcementNotificationsEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Announcement notifications are on.'**
+  String get announcementNotificationsEnabled;
+
+  /// No description provided for @announcementNotificationsDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are off. If blocked, allow them in your device or browser settings.'**
+  String get announcementNotificationsDenied;
 
   /// No description provided for @announcementReaction.
   ///
@@ -6104,6 +6290,96 @@ abstract class AppLocalizations {
   /// **'All trains from {origin} to {destination} have departed today.'**
   String traAllServicesDeparted(String origin, String destination);
 
+  /// No description provided for @traBusAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus transfers'**
+  String get traBusAction;
+
+  /// No description provided for @traBusTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Train {train} · buses near {station}'**
+  String traBusTitle(String train, String station);
+
+  /// No description provided for @traBusScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'If the train arrives as scheduled at {time}. No delay confirmed. Check that your train is running.'**
+  String traBusScheduled(String time);
+
+  /// No description provided for @traBusDelayed.
+  ///
+  /// In en, this message translates to:
+  /// **'The arrival board reports a {minutes} min delay. Estimated arrival: {time}. Confirm service before transferring.'**
+  String traBusDelayed(int minutes, String time);
+
+  /// No description provided for @traBusInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 25 stop and route pairs within 500 m in the {city} bus network. Allow 3 min to exit, then 1 m/s in a straight line. Exits and crossings may take longer.'**
+  String traBusInfo(String city);
+
+  /// No description provided for @traBusMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to verify this train and arrival time. Check the timetable again.'**
+  String get traBusMismatch;
+
+  /// No description provided for @traBusEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No usable bus estimates near this station. Try again closer to arrival.'**
+  String get traBusEmpty;
+
+  /// No description provided for @traBusUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to load nearby buses right now.'**
+  String get traBusUnavailable;
+
+  /// No description provided for @traBusExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'These estimates have expired. Refresh to compare again.'**
+  String get traBusExpired;
+
+  /// No description provided for @traBusWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'{meters} m · exit and walk about {minutes} min'**
+  String traBusWalk(int meters, int minutes);
+
+  /// No description provided for @traBusArrival.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus due around {time}'**
+  String traBusArrival(String time);
+
+  /// No description provided for @traBusLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later bus due around {time}'**
+  String traBusLater(String time);
+
+  /// No description provided for @traBusMargin.
+  ///
+  /// In en, this message translates to:
+  /// **'About {minutes} min to spare'**
+  String traBusMargin(int minutes);
+
+  /// No description provided for @traBusTight.
+  ///
+  /// In en, this message translates to:
+  /// **'Tight connection (under 2 min)'**
+  String get traBusTight;
+
+  /// No description provided for @traBusMiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely to miss this bus'**
+  String get traBusMiss;
+
   /// No description provided for @traViewTomorrow.
   ///
   /// In en, this message translates to:
@@ -6379,6 +6655,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Buses arrived {range}'**
   String etaAccuracyActual(String range);
+
+  /// No description provided for @etaPlanningMedian.
+  ///
+  /// In en, this message translates to:
+  /// **'At opening, the median error from {arrivals} arrivals in this direction and range suggests about {minutes} min until arrival.'**
+  String etaPlanningMedian(int arrivals, int minutes);
+
+  /// No description provided for @etaPlanningReady.
+  ///
+  /// In en, this message translates to:
+  /// **'To allow for early buses, aim to be at the stop within {minutes} min of opening this panel.'**
+  String etaPlanningReady(int minutes);
+
+  /// No description provided for @etaPlanningReadyNow.
+  ///
+  /// In en, this message translates to:
+  /// **'An early bus could be close. Be ready at the stop now.'**
+  String get etaPlanningReadyNow;
+
+  /// No description provided for @etaRevisionEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Same bus: ETA moved about {minutes} min earlier since the last update.'**
+  String etaRevisionEarlier(int minutes);
+
+  /// No description provided for @etaRevisionLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Same bus: ETA moved about {minutes} min later since the last update.'**
+  String etaRevisionLater(int minutes);
 
   /// No description provided for @etaAccuracyBandLabel.
   ///

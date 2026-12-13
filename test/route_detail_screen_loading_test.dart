@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show IOSFlutterLocalNotificationsPlugin;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/android_trip_monitor.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
@@ -25,6 +30,7 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
+import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 import 'package:taiwanbus_flutter/widgets/route_bus_map_sheet.dart';
@@ -40,12 +46,44 @@ class _Repository extends BusRepository {
   _Repository()
     : super(client: MockClient((_) async => http.Response('{}', 404)));
 
+  @override
+  Future<bool> databaseExists(BusProvider provider) async => false;
+
+  @override
+  Future<List<RouteSummary>> searchRoutesFromApi(
+    String query, {
+    required BusProvider provider,
+    int limit = 80,
+  }) async => provider == BusProvider.tpe ? [_detail(name: '500').route] : [];
+
+  @override
+  Future<List<RouteSummary>> searchRoutesAcrossApi(
+    String query, {
+    int limit = 120,
+  }) async => [_detail(name: '500').route];
+
   final topologyRequests = <Completer<RouteDetailData>>[];
   final primaryRequests = <Completer<RouteDetailData>>[];
   final familyRequests = <_FamilyRequest>[];
   RouteDetailData? recentDetail;
   bool partialRealtime = false;
   RouteEtaAccuracy? etaAccuracy;
+  List<NearbyStopResult> nearbyStops = const [];
+  Object? nearbyError;
+  final nearbyRequests = <(BusProvider, double, double)>[];
+
+  @override
+  Future<List<NearbyStopResult>> fetchNearbyStops({
+    required BusProvider provider,
+    required double latitude,
+    required double longitude,
+    double radiusMeters = 500,
+    int limit = 20,
+  }) async {
+    nearbyRequests.add((provider, latitude, longitude));
+    if (nearbyError case final error?) throw error;
+    return nearbyStops;
+  }
 
   /// False while the accuracy request fails, as it does offline.
   bool etaAccuracyAnswered = true;
@@ -153,10 +191,79 @@ class _NoLocation extends GeolocatorPlatform {
       LocationPermission.denied;
 }
 
+class _LocationProbe extends _NoLocation {
+  _LocationProbe(this.permission);
+
+  final LocationPermission permission;
+  int requests = 0;
+  int reads = 0;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    requests++;
+    return LocationPermission.denied;
+  }
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async {
+    reads++;
+    return null;
+  }
+}
+
 class _BackgroundLocation extends _NoLocation {
   @override
   Future<LocationPermission> checkPermission() async =>
       LocationPermission.always;
+}
+
+class _AtFirstStop extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => Position(
+    latitude: 25,
+    longitude: 121,
+    timestamp: DateTime.now(),
+    accuracy: 3,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => (await getLastKnownPosition())!;
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      const Stream.empty();
+}
+
+const _alerts = MethodChannel('dexterous.com/flutter/local_notifications');
+
+void _notificationAccess(WidgetTester tester, bool Function() allowed) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_alerts, (call) async {
+    expect(call.method, 'areNotificationsEnabled');
+    return allowed();
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(_alerts, null));
 }
 
 RouteDetailData _detail({
@@ -234,9 +341,13 @@ RouteDetailData _detail({
   familyRouteIds: family,
 );
 
-RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
+RouteEtaAccuracy _accuracy({
+  required bool earlyOnPath1,
+  int windowDays = 30,
+  String routeId = 'TPE500',
+}) =>
     RouteEtaAccuracy.tryParse({
-      'routeid': 'TPE500',
+      'routeid': routeId,
       'window_days': windowDays,
       'paths': [
         {
@@ -284,7 +395,7 @@ RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
           ],
         },
       ],
-    }, routeId: 'TPE500')!;
+    }, routeId: routeId)!;
 
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
@@ -305,7 +416,7 @@ Future<AppController> _controller(_Repository repository) async {
     accountSyncService: AccountSyncService(client: client),
   );
   await controller.updateDesktopDiscordPresenceEnabled(false);
-  await controller.updateEnableRouteBackgroundMonitor(false);
+  // Start with the real first-run defaults: alerts off and no prompt seen.
   await controller.updateKeepScreenAwakeOnRouteDetail(false);
   await controller.updateEnableAds(false);
   return controller;
@@ -315,10 +426,16 @@ Future<AppController> _controller(_Repository repository) async {
 /// screen sends it, the trip on screen already among them.
 Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
   WidgetTester tester,
-  _Repository repository,
-) async {
+  _Repository repository, {
+  GeolocatorPlatform? location,
+  FutureOr<bool> Function(Map<Object?, Object?>)? paused,
+  void Function()? onPermissionRequest,
+  void Function(bool preservePause)? onStop,
+  bool expectSession = true,
+  int destination = 8,
+}) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.android;
-  GeolocatorPlatform.instance = _BackgroundLocation();
+  GeolocatorPlatform.instance = location ?? _BackgroundLocation();
   const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
   final sessions = <Map<Object?, Object?>>[];
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -327,7 +444,16 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     if (call.method == 'startOrUpdateTripMonitor') {
       sessions.add((call.arguments as Map)['session'] as Map);
     }
-    if (call.method == 'isTripMonitorPaused') return false;
+    if (call.method == 'stopTripMonitor') {
+      onStop?.call((call.arguments as Map?)?['preservePause'] == true);
+    }
+    if (call.method == 'isTripMonitorPaused') {
+      return paused?.call((call.arguments as Map)['session'] as Map) ?? false;
+    }
+    if (call.method == 'requestNotificationPermission') {
+      onPermissionRequest?.call();
+      return false;
+    }
     return null;
   });
   addTearDown(() {
@@ -347,8 +473,10 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     repository.familyRequests.single.selected,
   );
   await _frames(tester);
-  expect(sessions.last['boardingStopId'], 3);
-  expect(sessions.last['destinationStopId'], 8);
+  if (expectSession) {
+    expect(sessions.last['boardingStopId'], 3);
+    expect(sessions.last['destinationStopId'], destination);
+  }
   return sessions;
 }
 
@@ -356,6 +484,22 @@ Future<void> _frames(WidgetTester tester, [int count = 5]) async {
   for (var i = 0; i < count; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+Future<void> _pickTripStop(
+  WidgetTester tester,
+  String label,
+  String name,
+) async {
+  await tester.tap(find.text(label));
+  await _frames(tester);
+  final row = find.descendant(
+    of: find.byType(BottomSheet),
+    matching: find.widgetWithText(ListTile, name),
+  );
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await _frames(tester, 8);
 }
 
 Future<void> _resumeRoute(WidgetTester tester) async {
@@ -374,10 +518,13 @@ void _screenTest(
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
   int? initialDestinationStopId,
+  bool fromSearch = false,
+  Widget? home,
   RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
     SharedPreferences.setMockInitialValues({});
+    _notificationAccess(tester, () => true);
     final previousLocation = GeolocatorPlatform.instance;
     GeolocatorPlatform.instance = _NoLocation();
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -394,22 +541,25 @@ void _screenTest(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             navigatorObservers: [appRouteObserver],
-            home: RouteDetailScreen(
-              routeKey: 500,
-              provider: BusProvider.tpe,
-              routeIdHint: 'TPE500',
-              routeNameHint: '標題提示',
-              initialPathId: 1,
-              initialStopId: initialStopId,
-              initialDestinationPathId: initialDestinationStopId == null
-                  ? null
-                  : 1,
-              initialDestinationStopId: initialDestinationStopId,
-              initialTopologyFuture: initialTopology == null
-                  ? null
-                  : Future<RouteDetailData?>.value(initialTopology()),
-              suppressAutoDestinationSelection: true,
-            ),
+            home:
+                home ??
+                RouteDetailScreen(
+                  routeKey: 500,
+                  provider: BusProvider.tpe,
+                  routeIdHint: 'TPE500',
+                  routeNameHint: '標題提示',
+                  initialPathId: 1,
+                  initialStopId: initialStopId,
+                  initialDestinationPathId: initialDestinationStopId == null
+                      ? null
+                      : 1,
+                  initialDestinationStopId: initialDestinationStopId,
+                  initialTopologyFuture: initialTopology == null
+                      ? null
+                      : Future<RouteDetailData?>.value(initialTopology()),
+                  suppressAutoDestinationSelection: !fromSearch,
+                  updateSearchHistoryOnDestinationChange: fromSearch,
+                ),
           ),
         ),
       );
@@ -633,6 +783,8 @@ void main() {
       expect(find.text('返程站1'), findsOneWidget);
       expect(find.text('Inbound Stop 1'), findsOneWidget);
       expect(find.byTooltip('Bus map'), findsOneWidget);
+      expect(find.text('Get off at…'), findsOneWidget);
+      expect(find.text('Get on at…'), findsOneWidget);
       final appBarTitle = tester.widget<Text>(
         find.text('Test Route With A Long English Name / 測試路線'),
       );
@@ -726,6 +878,107 @@ void main() {
     },
     initialTopology: () => _detail(eta: 120, updatedAt: DateTime.now()),
   );
+
+  _screenTest('times the stops from page open once they have faded in', (
+    tester,
+    repository,
+  ) async {
+    final lines = <String>[];
+    final previousDebugPrint = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (message?.startsWith('[route-load]') ?? false) lines.add(message!);
+    };
+    try {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      repository.topologyRequests.single.complete(_detail());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(lines, isEmpty, reason: 'the stops are still fading in');
+
+      await tester.pump(const Duration(milliseconds: 250));
+      final stops = RegExp(
+        r'^\[route-load\] TPE500 stops: (\d+) ms$',
+      ).firstMatch(lines.single);
+      expect(stops, isNotNull);
+      expect(int.parse(stops!.group(1)!), greaterThanOrEqualTo(40));
+    } finally {
+      debugPrint = previousDebugPrint;
+    }
+  }, initialFrameCount: 1);
+
+  _screenTest(
+    'times a prefetched ETA when it is shown, apart from the fresh one',
+    (tester, repository) async {
+      final lines = <String>[];
+      final previousDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message?.startsWith('[route-load]') ?? false) lines.add(message!);
+      };
+      try {
+        await _frames(tester, 8);
+        expect(lines.map((line) => line.split(':').first), [
+          '[route-load] TPE500 stops',
+          '[route-load] TPE500 prefetchedEta',
+        ]);
+
+        repository.primaryRequests.single.complete(_detail(eta: 60));
+        await _frames(tester, 8);
+        expect(lines, hasLength(3));
+        expect(lines.last, startsWith('[route-load] TPE500 eta: '));
+      } finally {
+        debugPrint = previousDebugPrint;
+      }
+    },
+    initialFrameCount: 0,
+    initialTopology: () => _detail(eta: 120, updatedAt: DateTime.now()),
+  );
+
+  for (final cached in [false, true]) {
+    final phase = cached ? 'cachedEta' : 'prefetchedEta';
+    for (final replaced in [false, true]) {
+      _screenTest(
+        'times $phase only if still visible after reveal (replaced: $replaced)',
+        (tester, repository) async {
+          final lines = <String>[];
+          final previousDebugPrint = debugPrint;
+          debugPrint = (message, {wrapWidth}) {
+            if (message?.startsWith('[route-load]') ?? false) {
+              lines.add(message!);
+            }
+          };
+          try {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 110));
+            final fade = find.byKey(const ValueKey('route-stops-fade'));
+            final opacity = tester.widget<FadeTransition>(fade).opacity;
+            expect(opacity.value, lessThan(1));
+            expect(lines, isEmpty);
+
+            repository.primaryRequests.single.complete(
+              _detail(eta: replaced ? 60 : null),
+            );
+            await tester.pump();
+            await _frames(tester, 8);
+            final marks = lines.map((line) => line.split(':').first);
+            expect(marks, unorderedEquals([
+              '[route-load] TPE500 stops',
+              if (!replaced) '[route-load] TPE500 $phase',
+              '[route-load] TPE500 ${replaced ? 'eta' : 'failed'}',
+            ]));
+            expect(find.text(replaced ? '1分' : '2分'), findsWidgets);
+          } finally {
+            debugPrint = previousDebugPrint;
+          }
+        },
+        initialFrameCount: 0,
+        recentDetail: cached ? () => _detail(eta: 120) : null,
+        initialTopology: cached ? null : () => _detail(eta: 120),
+      );
+    }
+  }
 
   _screenTest(
     'reopening a route shows its recent ETA before topology or realtime loads',
@@ -864,46 +1117,46 @@ void main() {
     },
   );
 
-  _screenTest('refresh keeps family arrivals until the merged update is ready', (
-    tester,
-    repository,
-  ) async {
-    repository.topologyRequests.single.complete(_detail());
-    repository.primaryRequests.single.complete(_detail(eta: 300));
-    await _frames(tester, 8);
-    repository.familyRequests.single.completer.complete(
-      _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
-    );
-    await _frames(tester);
+  _screenTest(
+    'refresh keeps family arrivals until the merged update is ready',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
+      );
+      await _frames(tester);
 
-    final controller = AppControllerScope.read(
-      tester.element(find.byType(RouteDetailScreen)),
-    );
-    for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(repository.primaryRequests, hasLength(2));
-    repository.primaryRequests.last.complete(_detail(eta: 600));
-    await _frames(tester, 8);
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(repository.primaryRequests, hasLength(2));
+      repository.primaryRequests.last.complete(_detail(eta: 600));
+      await _frames(tester, 8);
 
-    expect(repository.familyRequests, hasLength(2));
-    expect(
-      repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
-      600,
-    );
-    var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 120);
-    expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
-    expect(find.text('正在載入同路線班次'), findsNothing);
+      expect(repository.familyRequests, hasLength(2));
+      expect(
+        repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
+        600,
+      );
+      var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 120);
+      expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
+      expect(find.text('正在載入同路線班次'), findsNothing);
 
-    repository.familyRequests.last.completer.complete(
-      _detail(eta: 240, family: ['TPE500', 'TPE501']),
-    );
-    await _frames(tester);
-    stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 240);
-    expect(stop.buses, isEmpty);
-  });
+      repository.familyRequests.last.completer.complete(
+        _detail(eta: 240, family: ['TPE500', 'TPE501']),
+      );
+      await _frames(tester);
+      stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 240);
+      expect(stop.buses, isEmpty);
+    },
+  );
 
   _screenTest('late family refresh cannot replace a newer snapshot', (
     tester,
@@ -956,7 +1209,10 @@ void main() {
       return null;
     });
     addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
     });
     final controller = AppControllerScope.read(
       tester.element(find.byType(RouteDetailScreen)),
@@ -973,9 +1229,12 @@ void main() {
     await _frames(tester);
     expect(repository.primaryRequests, hasLength(1));
     expect(sessions.last['familyRouteIds'], ['TPE500', 'TPE501']);
-    var live = ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
+    var live =
+        ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
     expect(live['eta'], 120);
-    expect(live['buses'], [{'id': 'TEST-001'}]);
+    expect(live['buses'], [
+      {'id': 'TEST-001'},
+    ]);
 
     await _resumeRoute(tester);
     repository.primaryRequests.last.complete(_detail(eta: 600));
@@ -988,6 +1247,762 @@ void main() {
     expect(live['eta'], 60);
     expect(live['buses'], isEmpty);
   });
+
+  _screenTest('choosing a stop does not start alerts or ask for location', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final location = _LocationProbe(LocationPermission.denied);
+    GeolocatorPlatform.instance = location;
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(location.requests, 0);
+
+    await tester.tap(find.text('選下車站'));
+    await _frames(tester);
+    expect(find.textContaining('快到時提醒你'), findsOneWidget);
+    Finder row(String name) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.widgetWithText(ListTile, name),
+    );
+    expect(tester.widget<ListTile>(row('返程站3')).enabled, isFalse);
+    await tester.tap(row('返程站4'));
+    await _frames(tester, 8);
+    expect(find.text('上車站：返程站3'), findsOneWidget);
+    expect(find.text('下車站：返程站4'), findsOneWidget);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+    expect(location.requests, 0);
+    expect(location.reads, 0);
+
+    await tester.tap(find.byTooltip('開啟背景乘車提醒'));
+    await _frames(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(location.requests, 0);
+    await tester.tap(
+      find.text(
+        AppLocalizations.of(
+          tester.element(find.byType(AlertDialog)),
+        ).commonNotNow,
+      ),
+    );
+    await _frames(tester);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+    expect(find.text('下車站：返程站4'), findsOneWidget);
+    expect(location.requests, 0);
+  }, initialStopId: 3);
+
+  _screenTest(
+    'Windows riders can inspect, change and clear stops on a narrow screen',
+    (tester, repository) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      expect(find.byTooltip('開啟背景乘車提醒'), findsNothing);
+      expect(find.text('上車站：返程站1'), findsOneWidget);
+      await tester.tap(find.text('下車站：返程站3'));
+      await _frames(tester);
+      Finder row(String name) => find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.widgetWithText(ListTile, name),
+      );
+      expect(
+        tester.getSemantics(row('返程站3')),
+        isSemantics(isSelected: true, hasTapAction: true),
+      );
+      expect(
+        tester.getSemantics(row('返程站1')),
+        isSemantics(isEnabled: false, hasTapAction: false),
+      );
+      expect(find.textContaining('快到時提醒你'), findsNothing);
+      await tester.tap(row('返程站2'));
+      await _frames(tester, 8);
+      await tester.tap(find.text('上車站：返程站1'));
+      await _frames(tester);
+      expect(tester.widget<ListTile>(row('返程站2')).enabled, isFalse);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await _frames(tester);
+      expect(find.text('下車站：返程站2'), findsOneWidget);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _frames(tester);
+      expect(
+        tester.getSemantics(find.text('下車站：返程站2')),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      await tester.tap(find.text('下車站：返程站2'));
+      await _frames(tester);
+      await tester.tap(find.byTooltip('清除下車站'));
+      await _frames(tester);
+      expect(find.text('選下車站'), findsOneWidget);
+      expect(find.text('上車站：返程站1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    initialStopId: 1,
+    initialDestinationStopId: 3,
+  );
+
+  for (final (notify, locate) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    _screenTest(
+      'trip opt-in asks once: notifications $notify, location $locate',
+      (tester, repository) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final location = _LocationProbe(LocationPermission.denied);
+        GeolocatorPlatform.instance = locate ? _BackgroundLocation() : location;
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        const channel = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/trip_monitor',
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var notifications = 0;
+        final sessions = <Map<Object?, Object?>>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'requestNotificationPermission') {
+            notifications++;
+            return notify;
+          }
+          if (call.method == 'startOrUpdateTripMonitor') {
+            sessions.add((call.arguments as Map)['session'] as Map);
+          }
+          if (call.method == 'isTripMonitorPaused') return false;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(_detail(eta: 300));
+        await _frames(tester, 8);
+        expect(notifications, 0);
+        expect(sessions, isEmpty);
+        await tester.tap(find.byTooltip('開啟背景乘車提醒'));
+        await _frames(tester);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AlertDialog)),
+        );
+        await tester.tap(find.text(l10n.commonEnable));
+        await _frames(tester, 8);
+        expect(notifications, 1);
+        expect(location.requests, notify && !locate ? 1 : 0);
+        expect(
+          controller.settings.enableRouteBackgroundMonitor,
+          notify && locate,
+        );
+        expect(find.byType(AlertDialog), findsNothing);
+        if (notify && locate) {
+          expect(sessions.last['pathId'], 1);
+          expect(sessions.last['boardingStopId'], 3);
+          expect(sessions.last['destinationStopId'], 8);
+        } else {
+          expect(sessions, isEmpty);
+          expect(
+            find.text(
+              notify
+                  ? l10n.routeDetailLocationPermissionRequired
+                  : l10n.routeDetailBackgroundNotificationPermission,
+            ),
+            findsOneWidget,
+          );
+        }
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
+
+  _screenTest('the map waits for a recenter tap before asking for location', (
+    tester,
+    repository,
+  ) async {
+    final location = _LocationProbe(LocationPermission.denied);
+    GeolocatorPlatform.instance = location;
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 120));
+    await _frames(tester, 8);
+    await tester.tap(find.byTooltip('公車地圖'));
+    await _frames(tester, 8);
+    expect(location.requests, 0);
+    await tester.tap(find.byTooltip('回到你的位置'));
+    await _frames(tester, 8);
+    expect(location.requests, 1);
+    expect(location.reads, 0);
+  });
+
+  _screenTest('an unknown permission never triggers a passive position read', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final location = _LocationProbe(LocationPermission.unableToDetermine);
+    GeolocatorPlatform.instance = location;
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 120));
+    await _frames(tester, 8);
+    await tester.tap(find.byTooltip('公車地圖'));
+    await _frames(tester, 8);
+    expect(location.requests, 0);
+    expect(location.reads, 0);
+  });
+
+  _screenTest(
+    'iOS always location keeps Live Activity separate from disabled local alerts',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      GeolocatorPlatform.instance = _AtFirstStop();
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var enabled = false;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(_alerts, (call) async {
+        calls.add(call.method);
+        if (call.method == 'checkPermissions') {
+          return {'isEnabled': enabled, 'isAlertEnabled': enabled};
+        }
+        return call.method == 'initialize' ? true : null;
+      });
+      const activity = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final activities = <String>[];
+      messenger.setMockMethodCallHandler(activity, (call) async {
+        activities.add(call.method);
+        return call.method == 'startLiveActivity' ? 'test-activity' : true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        repository.familyRequests.single.selected,
+      );
+      await _frames(tester);
+      expect(activities, contains('startLiveActivity'));
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      final repair = find.text('檢查提醒權限');
+      expect(repair, findsOneWidget);
+      expect(calls, contains('checkPermissions'));
+
+      enabled = true;
+      await _resumeRoute(tester);
+      expect(repair, findsNothing);
+      enabled = false;
+      await _resumeRoute(tester);
+      expect(repair, findsOneWidget);
+      expect(calls, isNot(contains('requestPermissions')));
+      expect(calls, isNot(contains('show')));
+      expect(activities, isNot(contains('endLiveActivity')));
+      expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'synced alerts check local notification access on open and resume without prompting',
+    (tester, repository) async {
+      var allowed = false;
+      var detached = false;
+      var prompts = 0;
+      var stops = 0;
+      _notificationAccess(tester, () {
+        if (detached) throw PlatformException(code: 'unavailable');
+        return allowed;
+      });
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+        onPermissionRequest: () => prompts++,
+        onStop: (_) => stops++,
+      );
+      expect(sessions, isEmpty);
+      expect(stops, 0);
+      Future<void> checkDrawer({required bool needsPermission}) async {
+        await tester.tap(find.byTooltip('背景乘車提醒'));
+        await _frames(tester);
+        expect(
+          find.text('檢查提醒權限'),
+          needsPermission ? findsOneWidget : findsNothing,
+        );
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await _frames(tester);
+      }
+
+      await checkDrawer(needsPermission: true);
+      allowed = true;
+      await _resumeRoute(tester);
+      expect(sessions, isNotEmpty);
+      await checkDrawer(needsPermission: false);
+
+      // Losing the channel temporarily does not mean the grant was revoked.
+      detached = true;
+      await _resumeRoute(tester);
+      expect(stops, 0);
+      detached = false;
+
+      allowed = false;
+      final sent = sessions.length;
+      await _resumeRoute(tester);
+      expect(sessions, hasLength(sent));
+      expect(stops, 1);
+      await checkDrawer(needsPermission: true);
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'revoking location stops an active monitor without requesting permissions',
+    (tester, repository) async {
+      var prompts = 0;
+      var stops = 0;
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        onPermissionRequest: () => prompts++,
+        onStop: (_) => stops++,
+      );
+      final sent = sessions.length;
+      final denied = _LocationProbe(LocationPermission.denied);
+      GeolocatorPlatform.instance = denied;
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      expect(denied.requests, 0);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  for (final paused in [true, false]) {
+    _screenTest(
+      'revoking access leaves ${paused ? "a paused trip" : "another route"} alone',
+      (tester, repository) async {
+        var stops = 0;
+        var allowed = true;
+        _notificationAccess(tester, () => allowed);
+        final sessions = await _watchTheTripOnScreen(
+          tester,
+          repository,
+          paused: (_) => paused,
+          onStop: (_) => stops++,
+        );
+        if (!paused) {
+          await tester.tap(find.text('下車站：返程站8'));
+          await _frames(tester);
+          await AndroidTripMonitor.startOrUpdate(
+            const TripMonitorSession(
+              providerName: 'txg',
+              routeKey: 200,
+              routeName: '200',
+              pathId: 1,
+              pathName: '去程',
+              appInForeground: true,
+              backgroundLocationAlwaysGranted: true,
+              stops: [],
+            ),
+          );
+        }
+        final sent = sessions.length;
+        allowed = false;
+        await _resumeRoute(tester);
+        if (!paused) {
+          Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+          await _frames(tester);
+        }
+        expect(stops, 0);
+        expect(sessions, hasLength(sent));
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
+
+  _screenTest(
+    'revoking alerts behind the map stops only the active monitor without a prompt',
+    (tester, repository) async {
+      var allowed = true;
+      var stops = 0;
+      var prompts = 0;
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        onStop: (_) => stops++,
+        onPermissionRequest: () => prompts++,
+      );
+      await tester.tap(find.byTooltip('公車地圖'));
+      await _frames(tester, 8);
+      final map = find.byType(RouteBusMapSheet);
+      expect(map, findsOneWidget);
+      final sent = sessions.length;
+      allowed = false;
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      Navigator.of(tester.element(map)).pop();
+      await _frames(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      expect(find.text('檢查提醒權限'), findsOneWidget);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'revocation preserves a native arrival pause before the screen sees it',
+    (tester, repository) async {
+      var allowed = true;
+      var savedPause = false;
+      var awaitingPause = false;
+      var stops = 0;
+      final pauseReply = Completer<bool>();
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        paused: (_) {
+          if (!savedPause) return false;
+          awaitingPause = true;
+          return pauseReply.future;
+        },
+        onStop: (preservePause) {
+          stops++;
+          if (!preservePause) savedPause = false;
+        },
+      );
+      await tester.tap(find.byTooltip('公車地圖'));
+      await _frames(tester, 8);
+      final map = find.byType(RouteBusMapSheet);
+      expect(map, findsOneWidget);
+      final sent = sessions.length;
+      // Arrival is recorded by Android, not the covered route screen.
+      savedPause = true;
+      allowed = false;
+      await _resumeRoute(tester);
+      expect(awaitingPause, isTrue);
+      expect(stops, 1);
+      pauseReply.complete(savedPause);
+      await _frames(tester);
+      expect(savedPause, isTrue);
+      allowed = true;
+      Navigator.of(tester.element(map)).pop();
+      await _frames(tester);
+      expect(sessions, hasLength(sent));
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'granting alerts behind the picker does not start tracking until uncovered',
+    (tester, repository) async {
+      var allowed = false;
+      var prompts = 0;
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+        onPermissionRequest: () => prompts++,
+      );
+      await tester.tap(find.text('下車站：返程站8'));
+      await _frames(tester);
+      allowed = true;
+      await _resumeRoute(tester);
+      expect(sessions, isEmpty);
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await _frames(tester);
+      expect(sessions, isNotEmpty);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  for (final paused in [false, true]) {
+    _screenTest(
+      'reselecting the same drop-off never relearns it (paused: $paused)',
+      (tester, repository) async {
+        final sessions = await _watchTheTripOnScreen(
+          tester,
+          repository,
+          destination: 4,
+          paused: (session) => paused && session['tripSessionId'] == null,
+        );
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        Future<void> select(int stopId) async {
+          await tester.tap(find.text('下車站：返程站4'));
+          await _frames(tester);
+          final row = find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.widgetWithText(ListTile, '返程站$stopId'),
+          );
+          await tester.ensureVisible(row);
+          await tester.tap(row);
+          await _frames(tester, 8);
+        }
+
+        final sent = sessions.length;
+        await select(4);
+        expect(controller.destinationChoiceProfiles, isEmpty);
+        expect(sessions.last['destinationStopId'], 4);
+        if (paused) {
+          expect(sessions.length, greaterThan(sent));
+          expect(sessions.last['tripSessionId'], isNotNull);
+        } else {
+          expect(sessions.last['tripSessionId'], isNull);
+        }
+        await select(5);
+        final learned = controller.destinationChoiceProfiles.single;
+        expect(learned.destinationStopId, 5);
+        expect(learned.selectionTimestampsMs, hasLength(1));
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 4,
+    );
+  }
+
+  _screenTest(
+    'confirming a learned drop-off completes a recent search exactly once',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      for (var i = 1; i <= 3; i++) {
+        await controller.recordDestinationChoice(
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          departurePathId: 1,
+          boardingStopId: 1,
+          destinationPathId: 1,
+          destinationStopId: 4,
+          destinationStopName: '返程站4',
+          selectedAt: DateTime.now().subtract(Duration(days: i)),
+        );
+      }
+      await controller.addHistoryEntry(
+        _detail().route,
+        provider: BusProvider.tpe,
+        pathId: 1,
+      );
+      final original = controller.history.single;
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        location: _AtFirstStop(),
+        expectSession: false,
+      );
+      expect(sessions.last['destinationStopId'], 4);
+      expect(controller.history.single.destinationStopId, isNull);
+      Future<void> confirm() async {
+        await tester.tap(find.text('下車站：返程站4'));
+        await _frames(tester);
+        final row = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.widgetWithText(ListTile, '返程站4'),
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await _frames(tester, 8);
+      }
+
+      await confirm();
+      final confirmed = controller.history.single;
+      expect(confirmed.boardingStopId, 1);
+      expect(confirmed.destinationPathId, 1);
+      expect(confirmed.destinationStopId, 4);
+      expect(confirmed.timestampMs, original.timestampMs);
+      await confirm();
+      expect(controller.history.single, same(confirmed));
+      expect(
+        controller.destinationChoiceProfiles.single.selectionTimestampsMs,
+        hasLength(3),
+      );
+      expect(sessions.last['tripSessionId'], isNull);
+    },
+    fromSearch: true,
+  );
+
+  _screenTest(
+    'search reopens the confirmed drop-off after switching direction',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(SearchScreen)),
+      );
+      for (var i = 1; i <= 3; i++) {
+        await controller.recordDestinationChoice(
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          departurePathId: 1,
+          boardingStopId: 1,
+          destinationPathId: 1,
+          destinationStopId: 4,
+          destinationStopName: '返程站4',
+          selectedAt: DateTime.now().subtract(Duration(days: i)),
+        );
+      }
+
+      await tester.enterText(find.byType(TextField), '500');
+      await _frames(tester);
+      await tester.tap(find.byType(ListTile));
+      await _frames(tester);
+      repository.topologyRequests.single.complete(_detail(name: '500'));
+      repository.primaryRequests.single.complete(
+        _detail(name: '500', eta: 120),
+      );
+      await _frames(tester, 8);
+      final original = controller.history.single;
+      expect(original.pathId, 0);
+      expect(original.destinationStopId, isNull);
+      await tester.tap(find.text('返程'));
+      await _frames(tester);
+
+      await _pickTripStop(tester, '選上車站', '返程站1');
+      expect(controller.history.single.destinationStopId, isNull);
+      await _pickTripStop(tester, '下車站：返程站4', '返程站4');
+      final confirmed = controller.history.single;
+      expect(confirmed.pathId, 1);
+      expect(confirmed.pathName, '返程');
+      expect(confirmed.boardingStopId, 1);
+      expect(confirmed.destinationPathId, 1);
+      expect(confirmed.destinationStopId, 4);
+      expect(confirmed.timestampMs, original.timestampMs);
+      expect(
+        controller.destinationChoiceProfiles.single.selectionTimestampsMs,
+        hasLength(3),
+      );
+
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+      await tester.enterText(find.byType(TextField), '');
+      await _frames(tester);
+      await tester.tap(find.byIcon(Icons.history_rounded));
+      await _frames(tester);
+      final reopened = tester.widget<RouteDetailScreen>(
+        find.byType(RouteDetailScreen),
+      );
+      expect(reopened.initialPathId, 1);
+      expect(reopened.initialStopId, 1);
+      expect(reopened.initialDestinationPathId, 1);
+      expect(reopened.initialDestinationStopId, 4);
+    },
+    home: const SearchScreen(),
+  );
+
+  _screenTest(
+    'a newer reverse search does not block editing the original trip',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(SearchScreen)),
+      );
+      for (final path in [0, 1]) {
+        await controller.addHistoryEntry(
+          _detail(name: '500').route,
+          provider: BusProvider.tpe,
+          pathId: path,
+        );
+      }
+      await _frames(tester);
+      final newer = controller.history.first;
+      final original = controller.history.last;
+      await tester.tap(find.byIcon(Icons.history_rounded).last);
+      await _frames(tester);
+      repository.topologyRequests.single.complete(_detail(name: '500'));
+      repository.primaryRequests.single.complete(
+        _detail(name: '500', eta: 120),
+      );
+      await _frames(tester, 8);
+
+      await tester.tap(find.text('返程'));
+      await _frames(tester);
+      await _pickTripStop(tester, '選上車站', '返程站1');
+      await _pickTripStop(tester, '選下車站', '返程站4');
+      expect(controller.history, [newer, original]);
+
+      await tester.tap(find.text('去程'));
+      await _frames(tester);
+      await _pickTripStop(tester, '下車站：去程站4', '去程站5');
+      expect(controller.history.first, same(newer));
+      expect(controller.history.last.timestampMs, original.timestampMs);
+      expect(controller.history.last.pathId, 0);
+      expect(controller.history.last.destinationStopId, 5);
+      expect(
+        (await controller.storage.loadHistory()).last.destinationStopId,
+        5,
+      );
+    },
+    home: const SearchScreen(),
+  );
+
+  _screenTest(
+    'clearing manual boarding never reuses the nearest drop-off as boarding',
+    (tester, repository) async {
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        location: _AtFirstStop(),
+        destination: 1,
+      );
+      expect(sessions.last['initialLatitude'], 25);
+      await tester.tap(find.text('上車站：返程站3'));
+      await _frames(tester);
+      await tester.tap(find.byTooltip('清除手動上車站'));
+      await _frames(tester, 8);
+      expect(find.text('上車站：返程站1'), findsNothing);
+      expect(find.text('選上車站'), findsOneWidget);
+      expect(find.text('下車站：返程站1'), findsOneWidget);
+      expect(sessions.last['boardingStopId'], isNull);
+      expect(sessions.last['destinationStopId'], 1);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 1,
+  );
+
+  _screenTest(
+    'a launch with identical stops preserves only the requested drop-off',
+    (tester, repository) async {
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+      );
+      expect(find.text('選上車站'), findsOneWidget);
+      expect(find.text('下車站：返程站3'), findsOneWidget);
+      expect(sessions.last['boardingStopId'], isNull);
+      expect(sessions.last['destinationStopId'], 3);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 3,
+  );
 
   _screenTest('choosing a destination restarts a monitor paused without one', (
     tester,
@@ -1031,7 +2046,9 @@ void main() {
 
     await tester.tap(find.byTooltip('背景乘車提醒'));
     await _frames(tester);
-    await tester.tap(find.text('設定下車提醒'));
+    await tester.tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('選下車站')),
+    );
     await _frames(tester);
     await tester.tap(
       find.descendant(
@@ -1151,69 +2168,66 @@ void main() {
     initialStopId: 3,
   );
 
-  _screenTest(
-    'a boarding-only launch replaces an earlier manual choice',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      GeolocatorPlatform.instance = _BackgroundLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/trip_monitor',
-      );
+  _screenTest('a boarding-only launch replaces an earlier manual choice', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    GeolocatorPlatform.instance = _BackgroundLocation();
+    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+    );
+    addTearDown(() {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+        null,
       );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        );
-      });
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      repository.familyRequests.single.completer.complete(
-        repository.familyRequests.single.selected,
-      );
-      await _frames(tester);
+    });
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    repository.familyRequests.single.completer.complete(
+      repository.familyRequests.single.selected,
+    );
+    await _frames(tester);
 
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('變更上車站'));
-      await _frames(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('返程站5'),
+    await tester.tap(find.byTooltip('背景乘車提醒'));
+    await _frames(tester);
+    await tester.tap(find.text('變更上車站'));
+    await _frames(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('返程站5'),
+      ),
+    );
+    await _frames(tester, 8);
+
+    expect(
+      await RouteDetailLaunchBridge.instance.tryHandle(
+        const AppLaunchAction(
+          target: AppLaunchTarget.routeDetail,
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          pathId: 1,
+          stopId: 3,
         ),
-      );
-      await _frames(tester, 8);
+      ),
+      isTrue,
+    );
+    await _frames(tester, 8);
+    await tester.pump(const Duration(seconds: 10));
+    await _frames(tester, 8);
 
-      expect(
-        await RouteDetailLaunchBridge.instance.tryHandle(
-          const AppLaunchAction(
-            target: AppLaunchTarget.routeDetail,
-            provider: BusProvider.tpe,
-            routeKey: 500,
-            pathId: 1,
-            stopId: 3,
-          ),
-        ),
-        isTrue,
-      );
-      await _frames(tester, 8);
-      await tester.pump(const Duration(seconds: 10));
-      await _frames(tester, 8);
-
-      final visit = controller.routeUsageProfiles.single.visits.single;
-      expect(visit.stopId, 3);
-    },
-    initialStopId: 3,
-  );
+    final visit = controller.routeUsageProfiles.single.visits.single;
+    expect(visit.stopId, 3);
+  }, initialStopId: 3);
 
   _screenTest(
     "a tap on the trip's own notification leaves the trip as it is",
@@ -1260,10 +2274,7 @@ void main() {
       final sentBeforeTap = sessions.length;
       final stop = find.text('返程站3').hitTestable();
       expect(stop, findsOneWidget);
-      await tester.drag(
-        find.byType(Scrollable).last,
-        const Offset(0, -2000),
-      );
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -2000));
       await _frames(tester);
       expect(stop, findsNothing);
 
@@ -1392,6 +2403,208 @@ void main() {
   );
 
   _screenTest(
+    'stop dialog can retry failed bus transfers instead of showing no routes',
+    (tester, repository) async {
+      final detail = _detail();
+      repository.nearbyError = TimeoutException('test bus API failure');
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      final retry = find.byKey(const ValueKey('retry-nearby-bus-transfers'));
+      final l10n = AppLocalizations.of(tester.element(retry));
+      expect(retry, findsOneWidget);
+      expect(find.text(l10n.errorTimeout), findsOneWidget);
+      expect(find.text(l10n.transferEmpty), findsNothing);
+      expect(repository.nearbyRequests, hasLength(1));
+
+      repository.nearbyError = null;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await _frames(tester);
+      expect(retry, findsNothing);
+      expect(find.text(l10n.errorTimeout), findsNothing);
+      expect(repository.nearbyRequests, hasLength(2));
+    },
+  );
+
+  _screenTest(
+    'shows transfers in the stop dialog and opens the selected route and stop',
+    (tester, repository) async {
+      final detail = _detail();
+      final stop = detail.stopsByPath[1]!.first;
+      repository.nearbyStops = [
+        NearbyStopResult(route: detail.route, stop: stop, distanceMeters: 0),
+        const NearbyStopResult(
+          route: RouteSummary(
+            sourceProvider: 'TPE',
+            hashMd5: '',
+            routeKey: 617,
+            routeId: 'TPE617',
+            routeName: '617',
+            officialRouteName: '617',
+            description: '新莊',
+            category: '',
+            sequence: 0,
+            rtrip: 0,
+          ),
+          stop: StopInfo(
+            routeKey: 617,
+            pathId: 0,
+            stopId: 42,
+            stopName: '附近站牌',
+            sequence: 2,
+            lat: 25.001,
+            lon: 121,
+          ),
+          distanceMeters: 111,
+        ),
+      ];
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+
+      expect(repository.nearbyRequests, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+
+      final dialog = find.byType(SimpleDialog);
+      Finder inDialog(Finder child) =>
+          find.descendant(of: dialog, matching: child);
+      expect(repository.nearbyRequests, [
+        (BusProvider.tpe, stop.lat, stop.lon),
+      ]);
+      expect(inDialog(find.text('附近轉乘方式')), findsOneWidget);
+      expect(inDialog(find.text('附近站牌')), findsOneWidget);
+      expect(inDialog(find.textContaining('111')), findsOneWidget);
+      expect(inDialog(find.text('往 新莊')), findsOneWidget);
+      expect(inDialog(find.text(detail.route.routeName)), findsNothing);
+
+      final transfer = inDialog(find.text('617'));
+      await tester.ensureVisible(transfer);
+      await tester.tap(transfer);
+      await _frames(tester);
+
+      expect(dialog, findsNothing);
+      final route = tester.widget<RouteDetailScreen>(
+        find.byType(RouteDetailScreen),
+      );
+      expect(route.routeKey, 617);
+      expect(route.routeIdHint, 'TPE617');
+      expect(route.initialPathId, 0);
+      expect(route.initialStopId, 42);
+    },
+  );
+
+  _screenTest(
+    'undated legacy ETA shows the badge but never offers a live plan',
+    (tester, repository) async {
+      final detail = (await tester.runAsync(() async {
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+        final timestamp = DateTime.now().subtract(const Duration(seconds: 30));
+        final snapshots = [
+          <String, Object?>{},
+          {'updated_at': timestamp.toIso8601String()},
+          {'eta_reference_at': timestamp.toIso8601String()},
+          {'updated_at': 'invalid'},
+          {'updated_at': 8640000000000001},
+          {
+            'updated_at': timestamp
+                .add(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+          {
+            'updated_at': timestamp
+                .subtract(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+        ];
+        final api = BusRepository(
+          client: MockClient((request) async {
+            final live = request.url.path.endsWith('/realtime');
+            if (!live && !request.url.path.endsWith('/stops')) {
+              return http.Response('not found', 404);
+            }
+            return http.Response(
+              jsonEncode({
+                'routeid': 'TPE500',
+                'name': '500',
+                'paths': [
+                  {
+                    'pathid': 1,
+                    'name': 'Inbound',
+                    'stops': [
+                      for (final (index, snapshot) in snapshots.indexed)
+                        {
+                          'stopid': index + 1,
+                          'seq': index + 1,
+                          'name': 'Stop $index',
+                          if (live) ...{'eta': 400, ...snapshot},
+                        },
+                    ],
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        );
+        return api.getCompleteBusInfo(
+          500,
+          provider: BusProvider.tpe,
+          routeIdHint: 'TPE500',
+        );
+      }))!;
+      final stops = detail.stopsByPath[1]!;
+      final received = DateTime.parse(stops[1].etaReferenceAt!);
+      final clock = received.add(const Duration(seconds: 10));
+      expect(stops.first.sec, 400);
+      // A real source time validates legacy ETAs without double-ageing them.
+      expect(effectiveStopEtaSeconds(stops[1], now: clock), 390);
+      expect(
+        etaAccuracyShownSeconds(stops[1], routeId: 'TPE500', now: clock),
+        390,
+      );
+      final reference = DateTime.parse(stops[2].etaReferenceAt!);
+      expect(
+        etaAccuracyShownSeconds(
+          stops[2],
+          routeId: 'TPE500',
+          now: reference.add(const Duration(seconds: 40)),
+        ),
+        360,
+      );
+      for (final invalid in stops.skip(3)) {
+        expect(
+          etaAccuracyShownSeconds(invalid, routeId: 'TPE500', now: clock),
+          isNull,
+        );
+      }
+
+      repository.topologyRequests.single.complete(_detail());
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+      final badge = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first;
+      expect(badge.stop.sec, 400);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.byType(EtaAccuracySheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
     'offers ETA accuracy on a stop and warns where buses come early',
     (tester, repository) async {
       repository.topologyRequests.single.complete(_detail(eta: 400));
@@ -1419,6 +2632,8 @@ void main() {
       expect(find.text('測試路線・往 返程・預估準不準'), findsOneWidget);
       expect(find.text('App 顯示 5–10 分時（現在 6 分）'), findsOneWidget);
       expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsOneWidget);
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
 
       Navigator.of(tester.element(sheet)).pop();
       await _frames(tester);
@@ -1435,6 +2650,7 @@ void main() {
       );
       expect(find.text('測試路線・預估準不準'), findsOneWidget);
       expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
       expect(tester.takeException(), isNull);
 
       // The warning belongs to its direction only.
@@ -1447,6 +2663,68 @@ void main() {
     },
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
+
+  _screenTest(
+    'an open stop sheet ages its countdown, then keeps only the history',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.textContaining('現在 6 分'), findsOneWidget);
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
+      final requests = repository.etaAccuracyRequests.length;
+      final liveRequests = repository.primaryRequests.length;
+
+      // A modal suspends route refreshes, not the passage of time.
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(find.textContaining('現在 5 分'), findsOneWidget);
+      // The plan explicitly references the estimate at opening.
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.textContaining('分鐘內到站'), findsNothing);
+      expect(find.textContaining('現在 '), findsNothing);
+      expect(find.text('依過去 30 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      expect(repository.etaAccuracyRequests, hasLength(requests));
+      expect(repository.primaryRequests, hasLength(liveRequests));
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  for (final (name, eta, age) in [
+    ('the stop sheet never gives an older feed a fresh 90 seconds', 400, 80),
+    ('the stop sheet does not borrow a different historical band', 305, 0),
+    ('the stop sheet retires the plan under a minute', 65, 0),
+  ]) {
+    _screenTest(name, (tester, repository) async {
+      final live = _detail(
+        eta: eta,
+        updatedAt: DateTime.now().subtract(Duration(seconds: age)),
+      );
+      repository.topologyRequests.single.complete(live);
+      repository.primaryRequests.single.complete(live);
+      await _frames(tester, 10);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.textContaining('現在 '), findsNothing);
+      expect(find.byType(EtaAccuracySheet), findsOneWidget);
+    }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
+  }
 
   _screenTest(
     'ETA accuracy stays out of the way without a notice or enough data',
@@ -1501,6 +2779,23 @@ void main() {
 
       hold.complete();
       await _frames(tester);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'never applies the wrong route returned for this request',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
       expect(find.text('預估準不準'), findsNothing);
     },
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
@@ -1580,6 +2875,7 @@ void main() {
       expect(repository.etaAccuracyRequests, ['TPE500']);
 
       // The live answer names another route, whose request goes through.
+      repository.etaAccuracy = _accuracy(earlyOnPath1: true, routeId: 'TPE501');
       repository.etaAccuracyAnswered = true;
       repository.primaryRequests.single.complete(
         _detail(eta: 400, routeId: 'TPE501'),

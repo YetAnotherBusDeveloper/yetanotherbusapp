@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -189,11 +190,16 @@ Future<void> typeQuery(WidgetTester tester, String query) async {
 }
 
 class _NoLocation extends GeolocatorPlatform {
+  bool enabled = false;
+  int checks = 0;
+
   @override
-  Future<bool> isLocationServiceEnabled() async => false;
+  Future<bool> isLocationServiceEnabled() async => enabled;
   @override
-  Future<LocationPermission> checkPermission() async =>
-      LocationPermission.deniedForever;
+  Future<LocationPermission> checkPermission() async {
+    checks++;
+    return LocationPermission.deniedForever;
+  }
 }
 
 void searchTest(String name, Future<void> Function(WidgetTester) body) {
@@ -243,6 +249,27 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  searchTest('local stop search does not ask Windows for location', (
+    tester,
+  ) async {
+    final location = GeolocatorPlatform.instance as _NoLocation;
+    location.enabled = true;
+    const channel = MethodChannel(
+      'tw.avianjay.taiwanbus.flutter/passive_location',
+    );
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => false);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = await _createController();
+    addTearDown(controller.dispose);
+    controller.localProviders.add(BusProvider.tpe);
+    await _pumpSearch(tester, controller);
+    await typeQuery(tester, 'City Hall');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('市政府'), findsOneWidget);
+    expect(location.checks, 0);
+  });
 
   searchTest('one query searches routes and English stop names together', (
     tester,

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/route_search_ranking.dart';
 
@@ -41,7 +42,7 @@ Map<String, Object> stopsPayload(
   ],
 };
 
-Map<String, Object> livePayload(String id, int eta) => {
+Map<String, Object> livePayload(String id, int eta, {bool dated = true}) => {
   'routeid': id,
   'paths': [
     {
@@ -51,7 +52,7 @@ Map<String, Object> livePayload(String id, int eta) => {
           'stopid': 'S0',
           'eta': eta,
           'message': '',
-          'updated_at': DateTime.now().toIso8601String(),
+          if (dated) 'updated_at': DateTime.now().toIso8601String(),
           'buses': [
             {'id': '$id-bus', 'type': 'normal'},
           ],
@@ -81,6 +82,24 @@ Future<void> until(bool Function() ready) async {
   expect(ready(), isTrue, reason: 'Expected asynchronous work did not start');
 }
 
+class _RouteKeyRepository extends BusRepository {
+  _RouteKeyRepository(http.Client client) : super(client: client);
+
+  final lookups = <(BusProvider, int)>[];
+  final pending = <Completer<Map<int, String>>>[];
+
+  @override
+  Future<Map<int, String>> routeIdsForRouteKeys(
+    BusProvider provider,
+    Set<int> routeKeys,
+  ) {
+    lookups.add((provider, routeKeys.single));
+    final request = Completer<Map<int, String>>();
+    pending.add(request);
+    return request.future;
+  }
+}
+
 void main() {
   late Directory directory;
   setUpAll(() {
@@ -93,6 +112,108 @@ void main() {
   });
   tearDown(() async {
     await directory.delete(recursive: true);
+  });
+
+  test('a key-only route shares one lookup for stops and ETA', () async {
+    final calls = <String>[];
+    final live = Completer<http.Response>();
+    final repository = _RouteKeyRepository(
+      MockClient((request) async {
+        calls.add(request.url.path);
+        if (request.url.path.endsWith('/realtime')) return live.future;
+        return jsonResponse(stopsPayload('TXG500'));
+      }),
+    );
+    final key = repository.routeKeyForRouteId('TXG500');
+    final detail = repository.getCompleteBusInfo(
+      key,
+      provider: BusProvider.txg,
+    );
+    final topology = repository.getRouteTopology(
+      key,
+      provider: BusProvider.txg,
+    );
+    expect(repository.lookups, [(BusProvider.txg, key)]);
+    repository.pending.single.complete({key: 'TXG500'});
+    expect((await topology).hasLiveData, isFalse);
+    expect(
+      calls,
+      unorderedEquals([
+        '/api/v1/routes/TXG500/stops',
+        '/api/v1/routes/TXG500/realtime',
+      ]),
+    );
+    live.complete(jsonResponse(livePayload('TXG500', 120)));
+    expect((await detail).stopsByPath[0]!.single.sec, 120);
+  });
+
+  test('key lookups isolate providers, retries and invalidated work', () async {
+    final repository = _RouteKeyRepository(
+      MockClient(
+        (request) async => throw StateError('Unexpected HTTP request'),
+      ),
+    );
+    Future<void> missing(BusProvider provider, int key) => expectLater(
+      repository.getRouteTopology(key, provider: provider),
+      throwsA(isA<DatabaseNotReadyException>()),
+    );
+    void fail(int index) => repository.pending[index].completeError(
+      DatabaseNotReadyException('unavailable'),
+    );
+
+    final old = missing(BusProvider.txg, 1);
+    final otherCity = missing(BusProvider.tpe, 1);
+    final otherRoute = missing(BusProvider.txg, 2);
+    repository.invalidateRouteData();
+    final current = missing(BusProvider.txg, 1);
+    fail(0);
+    await old;
+    final joined = missing(BusProvider.txg, 1);
+    expect(repository.lookups, [
+      (BusProvider.txg, 1),
+      (BusProvider.tpe, 1),
+      (BusProvider.txg, 2),
+      (BusProvider.txg, 1),
+    ]);
+    for (final i in [1, 2, 3]) {
+      fail(i);
+    }
+    await Future.wait([otherCity, otherRoute, current, joined]);
+    final next = missing(BusProvider.txg, 1);
+    expect(repository.lookups, hasLength(5));
+    fail(4);
+    await next;
+  });
+
+  test('selected-route watch skips family requests and updates', () async {
+    final unexpected = <Uri>[];
+    final repository = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/TXG500/stops')) {
+          return jsonResponse(stopsPayload('TXG500'));
+        }
+        if (request.url.path.endsWith('/TXG500/realtime')) {
+          return jsonResponse(livePayload('TXG500', 420));
+        }
+        unexpected.add(request.url);
+        return http.Response('', 404);
+      }),
+    );
+    final updates = await repository
+        .watchRouteDetail(
+          500,
+          provider: BusProvider.txg,
+          routeIdHint: 'TXG500',
+          includeFamily: false,
+        )
+        .toList();
+
+    expect(updates.map((value) => value.phase), [
+      RouteDetailPhase.stops,
+      RouteDetailPhase.realtime,
+    ]);
+    expect(updates.last.detail.stopsByPath[0]!.first.sec, 420);
+    expect(unexpected, isEmpty);
   });
 
   test(
@@ -239,6 +360,47 @@ void main() {
       expect(liveRequests, 2);
     },
   );
+
+  test('only the dated route in a family gets a live plan', () async {
+    for (final selectedDated in [false, true]) {
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/TXG500/stops')) {
+            return jsonResponse(stopsPayload('TXG500'));
+          }
+          if (path.endsWith('/TXG500/realtime')) {
+            return jsonResponse(
+              livePayload('TXG500', 400, dated: selectedDated),
+            );
+          }
+          if (path.endsWith('/routes')) return jsonResponse(familyPayload());
+          if (path.endsWith('/TXG501/stops')) {
+            return jsonResponse(stopsPayload('TXG501', name: '500延'));
+          }
+          if (path.contains('/batchroutes/')) {
+            return jsonResponse({
+              'routes': {
+                'TXG501': livePayload('TXG501', 300, dated: !selectedDated),
+              },
+            });
+          }
+          throw StateError('Unexpected request: $path');
+        }),
+      );
+      final family = await watch(repository).last;
+      final stop = family.detail.stopsByPath[0]!.single;
+      expect(stop.routeObservations, hasLength(2));
+      expect(
+        etaAccuracyShownSeconds(stop, routeId: 'TXG500'),
+        selectedDated ? isNotNull : isNull,
+      );
+      expect(
+        etaAccuracyShownSeconds(stop, routeId: 'TXG501'),
+        selectedDated ? isNull : isNotNull,
+      );
+    }
+  });
 
   test(
     'stops and selected ETA render independently of slow family requests',
@@ -696,6 +858,33 @@ void main() {
     );
     expect(lowercaseId.single.routeName, '其他');
   });
+
+  test(
+    'nearby API preserves server failure instead of returning no stops',
+    () async {
+      final requested = <Uri>[];
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          requested.add(request.url);
+          return http.Response('', 503);
+        }),
+      );
+
+      await expectLater(
+        repository.fetchNearbyStops(
+          provider: BusProvider.txg,
+          latitude: 24.1,
+          longitude: 120.65,
+          limit: 80,
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      final nearby = requested.singleWhere(
+        (url) => url.path.endsWith('/stops/nearby'),
+      );
+      expect(nearby.queryParameters['limit'], '50');
+    },
+  );
 
   test('nearby API parses stop, route and path English names', () async {
     final repository = BusRepository(

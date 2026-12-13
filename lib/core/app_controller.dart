@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -2492,6 +2493,10 @@ class AppController extends ChangeNotifier {
     await ensureRouteHistoryReady();
     _settings = _settings.copyWith(maxHistory: value);
     _history = _history.take(value).toList();
+    if (value == 0) {
+      await ensureAccountReady();
+      await _updateRouteHistoryDevicePayload(history: const []);
+    }
     await _persistSettings();
     await storage.saveHistory(_history);
     notifyListeners();
@@ -2932,11 +2937,13 @@ class AppController extends ChangeNotifier {
     BusProvider? provider,
     String? routeIdHint,
     String? routeNameHint,
+    bool includeFamily = true,
   }) => repository.watchRouteDetail(
     routeKey,
     provider: provider ?? _settings.provider,
     routeIdHint: routeIdHint,
     routeNameHint: routeNameHint,
+    includeFamily: includeFamily,
   );
 
   Future<RouteDetailData> getRouteDetail(
@@ -3103,7 +3110,7 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> addHistoryEntry(
+  Future<SearchHistoryEntry?> addHistoryEntry(
     RouteSummary route, {
     required BusProvider provider,
     int? pathId,
@@ -3151,60 +3158,95 @@ class AppController extends ChangeNotifier {
       ),
     );
     _history = _history.take(_settings.maxHistory).toList();
+    final entry = _history.firstOrNull;
     await storage.saveHistory(_history);
-    await _recordSyncedHistoryEntry(_history.first);
+    if (entry != null && _history.contains(entry)) {
+      await _recordSyncedHistoryEntry(entry);
+    }
     notifyListeners();
+    return entry;
   }
 
-  Future<void> updateLatestHistoryDestination({
+  Future<SearchHistoryEntry?> updateLatestHistoryDestination({
     required BusProvider provider,
     required int routeKey,
     required int departurePathId,
+    String? departurePathName,
+    FutureOr<SearchHistoryEntry?>? openedEntry,
     required int boardingStopId,
     required String boardingStopName,
     required int destinationPathId,
     required int destinationStopId,
     required String destinationStopName,
   }) async {
+    final opened = await openedEntry;
+    if (openedEntry != null && opened == null) return null;
     await ensureRouteHistoryReady();
     await ensureAccountReady();
-    var index = _history.indexWhere(
-      (entry) =>
-          entry.provider == provider &&
-          entry.routeKey == routeKey &&
-          entry.departurePathId == departurePathId &&
-          entry.boardingStopId == boardingStopId,
-    );
-    index = index != -1
-        ? index
+    bool sameRoute(SearchHistoryEntry entry) =>
+        entry.provider == provider && entry.routeKey == routeKey;
+    bool sameDirection(SearchHistoryEntry entry) =>
+        sameRoute(entry) && entry.departurePathId == departurePathId;
+
+    // Only the opened visit can move to a different direction. Sync may have
+    // recreated it, but a cleared or replaced visit must never be recreated.
+    var index = opened == null
+        ? _history.indexWhere(
+            (entry) =>
+                sameDirection(entry) && entry.boardingStopId == boardingStopId,
+          )
         : _history.indexWhere(
             (entry) =>
-                entry.provider == provider &&
-                entry.routeKey == routeKey &&
-                entry.departurePathId == departurePathId &&
-                entry.boardingStopId == null,
+                identical(entry, opened) ||
+                (routeHistorySyncEnabled &&
+                    entry.visitKey == opened.visitKey &&
+                    _compareVisitEdits(entry, opened) == 0),
           );
-    if (index == -1) return;
-
+    if (opened == null && index == -1) {
+      index = _history.indexWhere(
+        (entry) => sameDirection(entry) && entry.boardingStopId == null,
+      );
+    }
+    if (index == -1 || !sameRoute(_history[index])) return null;
     final previous = _history[index];
+    // A newer search protects its direction, not the rest of this visit.
+    // Keep the original handle in the route screen's chain of pending edits.
+    if (_history.take(index).any(sameDirection)) return previous;
+
     final updated = SearchHistoryEntry(
       provider: previous.provider,
       routeKey: previous.routeKey,
       routeName: previous.routeName,
       routeId: previous.routeId,
-      departurePathId: previous.departurePathId,
-      departurePathName: previous.departurePathName,
+      departurePathId: departurePathId,
+      departurePathName:
+          departurePathName ??
+          (previous.pathId == departurePathId ? previous.pathName : null),
       boardingStopId: boardingStopId,
       boardingStopName: boardingStopName,
       destinationPathId: destinationPathId,
       destinationStopId: destinationStopId,
       destinationStopName: destinationStopName,
       timestampMs: previous.timestampMs,
+      visitPathId: previous.visitPathId,
+      visitRevision: _tracksDeviceRouteHistory ? previous.visitRevision + 1 : 0,
+      visitEditedAtMs: _tracksDeviceRouteHistory
+          ? DateTime.now().millisecondsSinceEpoch
+          : 0,
     );
-    _history = [..._history]..[index] = updated;
+    _history = [
+      for (final entry in _history)
+        if (identical(entry, previous))
+          updated
+        else if (!sameDirection(entry))
+          entry,
+    ];
     await storage.saveHistory(_history);
-    await _recordSyncedHistoryEntry(updated);
+    if (_history.contains(updated)) {
+      await _recordSyncedHistoryEntry(updated);
+    }
     notifyListeners();
+    return updated;
   }
 
   Future<void> recordDestinationChoice({
@@ -4264,6 +4306,7 @@ class AppController extends ChangeNotifier {
     required List<SearchHistoryEntry> history,
     required List<RouteUsageProfile> profiles,
     required List<DestinationChoiceProfile> destinationChoices,
+    List<String> supersededVisits = const [],
     int? modifiedAtMs,
     int? selectionHistoryClearedAtMs,
   }) {
@@ -4272,6 +4315,7 @@ class AppController extends ChangeNotifier {
     final payload = <String, dynamic>{
       'modifiedAtMs': modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,
       'history': history.map((entry) => entry.toJson()).toList(growable: false),
+      if (supersededVisits.isNotEmpty) 'supersededVisits': supersededVisits,
       'routeUsageProfiles': profiles
           .map((profile) => profile.toJson())
           .toList(growable: false),
@@ -4358,6 +4402,52 @@ class AppController extends ChangeNotifier {
     return profiles;
   }
 
+  // A fresh search can displace a moved visit from this device's bucket.
+  // While another bucket still contains its older version, hide that exact
+  // version before deduplicating directions. Keep only matching fingerprints,
+  // never another stop record. A distinct visit or newer edit is not hidden.
+  List<String> _supersededHistory(
+    Map<String, dynamic>? current,
+    List<SearchHistoryEntry> history,
+  ) {
+    if (history.isEmpty || _settings.maxHistory == 0) return const [];
+    final retained = history.map((entry) => entry.visitKey).toSet();
+    final dropped = {
+      for (final entry in _historyFromRouteHistoryDevice(current))
+        if (entry.visitRevision > 0 && !retained.contains(entry.visitKey))
+          entry.visitKey: entry,
+    };
+    final old = _historyMarkers(current).toSet();
+    if (dropped.isEmpty && old.isEmpty) return const [];
+    final source = _accountSyncLocalState.preferences.preservedPayload;
+    final remote = _stringMap(source?['routeHistory']);
+    final devices = _stringMap(remote?['devices']);
+    if (devices == null) return const [];
+    final added = <SearchHistoryEntry>[];
+    final active = <String>{};
+    for (final device in devices.entries) {
+      if (device.key == _authSession?.deviceId.trim()) continue;
+      for (final entry in _historyFromRouteHistoryDevice(device.value)) {
+        final removed = dropped[entry.visitKey];
+        // An evicted destination edit did not move the visit. Its remote
+        // copy still competes by the original search time on this direction.
+        if (removed != null &&
+            removed.pathId != entry.pathId &&
+            _compareVisitEdits(removed, entry) >= 0) {
+          added.add(entry);
+        } else if (old.isNotEmpty) {
+          active.add(_historyFingerprint(entry));
+        }
+      }
+    }
+    added.sort((a, b) => _compareSearches(b, a));
+    // Bound independently of visible rows, in stable order even at the cap.
+    return {
+      ...added.map(_historyFingerprint),
+      ...old.where(active.contains),
+    }.take(_settings.maxHistory).toList(growable: false);
+  }
+
   Future<void> _recordSyncedHistoryEntry(SearchHistoryEntry entry) async {
     if (!_tracksDeviceRouteHistory) return;
     final history =
@@ -4369,7 +4459,8 @@ class AppController extends ChangeNotifier {
                   item.provider != entry.provider ||
                   item.routeKey != entry.routeKey ||
                   (item.pathId != entry.pathId &&
-                      !(entry.pathId != null && item.pathId == null)),
+                      !(entry.pathId != null && item.pathId == null) &&
+                      item.visitKey != entry.visitKey),
             )
             .toList();
     history.insert(0, entry);
@@ -4461,10 +4552,14 @@ class AppController extends ChangeNotifier {
       DateTime.now().millisecondsSinceEpoch,
       (_accountSyncLocalState.routeHistoryModifiedAtMs ?? 0) + 1,
     );
+    final entries = history ?? _historyFromRouteHistoryDevice(current);
+    final superseded = history == null
+        ? _historyMarkers(current).toList(growable: false)
+        : _supersededHistory(current, entries);
     _accountSyncLocalState = _accountSyncLocalState.copyWith(
       routeHistoryModifiedAtMs: nowMs,
       routeHistoryDevicePayload: _buildRouteHistoryDevicePayload(
-        history: history ?? _historyFromRouteHistoryDevice(current),
+        history: entries,
         profiles: profiles ?? _profilesFromRouteHistoryDevice(current),
         destinationChoices:
             destinationChoices ??
@@ -4473,6 +4568,7 @@ class AppController extends ChangeNotifier {
         selectionHistoryClearedAtMs:
             selectionHistoryClearedAtMs ??
             _selectionHistoryClearMarkerFromPayload(current),
+        supersededVisits: superseded,
       ),
     );
     await _saveAccountSyncLocalState();
@@ -4534,15 +4630,21 @@ class AppController extends ChangeNotifier {
       await _saveAccountSyncLocalState();
     }
 
-    final historyByRoute = <String, SearchHistoryEntry>{};
+    // A device may update another device's visit, but can only publish to
+    // its own bucket. Resolve revisions before grouping by final direction.
+    final superseded = devices.values.expand(_historyMarkers).toSet();
+    final visits = <(BusProvider, int, int?, int), SearchHistoryEntry>{};
     final profileParts = <String, List<RouteUsageProfile>>{};
     final destinationChoiceParts = <String, List<DestinationChoiceProfile>>{};
     for (final devicePayload in devices.values) {
       for (final entry in _historyFromRouteHistoryDevice(devicePayload)) {
-        final key = '${entry.provider.name}:${entry.routeKey}:${entry.pathId}';
-        final existing = historyByRoute[key];
-        if (existing == null || entry.timestampMs > existing.timestampMs) {
-          historyByRoute[key] = entry;
+        if (superseded.isNotEmpty &&
+            superseded.contains(_historyFingerprint(entry))) {
+          continue;
+        }
+        final existing = visits[entry.visitKey];
+        if (existing == null || _compareVisitEdits(entry, existing) > 0) {
+          visits[entry.visitKey] = entry;
         }
       }
       for (final profile in _profilesFromRouteHistoryDevice(devicePayload)) {
@@ -4586,8 +4688,16 @@ class AppController extends ChangeNotifier {
       );
     }
 
+    final historyByRoute = <(BusProvider, int, int?), SearchHistoryEntry>{};
+    for (final entry in visits.values) {
+      final key = (entry.provider, entry.routeKey, entry.pathId);
+      final existing = historyByRoute[key];
+      if (existing == null || _compareSearches(entry, existing) > 0) {
+        historyByRoute[key] = entry;
+      }
+    }
     _history = historyByRoute.values.toList()
-      ..sort((left, right) => right.timestampMs.compareTo(left.timestampMs));
+      ..sort((left, right) => _compareSearches(right, left));
     _history = _history.take(_settings.maxHistory).toList(growable: false);
     _routeUsageProfiles =
         profileParts.values
@@ -5019,6 +5129,40 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
       },
     },
   };
+}
+
+// Revision dominates clock skew. For concurrent confirmations only, prefer
+// the later edit time, then stable model fields (including legacy no-time
+// edits). Never use device map order or bucket modification time as a vote.
+int _compareVisitEdits(SearchHistoryEntry a, SearchHistoryEntry b) {
+  final revision = a.visitRevision.compareTo(b.visitRevision);
+  if (revision != 0) return revision;
+  final edited = a.visitEditedAtMs.compareTo(b.visitEditedAtMs);
+  if (edited != 0) return edited;
+  return jsonEncode(a.toJson()).compareTo(jsonEncode(b.toJson()));
+}
+
+int _compareSearches(SearchHistoryEntry a, SearchHistoryEntry b) {
+  final time = a.timestampMs.compareTo(b.timestampMs);
+  return time != 0 ? time : _compareVisitEdits(a, b);
+}
+
+Iterable<String> _historyMarkers(Object? device) {
+  final raw = _stringMap(device)?['supersededVisits'];
+  if (raw is! List) return const [];
+  return raw.take(200).whereType<String>().where((key) => key.length == 64);
+}
+
+String _historyFingerprint(SearchHistoryEntry entry) {
+  // Match legacy originals by visit identity; discriminate edited siblings.
+  final version = [
+    entry.provider.name,
+    entry.routeKey,
+    entry.visitPathId,
+    entry.timestampMs,
+    if (entry.visitRevision > 0) entry.toJson(),
+  ];
+  return sha256.convert(utf8.encode(jsonEncode(version))).toString();
 }
 
 Map<String, dynamic> _mergeJsonMaps(

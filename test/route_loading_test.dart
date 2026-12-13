@@ -74,6 +74,51 @@ void main() {
     expect(detail.hasLiveData, isTrue);
     expect(detail.stopsByPath[0]!.single.sec, 45);
     expect(stopRequests, 1);
+    expect(detail.realtimeFetch?.source, RealtimeFetchSource.route);
+    expect(detail.realtimeFetch?.delivery, RealtimeFetchDelivery.network);
+
+    final cachedDetail = await repository.getCompleteBusInfo(
+      500,
+      provider: BusProvider.txg,
+      routeIdHint: 'TXG5000',
+    );
+    expect(cachedDetail.realtimeFetch?.delivery, RealtimeFetchDelivery.cache);
+    expect(
+      cachedDetail.realtimeFetch?.startedAt,
+      detail.realtimeFetch?.startedAt,
+    );
+  });
+
+  test('a route shown from a batch result reports the batch request', () async {
+    var routeRealtimeRequests = 0;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/api/v1/routes/TXG5000/stops')) {
+        return _jsonResponse(_routeStopsPayload);
+      }
+      if (path.endsWith('/api/v1/batchroutes/TXG5000/realtime')) {
+        return _jsonResponse({
+          'routes': {'TXG5000': _routeRealtimePayload},
+        });
+      }
+      if (path.endsWith('/api/v1/routes/TXG5000/realtime')) {
+        routeRealtimeRequests += 1;
+        return _jsonResponse(_routeRealtimePayload);
+      }
+      return http.Response('not found', 404);
+    });
+    final repository = BusRepository(client: client);
+
+    await repository.getBatchLiveStopMaps(['TXG5000']);
+    final detail = await repository.getCompleteBusInfo(
+      500,
+      provider: BusProvider.txg,
+      routeIdHint: 'TXG5000',
+    );
+
+    expect(routeRealtimeRequests, 0);
+    expect(detail.realtimeFetch?.source, RealtimeFetchSource.batch);
+    expect(detail.realtimeFetch?.delivery, RealtimeFetchDelivery.cache);
   });
 
   test('route family lookup outlives the short search cache', () async {

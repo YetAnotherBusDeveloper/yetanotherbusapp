@@ -822,11 +822,30 @@ class SearchHistoryEntry {
     this.destinationStopId,
     this.destinationStopName,
     required this.timestampMs,
-  }) : departurePathId = departurePathId ?? pathId,
+    int? visitPathId,
+    this.visitRevision = 0,
+    this.visitEditedAtMs = 0,
+  }) : visitPathId = visitRevision == 0
+           ? departurePathId ?? pathId
+           : visitPathId,
+       departurePathId = departurePathId ?? pathId,
        departurePathName = departurePathName ?? pathName;
 
   factory SearchHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final revision = json['visitRevision'];
+    final origin = json['visitPathId'];
+    final editedAt = json['visitEditedAtMs'];
+    final revised =
+        revision is int &&
+        revision > 0 &&
+        json.containsKey('visitPathId') &&
+        (origin == null || origin is int);
     return SearchHistoryEntry(
+      visitRevision: revised ? revision : 0,
+      visitEditedAtMs: revised && editedAt is int && editedAt > 0
+          ? editedAt
+          : 0,
+      visitPathId: revised ? origin as int? : null,
       provider: busProviderFromString(json['provider'] as String? ?? 'tpe'),
       routeKey: (json['routeKey'] as num?)?.toInt() ?? 0,
       routeName: json['routeName'] as String? ?? '',
@@ -870,6 +889,14 @@ class SearchHistoryEntry {
   final String? destinationStopName;
   final int timestampMs;
 
+  // Synced edits refer to the original visit, even after several direction
+  // changes. Confirmation time breaks sibling ties, never reorders searches.
+  final int? visitPathId;
+  final int visitRevision;
+  final int visitEditedAtMs;
+  (BusProvider, int, int?, int) get visitKey =>
+      (provider, routeKey, visitPathId, timestampMs);
+
   int? get pathId => departurePathId;
   String? get pathName => departurePathName;
 
@@ -894,6 +921,11 @@ class SearchHistoryEntry {
       if (destinationStopName != null)
         'destinationStopName': destinationStopName,
       'timestampMs': timestampMs,
+      if (visitRevision > 0) ...{
+        'visitPathId': visitPathId,
+        'visitRevision': visitRevision,
+        if (visitEditedAtMs > 0) 'visitEditedAtMs': visitEditedAtMs,
+      },
     };
   }
 }
@@ -2230,7 +2262,9 @@ class StopRouteObservation {
     this.sec,
     this.msg,
     this.isArriving = false,
+    this.carOnStop = false,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
     this.updatedAt,
   });
 
@@ -2240,7 +2274,11 @@ class StopRouteObservation {
 
   /// That route's feed flags a vehicle as arriving at the stop.
   final bool isArriving;
+
+  /// A vehicle on this route (not a sibling) is at the stop.
+  final bool carOnStop;
   final String? etaReferenceAt;
+  final bool etaReferenceIsReceipt;
   final String? updatedAt;
 
   /// As [stopRealtimeObservedAt] is for a stop.
@@ -2266,6 +2304,7 @@ class StopInfo {
     this.msg,
     this.t,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
     this.buses = const [],
     this.etas = const [],
     this.routeObservations = const [],
@@ -2305,6 +2344,9 @@ class StopInfo {
 
   /// Time against which [sec] was calculated, distinct from source time [t].
   final String? etaReferenceAt;
+
+  /// A local countdown anchor for legacy responses, not a feed timestamp.
+  final bool etaReferenceIsReceipt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
 
@@ -2323,6 +2365,7 @@ class StopInfo {
     String? msg,
     String? t,
     String? etaReferenceAt,
+    bool? etaReferenceIsReceipt,
     List<BusVehicle>? buses,
     List<StopEta>? etas,
     List<StopRouteObservation>? routeObservations,
@@ -2341,6 +2384,8 @@ class StopInfo {
       msg: msg ?? this.msg,
       t: t ?? this.t,
       etaReferenceAt: etaReferenceAt ?? this.etaReferenceAt,
+      etaReferenceIsReceipt:
+          etaReferenceIsReceipt ?? this.etaReferenceIsReceipt,
       buses: buses ?? this.buses,
       etas: etas ?? this.etas,
       routeObservations: routeObservations ?? this.routeObservations,
@@ -2365,6 +2410,54 @@ class RouteDetailUpdate {
   bool get isLoadingLive => phase == RouteDetailPhase.stops;
 }
 
+/// The HTTP request a realtime snapshot came from.
+enum RealtimeFetchSource {
+  /// The single-route realtime endpoint.
+  route,
+
+  /// The multi-route batch endpoint.
+  batch,
+}
+
+/// How the caller received a realtime snapshot.
+enum RealtimeFetchDelivery {
+  /// The caller started the request and waited for it.
+  network,
+
+  /// The caller joined a request someone else had already started.
+  shared,
+
+  /// The snapshot was already cached, so the caller did not wait at all.
+  cache,
+}
+
+/// Where the realtime data in a [RouteDetailData] came from and how long
+/// its request took, so load timings compare against the right request.
+class RealtimeFetch {
+  const RealtimeFetch({
+    required this.source,
+    required this.delivery,
+    required this.startedAt,
+    required this.duration,
+  });
+
+  final RealtimeFetchSource source;
+  final RealtimeFetchDelivery delivery;
+
+  /// When the underlying HTTP request started.
+  final DateTime startedAt;
+
+  /// How long the request took, including decoding its body.
+  final Duration duration;
+
+  RealtimeFetch via(RealtimeFetchDelivery delivery) => RealtimeFetch(
+    source: source,
+    delivery: delivery,
+    startedAt: startedAt,
+    duration: duration,
+  );
+}
+
 class RouteDetailData {
   const RouteDetailData({
     required this.route,
@@ -2372,6 +2465,7 @@ class RouteDetailData {
     required this.stopsByPath,
     required this.hasLiveData,
     this.familyRouteIds = const [],
+    this.realtimeFetch,
   });
 
   final RouteSummary route;
@@ -2379,6 +2473,20 @@ class RouteDetailData {
   final Map<int, List<StopInfo>> stopsByPath;
   final bool hasLiveData;
   final List<String> familyRouteIds;
+
+  /// The request behind this route's own realtime data; null when it has
+  /// none or it was supplied from elsewhere.
+  final RealtimeFetch? realtimeFetch;
+
+  RouteDetailData withRealtimeFetch(RealtimeFetch? realtimeFetch) =>
+      RouteDetailData(
+        route: route,
+        paths: paths,
+        stopsByPath: stopsByPath,
+        hasLiveData: hasLiveData,
+        familyRouteIds: familyRouteIds,
+        realtimeFetch: realtimeFetch,
+      );
 }
 
 /// Whether a previous route detail can supply an ETA while a fresh request runs.
@@ -2574,6 +2682,8 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   final numericValue = int.tryParse(text);
   DateTime? parsed;
   if (numericValue != null) {
+    // Reject out-of-range epoch values rather than throwing during parsing.
+    if (numericValue > 8640000000000000) return null;
     if (numericValue > 1000000000000) {
       parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,
@@ -2626,11 +2736,24 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
-DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+/// Prefer the source observation over the ETA calculation time, both for
+/// a station result and for an incoming route snapshot.
+DateTime? realtimeSourceTime({
+  String? updatedAt,
+  String? etaReferenceAt,
+  DateTime? now,
+}) {
   final clock = now ?? DateTime.now();
-  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
-      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+  return _parseStopRealtimeUpdatedAt(updatedAt, clock) ??
+      _parseStopRealtimeUpdatedAt(etaReferenceAt, clock);
 }
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
+    realtimeSourceTime(
+      updatedAt: stop.t,
+      etaReferenceAt: stop.etaReferenceAt,
+      now: now,
+    );
 
 /// When the backend made the observation [stop]'s live data is from: the
 /// moment its estimates were worked out for, else the source's own timestamp.
@@ -2638,8 +2761,17 @@ DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
 /// A stop keeps its last live data while realtime is unavailable, and a
 /// placeholder has none, so this — not the moment the data is looked at —
 /// is what tells a new observation from the old one shown again.
-DateTime? stopRealtimeObservedAt(StopInfo stop, {DateTime? now}) {
+///
+/// With [requireSource], a local receipt alone cannot establish freshness.
+DateTime? stopRealtimeObservedAt(
+  StopInfo stop, {
+  DateTime? now,
+  bool requireSource = false,
+}) {
   final clock = now ?? DateTime.now();
+  if (requireSource && stop.etaReferenceIsReceipt) {
+    return _parseStopRealtimeUpdatedAt(stop.t, clock);
+  }
   return _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock) ??
       _parseStopRealtimeUpdatedAt(stop.t, clock);
 }
@@ -2719,6 +2851,7 @@ String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
 
 EtaPresentation buildEtaPresentation(
   StopInfo stop, {
+  DateTime? now,
   required bool alwaysShowSeconds,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
@@ -2742,7 +2875,7 @@ EtaPresentation buildEtaPresentation(
     );
   }
 
-  final seconds = effectiveStopEtaSeconds(stop);
+  final seconds = effectiveStopEtaSeconds(stop, now: now);
   if (seconds == null) {
     return EtaPresentation(
       text: '--',

@@ -1,0 +1,571 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/app_analytics.dart';
+import 'package:taiwanbus_flutter/core/app_build_info.dart';
+import 'package:taiwanbus_flutter/core/app_controller.dart';
+import 'package:taiwanbus_flutter/core/app_update_installer.dart';
+import 'package:taiwanbus_flutter/core/app_update_service.dart';
+import 'package:taiwanbus_flutter/core/auth_service.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/storage_service.dart';
+import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/bus_pk_screen.dart';
+import 'package:taiwanbus_flutter/widgets/bus_pk_route_picker_sheet.dart';
+
+class _FakePkRepository extends BusRepository {
+  _FakePkRepository(this.detailsByKey)
+    : super(client: MockClient((_) async => http.Response('{}', 404)));
+
+  final Map<int, RouteDetailData> detailsByKey;
+  final calls = <(int, bool)>[];
+
+  @override
+  Stream<RouteDetailUpdate> watchRouteDetail(
+    int routeKey, {
+    required BusProvider provider,
+    String? routeIdHint,
+    String? routeNameHint,
+    bool includeFamily = true,
+  }) async* {
+    calls.add((routeKey, includeFamily));
+    final detail = detailsByKey[routeKey];
+    if (detail == null) {
+      throw StateError('Unknown route $routeKey');
+    }
+    // Route B arrives first, exposing any stale family ETA handed to A.
+    await Future<void>.delayed(
+      Duration(milliseconds: routeKey == 101 ? 100 : 25),
+    );
+    yield RouteDetailUpdate(detail: detail, phase: RouteDetailPhase.realtime);
+  }
+}
+
+RouteSummary _route(int key, String name) {
+  return RouteSummary(
+    sourceProvider: 'tpe',
+    hashMd5: '',
+    routeKey: key,
+    routeId: 'TPE$key',
+    routeName: name,
+    officialRouteName: name,
+    description: '',
+    category: '',
+    sequence: 0,
+    rtrip: 0,
+  );
+}
+
+StopInfo _stop({
+  required int routeKey,
+  required int pathId,
+  required int stopId,
+  required String name,
+  required int sequence,
+  required double lat,
+  required double lon,
+  int? sec,
+  List<StopEta> etas = const [],
+}) {
+  return StopInfo(
+    routeKey: routeKey,
+    pathId: pathId,
+    stopId: stopId,
+    stopName: name,
+    sequence: sequence,
+    lat: lat,
+    lon: lon,
+    sec: sec,
+    etas: etas,
+  );
+}
+
+Future<void> _pumpPk(
+  WidgetTester tester,
+  _FakePkRepository repository,
+  RouteDetailData initialDetailA,
+) async {
+  const build = AppBuildInfo(
+    version: '1.0.0',
+    buildNumber: '1',
+    gitSha: 'test',
+    defaultUpdateChannel: AppUpdateChannel.release,
+  );
+  final mockClient = MockClient((_) async => http.Response('{}', 404));
+  final controller = AppController(
+    repository: repository,
+    storage: StorageService(),
+    analytics: AppAnalytics.deferred(initializer: () async => null),
+    buildInfo: build,
+    appUpdateService: AppUpdateService(buildInfo: build, client: mockClient),
+    appUpdateInstaller: createAppUpdateInstaller(),
+    authService: AuthService(),
+    accountSyncService: AccountSyncService(client: mockClient),
+  );
+  addTearDown(controller.dispose);
+
+  await tester.pumpWidget(
+    AppControllerScope(
+      controller: controller,
+      child: MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BusPkScreen(
+          initialRouteA: const BusPkRouteTarget(
+            provider: BusProvider.tpe,
+            routeKey: 101,
+            routeId: 'TPE101',
+            routeName: '307',
+          ),
+          initialRouteB: const BusPkRouteTarget(
+            provider: BusProvider.tpe,
+            routeKey: 202,
+            routeId: 'TPE202',
+            routeName: '265',
+          ),
+          initialPathIdA: 0,
+          initialDetailA: initialDetailA,
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('BusPkScreen displays common stops, multi-bus ETAs, faster indicator, and direction switching', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final detailA = RouteDetailData(
+      route: _route(101, '307'),
+      paths: const [
+        PathInfo(routeKey: 101, pathId: 0, name: '撫遠街'),
+        PathInfo(routeKey: 101, pathId: 1, name: '板橋'),
+      ],
+      stopsByPath: {
+        0: [
+          _stop(
+            routeKey: 101,
+            pathId: 0,
+            stopId: 1,
+            name: '台北車站',
+            sequence: 1,
+            lat: 25.0462,
+            lon: 121.5175,
+            etas: const [
+              StopEta(sec: 180, vehicleId: 'A1'),
+              StopEta(sec: 720, vehicleId: 'A2'),
+            ],
+          ),
+          _stop(
+            routeKey: 101,
+            pathId: 0,
+            stopId: 2,
+            name: '捷運西門站',
+            sequence: 2,
+            lat: 25.0421,
+            lon: 121.5081,
+            sec: 660,
+          ),
+        ],
+        1: [
+          _stop(
+            routeKey: 101,
+            pathId: 1,
+            stopId: 3,
+            name: '不重疊站',
+            sequence: 1,
+            lat: 25.0100,
+            lon: 121.4500,
+            sec: 300,
+          ),
+        ],
+      },
+      hasLiveData: true,
+    );
+
+    final detailB = RouteDetailData(
+      route: _route(202, '265'),
+      paths: const [
+        PathInfo(routeKey: 202, pathId: 0, name: '土城'),
+        PathInfo(routeKey: 202, pathId: 1, name: '行政院'),
+      ],
+      stopsByPath: {
+        0: [
+          _stop(
+            routeKey: 202,
+            pathId: 0,
+            stopId: 10,
+            name: '土城站',
+            sequence: 1,
+            lat: 24.9730,
+            lon: 121.4440,
+            sec: 180,
+          ),
+        ],
+        1: [
+          _stop(
+            routeKey: 202,
+            pathId: 1,
+            stopId: 11,
+            name: '台北車站',
+            sequence: 1,
+            lat: 25.0462,
+            lon: 121.5175,
+            sec: 420,
+          ),
+          _stop(
+            routeKey: 202,
+            pathId: 1,
+            stopId: 12,
+            name: '捷運西門站',
+            sequence: 2,
+            lat: 25.0421,
+            lon: 121.5081,
+            etas: const [
+              StopEta(sec: 300, vehicleId: 'B1'),
+              StopEta(sec: 1080, vehicleId: 'B2'),
+            ],
+          ),
+        ],
+      },
+      hasLiveData: true,
+    );
+
+    final repository = _FakePkRepository({101: detailA, 202: detailB});
+    await _pumpPk(tester, repository, detailA);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Auto-selects Route B's path 1 (行政院) because it shares 2 common stops with Route A path 0.
+    expect(find.text('共 2 個共同站點'), findsOneWidget);
+    expect(find.text('台北車站'), findsOneWidget);
+    expect(find.text('捷運西門站'), findsOneWidget);
+    expect(find.text('3分 / 12分'), findsOneWidget);
+    expect(find.text('7分'), findsOneWidget);
+    expect(find.text('11分'), findsOneWidget);
+    expect(find.text('5分 / 18分'), findsOneWidget);
+    expect(find.text('較快'), findsNWidgets(2));
+
+    // Switch Route B to path 0 (土城) -> 0 common stops, offers one-tap switch back.
+    await tester.tap(find.text('往 土城'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('這個方向沒有共同站點'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('bus-pk-switch-best-direction')),
+      findsOneWidget,
+    );
+
+    // Tap the switch-to-best-direction button -> restores 2 common stops.
+    await tester.tap(
+      find.byKey(const ValueKey<String>('bus-pk-switch-best-direction')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('共 2 個共同站點'), findsOneWidget);
+    expect(find.text('台北車站'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('equal overlap follows the same pole until a manual choice', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    RouteDetailData side(int key, String name) => RouteDetailData(
+      route: _route(key, name),
+      paths: [
+        PathInfo(routeKey: key, pathId: 0, name: '$name 去程'),
+        PathInfo(routeKey: key, pathId: 1, name: '$name 返程'),
+      ],
+      stopsByPath: {
+        for (final path in [0, 1])
+          path: [
+            StopInfo(
+              routeKey: key,
+              pathId: path,
+              stopId: path + 1,
+              rawStopId: 'pole-$path',
+              stopName: '共同站',
+              sequence: 1,
+              lat: 25.0462 + path * 0.0002,
+              lon: 121.5175,
+              sec: key == 101
+                  ? 240
+                  : path == 0
+                  ? 120
+                  : 420,
+            ),
+          ],
+      },
+      hasLiveData: true,
+    );
+    final left = side(101, '307');
+    final repository = _FakePkRepository({101: left, 202: side(202, '265')});
+    await _pumpPk(tester, repository, left);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('2分'), findsOneWidget);
+
+    Future<void> choose(String column, int index) async {
+      final chips = find.descendant(
+        of: find.byKey(ValueKey<String>('bus-pk-header-$column')),
+        matching: find.byType(ChoiceChip),
+      );
+      await tester.tap(chips.at(index));
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    await choose('a', 1);
+    expect(find.text('共 1 個共同站點'), findsOneWidget);
+    expect(find.text('7分'), findsOneWidget);
+    expect(find.text('2分'), findsNothing);
+    await choose('b', 0);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-refresh')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('2分'), findsOneWidget);
+    expect(find.text('7分'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('family handover is never displayed as selected-route ETA', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    RouteDetailData detail(
+      int key,
+      String name,
+      int seconds, {
+      List<String> familyIds = const [],
+    }) => RouteDetailData(
+      route: _route(key, name),
+      paths: [PathInfo(routeKey: key, pathId: 0, name: name)],
+      stopsByPath: {
+        0: [
+          _stop(
+            routeKey: key,
+            pathId: 0,
+            stopId: 1,
+            name: '共同站',
+            sequence: 1,
+            lat: 25.0462,
+            lon: 121.5175,
+            sec: seconds,
+          ),
+        ],
+      },
+      hasLiveData: true,
+      familyRouteIds: familyIds,
+    );
+
+    final repository = _FakePkRepository({
+      101: detail(101, '307', 420),
+      202: detail(202, '265', 240),
+    });
+    await _pumpPk(
+      tester,
+      repository,
+      detail(101, '307', 60, familyIds: ['TPE101', 'TPE101A']),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('載入路線資料中...'), findsOneWidget);
+    expect(find.text('1分'), findsNothing);
+    expect(find.text('較快'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(repository.calls, [(101, false), (202, false)]);
+    expect(find.text('7分'), findsOneWidget);
+    expect(find.text('4分'), findsOneWidget);
+    expect(find.text('1分'), findsNothing);
+    expect(find.text('較快'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  Future<_FakePkRepository> pumpSwapFixture(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    StopInfo stop(int key, int path, int id, String name, double lat) => _stop(
+      routeKey: key,
+      pathId: path,
+      stopId: id,
+      name: name,
+      sequence: id,
+      lat: lat,
+      lon: 121.5175,
+      sec: 180,
+    );
+    final detailA = RouteDetailData(
+      route: _route(101, '307'),
+      paths: const [
+        PathInfo(routeKey: 101, pathId: 0, name: '原左方向'),
+        PathInfo(routeKey: 101, pathId: 1, name: '原左最佳方向'),
+      ],
+      stopsByPath: {
+        0: [stop(101, 0, 1, '第一站', 25.0462)],
+        1: [stop(101, 1, 1, '第一站', 25.0462), stop(101, 1, 2, '第二站', 25.0562)],
+      },
+      hasLiveData: true,
+    );
+    final detailB = RouteDetailData(
+      route: _route(202, '265'),
+      paths: const [
+        PathInfo(routeKey: 202, pathId: 0, name: '原右其他方向'),
+        PathInfo(routeKey: 202, pathId: 1, name: '原右方向'),
+      ],
+      stopsByPath: {
+        0: [stop(202, 0, 2, '第二站', 25.0562)],
+        1: [stop(202, 1, 1, '第一站', 25.0462), stop(202, 1, 2, '第二站', 25.0562)],
+      },
+      hasLiveData: true,
+    );
+
+    final detailC = RouteDetailData(
+      route: _route(303, '藍1'),
+      paths: const [PathInfo(routeKey: 303, pathId: 0, name: '替換方向')],
+      stopsByPath: {
+        0: [stop(303, 0, 2, '第二站', 25.0562)],
+      },
+      hasLiveData: true,
+    );
+    final repository = _FakePkRepository({
+      101: detailA,
+      202: detailB,
+      303: detailC,
+    });
+    await _pumpPk(tester, repository, detailA);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+    return repository;
+  }
+
+  testWidgets('swap during refresh preserves directions and column data', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-refresh')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(repository.calls.skip(4), [(202, false), (101, false)]);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '往 原左方向'))
+          .selected,
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '往 原右方向'))
+          .selected,
+      isTrue,
+    );
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('left direction edits release a swap pin but not a manual one', (
+    tester,
+  ) async {
+    await pumpSwapFixture(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+
+    // Only the other right direction overlaps the new left direction.
+    await tester.tap(find.text('往 原右其他方向'));
+    await tester.pump();
+    expect(find.text('第二站'), findsOneWidget);
+    expect(find.text('第一站'), findsNothing);
+
+    // An explicit right choice, unlike a swap, survives a left-side edit.
+    await tester.tap(find.text('往 原左方向'));
+    await tester.pump();
+    await tester.tap(find.text('往 原右方向'));
+    await tester.pump();
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('reselecting either route keeps swapped directions and data', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    for (final key in [101, 202]) {
+      await controller.addHistoryEntry(
+        repository.detailsByKey[key]!.route,
+        provider: BusProvider.tpe,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+
+    for (final (column, route) in [('a', '265'), ('b', '307')]) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(ValueKey<String>('bus-pk-header-$column')),
+          matching: find.byType(IconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(route),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('第一站'), findsOneWidget);
+      expect(find.text('第二站'), findsNothing);
+      expect(repository.calls, [(101, false), (202, false)]);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('replacing the left route after a swap rematches the right', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+    expect(repository.calls, [(101, false), (202, false)]);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('bus-pk-header-a')),
+        matching: find.byType(IconButton),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop(
+      BusPkRouteTarget.fromSummary(repository.detailsByKey[303]!.route),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.calls.last, (303, false));
+    expect(find.text('第二站'), findsOneWidget);
+    expect(find.text('第一站'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+}

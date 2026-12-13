@@ -213,7 +213,11 @@ class RouteTripMonitorService : Service() {
 
         when (intent.action) {
             ACTION_STOP -> {
-                AppRuntimeStateStore.clearPausedTripMonitor(this)
+                // Android may already have recorded an arrival while the
+                // screen was waiting for its permission and pause replies.
+                if (!intent.getBooleanExtra(EXTRA_PRESERVE_PAUSE, false)) {
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                }
                 stopTracking()
                 return START_NOT_STICKY
             }
@@ -2828,6 +2832,7 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_SESSION_JSON = "session_json"
         private const val EXTRA_APP_IN_FOREGROUND = "app_in_foreground"
         private const val EXTRA_PAUSE_REASON = "pause_reason"
+        private const val EXTRA_PRESERVE_PAUSE = "preserve_pause"
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
 
@@ -3010,9 +3015,10 @@ class RouteTripMonitorService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, preservePause: Boolean = false) {
             val intent = Intent(context, RouteTripMonitorService::class.java).apply {
                 action = ACTION_STOP
+                putExtra(EXTRA_PRESERVE_PAUSE, preservePause)
             }
             runCatching {
                 context.startService(intent)

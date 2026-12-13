@@ -18,6 +18,7 @@ Route<void> buildRouteDetailRoute({
   Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture,
   bool suppressAutoDestinationSelection = false,
   bool updateSearchHistoryOnDestinationChange = false,
+  Future<SearchHistoryEntry?>? searchHistoryEntry,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(
@@ -46,6 +47,7 @@ Route<void> buildRouteDetailRoute({
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange:
           updateSearchHistoryOnDestinationChange,
+      searchHistoryEntry: searchHistoryEntry,
     ),
   );
 }
@@ -65,6 +67,7 @@ Future<void> openRouteDetailPage(
   Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture,
   bool suppressAutoDestinationSelection = false,
   bool updateSearchHistoryOnDestinationChange = false,
+  Future<SearchHistoryEntry?>? searchHistoryEntry,
 }) {
   return Navigator.of(context).push(
     buildRouteDetailRoute(
@@ -82,6 +85,7 @@ Future<void> openRouteDetailPage(
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange:
           updateSearchHistoryOnDestinationChange,
+      searchHistoryEntry: searchHistoryEntry,
     ),
   );
 }
