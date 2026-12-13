@@ -41,16 +41,16 @@ class TripMonitorNotifications {
 
   /// The synced reminder preference says nothing about this device's grant.
   /// Checking access must not initialize callbacks or display a system prompt.
-  static Future<bool> androidNotificationsEnabled() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+  /// A detached channel is unknown, not evidence of a revoked grant.
+  static Future<bool?> androidNotificationsEnabled() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
     try {
       return await AndroidFlutterLocalNotificationsPlugin()
-              .areNotificationsEnabled() ??
-          false;
+          .areNotificationsEnabled();
     } on MissingPluginException {
-      return false;
+      return null;
     } on PlatformException {
-      return false;
+      return null;
     }
   }
 

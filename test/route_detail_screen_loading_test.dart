@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/android_trip_monitor.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
@@ -388,6 +389,7 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
   GeolocatorPlatform? location,
   bool Function(Map<Object?, Object?>)? paused,
   void Function()? onPermissionRequest,
+  void Function()? onStop,
   bool expectSession = true,
   int destination = 8,
 }) async {
@@ -401,6 +403,7 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     if (call.method == 'startOrUpdateTripMonitor') {
       sessions.add((call.arguments as Map)['session'] as Map);
     }
+    if (call.method == 'stopTripMonitor') onStop?.call();
     if (call.method == 'isTripMonitorPaused') {
       return paused?.call((call.arguments as Map)['session'] as Map) ?? false;
     }
@@ -1287,15 +1290,22 @@ void main() {
     'synced alerts check local notification access on open and resume without prompting',
     (tester, repository) async {
       var allowed = false;
+      var detached = false;
       var prompts = 0;
-      _notificationAccess(tester, () => allowed);
+      var stops = 0;
+      _notificationAccess(tester, () {
+        if (detached) throw PlatformException(code: 'unavailable');
+        return allowed;
+      });
       final sessions = await _watchTheTripOnScreen(
         tester,
         repository,
         expectSession: false,
         onPermissionRequest: () => prompts++,
+        onStop: () => stops++,
       );
       expect(sessions, isEmpty);
+      expect(stops, 0);
       Future<void> checkDrawer({required bool needsPermission}) async {
         await tester.tap(find.byTooltip('背景乘車提醒'));
         await _frames(tester);
@@ -1312,16 +1322,88 @@ void main() {
       await _resumeRoute(tester);
       expect(sessions, isNotEmpty);
       await checkDrawer(needsPermission: false);
+
+      // Losing the channel temporarily does not mean the grant was revoked.
+      detached = true;
+      await _resumeRoute(tester);
+      expect(stops, 0);
+      detached = false;
+
       allowed = false;
       final sent = sessions.length;
       await _resumeRoute(tester);
       expect(sessions, hasLength(sent));
+      expect(stops, 1);
       await checkDrawer(needsPermission: true);
+      await _resumeRoute(tester);
+      expect(stops, 1);
       expect(prompts, 0);
     },
     initialStopId: 3,
     initialDestinationStopId: 8,
   );
+
+  _screenTest(
+    'revoking location stops an active monitor without requesting permissions',
+    (tester, repository) async {
+      var prompts = 0;
+      var stops = 0;
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        onPermissionRequest: () => prompts++,
+        onStop: () => stops++,
+      );
+      final sent = sessions.length;
+      final denied = _LocationProbe(LocationPermission.denied);
+      GeolocatorPlatform.instance = denied;
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      expect(denied.requests, 0);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  for (final paused in [true, false]) {
+    _screenTest(
+      'revoking access leaves ${paused ? "a paused trip" : "another route"} alone',
+      (tester, repository) async {
+        var stops = 0;
+        var allowed = true;
+        _notificationAccess(tester, () => allowed);
+        final sessions = await _watchTheTripOnScreen(
+          tester,
+          repository,
+          paused: (_) => paused,
+          onStop: () => stops++,
+        );
+        if (!paused) {
+          await AndroidTripMonitor.startOrUpdate(
+            const TripMonitorSession(
+              providerName: 'txg',
+              routeKey: 200,
+              routeName: '200',
+              pathId: 1,
+              pathName: '去程',
+              appInForeground: true,
+              backgroundLocationAlwaysGranted: true,
+              stops: [],
+            ),
+          );
+        }
+        final sent = sessions.length;
+        allowed = false;
+        await _resumeRoute(tester);
+        expect(stops, 0);
+        expect(sessions, hasLength(sent));
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
 
   _screenTest(
     'reselecting the same drop-off starts a fresh trip after a pause',

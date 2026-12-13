@@ -220,6 +220,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _didRecordRouteVisit = false;
   Timer? _routeVisitTimer;
   bool? _wakelockEnabled;
+  final Object _androidMonitorOwner = Object();
   bool _backgroundTripMonitorReady = false;
   bool _backgroundTripMonitorPromptInProgress = false;
   bool _samsungLiveNotificationPromptInProgress = false;
@@ -423,7 +424,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       unawaited(_setWakelock(false));
     }
     unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
-    unawaited(AndroidTripMonitor.stop());
+    unawaited(AndroidTripMonitor.stop(owner: _androidMonitorOwner));
     if (_liveActivityId != null) {
       unawaited(
         LiveActivityService.endLiveActivity(ownerActivityId: _liveActivityId),
@@ -2610,6 +2611,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  Future<void> _handleRevokedAndroidTripAccess() async {
+    if (!_backgroundTripMonitorReady) return;
+    setState(() => _backgroundTripMonitorReady = false);
+    // Revoking notifications does not itself stop a foreground service.
+    // A stop also clears a saved pause, so leave paused trips alone.
+    if (!_backgroundTripMonitorPaused) {
+      await AndroidTripMonitor.stop(owner: _androidMonitorOwner);
+    }
+  }
+
   Future<void> _configureBackgroundTripMonitorIfNeeded({
     bool forcePermissionCheck = false,
     bool interactive = false,
@@ -2763,18 +2774,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       final notificationsEnabled =
           await TripMonitorNotifications.androidNotificationsEnabled();
       if (!mounted || !_isRouteVisible) return;
+      if (notificationsEnabled == null) return;
       if (!notificationsEnabled) {
-        if (_backgroundTripMonitorReady) {
-          setState(() => _backgroundTripMonitorReady = false);
-        }
+        await _handleRevokedAndroidTripAccess();
         return;
       }
       var permission = await Geolocator.checkPermission();
       if (!mounted || !_isRouteVisible) return;
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
-        if (_backgroundTripMonitorReady) {
-          setState(() => _backgroundTripMonitorReady = false);
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          await _handleRevokedAndroidTripAccess();
         }
         if (!interactive) {
           return;
@@ -2841,7 +2852,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     await _ensureLocationTracking();
 
-    if (!mounted || !_isRouteVisible) return;
+    if (!mounted ||
+        !_isRouteVisible ||
+        !_backgroundTripMonitorReady ||
+        !controller.settings.enableRouteBackgroundMonitor) {
+      return;
+    }
     final currentDetail = _detail;
     final currentPath = _currentPathInfo;
     if (currentDetail == null || currentPath == null) return;
@@ -2883,7 +2899,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
-    await AndroidTripMonitor.startOrUpdate(session);
+    await AndroidTripMonitor.startOrUpdate(session, owner: _androidMonitorOwner);
     await _syncBackgroundTripMonitorPausedState(session: session);
   }
 

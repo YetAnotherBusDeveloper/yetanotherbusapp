@@ -254,10 +254,18 @@ class AndroidTripMonitor {
     };
   }
 
-  static Future<void> startOrUpdate(TripMonitorSession session) async {
+  // A prior screen may finish checking its permissions after another route
+  // has taken over the one Android service. Keep the token, never the screen.
+  static Object? _owner;
+
+  static Future<void> startOrUpdate(
+    TripMonitorSession session, {
+    Object? owner,
+  }) async {
     if (!_isAndroid) {
       return;
     }
+    _owner = owner;
     await _invokeMethod<void>('startOrUpdateTripMonitor', {
       'session': session.toMap(),
     });
@@ -302,10 +310,12 @@ class AndroidTripMonitor {
         false;
   }
 
-  static Future<void> stop() async {
-    if (!_isAndroid) {
+  /// An explicit app-wide opt-out omits [owner] and stops any route.
+  static Future<void> stop({Object? owner}) async {
+    if (!_isAndroid || (owner != null && !identical(_owner, owner))) {
       return;
     }
+    _owner = null;
     await _invokeMethod<void>('stopTripMonitor');
   }
 
