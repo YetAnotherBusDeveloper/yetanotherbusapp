@@ -74,7 +74,7 @@ def export(output):
     require(info["NSSupportsLiveActivities"] is True and extension["NSSupportsLiveActivities"] is True,
             "Live Activities disabled")
     extension.update(CFBundleDisplayName="YABus Live Activity", YABusGitSha=SHA,
-                     CFBundleShortVersionString="9.9.9", CFBundleVersion="3")
+                     CFBundleShortVersionString="9.9.9", CFBundleVersion="4")
     files[isolated.INFO[1]] = plistlib.dumps(extension, sort_keys=False)
     link, = info["CFBundleURLTypes"]
     require("yabus" in link["CFBundleURLSchemes"], "Missing original URL scheme")
@@ -136,8 +136,8 @@ def check(app):
             and info["GADApplicationIdentifier"] == isolated.TEST_ADMOB_ID
             and info["FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED"] is True
             and info["FirebaseMessagingAutoInitEnabled"] is False, "Unexpected host configuration")
-    require(info["CFBundleShortVersionString"] == "9.9.9" and info["CFBundleVersion"] == "3",
-            "Expected the replacement build 9.9.9+3")
+    require(info["CFBundleShortVersionString"] == "9.9.9" and info["CFBundleVersion"] == "4",
+            "Expected the replacement build 9.9.9+4")
     activity = plistlib.loads((ext / "Info.plist").read_bytes())
     require(activity["CFBundleIdentifier"] == APP + ".widgets" and activity["YABusGitSha"] == SHA
             and activity["CFBundleExecutable"] == "YABusWidgets" and activity["DTPlatformName"] == "iphoneos"

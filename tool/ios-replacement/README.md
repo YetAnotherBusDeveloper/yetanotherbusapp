@@ -12,7 +12,7 @@ Only use the reviewed `super-alpha` branch of
 manually on that exact branch. Do not fall back to the default branch.
 Check the selected ref and workflow revision first. The workflow code
 comes from that revision, but the app source is fixed separately to
-`899a9bc9fcfa45c4ab15c3e2f43304ad0014c0c9`. A normal Build is not this
+`38a33e6a87b137272009e8976251e699e51851ae`. A normal Build is not this
 replacement build.
 
 - Leave both inputs blank to verify only. No archive is uploaded.

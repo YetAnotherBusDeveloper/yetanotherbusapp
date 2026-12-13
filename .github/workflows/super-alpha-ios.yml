@@ -1,4 +1,4 @@
-name: Verify unsigned YABus with Live Activities only
+name: Verify unsigned YABus with Live Activities and Apple Maps
 
 # Reached through the existing Build dispatch. No inherited credentials,
 # Nightly environment, cache, signing, release or deployment steps.
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 45
     env:
       # The workflow commit is NOT the app revision. Pin the reviewed export.
-      APP_GIT_SHA: 899a9bc9fcfa45c4ab15c3e2f43304ad0014c0c9
+      APP_GIT_SHA: 38a33e6a87b137272009e8976251e699e51851ae
       COCOAPODS_DISABLE_STATS: 'true'
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     defaults:
@@ -97,8 +97,10 @@ jobs:
           cd "$RUNNER_TEMP/alpha-src"
           flutter pub get --enforce-lockfile
           flutter precache --ios
+          flutter test --no-pub --dart-define=YABUS_SUPER_ALPHA=true \
+            test/apple_bus_map_test.dart test/bus_map_screen_test.dart test/super_alpha_profile_test.dart
           flutter build ios --release --no-pub --no-codesign --config-only --flavor=YABus \
-            --build-name=9.9.9 --build-number=3 \
+            --build-name=9.9.9 --build-number=4 \
             --dart-define=YABUS_SUPER_ALPHA=true --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
             --dart-define=APP_UPDATE_CHANNEL=developer
           defines=$(cd "$source_root" && python3 -B "$helper" defines "$RUNNER_TEMP/alpha-src/ios/Flutter/Generated.xcconfig")
@@ -125,7 +127,10 @@ jobs:
             fi
             grep -Fq 'code object is not signed at all' "$RUNNER_TEMP/alpha-status"
           done
-          echo "Verified unsigned YABus and Live Activity 9.9.9+3 from $APP_GIT_SHA" >>"$GITHUB_STEP_SUMMARY"
+          app_exe=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
+          xcrun otool -L "$app/$app_exe" > "$RUNNER_TEMP/mapkit-linkage.txt"
+          grep -Fq '/MapKit.framework/MapKit' "$RUNNER_TEMP/mapkit-linkage.txt"
+          echo "Verified unsigned YABus 9.9.9+4, Live Activity extension and linked MapKit from $APP_GIT_SHA" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Package and encrypt for one recipient
         if: inputs.recipient != ''
@@ -150,7 +155,7 @@ jobs:
         if: success() && inputs.recipient != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: yabus-live-activity-ios-unsigned-${{ env.APP_GIT_SHA }}
+          name: yabus-live-mapkit-ios-unsigned-${{ env.APP_GIT_SHA }}
           path: ${{ runner.temp }}/super-alpha.ipa.age
           if-no-files-found: error
           retention-days: 1
