@@ -1519,10 +1519,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get etaTaipeiShort => 'Taipei';
 
   @override
+  String get etaNewTaipeiShort => 'New Taipei';
+
+  @override
   String get etaTaichungShort => 'TC eBus';
 
   @override
   String get etaTaipeiSource => 'Taipei Public Transportation Office';
+
+  @override
+  String get etaNewTaipeiSource => 'New Taipei City Open Data';
 
   @override
   String get etaTaichungSource => 'Taichung City Bus Information System (eBus)';

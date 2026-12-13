@@ -98,7 +98,7 @@ http.Response _topology(String id) => _json({
 Future<RouteDetailData> _detail(BusRepository repo, [String id = _tpe]) =>
     repo.getCompleteBusInfo(
       307,
-      provider: id == _txg ? BusProvider.txg : BusProvider.tpe,
+      provider: busProviderFromString(id.substring(0, 3)),
       routeIdHint: id,
     );
 
@@ -236,6 +236,31 @@ void main() {
       expect(requests, 1);
     },
   );
+
+  testWidgets('NTPC fallback credits the provider of the selected ETA', (
+    tester,
+  ) async {
+    const id = 'NWT157491';
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final repo = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/stops')) return _topology(id);
+        return _json(
+          _snapshot(
+            id,
+            _row('ntpc_opendata', seconds: 45, sourceAt: now, referenceAt: now),
+          ),
+        );
+      }),
+    );
+    final detail = (await tester.runAsync(() => _detail(repo, id)))!;
+    final stop = detail.stopsByPath[0]!.single;
+    await _show(tester, stop);
+    expect(find.text('新北市府'), findsOneWidget);
+    expect(find.text('北市公運處'), findsNothing);
+    await _show(tester, stop, english: true);
+    expect(find.text('New Taipei'), findsOneWidget);
+  });
 
   testWidgets('a visible loaded badge expires without requesting a refresh', (
     tester,

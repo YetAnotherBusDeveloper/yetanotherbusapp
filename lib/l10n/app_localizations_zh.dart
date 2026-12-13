@@ -1366,10 +1366,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get etaTaipeiShort => '北市公運處';
 
   @override
+  String get etaNewTaipeiShort => '新北市府';
+
+  @override
   String get etaTaichungShort => '中市 eBus';
 
   @override
   String get etaTaipeiSource => '臺北市公共運輸處';
+
+  @override
+  String get etaNewTaipeiSource => '新北市政府資料開放平臺';
 
   @override
   String get etaTaichungSource => '臺中市公車動態資訊系統（eBus）';
@@ -5045,10 +5051,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get etaTaipeiShort => '北市公運處';
 
   @override
+  String get etaNewTaipeiShort => '新北市府';
+
+  @override
   String get etaTaichungShort => '中市 eBus';
 
   @override
   String get etaTaipeiSource => '臺北市公共運輸處';
+
+  @override
+  String get etaNewTaipeiSource => '新北市政府資料開放平臺';
 
   @override
   String get etaTaichungSource => '臺中市公車動態資訊系統（eBus）';

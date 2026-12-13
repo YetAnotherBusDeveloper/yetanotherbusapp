@@ -2481,6 +2481,12 @@ abstract class AppLocalizations {
   /// **'Taipei'**
   String get etaTaipeiShort;
 
+  /// No description provided for @etaNewTaipeiShort.
+  ///
+  /// In en, this message translates to:
+  /// **'New Taipei'**
+  String get etaNewTaipeiShort;
+
   /// No description provided for @etaTaichungShort.
   ///
   /// In en, this message translates to:
@@ -2492,6 +2498,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Taipei Public Transportation Office'**
   String get etaTaipeiSource;
+
+  /// No description provided for @etaNewTaipeiSource.
+  ///
+  /// In en, this message translates to:
+  /// **'New Taipei City Open Data'**
+  String get etaNewTaipeiSource;
 
   /// No description provided for @etaTaichungSource.
   ///

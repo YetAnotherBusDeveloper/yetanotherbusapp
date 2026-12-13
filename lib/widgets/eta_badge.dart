@@ -97,6 +97,7 @@ class _EtaBadgeState extends State<EtaBadge> {
         l10n.etaTaipeiShort,
         report?.attribution ?? l10n.etaTaipeiSource,
       ),
+      'ntpc_opendata' => (l10n.etaNewTaipeiShort, l10n.etaNewTaipeiSource),
       'taichung_ebus' => (l10n.etaTaichungShort, l10n.etaTaichungSource),
       _ => (null, null),
     };
