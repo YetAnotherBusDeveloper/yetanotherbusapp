@@ -2197,6 +2197,23 @@ void main() {
     );
 
     _remoteTripTest(
+      'clearing the destination during verification declines an available trip',
+      (tester, repository, fake) async {
+        await tester.tap(find.byTooltip('背景乘車提醒'));
+        await _frames(tester);
+        await tester.tap(find.text('清除下車提醒'));
+        await _frames(tester, 8);
+
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+
+        expect(fake.checkedStarts, isEmpty);
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        expect(fake.reports, ['declined/user_declined']);
+      },
+    );
+
+    _remoteTripTest(
       'closing without having started leaves the trip being tracked alone',
       (tester, repository, fake) async {
         // The rider chooses a stop while the request is checked; nothing is

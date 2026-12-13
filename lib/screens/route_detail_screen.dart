@@ -3067,7 +3067,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     // now must still be the trip just confirmed.
     final session = _buildTripMonitorSession();
     if (session == null || session.destinationStopId == null) {
-      _finishRemoteTrip(const RemoteTripReport('failed', 'route_unavailable'));
+      // Clearing the requested destination is a rider decision, not a
+      // failure to load the route. It should not start a replacement either.
+      _finishRemoteTrip(
+        session != null && _manualDestinationClearInSession
+            ? const RemoteTripReport('declined', 'user_declined')
+            : const RemoteTripReport('failed', 'route_unavailable'),
+      );
       return;
     }
     final changed = remoteTripSetUpChange(
