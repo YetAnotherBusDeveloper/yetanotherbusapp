@@ -39,6 +39,39 @@ void main() {
         .checkForUpdates(AppUpdateChannel.nightly);
 
     test(
+      'skips unrelated prereleases before the official rolling entry',
+      () async {
+        const legacySha = 'cccccccccccccccccccccccccccccccccccccccc';
+        final legacy = {
+          ...ios.release,
+          'tag_name': 'nightly-$legacySha',
+          'body': 'legacy',
+          'assets': nightlyAssets(legacySha, 'https://example.com/legacy.apk'),
+        };
+        for (final unrelated in [
+          legacy,
+          {...ios.release, 'draft': true},
+          {...ios.release, 'body': null},
+          {...ios.release, 'body': 1},
+        ]) {
+          expect((await check([unrelated])).hasUpdate, isFalse);
+          final result = await check([unrelated, ios.release]);
+          expect(result.update?.downloadUrl, ios.ipaUrl);
+        }
+        // Do not try another release when the selected rolling entry lacks an IPA.
+        final missing = await check([
+          {...legacy, 'body': ios.release['body']},
+          ios.release,
+        ]);
+        expect(missing.status, AppUpdateStatus.unavailable);
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final android = await check([legacy, ios.release]);
+        expect(android.update?.latestVersionLabel, legacySha);
+      },
+    );
+
+    test(
       'hands off the exact official IPA, encoded once, never an APK',
       () async {
         final result = await check([

@@ -30,12 +30,15 @@ String _nightlyIpaUrl(String sha) =>
     'https://github.com/YetAnotherBusDeveloper/yetanotherbusapp/'
     'releases/download/nightly-$sha/YABus-nightly-$sha.ipa';
 
-bool _isOfficialRollingNightly(Map<String, dynamic> release, String sha) =>
-    AppBuildInfo.repoOwner == 'YetAnotherBusDeveloper' &&
-    AppBuildInfo.repoName == 'yetanotherbusapp' &&
-    release['draft'] == false &&
-    release['tag_name'] == 'nightly-$sha' &&
-    (release['body'] as String? ?? '').contains(_rollingNightlyReleaseMarker);
+bool _isOfficialRollingNightly(Map<String, dynamic> release, String sha) {
+  final body = release['body'];
+  return AppBuildInfo.repoOwner == 'YetAnotherBusDeveloper' &&
+      AppBuildInfo.repoName == 'yetanotherbusapp' &&
+      release['draft'] == false &&
+      release['tag_name'] == 'nightly-$sha' &&
+      body is String &&
+      body.contains(_rollingNightlyReleaseMarker);
+}
 
 String? _nightlyShaFromTag(String value) {
   const prefix = 'nightly-';
@@ -244,18 +247,18 @@ class AppUpdateService {
     final releases = await _getJson(uri) as List<dynamic>;
     final nightlyRelease = releases
         .whereType<Map<String, dynamic>>()
-        .firstWhere(
-          (release) =>
-              release['prerelease'] == true &&
-              _nightlyShaFromTag(release['tag_name']?.toString() ?? '') != null,
-          orElse: () => const <String, dynamic>{},
-        );
+        .firstWhere((release) {
+          if (release['prerelease'] != true) return false;
+          final sha = _nightlyShaFromTag(release['tag_name']?.toString() ?? '');
+          // Check the IPA only after choosing the official rolling release.
+          // A missing asset must not fall through to a different build.
+          return sha != null &&
+              (!_isNativeIOS || _isOfficialRollingNightly(release, sha));
+        }, orElse: () => const <String, dynamic>{});
     final latestSha = _nightlyShaFromTag(
       nightlyRelease['tag_name']?.toString() ?? '',
     );
-    if (latestSha == null ||
-        (_isNativeIOS &&
-            !_isOfficialRollingNightly(nightlyRelease, latestSha))) {
+    if (latestSha == null) {
       return const AppUpdateCheckResult(
         status: AppUpdateStatus.unavailable,
         message: '找不到可用的 nightly 發布版本。',
