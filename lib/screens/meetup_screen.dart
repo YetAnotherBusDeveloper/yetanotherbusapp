@@ -164,6 +164,7 @@ class _MeetupsState extends State<_Meetups>
     Future<void> Function()? action,
     bool revoke = false,
     String? success,
+    String? Function(int status)? recoverRejection,
   }) async {
     if (!_active || _revoking || (_busy && !revoke)) return;
     final epoch = ++_epoch;
@@ -176,18 +177,28 @@ class _MeetupsState extends State<_Meetups>
       if (revoke) _clearPrivateData();
     });
     var confirmed = false;
+    var notice = success;
     try {
       if (action != null) {
-        await action();
+        try {
+          await action();
+          confirmed = true;
+        } on MeetupFailure catch (error) {
+          if (!current()) return;
+          notice = recoverRejection?.call(error.status);
+          if (notice == null) rethrow;
+          // An invalid invitation does not stop existing shares. Re-read
+          // their controls once, never replay the write or reuse old rows.
+          setState(_clearPrivateData);
+        }
         if (!current()) return;
-        confirmed = true;
         _editing = _disconnecting = null;
       }
       final contacts = await _api.contacts();
       if (!current()) return;
       setState(() {
         _contacts = contacts;
-        _message = success;
+        _message = notice;
       });
       _scheduleExpiry();
       if (contacts.isNotEmpty) {
@@ -213,6 +224,17 @@ class _MeetupsState extends State<_Meetups>
       if (current()) setState(() => _busy = _revoking = false);
     }
   }
+
+  Future<void> _approve(String code) => _run(
+    action: () => _api.approve(code),
+    success: '已同意配對。雙方同意後，請先核對號碼再分享。',
+    recoverRejection: (status) => switch (status) {
+      404 => '配對碼已失效，請好友產生新碼。',
+      409 => '已同意過這組配對，或好友名單已滿。',
+      422 => '配對碼格式不正確，請核對後再試。',
+      _ => null,
+    },
+  );
 
   Future<void> _newCode() async {
     final epoch = _epoch;
@@ -285,10 +307,7 @@ class _MeetupsState extends State<_Meetups>
                                 final code = _input.text.trim();
                                 if (code.isEmpty) return;
                                 _input.clear();
-                                _run(
-                                  action: () => _api.approve(code),
-                                  success: '已同意配對。雙方同意後，請先核對號碼再分享。',
-                                );
+                                _approve(code);
                               },
                         child: const Text('同意配對'),
                       ),

@@ -68,6 +68,7 @@ class _Fixture {
   var hasContact = true;
   var sharing = false;
   var readStatus = 200;
+  var approvalStatus = 200;
   var ttl = 300;
   Completer<void>? heldRead;
   final key = GlobalKey<NavigatorState>();
@@ -85,6 +86,7 @@ class _Fixture {
       return json({'code': 'A' * 22, 'expires_at': 1300, 'server_time': 1000});
     }
     if (action == 'approve') {
+      if (approvalStatus != 200) return http.Response('', approvalStatus);
       hasContact = true;
       mutual = false;
       return json({'mutual': false});
@@ -196,6 +198,68 @@ void main() {
     expect(fixture.requests.where((r) => r.method == 'PUT'), isEmpty);
     await tap(tester, '取消配對');
     expect(find.textContaining('等好友輸入'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a rejected code cannot hide another active share', (
+    tester,
+  ) async {
+    final fixture = _Fixture()
+      ..sharing = true
+      ..approvalStatus = 404;
+    await fixture.pump(tester);
+    expect(find.text('停止分享'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'C' * 22);
+    await tap(tester, '同意配對');
+    expect(find.textContaining('配對碼已失效'), findsOneWidget);
+    expect(find.text('停止分享'), findsOneWidget);
+    expect(find.textContaining('我：35 · 公園'), findsOneWidget);
+    expect(fixture.requests.map((r) => r.method), ['GET', 'POST', 'GET']);
+
+    await tap(tester, '停止分享');
+    expect(fixture.sharing, isFalse);
+    expect(find.textContaining('我：35 · 公園'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('rechecking a rejected pairing never restores a removed friend', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..approvalStatus = 409;
+    await fixture.pump(tester);
+    expect(find.textContaining('好友：35'), findsOneWidget);
+    fixture.hasContact = false;
+    fixture.heldRead = Completer<void>();
+    await tester.enterText(find.byType(TextField), 'C' * 22);
+    await tester.tap(find.text('同意配對'));
+    await tester.pump();
+    expect(fixture.requests.map((r) => r.method), ['GET', 'POST', 'GET']);
+    expect(find.textContaining('好友：35'), findsNothing);
+    fixture.heldRead!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('好友：35'), findsNothing);
+    expect(find.text('選擇站牌或路線'), findsNothing);
+    expect(find.textContaining('已同意配對。'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('an unavailable list after a bad code still allows stop-all', (
+    tester,
+  ) async {
+    final fixture = _Fixture()
+      ..sharing = true
+      ..approvalStatus = 422;
+    await fixture.pump(tester);
+    fixture.readStatus = 503;
+    await tester.enterText(find.byType(TextField), 'invalid');
+    await tap(tester, '同意配對');
+    expect(fixture.requests.map((r) => r.method), ['GET', 'POST', 'GET']);
+    expect(find.textContaining('公園'), findsNothing);
+    expect(find.textContaining('無法確認結果'), findsOneWidget);
+    await tap(tester, '停止全部');
+    expect(fixture.sharing, isFalse);
+    expect(find.textContaining('已停止全部分享。'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
