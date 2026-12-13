@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'last_bus_message.dart';
 import 'models.dart';
 
 enum BusPkStopMatchKind {
@@ -162,6 +163,16 @@ BusPkSideEta extractBusPkSideEta(StopInfo stop, {DateTime? now}) {
   );
 }
 
+// A status can also mean "arriving" or "data unavailable". Only an
+// explicit non-live status lets a known ETA win without a second ETA.
+bool _isExplicitlyNonLive(String? message) {
+  if (isLastBusMessage(message)) return true;
+  return switch (message?.trim().toLowerCase()) {
+    '尚未發車' || '未發車' || 'not departed' || 'last bus departed' => true,
+    _ => false,
+  };
+}
+
 BusPkWinner determineBusPkWinner(BusPkSideEta etaA, BusPkSideEta etaB) {
   final soonestA = etaA.soonestSeconds;
   final soonestB = etaB.soonestSeconds;
@@ -170,10 +181,14 @@ BusPkWinner determineBusPkWinner(BusPkSideEta etaA, BusPkSideEta etaB) {
     return BusPkWinner.none;
   }
   if (soonestA != null && soonestB == null) {
-    return etaB.statusMessage != null ? BusPkWinner.routeA : BusPkWinner.none;
+    return _isExplicitlyNonLive(etaB.statusMessage)
+        ? BusPkWinner.routeA
+        : BusPkWinner.none;
   }
   if (soonestA == null && soonestB != null) {
-    return etaA.statusMessage != null ? BusPkWinner.routeB : BusPkWinner.none;
+    return _isExplicitlyNonLive(etaA.statusMessage)
+        ? BusPkWinner.routeB
+        : BusPkWinner.none;
   }
 
   final clampedA = math.max(0, soonestA!);

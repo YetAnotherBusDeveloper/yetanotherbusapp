@@ -416,6 +416,71 @@ void main() {
       expect(bestPair.commonStopCount, 2);
     });
 
+    test('a status alone does not mean the other bus is out of service', () {
+      const known = BusPkSideEta(etaSeconds: [300]);
+      for (final message in [
+        '進站中',
+        '即將進站',
+        '末班車即將進站',
+        '末班車尚未駛離',
+        'Arriving',
+        'Bus approaching',
+        '資料更新中',
+      ]) {
+        final other = BusPkSideEta(
+          etaSeconds: const [],
+          statusMessage: message,
+        );
+        expect(
+          determineBusPkWinner(known, other),
+          BusPkWinner.none,
+          reason: message,
+        );
+        expect(
+          determineBusPkWinner(other, known),
+          BusPkWinner.none,
+          reason: message,
+        );
+      }
+
+      for (final message in [
+        ' 末班車：已經駛離。 ',
+        '尚未發車',
+        'Not departed',
+        'Last bus departed',
+      ]) {
+        final other = BusPkSideEta(
+          etaSeconds: const [],
+          statusMessage: message,
+        );
+        expect(
+          determineBusPkWinner(known, other),
+          BusPkWinner.routeA,
+          reason: message,
+        );
+        expect(
+          determineBusPkWinner(other, known),
+          BusPkWinner.routeB,
+          reason: message,
+        );
+      }
+    });
+
+    test('an explicit arriving flag still beats a five-minute ETA', () {
+      final arriving = extractBusPkSideEta(
+        _stop(
+          stopId: 1,
+          name: '共同站',
+          sequence: 1,
+          msg: '進站中',
+          etas: const [StopEta(isArriving: true)],
+        ),
+      );
+      const known = BusPkSideEta(etaSeconds: [300]);
+      expect(arriving.soonestSeconds, 0);
+      expect(determineBusPkWinner(arriving, known), BusPkWinner.routeA);
+    });
+
     test('does not award a winner when the other route ETA is unknown', () {
       const known = BusPkSideEta(etaSeconds: [180]);
       const unknown = BusPkSideEta(etaSeconds: []);
