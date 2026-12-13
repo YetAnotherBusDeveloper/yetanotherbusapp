@@ -78,6 +78,63 @@ class FavoriteWidgetRenderingTest {
     }
 
     @Test
+    fun aLaterStopWithoutAnIdDoesNotDiscardTheSavedStop() {
+        val id = widget(boarding)
+        val view = refresh(
+            id,
+            "{}",
+            """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":120},{"eta":45}]}]}""",
+        )
+        assertEquals("2分", eta(view, 0))
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
+    fun malformedSiblingsKeepUsableStationAndBoardingArrivalsButNotACompleteTimestamp() {
+        val id = widget(station, boarding, savedStop(2), savedStop(3))
+        val stationBody = """
+            {"sides":[null,{"routes":[null,{"eta":180},{"eta":60},false]},{}]}
+        """.trimIndent()
+        val routeBody = """
+            {"paths":[{"stops":[]},{"pathid":0,"stops":[
+                {"stopid":1,"eta":120},{"eta":5},null,{"stopid":2,"eta":0}
+            ]},null]}
+        """.trimIndent()
+        val view = refresh(id, stationBody, routeBody)
+
+        assertEquals("1分", eta(view, 0))
+        assertEquals("2分", eta(view, 1))
+        assertEquals("進站中", eta(view, 2))
+        assertEquals("更新失敗", eta(view, 3))
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
+    fun unusableRowsAreDifferentFromNoScheduledArrivals() {
+        val id = widget(station, boarding)
+        val broken = refresh(
+            id,
+            """{"sides":[{"routes":[null,{},{"eta":"oops"}]}]}""",
+            """{"paths":[{"pathid":0,"stops":[{},{"stopid":1,"eta":false}]}]}""",
+        )
+        assertEquals("更新失敗", eta(broken, 0))
+        assertEquals("更新失敗", eta(broken, 1))
+        assertEquals(previousUpdate, lastUpdate(id))
+
+        val noService = refresh(
+            id,
+            """{"sides":[{"routes":[{"eta":null},{"eta":-1}]}]}""",
+            """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":null,"message":"未發車"}]}]}""",
+        )
+        assertEquals("--", eta(noService, 0))
+        assertEquals("未發車", eta(noService, 1))
+        assertEquals(View.GONE, noService.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertNotEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
     fun explicitEmptyArraysAreSuccessfulNoServiceUpdates() {
         val id = widget(station, boarding)
         val view = refresh(id, """{"sides":[]}""", """{"paths":[]}""")
@@ -89,7 +146,9 @@ class FavoriteWidgetRenderingTest {
     }
 
     private val station = """{"type":"station","provider":"txg","stationId":"abc"}"""
-    private val boarding = """{"type":"boarding","routeKey":73,"routeId":"73","pathId":0,"stopId":1}"""
+    private val boarding = savedStop(1)
+    private fun savedStop(id: Int) =
+        """{"type":"boarding","routeKey":73,"routeId":"73","pathId":0,"stopId":$id}"""
     private val previousUpdate = 1_500_000_000_000L
     private val manager get() = shadowOf(AppWidgetManager.getInstance(context))
     private val preferences get() = context.getSharedPreferences("favorite_group_widget", Context.MODE_PRIVATE)

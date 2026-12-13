@@ -300,7 +300,7 @@ object FavoriteGroupWidgetSupport {
 
         views.removeAllViews(R.id.favorite_widget_items_container)
         visibleItems.forEach { item ->
-            val fetchFailed = when (item.type) {
+            val incomplete = when (item.type) {
                 "boarding" -> routeRequestKey(item) in failedRoutes
                 "station" -> stationRequestKey(item) in failedStations
                 else -> false
@@ -310,6 +310,9 @@ object FavoriteGroupWidgetSupport {
             } else {
                 stationArrivals[stationRequestKey(item)]?.stop
             }
+            // One request can serve multiple saved stops. Keep any usable row,
+            // but report an incomplete refresh and retain the last good time.
+            val fetchFailed = incomplete && liveStop == null
             val stationArrival = stationArrivals[stationRequestKey(item)]
             val itemViews = RemoteViews(context.packageName, R.layout.favorite_group_widget_item)
             itemViews.setTextViewText(
@@ -567,14 +570,23 @@ object FavoriteGroupWidgetSupport {
             // Only a real array (including []) means the server answered.
             // A 2xx error envelope must not advance the last good update.
             val sides = root.getJSONArray("sides")
+            var complete = true
             var bestEta: Int? = null
             var best: WidgetStationArrival? = null
             for (sideIndex in 0 until sides.length()) {
-                val side = sides.getJSONObject(sideIndex)
+                val side = sides.optJSONObject(sideIndex)
+                val routes = side?.optJSONArray("routes")
+                if (routes == null) {
+                    complete = false
+                    continue
+                }
                 val sideLabel = side.optString("label", "?").trim().ifEmpty { "?" }
-                val routes = side.getJSONArray("routes")
                 for (routeIndex in 0 until routes.length()) {
-                    val route = routes.getJSONObject(routeIndex)
+                    val route = routes.optJSONObject(routeIndex)
+                    if (route == null || !hasValidEstimate(route)) {
+                        complete = false
+                        continue
+                    }
                     val eta = toIntOrNull(route.opt("eta")) ?: continue
                     if (eta < 0 || (bestEta != null && eta >= bestEta)) continue
                     val message = route.optString("message", "")
@@ -593,7 +605,7 @@ object FavoriteGroupWidgetSupport {
                     )
                 }
             }
-            WidgetStationFetchResult(success = true, arrival = best)
+            WidgetStationFetchResult(success = complete, arrival = best)
         } catch (_: Exception) {
             WidgetStationFetchResult(success = false, arrival = null)
         } finally {
@@ -626,10 +638,7 @@ object FavoriteGroupWidgetSupport {
             val jsonText = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 reader.readText()
             }
-            WidgetRouteFetchResult(
-                success = true,
-                liveStops = parseLiveStopMap(jsonText),
-            )
+            parseLiveStopMap(jsonText)
         } catch (_: Exception) {
             failure
         } finally {
@@ -701,19 +710,27 @@ object FavoriteGroupWidgetSupport {
         return candidates.firstOrNull { it.exists() } ?: candidates.first()
     }
 
-    private fun parseLiveStopMap(jsonText: String): Map<String, WidgetLiveStop> {
+    private fun parseLiveStopMap(jsonText: String): WidgetRouteFetchResult {
         // As for stations, absent or malformed data is not a successful empty feed.
         val paths = JSONObject(jsonText).getJSONArray("paths")
         val result = mutableMapOf<String, WidgetLiveStop>()
+        var complete = true
 
         for (index in 0 until paths.length()) {
-            val pathObject = paths.getJSONObject(index)
-            val pathId = requireNotNull(toIntOrNull(pathObject.opt("pathid")))
-            val stops = pathObject.getJSONArray("stops")
+            val pathObject = paths.optJSONObject(index)
+            val pathId = toIntOrNull(pathObject?.opt("pathid"))
+            val stops = pathObject?.optJSONArray("stops")
+            if (pathId == null || stops == null) {
+                complete = false
+                continue
+            }
             for (stopIndex in 0 until stops.length()) {
-                val stopObject = stops.getJSONObject(stopIndex)
-                val stopId = parseStopId(stopObject.opt("stopid"))
-                require(stopId > 0)
+                val stopObject = stops.optJSONObject(stopIndex)
+                val stopId = parseStopId(stopObject?.opt("stopid"))
+                if (stopId <= 0 || stopObject == null || !hasValidEstimate(stopObject)) {
+                    complete = false
+                    continue
+                }
                 val message = stopObject.opt("message")
                     ?.toString()
                     ?.trim()
@@ -726,10 +743,19 @@ object FavoriteGroupWidgetSupport {
             }
         }
 
-        return result
+        return WidgetRouteFetchResult(success = complete, liveStops = result)
     }
 
-    private fun parseStopId(raw: Any?): Int = foldStopId(raw)
+    // A null ETA means no estimate. Some providers send only a status message.
+    private fun hasValidEstimate(row: JSONObject): Boolean {
+        if (row.has("eta")) return row.isNull("eta") || toIntOrNull(row.opt("eta")) != null
+        return !(row.opt("message") as? String).isNullOrBlank()
+    }
+
+    private fun parseStopId(raw: Any?): Int = when (raw) {
+        is Number, is String -> foldStopId(raw)
+        else -> 0
+    }
 
     private fun toIntOrNull(raw: Any?): Int? {
         return when (raw) {
