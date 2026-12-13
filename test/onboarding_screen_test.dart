@@ -223,18 +223,24 @@ void main() {
   });
 
   for (final screen in const [
-    (size: Size(568, 320), language: Locale('en'), scale: 1.0),
-    (size: Size(844, 340), language: Locale('zh', 'TW'), scale: 1.3),
+    (size: Size(568, 320), language: Locale('en'), scale: 1.0, suggest: false),
+    (
+      size: Size(844, 340),
+      language: Locale('zh', 'TW'),
+      scale: 1.3,
+      suggest: false,
+    ),
+    (size: Size(320, 460), language: Locale('en'), scale: 1.3, suggest: false),
+    (size: Size(320, 640), language: Locale('en'), scale: 1.3, suggest: true),
   ]) {
-    testWidgets('short windows can choose and skip databases at $screen', (
-      tester,
-    ) async {
+    testWidgets('region controls stay reachable at $screen', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = screen.size;
       addTearDown(() {
         tester.view.resetDevicePixelRatio();
         tester.view.resetPhysicalSize();
       });
+      if (screen.suggest) location.permission = LocationPermission.whileInUse;
       final controller = await openApp(
         tester,
         settings: AppSettings.defaults().copyWith(
@@ -252,7 +258,13 @@ void main() {
       }
 
       await tapVisible(find.text(l10n.onboardingStart));
-      await tapVisible(find.text(l10n.onboardingChooseManually));
+      await tapVisible(
+        find.text(
+          screen.suggest
+              ? l10n.onboardingAllowContinue
+              : l10n.onboardingChooseManually,
+        ),
+      );
       await tapVisible(find.widgetWithText(FilterChip, BusProvider.nwt.label));
       expect(controller.selectedProviders, contains(BusProvider.nwt));
       await tapVisible(find.text(l10n.commonLater));

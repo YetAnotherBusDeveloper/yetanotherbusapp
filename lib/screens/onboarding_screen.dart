@@ -627,7 +627,15 @@ class _DatabaseStep extends StatelessWidget {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              if (scrollPage) regions else Expanded(child: regions),
+              if (scrollPage)
+                regions
+              else
+                Expanded(
+                  child: SizedBox(
+                    height: kMinInteractiveDimension,
+                    child: regions,
+                  ),
+                ),
               if (suggestedProvider != null) ...[
                 SizedBox(height: compact ? 8 : 12),
                 Text(
@@ -737,9 +745,16 @@ class _DatabaseStep extends StatelessWidget {
             ],
           ),
         );
-        return scrollPage
-            ? SingleChildScrollView(primary: false, child: page)
-            : page;
+        if (scrollPage) {
+          return SingleChildScrollView(primary: false, child: page);
+        }
+        // Extra lines from larger text or a suggested region can still leave
+        // no room for the list. Keep at least one tap target visible and let
+        // the whole page scroll only if its contents no longer fit.
+        return CustomScrollView(
+          primary: false,
+          slivers: [SliverFillRemaining(hasScrollBody: false, child: page)],
+        );
       },
     );
   }
