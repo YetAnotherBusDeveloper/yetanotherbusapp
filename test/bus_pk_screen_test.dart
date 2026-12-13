@@ -19,6 +19,28 @@ import 'package:taiwanbus_flutter/screens/bus_pk_screen.dart';
 import 'package:taiwanbus_flutter/screens/favorites_screen.dart';
 import 'package:taiwanbus_flutter/widgets/bus_pk_route_picker_sheet.dart';
 
+class _FailingFavoriteStorage extends StorageService {
+  bool rejectWrites = false;
+  bool rejectKinds = false;
+
+  @override
+  Future<void> saveFavoriteGroupKinds(
+    Map<String, FavoriteGroupKind> groupKinds,
+  ) async {
+    if (rejectKinds) throw StateError('kind write failed');
+    await super.saveFavoriteGroupKinds(groupKinds);
+  }
+
+  @override
+  Future<void> saveFavoriteGroups(
+    Map<String, List<FavoriteItem>> favoriteGroups, {
+    int? modifiedAtMs,
+  }) async {
+    if (rejectWrites) throw StateError('write failed');
+    await super.saveFavoriteGroups(favoriteGroups, modifiedAtMs: modifiedAtMs);
+  }
+}
+
 class _FakePkRepository extends BusRepository {
   _FakePkRepository(this.detailsByKey)
     : super(client: MockClient((_) async => http.Response('{}', 404)));
@@ -109,8 +131,9 @@ StopInfo _stop({
 Future<void> _pumpPk(
   WidgetTester tester,
   _FakePkRepository repository,
-  RouteDetailData initialDetailA,
-) async {
+  RouteDetailData initialDetailA, {
+  StorageService? storage,
+}) async {
   const build = AppBuildInfo(
     version: '1.0.0',
     buildNumber: '1',
@@ -120,7 +143,7 @@ Future<void> _pumpPk(
   final mockClient = MockClient((_) async => http.Response('{}', 404));
   final controller = AppController(
     repository: repository,
-    storage: StorageService(),
+    storage: storage ?? StorageService(),
     analytics: AppAnalytics.deferred(initializer: () async => null),
     buildInfo: build,
     appUpdateService: AppUpdateService(buildInfo: build, client: mockClient),
@@ -156,6 +179,9 @@ Future<void> _pumpPk(
 }
 
 void main() {
+  final star = find.byIcon(Icons.star_border_rounded);
+  Finder option(String key) => find.byKey(ValueKey('bus-pk-option-$key'));
+
   testWidgets('BusPkScreen displays common stops, multi-bus ETAs, faster indicator, and direction switching', (
     tester,
   ) async {
@@ -294,9 +320,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('equal overlap follows the same pole until a manual choice', (
-    tester,
-  ) async {
+  Future<_FakePkRepository> selectOppositePoles(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     RouteDetailData side(int key, String name) => RouteDetailData(
       route: _route(key, name),
@@ -350,9 +374,63 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('2分'), findsOneWidget);
     expect(find.text('7分'), findsNothing);
+
+    return repository;
+  }
+
+  testWidgets('equal overlap follows the same pole until a manual choice', (
+    tester,
+  ) async {
+    await selectOppositePoles(tester);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets('PK favorites preserve manually selected opposite poles after '
+      'swap and reselect', (tester) async {
+    final repository = await selectOppositePoles(tester);
+    // Both directions say 共同站. Swap and reselect the manually chosen
+    // route, then save the actual pole from each column, not the other side.
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    await controller.addFavoriteGroup('通學');
+    await controller.addHistoryEntry(
+      repository.detailsByKey[202]!.route,
+      provider: BusProvider.tpe,
+    );
+    await tester.tap(find.byKey(const ValueKey('bus-pk-swap-routes')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('bus-pk-header-a')),
+        matching: find.byType(IconButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find
+          .descendant(of: find.byType(BottomSheet), matching: find.text('265'))
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    await tester.tap(option('tpe:202:0:1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.star_half_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(option('tpe:101:1:2'));
+    await tester.pumpAndSettle();
+    final items = (await StorageService().loadFavoriteGroups())['通學']!
+        .cast<FavoriteStop>();
+    expect(items.map((f) => (f.routeId, f.pathId, f.rawStopId)), [
+      ('TPE202', 0, 'pole-0'),
+      ('TPE101', 1, 'pole-1'),
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('family handover is never displayed as selected-route ETA', (
     tester,
@@ -409,7 +487,10 @@ void main() {
     await tester.pump();
   });
 
-  Future<_FakePkRepository> pumpSwapFixture(WidgetTester tester) async {
+  Future<_FakePkRepository> pumpSwapFixture(
+    WidgetTester tester, {
+    StorageService? storage,
+  }) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     StopInfo stop(int key, int path, int id, String name, double lat) => _stop(
       routeKey: key,
@@ -459,15 +540,12 @@ void main() {
       202: detailB,
       303: detailC,
     });
-    await _pumpPk(tester, repository, detailA);
+    await _pumpPk(tester, repository, detailA, storage: storage);
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('第一站'), findsOneWidget);
     expect(find.text('第二站'), findsNothing);
     return repository;
   }
-
-  final star = find.byIcon(Icons.star_border_rounded);
-  Finder option(String key) => find.byKey(ValueKey('bus-pk-option-$key'));
 
   testWidgets('PK adds exactly the displayed nearby pole, survives reload '
       'and can be removed independently in Favorites', (tester) async {
@@ -590,6 +668,16 @@ void main() {
     expect(find.byKey(const ValueKey('favorite-$a')), findsOneWidget);
     final favoriteB = find.byKey(const ValueKey('favorite-$b'));
     expect(favoriteB, findsOneWidget);
+    for (final (key, pole) in [(a, '轉運站'), (b, '捷運站')]) {
+      final tile = tester.widget<ListTile>(
+        find.descendant(
+          of: find.byKey(ValueKey('favorite-$key')),
+          matching: find.byType(ListTile),
+        ),
+      );
+      final title = (tile.title! as RichText).text.toPlainText();
+      expect(title, allOf(startsWith('307 '), endsWith(pole)));
+    }
     await tester.drag(favoriteB, const Offset(-300, 0));
     await tester.pumpAndSettle();
     expect((await storage.loadFavoriteGroups())['上學']!.single.stableKey, a);
@@ -666,6 +754,100 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets('PK ignores repeated taps and cancellation leaves no favorite', (
+    tester,
+  ) async {
+    await pumpSwapFixture(tester);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    await controller.addFavoriteGroup('回家');
+    final starPosition = tester.getCenter(star);
+    await tester.tapAt(starPosition);
+    await tester.tapAt(starPosition);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect((await StorageService().loadFavoriteGroups())['回家'], isEmpty);
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    final optionPosition = tester.getCenter(option('tpe:101:0:1'));
+    await tester.tapAt(optionPosition);
+    await tester.tapAt(optionPosition);
+    await tester.pumpAndSettle();
+    expect(find.byType(BusPkScreen), findsOneWidget);
+    expect(
+      (await StorageService().loadFavoriteGroups())['回家']!.single.stableKey,
+      'tpe:101:0:1',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('PK storage failures do not leave ghost stars or lose the '
+      'saved stop on failed undo', (tester) async {
+    final storage = _FailingFavoriteStorage();
+    await pumpSwapFixture(tester, storage: storage);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    storage.rejectKinds = true;
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    await tester.tap(option('tpe:101:0:1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '回家');
+    await tester.tap(find.widgetWithText(FilledButton, '新增'));
+    await tester.pumpAndSettle();
+    expect(find.text('發生錯誤，請稍後再試。'), findsOneWidget);
+    expect(controller.favoriteGroupNames, isEmpty);
+    expect(controller.favoriteGroupKinds, isEmpty);
+    expect(await storage.loadFavoriteGroups(), isEmpty);
+    ScaffoldMessenger.of(tester.element(find.byType(BusPkScreen)))
+        .removeCurrentSnackBar();
+    storage.rejectKinds = false;
+    storage.rejectWrites = true;
+    await expectLater(controller.addFavoriteGroup('回家'), throwsStateError);
+    expect(controller.favoriteGroupNames, isEmpty);
+    expect(await storage.loadFavoriteGroups(), isEmpty);
+    storage.rejectWrites = false;
+    await controller.addFavoriteGroup('回家');
+    // Ordinary save/undo must not rewrite the group's type.
+    storage.rejectKinds = true;
+
+    Future<void> addStop() async {
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      await tester.tap(option('tpe:101:0:1'));
+      await tester.pumpAndSettle();
+    }
+
+    storage.rejectWrites = true;
+    await addStop();
+    expect(find.text('發生錯誤，請稍後再試。'), findsOneWidget);
+    expect(find.text('復原'), findsNothing);
+    expect((await storage.loadFavoriteGroups())['回家'], isEmpty);
+    expect(controller.favoritesInGroup('回家'), isEmpty);
+    expect(star, findsOneWidget);
+
+    storage.rejectWrites = false;
+    await addStop();
+    expect(find.byIcon(Icons.star_half_rounded), findsOneWidget);
+    storage.rejectWrites = true;
+    await tester.tap(find.text('復原'));
+    await tester.pumpAndSettle();
+    expect(find.text('發生錯誤，請稍後再試。'), findsOneWidget);
+    expect(controller.favoritesInGroup('回家').single.stableKey, 'tpe:101:0:1');
+    expect(
+      (await storage.loadFavoriteGroups())['回家']!.single.stableKey,
+      'tpe:101:0:1',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('a PK sheet keeps its displayed stop when the next refresh '
       'changes the matching direction', (tester) async {
