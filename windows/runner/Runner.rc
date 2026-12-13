@@ -95,7 +95,12 @@ BEGIN
             VALUE "InternalName", "YetAnotherBusApp" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 AvianJay. All rights reserved." "\0"
             VALUE "OriginalFilename", "YetAnotherBusApp.exe" "\0"
+#ifdef YABUS_SUPER_ALPHA
+            // path_provider_windows uses ProductName for prefs and databases.
+            VALUE "ProductName", "YABus Super Alpha" "\0"
+#else
             VALUE "ProductName", "YetAnotherBusApp" "\0"
+#endif
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

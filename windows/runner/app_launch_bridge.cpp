@@ -14,7 +14,11 @@
 namespace {
 
 constexpr wchar_t kAppLaunchReceiverProperty[] =
+#ifdef YABUS_SUPER_ALPHA
+    L"YABus.SuperAlpha.AppLaunchReceiverWindow";
+#else
     L"YABus.AppLaunchReceiverWindow";
+#endif
 constexpr ULONG_PTR kAppLaunchCopyDataId = 0x5941425553;
 
 std::string AsciiLower(std::string_view value) {

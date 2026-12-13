@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'api_user_agent.dart';
 import 'app_update_installer.dart';
+import 'build_profile.dart';
 import 'friendly_error.dart';
 import 'http_error_utils.dart';
 import 'app_update_service.dart';
@@ -22,6 +23,7 @@ class IoAppUpdateInstaller extends AppUpdateInstaller {
 
   @override
   bool get supportsInAppInstall =>
+      !isSuperAlphaBuild &&
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.windows ||

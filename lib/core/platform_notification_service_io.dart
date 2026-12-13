@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:local_notifier/local_notifier.dart';
 
+import 'build_profile.dart';
 import 'platform_notification_service.dart';
 
 /// Desktop notification service using `local_notifier` (Windows/Linux/macOS).
@@ -22,7 +23,12 @@ class _DesktopPlatformNotificationService extends PlatformNotificationService {
     // is initialized, which it always is by the time this singleton
     // is first accessed in the route detail screen.
     try {
-      localNotifier.setup(appName: 'YABus');
+      localNotifier.setup(
+        appName: appDisplayName,
+        shortcutPolicy: isSuperAlphaBuild
+            ? ShortcutPolicy.ignore
+            : ShortcutPolicy.requireCreate,
+      );
     } catch (_) {
       // Setup may fail on CI; ignore.
     }

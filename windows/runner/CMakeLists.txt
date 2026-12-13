@@ -17,6 +17,16 @@ add_executable(${BINARY_NAME} WIN32
   "runner.exe.manifest"
 )
 
+# Flutter encodes YABUS_SUPER_ALPHA=true as one base64 DART_DEFINES entry.
+# Read the generated build settings instead of requiring a second native flag.
+get_directory_property(flutter_env DIRECTORY "${FLUTTER_MANAGED_DIR}"
+                       DEFINITION FLUTTER_TOOL_ENVIRONMENT)
+foreach(setting IN LISTS flutter_env)
+  if(setting MATCHES "^DART_DEFINES=(.*,)?WUFCVVNfU1VQRVJfQUxQSEE9dHJ1ZQ==(,|$)")
+    target_compile_definitions(${BINARY_NAME} PRIVATE YABUS_SUPER_ALPHA)
+  endif()
+endforeach()
+
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})

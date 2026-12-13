@@ -12,6 +12,7 @@ import 'api_http.dart';
 import 'api_config.dart';
 import 'api_user_agent.dart';
 import 'auth_token_store.dart';
+import 'build_profile.dart';
 import 'http_error_utils.dart';
 
 class AuthSession {
@@ -240,6 +241,11 @@ class AuthService {
   AuthSession? get session => _session;
 
   Future<void> initialize() async {
+    if (isSuperAlphaBuild) {
+      AuthTokenStore.token = null;
+      _session = null;
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     await _ensureDeviceKey(prefs);
     final token = prefs.getString(_tokenKey)?.trim();
@@ -261,6 +267,7 @@ class AuthService {
   }
 
   Future<bool> startLogin(String provider) async {
+    requireAccountBackend();
     final normalizedProvider = provider.trim().toLowerCase();
     if (normalizedProvider != 'discord' && normalizedProvider != 'google') {
       throw ArgumentError('Unsupported auth provider: $provider');
@@ -383,6 +390,7 @@ class AuthService {
   }
 
   Future<String> startProviderLink(String provider) async {
+    requireAccountBackend();
     final normalizedProvider = provider.trim().toLowerCase();
     if (normalizedProvider != 'discord' && normalizedProvider != 'google') {
       throw ArgumentError('Unsupported auth provider: $provider');
@@ -433,6 +441,7 @@ class AuthService {
   }
 
   Future<AccountMergePreview> fetchPendingAccountMerge(String mergeToken) async {
+    requireAccountBackend();
     final token = _session?.token ?? AuthTokenStore.token;
     if (token == null || token.trim().isEmpty) {
       throw StateError('Authentication required.');
@@ -474,6 +483,7 @@ class AuthService {
   }
 
   Future<void> confirmAccountMerge(String mergeToken) async {
+    requireAccountBackend();
     final token = _session?.token ?? AuthTokenStore.token;
     if (token == null || token.trim().isEmpty) {
       throw StateError('Authentication required.');
@@ -510,6 +520,7 @@ class AuthService {
     required String provider,
     required String displayName,
   }) async {
+    requireAccountBackend();
     final cleanedToken = token.trim();
     if (cleanedToken.isEmpty) {
       throw ArgumentError('Missing auth token.');
@@ -535,6 +546,7 @@ class AuthService {
   }
 
   Future<AuthAccount> fetchAccount() async {
+    requireAccountBackend();
     final token = _session?.token ?? AuthTokenStore.token;
     if (token == null || token.trim().isEmpty) {
       throw StateError('Authentication required.');
@@ -565,6 +577,7 @@ class AuthService {
   }
 
   Future<void> logout() async {
+    if (isSuperAlphaBuild) return;
     final token = _session?.token ?? AuthTokenStore.token;
     if (token != null && token.isNotEmpty) {
       try {

@@ -4312,6 +4312,12 @@ abstract class AppLocalizations {
   /// **'Reload document'**
   String get legalDocumentReload;
 
+  /// No description provided for @superAlphaAccountNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Super Alpha: Sign-in and sync require a separately authorized test server.'**
+  String get superAlphaAccountNotice;
+
   /// No description provided for @accountSignIn.
   ///
   /// In en, this message translates to:

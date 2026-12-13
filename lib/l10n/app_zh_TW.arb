@@ -791,6 +791,7 @@
   "announcementReactionSignInRequired": "請先登入才能新增反應",
   "legalDocumentUpdateFailed": "文件更新失敗",
   "legalDocumentReload": "重新載入文件",
+  "superAlphaAccountNotice": "Super Alpha：登入與同步需另行授權的測試伺服器，目前未開放。",
   "accountSignIn": "登入",
   "accountSignInDescription": "登入來備份你的最愛站牌與設定！",
   "accountLoginPageOpenFailed": "無法開啓登入頁面。",

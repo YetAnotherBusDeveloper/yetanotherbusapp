@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -10,9 +11,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Flutter passes --dart-define as a comma-separated list of base64 values.
+// Derive the native identity from the same switch as the Dart update policy.
+val superAlpha = providers.gradleProperty("dart-defines").orNull.orEmpty().split(',')
+    .contains(Base64.getEncoder().encodeToString("YABUS_SUPER_ALPHA=true".toByteArray()))
+
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
+val useReleaseSigning = !superAlpha && keystorePropertiesFile.exists()
+if (useReleaseSigning) {
     keystorePropertiesFile.inputStream().use { stream ->
         keystoreProperties.load(stream)
     }
@@ -34,13 +41,17 @@ val discordSdkAar = ((findProperty("discordSdkAar") as String?) ?: System.getenv
     ?.let { file(it) }
     ?.takeIf { it.isFile }
 // Lets a test build install next to the store build: -PappIdSuffix=.discordexp
-val appIdSuffixOverride = ((findProperty("appIdSuffix") as String?) ?: System.getenv("APP_ID_SUFFIX"))
-    ?.takeIf { it.isNotBlank() }
+val appIdSuffixOverride = if (superAlpha) {
+    ".superalpha"
+} else {
+    ((findProperty("appIdSuffix") as String?) ?: System.getenv("APP_ID_SUFFIX"))
+        ?.takeIf { it.isNotBlank() }
+}
 
 // The checked-in Firebase client only matches the store application ID.
 // A parallel test install may opt in with a separately registered client.
 if (appIdSuffixOverride == null ||
-    providers.gradleProperty("firebaseForSuffixedBuild").orNull == "true"
+    (!superAlpha && providers.gradleProperty("firebaseForSuffixedBuild").orNull == "true")
 ) {
     pluginManager.apply("com.google.gms.google-services")
 }
@@ -79,11 +90,17 @@ android {
         buildConfigField("String", "GIT_SHA", "\"${escapeBuildConfigString(appGitSha)}\"")
         buildConfigField("boolean", "HAS_DISCORD_SDK", (discordSdkAar != null).toString())
         appIdSuffixOverride?.let { applicationIdSuffix = it }
-        manifestPlaceholders["appLabel"] =
-            if (appIdSuffixOverride != null) "YABus Discord 測試" else "YABus"
+        manifestPlaceholders["appLabel"] = when {
+            superAlpha -> "YABus Super Alpha"
+            appIdSuffixOverride != null -> "YABus Discord 測試"
+            else -> "YABus"
+        }
+        manifestPlaceholders["appLinkScheme"] = if (superAlpha) "yabus-superalpha" else "yabus"
+        manifestPlaceholders["appLinkHost"] = if (superAlpha) "superalpha.invalid" else "busapp.avianjay.sbs"
+        manifestPlaceholders["verifyAppLinks"] = (!superAlpha).toString()
 
         val isAabBuild = System.getenv("APP_BUILD_AAB") == "true" || project.hasProperty("APP_BUILD_AAB")
-        manifestPlaceholders["installPackagesPermission"] = if (isAabBuild) {
+        manifestPlaceholders["installPackagesPermission"] = if (isAabBuild || superAlpha) {
             "android.permission.INTERNET"
         } else {
             "android.permission.REQUEST_INSTALL_PACKAGES"
@@ -91,7 +108,7 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (useReleaseSigning) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -111,9 +128,9 @@ android {
 
     buildTypes {
         release {
-            // Use the real release keystore when key.properties exists.
+            // Super Alpha never reads or uses the production signing key.
             // Fall back to debug signing so local release builds still work.
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (useReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

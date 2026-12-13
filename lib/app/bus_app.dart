@@ -10,6 +10,7 @@ import 'package:palette_generator/palette_generator.dart';
 import '../core/announcement_models.dart';
 import '../core/announcement_push_service.dart';
 import '../core/app_controller.dart';
+import '../core/build_profile.dart';
 import '../core/app_motion.dart';
 import '../core/auth_service.dart';
 import '../core/app_analytics.dart';
@@ -79,8 +80,9 @@ class BusApp extends StatelessWidget {
               animation: controller.rootRevision,
               builder: (context, _) {
                 return MaterialApp(
-                  onGenerateTitle: (context) =>
-                      AppLocalizations.of(context).appTitle,
+                  onGenerateTitle: (context) => isSuperAlphaBuild
+                      ? appDisplayName
+                      : AppLocalizations.of(context).appTitle,
                   debugShowCheckedModeBanner: false,
                   locale: controller.settings.language,
                   localizationsDelegates:

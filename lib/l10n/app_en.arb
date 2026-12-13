@@ -834,6 +834,7 @@
   "announcementReactionSignInRequired": "Sign in to add a reaction",
   "legalDocumentUpdateFailed": "Could not update the document",
   "legalDocumentReload": "Reload document",
+  "superAlphaAccountNotice": "Super Alpha: Sign-in and sync require a separately authorized test server.",
   "accountSignIn": "Sign in",
   "accountSignInDescription": "Sign in to back up your favorite stops and settings.",
   "accountLoginPageOpenFailed": "Could not open the sign-in page.",

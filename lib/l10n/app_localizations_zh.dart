@@ -2424,6 +2424,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get legalDocumentReload => '重新載入文件';
 
   @override
+  String get superAlphaAccountNotice => 'Super Alpha：登入與同步需另行授權的測試伺服器，目前未開放。';
+
+  @override
   String get accountSignIn => '登入';
 
   @override
@@ -6086,6 +6089,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get legalDocumentReload => '重新載入文件';
+
+  @override
+  String get superAlphaAccountNotice => 'Super Alpha：登入與同步需另行授權的測試伺服器，目前未開放。';
 
   @override
   String get accountSignIn => '登入';

@@ -37,6 +37,37 @@ void main() {
         .setMockMethodCallHandler(_wearChannel, null);
   });
 
+  if (const bool.fromEnvironment('YABUS_SUPER_ALPHA')) {
+    _settingsTest('Super Alpha explains why sign-in and sync are unavailable', (
+      tester,
+    ) async {
+      await _pumpHost(tester);
+      await _openCategory(tester, '帳戶');
+      expect(find.byType(AccountScreen), findsOneWidget);
+      expect(find.textContaining('Super Alpha'), findsOneWidget);
+      expect(find.textContaining('Discord'), findsNothing);
+      expect(find.textContaining('Google'), findsNothing);
+      expect(find.byType(SwitchListTile), findsNothing);
+    });
+
+    _settingsTest('Super Alpha keeps synced update prompts inactive', (
+      tester,
+    ) async {
+      final controller = await _pumpHost(tester, height: 1400);
+      await controller.updateAppUpdateChannel(AppUpdateChannel.nightly);
+      await controller.updateAppUpdateCheckMode(AppUpdateCheckMode.popup);
+      expect(await controller.maybeCheckForAppUpdateOnLaunch(), isNull);
+      expect(controller.appUpdateInstaller.supportsInAppInstall, isFalse);
+      expect(find.text('App 更新'), findsNothing);
+      await _openCategory(tester, '關於');
+      expect(find.text('YABus Super Alpha'), findsOneWidget);
+      // The profile must not rewrite synced choices for a regular install.
+      final stored = await StorageService().loadSettings();
+      expect(stored.appUpdateChannel, AppUpdateChannel.nightly);
+      expect(stored.appUpdateCheckMode, AppUpdateCheckMode.popup);
+    });
+  }
+
   for (final width in [390.0, 1400.0]) {
     _settingsTest('category back and settings dismissal at width $width', (
       tester,

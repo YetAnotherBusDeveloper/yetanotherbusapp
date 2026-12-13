@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_user_agent.dart';
 import 'app_build_info.dart';
+import 'build_profile.dart';
 import 'friendly_error.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
@@ -179,7 +180,8 @@ class AppUpdateService {
 
   Future<AppUpdateCheckResult> checkForUpdates(AppUpdateChannel channel) async {
     try {
-      return switch (channel) {
+      // A restored/synced choice must not send a test build to official releases.
+      return switch (isSuperAlphaBuild ? AppUpdateChannel.developer : channel) {
         AppUpdateChannel.developer => const AppUpdateCheckResult(
           status: AppUpdateStatus.unavailable,
           message: '開發版不檢查 app 更新。',

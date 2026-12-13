@@ -2697,6 +2697,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get legalDocumentReload => 'Reload document';
 
   @override
+  String get superAlphaAccountNotice =>
+      'Super Alpha: Sign-in and sync require a separately authorized test server.';
+
+  @override
   String get accountSignIn => 'Sign in';
 
   @override

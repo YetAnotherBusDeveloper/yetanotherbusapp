@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'build_profile.dart';
 import 'transit_name.dart';
 
 enum BusProvider {
@@ -237,6 +238,7 @@ AppUpdateChannel _defaultAppUpdateChannel() {
 }
 
 AppUpdateChannel appUpdateChannelFromStringConst(String value) {
+  if (isSuperAlphaBuild) return AppUpdateChannel.developer;
   return switch (value) {
     'developer' => AppUpdateChannel.developer,
     'release' => AppUpdateChannel.release,
@@ -262,15 +264,16 @@ enum AppUpdateCheckMode {
   };
 }
 
+AppUpdateCheckMode _defaultAppUpdateCheckMode() =>
+    const bool.fromEnvironment('APP_BUILD_AAB') ||
+        _defaultAppUpdateChannel() == AppUpdateChannel.developer
+    ? AppUpdateCheckMode.off
+    : AppUpdateCheckMode.popup;
+
 AppUpdateCheckMode appUpdateCheckModeFromString(String value) {
   return AppUpdateCheckMode.values.firstWhere(
     (mode) => mode.name == value,
-    orElse: () =>
-        const String.fromEnvironment(
-              'APP_UPDATE_CHANNEL',
-              defaultValue: 'nightly',
-            ) ==
-            'developer'
+    orElse: () => _defaultAppUpdateChannel() == AppUpdateChannel.developer
         ? AppUpdateCheckMode.off
         : AppUpdateCheckMode.popup,
   );
@@ -444,16 +447,7 @@ class AppSettings {
       hasCompletedOnboarding: false,
       databaseAutoUpdateMode: DatabaseAutoUpdateMode.wifiOnly,
       appUpdateChannel: _defaultAppUpdateChannel(),
-      appUpdateCheckMode:
-          const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
-          ? AppUpdateCheckMode.off
-          : (const String.fromEnvironment(
-                      'APP_UPDATE_CHANNEL',
-                      defaultValue: 'nightly',
-                    ) ==
-                    'developer'
-                ? AppUpdateCheckMode.off
-                : AppUpdateCheckMode.popup),
+      appUpdateCheckMode: _defaultAppUpdateCheckMode(),
       desktopDiscordPresenceEnabled: true,
       androidDiscordPresenceEnabled: false,
       desktopDiscordShowProvider: false,
@@ -561,23 +555,10 @@ class AppSettings {
         json['databaseAutoUpdateMode'] as String? ?? 'wifiOnly',
       ),
       appUpdateChannel: appUpdateChannelFromString(
-        json['appUpdateChannel'] as String? ??
-            const String.fromEnvironment(
-              'APP_UPDATE_CHANNEL',
-              defaultValue: 'nightly',
-            ),
+        json['appUpdateChannel'] as String? ?? _defaultAppUpdateChannel().name,
       ),
       appUpdateCheckMode: appUpdateCheckModeFromString(
-        json['appUpdateCheckMode'] as String? ??
-            (const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
-                ? 'off'
-                : (const String.fromEnvironment(
-                            'APP_UPDATE_CHANNEL',
-                            defaultValue: 'nightly',
-                          ) ==
-                          'developer'
-                      ? 'off'
-                      : 'popup')),
+        json['appUpdateCheckMode'] as String? ?? _defaultAppUpdateCheckMode().name,
       ),
       desktopDiscordPresenceEnabled:
           json['desktopDiscordPresenceEnabled'] as bool? ?? true,

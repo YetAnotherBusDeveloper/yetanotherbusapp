@@ -6,6 +6,7 @@ import '../app/bus_app.dart';
 import '../core/app_routes.dart';
 import '../core/account_sync_models.dart';
 import '../core/app_controller.dart';
+import '../core/build_profile.dart';
 import '../core/auth_service.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/settings_scaffold.dart';
@@ -36,7 +37,7 @@ class _AccountScreenState extends State<_AccountView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_requestedInitialRefresh) {
+    if (isSuperAlphaBuild || _requestedInitialRefresh) {
       return;
     }
     final controller = AppControllerScope.of(context);
@@ -384,7 +385,9 @@ class _AccountScreenState extends State<_AccountView> {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
               const SizedBox(height: 12),
-              if (!controller.isAuthenticated) ...[
+              if (isSuperAlphaBuild)
+                Text(l10n.superAlphaAccountNotice)
+              else if (!controller.isAuthenticated) ...[
                 _IntroCard(
                   isAuthenticated: controller.isAuthenticated,
                   displayName:

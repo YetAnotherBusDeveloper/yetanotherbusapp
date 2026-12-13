@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app/bus_app.dart';
 import '../core/android_trip_monitor.dart';
 import '../core/app_build_info.dart';
+import '../core/build_profile.dart';
 import '../core/app_update_service.dart';
 import '../core/app_routes.dart';
 import '../core/app_controller.dart';
@@ -433,7 +434,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         description: l10n.settingsUsageDescription,
         onTap: () => _openCategory(_SettingsCategory.usage),
       ),
-      if (!kIsWeb && !AppBuildInfo.isAabBuild)
+      if (!isSuperAlphaBuild && !kIsWeb && !AppBuildInfo.isAabBuild)
         _buildCategoryTile(
           icon: Icons.system_update_alt_rounded,
           title: l10n.appUpdatesTitle,
@@ -1353,7 +1354,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'YABus',
+                        appDisplayName,
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),

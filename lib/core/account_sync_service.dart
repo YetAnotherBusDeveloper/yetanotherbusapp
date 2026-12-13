@@ -7,6 +7,7 @@ import 'api_http.dart';
 import 'api_config.dart';
 import 'api_user_agent.dart';
 import 'auth_token_store.dart';
+import 'build_profile.dart';
 import 'http_error_utils.dart';
 
 class AccountSyncService {
@@ -15,6 +16,7 @@ class AccountSyncService {
   final http.Client _client;
 
   Future<AccountSyncSummary> fetchSummary() async {
+    requireAccountBackend();
     final response = await apiGet(
       _client,
       Uri.parse('${ApiConfig.baseUrl}/api/v1/account/sync'),
@@ -37,6 +39,7 @@ class AccountSyncService {
   Future<AccountSyncDocument> fetchDocument(
     AccountSyncNamespace namespace,
   ) async {
+    requireAccountBackend();
     final response = await apiGet(
       _client,
       Uri.parse(
@@ -68,6 +71,7 @@ class AccountSyncService {
     int? baseRevision,
     String? baseEtag,
   }) async {
+    requireAccountBackend();
     final response = await apiPut(
       _client,
       Uri.parse(

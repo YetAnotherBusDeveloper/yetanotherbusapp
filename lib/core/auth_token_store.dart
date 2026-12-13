@@ -1,3 +1,5 @@
+import 'build_profile.dart';
+
 /// Thrown when the server rejects the current auth token (HTTP 401/403),
 /// indicating that the session is no longer valid and the user should be
 /// logged out locally.
@@ -16,6 +18,7 @@ class AuthTokenStore {
   static String? _token;
 
   static String? get token {
+    if (isSuperAlphaBuild) return null;
     final value = _token?.trim();
     return value == null || value.isEmpty ? null : value;
   }

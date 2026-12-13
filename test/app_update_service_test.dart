@@ -8,6 +8,45 @@ import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
 void main() {
+  if (const bool.fromEnvironment('YABUS_SUPER_ALPHA')) {
+    test(
+      'Super Alpha uses developer defaults even with nightly flags',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        final info = await AppBuildInfo.load();
+        expect(info.defaultUpdateChannel, AppUpdateChannel.developer);
+        for (final settings in [
+          AppSettings.defaults(),
+          AppSettings.fromJson({}),
+        ]) {
+          expect(settings.appUpdateChannel, AppUpdateChannel.developer);
+          expect(settings.appUpdateCheckMode, AppUpdateCheckMode.off);
+        }
+      },
+    );
+
+    test('Super Alpha never requests official update metadata', () async {
+      var calls = 0;
+      final service = AppUpdateService(
+        buildInfo: const AppBuildInfo(
+          version: '1.0.0',
+          buildNumber: '1',
+          gitSha: '1234567',
+          defaultUpdateChannel: AppUpdateChannel.nightly,
+        ),
+        client: MockClient((_) async {
+          calls++;
+          return http.Response('{}', 200);
+        }),
+      );
+      for (final channel in AppUpdateChannel.values) {
+        final result = await service.checkForUpdates(channel);
+        expect(result.status, AppUpdateStatus.unavailable);
+      }
+      expect(calls, 0);
+    });
+  }
+
   List<Map<String, String>> nightlyAssets(String sha, String downloadUrl) => [
     {'name': 'YABus-nightly-$sha.apk', 'browser_download_url': downloadUrl},
     {

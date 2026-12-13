@@ -23,6 +23,7 @@ import 'app_update_service.dart';
 import 'auth_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
+import 'build_profile.dart';
 import 'bus_repository.dart';
 import 'desktop_discord_presence_service.dart';
 import 'friendly_error.dart';
@@ -2679,7 +2680,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<AppUpdateCheckResult?> maybeCheckForAppUpdateOnLaunch() async {
-    if (kIsWeb || AppBuildInfo.isAabBuild) {
+    if (isSuperAlphaBuild || kIsWeb || AppBuildInfo.isAabBuild) {
       return null;
     }
     if (_startupAppUpdateChecked ||

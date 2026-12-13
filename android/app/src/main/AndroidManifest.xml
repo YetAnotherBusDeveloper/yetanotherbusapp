@@ -80,16 +80,16 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="yabus" />
+                <data android:scheme="${appLinkScheme}" />
             </intent-filter>
             <!-- Keep the marketing home and /app/ in the browser; open only
                  actual shared App destinations as Android App Links. -->
-            <intent-filter android:autoVerify="true">
+            <intent-filter android:autoVerify="${verifyAppLinks}">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="busapp.avianjay.sbs" />
-                <data android:scheme="http" android:host="busapp.avianjay.sbs" />
+                <data android:scheme="https" android:host="${appLinkHost}" />
+                <data android:scheme="http" android:host="${appLinkHost}" />
                 <data android:pathPrefix="/route/" />
                 <data android:pathPrefix="/station/" />
                 <data android:path="/map" />
