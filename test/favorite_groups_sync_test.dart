@@ -198,60 +198,217 @@ void main() {
     return controller;
   }
 
+  const visit = {
+    'provider': 'tpe',
+    'routeKey': 500,
+    'routeName': '500',
+    'pathId': 0,
+    'timestampMs': 10,
+  };
+  final phone = {
+    'modifiedAtMs': 10,
+    'history': [
+      visit,
+      {...visit, 'pathId': 2, 'timestampMs': 9},
+    ],
+  };
+  Future<SearchHistoryEntry?> move(
+    AppController device,
+    SearchHistoryEntry entry,
+    int path,
+    int stop,
+  ) => device.updateLatestHistoryDestination(
+    provider: BusProvider.tpe,
+    routeKey: 500,
+    openedEntry: entry,
+    departurePathId: path,
+    boardingStopId: 3,
+    boardingStopName: 'First',
+    destinationPathId: path,
+    destinationStopId: stop,
+    destinationStopName: 'Last',
+  );
+
+  Future<(AppController, _FakeAccountSyncService)> bootHistory(
+    String id,
+    Map<String, dynamic> devices,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final cloud = _FakeAccountSyncService(
+      remotePreferences: {
+        'routeHistory': {'version': 3, 'devices': devices},
+      },
+    );
+    final controller = await historyDevice(StorageService(), cloud, id: id);
+    await controller.setRouteHistorySyncEnabled(true);
+    await controller.setAccountSyncEnabled(true);
+    return (controller, cloud);
+  }
+
+  Map<String, dynamic> buckets(_FakeAccountSyncService cloud) =>
+      Map<String, dynamic>.from(
+        (cloud.preferencePayload!['routeHistory'] as Map)['devices'] as Map,
+      );
+
+  Future<SearchHistoryEntry?> searchInbound(AppController desktop) =>
+      desktop.addHistoryEntry(
+        const RouteSummary(
+          sourceProvider: 'tpe',
+          hashMd5: '',
+          routeKey: 500,
+          routeId: '500',
+          routeName: '500',
+          officialRouteName: '500',
+          description: '',
+          category: '',
+          sequence: 0,
+          rtrip: 1,
+        ),
+        provider: BusProvider.tpe,
+        pathId: 1,
+      );
+
+  test('zero history discards both the local bucket and its markers', () async {
+    final (desktop, cloud) = await bootHistory('desktop', {'phone': phone});
+    await desktop.updateMaxHistory(1);
+    await move(desktop, desktop.history.first, 1, 4);
+    // No intervening sync: a search can displace even an unpublished edit.
+    await searchInbound(desktop);
+    await desktop.syncAccountNamespace(AccountSyncNamespace.preferences);
+    final bucket = buckets(cloud)['desktop'];
+    expect(bucket['supersededVisits'], hasLength(1));
+    expect(bucket['history'], hasLength(1));
+    expect(desktop.history.single.pathId, 1);
+    await desktop.updateMaxHistory(0);
+    expect(await searchInbound(desktop), isNull);
+    await desktop.syncAccountNamespace(AccountSyncNamespace.preferences);
+    final cleared = buckets(cloud)['desktop'];
+    expect(cleared, isNot(contains('supersededVisits')));
+    expect(cleared['history'], isEmpty);
+    expect(desktop.history, isEmpty);
+    expect(buckets(cloud)['phone'], phone);
+  });
+
+  test(
+    'a fresh search cannot resurrect the old direction of a moved visit',
+    () async {
+      final (desktop, cloud) = await bootHistory('desktop', {'phone': phone});
+      const prefs = AccountSyncNamespace.preferences;
+      final moved = await move(desktop, desktop.history.first, 1, 4);
+      await desktop.syncAccountNamespace(prefs);
+      expect(desktop.history.map((e) => e.pathId), [1, 2]);
+      final fresh = await searchInbound(desktop);
+      await desktop.syncAccountNamespace(prefs);
+      expect(desktop.history.map((e) => e.pathId), [1, 2]);
+      expect(desktop.history.first.timestampMs, fresh!.timestampMs);
+      expect(desktop.history.first.destinationStopId, isNull);
+      expect(await move(desktop, moved!, 0, 8), isNull);
+
+      // No extra display row, no copied stops, no write to another device.
+      final synced = buckets(cloud);
+      expect(synced['phone'], phone);
+      expect(synced['desktop']['history'], [fresh.toJson()]);
+      expect(synced['desktop'].toString(), isNot(contains('Last')));
+      final markers = synced['desktop']['supersededVisits'] as List;
+      expect(markers.single, matches(RegExp(r'^[a-f0-9]{64}$')));
+
+      // Rebuilding unrelated recommendation data must not drop the marker.
+      await desktop.clearRouteSelectionHistory();
+      await desktop.syncAccountNamespace(prefs);
+      expect(desktop.history.map((e) => e.pathId), [1, 2]);
+      expect(buckets(cloud)['desktop']['supersededVisits'], markers);
+      await desktop.clearHistory();
+      await desktop.syncAccountNamespace(prefs);
+      expect(buckets(cloud)['desktop']['history'], isEmpty);
+      expect(buckets(cloud)['desktop'], isNot(contains('supersededVisits')));
+
+      final (tablet, _) = await bootHistory('tablet', {
+        ...synced,
+        'other': {
+          'history': [
+            {...visit, 'timestampMs': 7},
+          ],
+        },
+      });
+      expect(tablet.history.map((e) => e.pathId), [1, 2, 0]);
+      expect(tablet.history.first.timestampMs, fresh.timestampMs);
+      expect(tablet.history.last.timestampMs, 7);
+    },
+  );
+
+  test('concurrent confirmations converge in either device order', () async {
+    Future<Map<String, dynamic>> edit(String id, int path, int stop) async {
+      final (device, cloud) = await bootHistory(id, {'phone': phone});
+      await move(device, device.history.first, path, stop);
+      await device.syncAccountNamespace(AccountSyncNamespace.preferences);
+      return buckets(cloud)[id] as Map<String, dynamic>;
+    }
+
+    final a = await edit('laptop', 0, 5);
+    final b = await edit('desktop', 1, 6);
+    // Same original search, same base revision, different confirmations.
+    final aEntry = (a['history'] as List).single as Map;
+    final bEntry = (b['history'] as List).single as Map;
+    expect(aEntry['visitRevision'], 1);
+    expect(bEntry['visitRevision'], 1);
+    expect(aEntry['visitEditedAtMs'], greaterThan(0));
+    expect(bEntry['visitEditedAtMs'], greaterThan(0));
+    aEntry['visitEditedAtMs'] = 20;
+    bEntry['visitEditedAtMs'] = 30;
+
+    Future<SearchHistoryEntry> resolve(bool reverse) async {
+      final edits = {'laptop': a, 'phone': phone, 'desktop': b};
+      final (device, _) = await bootHistory(
+        'tablet',
+        reverse ? Map.fromEntries(edits.entries.toList().reversed) : edits,
+      );
+      expect(device.history, hasLength(2));
+      expect(device.history.first.timestampMs, 10);
+      return device.history.first;
+    }
+
+    final winner = await resolve(false);
+    expect(winner.pathId, 1);
+    expect(winner.destinationStopId, 6);
+    expect((await resolve(true)).toJson(), winner.toJson());
+    // Matching revision and stops are not sufficient: a stale handle
+    // preceding a concurrent re-confirmation must not overwrite the winner.
+    final stale = SearchHistoryEntry.fromJson({
+      ...winner.toJson(),
+      'visitEditedAtMs': 25,
+    });
+    final (reader, _) = await bootHistory('reader', {'desktop': b});
+    expect(await move(reader, stale, 0, 8), isNull);
+    expect(reader.history.first.toJson(), winner.toJson());
+
+    bEntry['visitEditedAtMs'] = 20;
+    expect((await resolve(true)).toJson(), (await resolve(false)).toJson());
+    // Causal order wins despite a clock behind its peer; legacy edits with
+    // no timestamp must still converge rather than picking the first bucket.
+    bEntry['visitRevision'] = 2;
+    bEntry['visitEditedAtMs'] = 15;
+    expect((await resolve(true)).pathId, 1);
+    expect((await resolve(false)).pathId, 1);
+    bEntry['visitRevision'] = 1;
+    aEntry.remove('visitEditedAtMs');
+    bEntry.remove('visitEditedAtMs');
+    expect((await resolve(true)).toJson(), (await resolve(false)).toJson());
+  });
+
   test(
     'moving a remote visit survives a preferences sync round trip',
     () async {
-      const visit = {
-        'provider': 'tpe',
-        'routeKey': 500,
-        'routeName': '500',
-        'pathId': 0,
-        'timestampMs': 10,
-      };
-      final phone = {
-        'modifiedAtMs': 10,
-        'history': [
-          visit,
-          {...visit, 'pathId': 2, 'timestampMs': 9},
-        ],
-      };
-      final cloud = _FakeAccountSyncService(
-        remotePreferences: {
-          'routeHistory': {
-            'version': 3,
-            'devices': {'phone': phone},
-          },
-        },
-      );
-      final controller = await historyDevice(StorageService(), cloud);
-      await controller.setRouteHistorySyncEnabled(true);
-      await controller.setAccountSyncEnabled(true);
+      final (controller, cloud) = await bootHistory('test-device', {
+        'phone': phone,
+      });
       expect(controller.history.map((entry) => entry.pathId), [0, 2]);
       final opened = controller.history.first;
-
-      Future<SearchHistoryEntry?> move(
-        AppController device,
-        SearchHistoryEntry entry,
-        int path,
-        int stop,
-      ) => device.updateLatestHistoryDestination(
-        provider: BusProvider.tpe,
-        routeKey: 500,
-        openedEntry: entry,
-        departurePathId: path,
-        boardingStopId: 3,
-        boardingStopName: 'First',
-        destinationPathId: path,
-        destinationStopId: stop,
-        destinationStopName: 'Last',
-      );
 
       await move(controller, opened, 1, 4);
       expect(controller.history.map((entry) => entry.pathId), [1, 2]);
       const prefs = AccountSyncNamespace.preferences;
       await controller.syncAccountNamespace(prefs);
-      final devices =
-          (cloud.preferencePayload!['routeHistory'] as Map)['devices'] as Map;
+      final devices = buckets(cloud);
       expect(devices['phone'], phone);
       expect(controller.history.map((entry) => entry.pathId), [1, 2]);
       expect(controller.history.first.timestampMs, 10);

@@ -843,6 +843,7 @@ class SearchHistoryEntry {
     required this.timestampMs,
     int? visitPathId,
     this.visitRevision = 0,
+    this.visitEditedAtMs = 0,
   }) : visitPathId = visitRevision == 0
            ? departurePathId ?? pathId
            : visitPathId,
@@ -852,6 +853,7 @@ class SearchHistoryEntry {
   factory SearchHistoryEntry.fromJson(Map<String, dynamic> json) {
     final revision = json['visitRevision'];
     final origin = json['visitPathId'];
+    final editedAt = json['visitEditedAtMs'];
     final revised =
         revision is int &&
         revision > 0 &&
@@ -859,6 +861,9 @@ class SearchHistoryEntry {
         (origin == null || origin is int);
     return SearchHistoryEntry(
       visitRevision: revised ? revision : 0,
+      visitEditedAtMs: revised && editedAt is int && editedAt > 0
+          ? editedAt
+          : 0,
       visitPathId: revised ? origin as int? : null,
       provider: busProviderFromString(json['provider'] as String? ?? 'tpe'),
       routeKey: (json['routeKey'] as num?)?.toInt() ?? 0,
@@ -904,9 +909,10 @@ class SearchHistoryEntry {
   final int timestampMs;
 
   // Synced edits refer to the original visit, even after several direction
-  // changes. No previous stop data or separate list of tombstones is kept.
+  // changes. Confirmation time breaks sibling ties, never reorders searches.
   final int? visitPathId;
   final int visitRevision;
+  final int visitEditedAtMs;
   (BusProvider, int, int?, int) get visitKey =>
       (provider, routeKey, visitPathId, timestampMs);
 
@@ -937,6 +943,7 @@ class SearchHistoryEntry {
       if (visitRevision > 0) ...{
         'visitPathId': visitPathId,
         'visitRevision': visitRevision,
+        if (visitEditedAtMs > 0) 'visitEditedAtMs': visitEditedAtMs,
       },
     };
   }
