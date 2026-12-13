@@ -12,9 +12,17 @@ plugins {
 }
 
 // Flutter passes --dart-define as a comma-separated list of base64 values.
-// Derive the native identity from the same switch as the Dart update policy.
-val superAlpha = providers.gradleProperty("dart-defines").orNull.orEmpty().split(',')
-    .contains(Base64.getEncoder().encodeToString("YABUS_SUPER_ALPHA=true".toByteArray()))
+// Reject duplicates before choosing an app ID or signing configuration: Dart
+// can otherwise use a later value than the native shell. The 18-byte key,
+// including '=', encodes to an exact base64 prefix with no padding.
+val superAlphaPrefix = Base64.getEncoder().encodeToString("YABUS_SUPER_ALPHA=".toByteArray())
+val superAlphaDefines = providers.gradleProperty("dart-defines").orNull.orEmpty().split(',')
+    .filter { it.startsWith(superAlphaPrefix) }
+require(superAlphaDefines.size <= 1) {
+    "Specify YABUS_SUPER_ALPHA only once across --dart-define and --dart-define-from-file."
+}
+val superAlpha = superAlphaDefines.singleOrNull() ==
+    Base64.getEncoder().encodeToString("YABUS_SUPER_ALPHA=true".toByteArray())
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
