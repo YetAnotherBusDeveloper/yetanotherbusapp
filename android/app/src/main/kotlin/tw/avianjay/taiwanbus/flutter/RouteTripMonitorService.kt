@@ -156,6 +156,10 @@ class RouteTripMonitorService : Service() {
     private var registeredCadence: TripMonitorCadence? = null
     private var pendingCadence: TripMonitorCadence? = null
     private var normalFailures = 0
+    private val normalRetriesExhausted get() = normalFailures > NORMAL_RETRY_DELAYS_MS.size
+    // A screen refresh can carry a stale appInForeground snapshot. Only a
+    // lifecycle command (or the initial trip state) can arm foreground recovery.
+    private var locationRecoveryArmed = false
     private var locationRetry: Runnable? = null
     private var locationGeneration = 0L
     private var cruiseUnavailable = false
@@ -255,6 +259,10 @@ class RouteTripMonitorService : Service() {
                     stopTracking()
                     return START_NOT_STICKY
                 }
+                if (appInForeground && locationRecoveryArmed && normalRetriesExhausted) {
+                    normalFailures = 0
+                }
+                locationRecoveryArmed = !appInForeground
                 updateCadence(currentRideSnapshot(), restart = true)
                 refreshNotification(force = true)
                 return START_STICKY
@@ -492,6 +500,7 @@ class RouteTripMonitorService : Service() {
                 createAlertNotificationChannel()
                 if (startsNewTrip) {
                     stopLocationUpdates()
+                    locationRecoveryArmed = !appInForeground
                     cruiseUnavailable = false
                 }
                 acquireWakeLock()
@@ -855,7 +864,7 @@ class RouteTripMonitorService : Service() {
         val target = cadence
         // Screen refreshes must not bypass a pending request or the retry budget.
         if (pendingCadence == target || (pendingCadence == null && registeredCadence == target) ||
-            locationRetry != null || normalFailures > NORMAL_RETRY_DELAYS_MS.size
+            locationRetry != null || normalRetriesExhausted
         ) return
         // Keep accuracy and unbatched delivery. The ride detector rejects
         // coarse fixes; reducing frequency must not lose its route evidence.
