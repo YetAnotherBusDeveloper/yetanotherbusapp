@@ -3421,6 +3421,7 @@ class RouteTripMonitorServiceTest {
         }
         try {
             service.onStartCommand(startIntent(trip), 0, 1)
+            awaitOnMainThread("the initial bus request") { requests.get() > 0 }
             repeat(3) {
                 ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
                 refreshWithoutWaiting()
@@ -3481,6 +3482,7 @@ class RouteTripMonitorServiceTest {
         try {
             service.onStartCommand(startIntent(first), 0, 1)
             refreshWithoutWaiting()
+            awaitOnMainThread("the first trip's request") { requests.get() > 0 }
             assertEquals(1, requests.get())
 
             // Another trip on the same route: its own request goes out.
