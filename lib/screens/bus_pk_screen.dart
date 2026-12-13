@@ -30,6 +30,8 @@ class BusPkScreen extends StatefulWidget {
   State<BusPkScreen> createState() => _BusPkScreenState();
 }
 
+enum _RightDirectionMode { automatic, preserveSwap, manual }
+
 class _BusPkScreenState extends State<BusPkScreen> {
   late BusPkRouteTarget _routeA;
   late BusPkRouteTarget _routeB;
@@ -38,7 +40,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
   RouteDetailData? _detailB;
   int? _pathIdA;
   int? _pathIdB;
-  bool _hasUserSelectedPathB = false;
+  _RightDirectionMode _rightDirectionMode = _RightDirectionMode.automatic;
 
   bool _loadingA = true;
   bool _loadingB = true;
@@ -277,8 +279,16 @@ class _BusPkScreenState extends State<BusPkScreen> {
         );
   }
 
+  // A swap keeps the visible pair through refresh. Only an explicit choice
+  // on the right should stay pinned when the left route or direction changes.
+  void _releaseSwapOverride() {
+    if (_rightDirectionMode == _RightDirectionMode.preserveSwap) {
+      _rightDirectionMode = _RightDirectionMode.automatic;
+    }
+  }
+
   void _maybeAutoSelectPathB() {
-    if (_hasUserSelectedPathB) {
+    if (_rightDirectionMode != _RightDirectionMode.automatic) {
       return;
     }
     final detailA = _detailA;
@@ -312,7 +322,9 @@ class _BusPkScreenState extends State<BusPkScreen> {
       final tmpPath = _pathIdA;
       _pathIdA = _pathIdB;
       _pathIdB = tmpPath;
-      _hasUserSelectedPathB = tmpPath != null;
+      _rightDirectionMode = tmpPath == null
+          ? _RightDirectionMode.automatic
+          : _RightDirectionMode.preserveSwap;
 
       final tmpError = _errorA;
       _errorA = _errorB;
@@ -333,6 +345,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
     }
     setState(() {
       if (isRouteA) {
+        _releaseSwapOverride();
         _routeA = picked;
         _detailA = null;
         _pathIdA = null;
@@ -342,7 +355,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
         _routeB = picked;
         _detailB = null;
         _pathIdB = null;
-        _hasUserSelectedPathB = false;
+        _rightDirectionMode = _RightDirectionMode.automatic;
         _errorB = null;
         _loadingB = true;
       }
@@ -531,6 +544,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
                           onChangeRoute: () => _changeRoute(isRouteA: true),
                           onSelectPath: (pathId) {
                             setState(() {
+                              if (_pathIdA != pathId) _releaseSwapOverride();
                               _pathIdA = pathId;
                               _maybeAutoSelectPathB();
                             });
@@ -564,7 +578,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
                           onSelectPath: (pathId) {
                             setState(() {
                               _pathIdB = pathId;
-                              _hasUserSelectedPathB = true;
+                              _rightDirectionMode = _RightDirectionMode.manual;
                             });
                           },
                         ),
@@ -709,7 +723,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
                     setState(() {
                       _pathIdA = bestPair.pathIdA;
                       _pathIdB = bestPair.pathIdB;
-                      _hasUserSelectedPathB = true;
+                      _rightDirectionMode = _RightDirectionMode.manual;
                     });
                   },
                   icon: const Icon(Icons.swap_vert_rounded),

@@ -331,9 +331,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('swap during refresh preserves directions and column data', (
-    tester,
-  ) async {
+  Future<_FakePkRepository> pumpSwapFixture(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     StopInfo stop(int key, int path, int id, String name, double lat) => _stop(
       routeKey: key,
@@ -364,18 +362,36 @@ void main() {
         PathInfo(routeKey: 202, pathId: 1, name: '原右方向'),
       ],
       stopsByPath: {
-        0: [stop(202, 0, 3, '第三站', 25.0662)],
+        0: [stop(202, 0, 2, '第二站', 25.0562)],
         1: [stop(202, 1, 1, '第一站', 25.0462), stop(202, 1, 2, '第二站', 25.0562)],
       },
       hasLiveData: true,
     );
 
-    final repository = _FakePkRepository({101: detailA, 202: detailB});
+    final detailC = RouteDetailData(
+      route: _route(303, '藍1'),
+      paths: const [PathInfo(routeKey: 303, pathId: 0, name: '替換方向')],
+      stopsByPath: {
+        0: [stop(303, 0, 2, '第二站', 25.0562)],
+      },
+      hasLiveData: true,
+    );
+    final repository = _FakePkRepository({
+      101: detailA,
+      202: detailB,
+      303: detailC,
+    });
     await _pumpPk(tester, repository, detailA);
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('第一站'), findsOneWidget);
     expect(find.text('第二站'), findsNothing);
+    return repository;
+  }
 
+  testWidgets('swap during refresh preserves directions and column data', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
     await tester.tap(find.byKey(const ValueKey<String>('bus-pk-refresh')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
@@ -397,6 +413,59 @@ void main() {
     );
     expect(find.text('第一站'), findsOneWidget);
     expect(find.text('第二站'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('left direction edits release a swap pin but not a manual one', (
+    tester,
+  ) async {
+    await pumpSwapFixture(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+
+    // Only the other right direction overlaps the new left direction.
+    await tester.tap(find.text('往 原右其他方向'));
+    await tester.pump();
+    expect(find.text('第二站'), findsOneWidget);
+    expect(find.text('第一站'), findsNothing);
+
+    // An explicit right choice, unlike a swap, survives a left-side edit.
+    await tester.tap(find.text('往 原左方向'));
+    await tester.pump();
+    await tester.tap(find.text('往 原右方向'));
+    await tester.pump();
+    expect(find.text('第一站'), findsOneWidget);
+    expect(find.text('第二站'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('replacing the left route after a swap rematches the right', (
+    tester,
+  ) async {
+    final repository = await pumpSwapFixture(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-swap-routes')));
+    await tester.pump();
+    expect(repository.calls, [(101, false), (202, false)]);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('bus-pk-header-a')),
+        matching: find.byType(IconButton),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop(
+      BusPkRouteTarget.fromSummary(repository.detailsByKey[303]!.route),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.calls.last, (303, false));
+    expect(find.text('第二站'), findsOneWidget);
+    expect(find.text('第一站'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });

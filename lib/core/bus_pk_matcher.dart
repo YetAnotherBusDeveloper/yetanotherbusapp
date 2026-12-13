@@ -168,7 +168,12 @@ BusPkSideEta extractBusPkSideEta(StopInfo stop, {DateTime? now}) {
 bool _isExplicitlyNonLive(String? message) {
   if (isLastBusMessage(message)) return true;
   return switch (message?.trim().toLowerCase()) {
-    '尚未發車' || '未發車' || 'not departed' || 'last bus departed' => true,
+    '尚未發車' ||
+    '未發車' ||
+    '今日未營運' ||
+    '交管不停靠' ||
+    'not departed' ||
+    'last bus departed' => true,
     _ => false,
   };
 }

@@ -446,6 +446,8 @@ void main() {
       for (final message in [
         ' 末班車：已經駛離。 ',
         '尚未發車',
+        '今日未營運',
+        '交管不停靠',
         'Not departed',
         'Last bus departed',
       ]) {
