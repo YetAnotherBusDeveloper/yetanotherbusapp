@@ -4428,7 +4428,11 @@ class AppController extends ChangeNotifier {
       if (device.key == _authSession?.deviceId.trim()) continue;
       for (final entry in _historyFromRouteHistoryDevice(device.value)) {
         final removed = dropped[entry.visitKey];
-        if (removed != null && _compareVisitEdits(removed, entry) >= 0) {
+        // An evicted destination edit did not move the visit. Its remote
+        // copy still competes by the original search time on this direction.
+        if (removed != null &&
+            removed.pathId != entry.pathId &&
+            _compareVisitEdits(removed, entry) >= 0) {
           added.add(entry);
         } else if (old.isNotEmpty) {
           active.add(_historyFingerprint(entry));
