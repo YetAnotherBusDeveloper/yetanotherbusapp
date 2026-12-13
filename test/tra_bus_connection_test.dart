@@ -147,12 +147,13 @@ void main() {
     int age = 0,
     String? msg,
     List<StopEta> etas = const [],
+    List<BusVehicle> buses = const [],
     String? stamp,
   }) => LiveStopPayload(
     sec: sec,
     msg: msg,
     t: stamp ?? now.subtract(Duration(seconds: age)).toIso8601String(),
-    buses: const [],
+    buses: buses,
     etas: etas,
   );
 
@@ -197,6 +198,29 @@ void main() {
     });
     expect(result.single.followingBus, isTrue);
     expect(result.single.margin.inMinutes, 2);
+  });
+  test('an arriving vehicle cannot double as a later service', () {
+    const atStop = BusVehicle(
+      id: 'caa-0001',
+      type: '',
+      note: '',
+      full: false,
+      carOnStop: true,
+    );
+    const arriving = StopEta(vehicleId: ' CAA-0001 ', isArriving: true);
+    const repeated = StopEta(sec: 720, vehicleId: 'CAA-0001');
+    const next = StopEta(sec: 840, vehicleId: 'CAA-0002');
+    for (final byBus in [true, false]) {
+      LiveStopPayload sample({required bool withNext}) => live(
+        0,
+        buses: [if (byBus) atStop],
+        etas: [repeated, if (!byBus) arriving, if (withNext) next],
+      );
+      expect(compare({'1:1': sample(withNext: false)}), isEmpty);
+      final result = compare({'1:1': sample(withNext: true)}).single;
+      expect(result.followingBus, isTrue);
+      expect(result.arrival.difference(now).inSeconds, 840);
+    }
   });
   test('no advice for wrong platform, stale, missing or synthetic service', () {
     for (final data in [

@@ -172,10 +172,15 @@ List<TraBusConnection> traBusConnections({
         !data.etas.any((e) => e.isArriving && e.sec == null)) {
       seconds.add(first);
     }
-    final firstIds = primary
-        .map((eta) => normalizeBusVehicleId(eta.vehicleId))
-        .nonNulls
-        .toSet();
+    // A bus already at the stop may have no countdown in its arriving
+    // record and still appear again with a positive ETA in the same feed.
+    final firstIds = {
+      for (final eta in data.etas)
+        if (eta.sec == first || eta.isArriving)
+          normalizeBusVehicleId(eta.vehicleId),
+      for (final bus in data.buses)
+        if (bus.carOnStop) normalizeBusVehicleId(bus.id),
+    };
     for (final eta in data.etas) {
       final sec = eta.sec;
       final id = normalizeBusVehicleId(eta.vehicleId);
