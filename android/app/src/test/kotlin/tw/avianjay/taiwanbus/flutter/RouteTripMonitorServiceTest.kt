@@ -915,7 +915,7 @@ class RouteTripMonitorServiceTest {
 
     /** Resolve only visible text buttons, not merely actions present in the extras. */
     @Suppress("DEPRECATION")
-    private fun islandButtons(): Map<String, Intent> {
+    private fun islandButtonTokens(): Map<String, PendingIntent> {
         val notification = shadowOf(service.getSystemService(NotificationManager::class.java))
             .getNotification(6021)
         val extras = notification.extras
@@ -930,8 +930,101 @@ class RouteTripMonitorServiceTest {
             assertEquals(3, button.getInt("actionIntentType"))
             val title = button.getString("actionTitle")
             assertEquals(title, action.title.toString())
-            title to shadowOf(action.actionIntent).savedIntent
+            title to action.actionIntent
         }
+    }
+
+    private fun islandButtons(): Map<String, Intent> =
+        islandButtonTokens().mapValues { shadowOf(it.value).savedIntent }
+
+    @Test
+    @Config(sdk = [28, 34, 36])
+    fun aDelayedPauseCannotStopTheReplacementTrip() {
+        enableHyperIsland()
+        val outbound = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3, "tripSessionId" to "out",
+        )
+        val inbound = reversed(outbound) + mapOf(
+            "boardingStopId" to 3, "destinationStopId" to 1, "tripSessionId" to "back",
+        )
+        fun stopButton() = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6021 }.notification.actions
+            .single { it.title.toString() == "停止" }.actionIntent
+        fun deliver(button: PendingIntent, startId: Int): Int {
+            button.send()
+            val intent = requireNotNull(shadowOf(service.application).nextStartedService)
+            return service.onStartCommand(intent, 0, startId)
+        }
+
+        service.onStartCommand(startIntent(outbound), 0, 1)
+        refreshAndDeliverAlerts()
+        // Hold the actual token, not a copy of its extras: FLAG_UPDATE_CURRENT
+        // could otherwise silently retarget a tap for the next trip.
+        val oldStop = stopButton()
+        val oldPause = islandButtonTokens().getValue("暫停")
+        service.onStartCommand(startIntent(inbound), 0, 2)
+        refreshAndDeliverAlerts()
+        val stop = stopButton()
+        val pause = islandButtonTokens().getValue("暫停")
+        deliver(islandButtonTokens().getValue("我已上車"), 3)
+        assertTrue(ride(service).hasBoarded)
+        deliver(oldStop, 4)
+        assertNull("the old notification paused the new trip", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(Service.START_STICKY, deliver(oldPause, 5))
+        assertTrue(ride(service).hasBoarded)
+        assertFalse(shadow.isStoppedBySelf)
+        assertNotEquals(oldStop, stop)
+        assertEquals(stop, pause)
+
+        assertEquals(Service.START_NOT_STICKY, deliver(pause, 6))
+        val paused = requireNotNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals("back", paused.tripSessionId)
+        assertEquals("user", paused.reason)
+        RouteTripMonitorService.resume(service)
+        service.onStartCommand(requireNotNull(shadowOf(service.application).nextStartedService), 0, 7)
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        service.onStartCommand(startIntent(inbound), 0, 8)
+        refreshAndDeliverAlerts()
+        assertEquals(Service.START_STICKY, deliver(stop, 9))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(Service.START_NOT_STICKY, deliver(stopButton(), 10))
+        assertEquals("back", AppRuntimeStateStore.loadPausedTripMonitor(service)?.tripSessionId)
+    }
+
+    @Test
+    fun pauseFollowsTheSameSetupButNotAReselectionOnTheSameRoute() {
+        val route = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "first")), 0, 1)
+        refreshAndDeliverAlerts()
+        val first = buttonIntent(6021, "停止")
+
+        // A re-selection can keep the same detector. A screen opened later
+        // without an explicit choice must still keep that newer setup's token.
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "second")), 0, 2)
+        refreshAndDeliverAlerts()
+        val second = buttonIntent(6021, "停止")
+        assertNotEquals(first.data, second.data)
+        assertEquals(Service.START_STICKY, service.onStartCommand(first, 0, 3))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        service.onStartCommand(startIntent(route), 0, 4)
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(second, 0, 5))
+        assertEquals("second", AppRuntimeStateStore.loadPausedTripMonitor(service)?.tripSessionId)
+    }
+
+    @Test
+    fun anUnscopedLegacyButtonIsNotAnAppPauseCommand() {
+        val legacy = command("PAUSE_TRIP_MONITOR")
+        service.onStartCommand(startIntent(), 0, 1)
+        assertEquals(Service.START_STICKY, service.onStartCommand(legacy, 0, 2))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertTrue(RouteTripMonitorService.isTracking)
+
+        RouteTripMonitorService.pause(service, null, "user")
+        service.onStartCommand(requireNotNull(shadowOf(service.application).nextStartedService), 0, 3)
+        assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertFalse(RouteTripMonitorService.isTracking)
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(legacy, 0, 4))
+        assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
     }
 
     @Test
