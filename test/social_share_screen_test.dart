@@ -1,0 +1,201 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/app_controller.dart';
+import 'package:taiwanbus_flutter/core/auth_service.dart';
+import 'package:taiwanbus_flutter/screens/social_screen.dart';
+
+class _SignedInController extends ChangeNotifier implements AppController {
+  String accountId = 'original-rider';
+
+  @override
+  bool get isAuthenticated => true;
+
+  @override
+  AuthSession? get authSession => AuthSession(
+    token: 'local-test-session',
+    accountId: accountId,
+    deviceId: 'local-test-device',
+    role: 'student',
+    provider: 'test',
+    displayName: 'Test rider',
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PendingLocation extends GeolocatorPlatform {
+  final fix = Completer<Position>();
+  bool requested = false;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.whileInUse;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) {
+    requested = true;
+    return fix.future;
+  }
+
+  void complete() => fix.complete(
+    Position(
+      latitude: 25.033,
+      longitude: 121.5654,
+      timestamp: DateTime(2026, 9, 21),
+      altitude: 0,
+      altitudeAccuracy: 0,
+      accuracy: 20,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    ),
+  );
+}
+
+Future<void> _tap(WidgetTester tester, String text) async {
+  final target = find.text(text);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pump();
+}
+
+void main() {
+  late _SignedInController controller;
+  late _PendingLocation location;
+  late List<MethodCall> calls;
+  late List<String> copied;
+  String? response;
+
+  Future<void> pumpScreen(WidgetTester tester) async {
+    controller = _SignedInController();
+    addTearDown(controller.dispose);
+    final original = GeolocatorPlatform.instance;
+    location = _PendingLocation();
+    GeolocatorPlatform.instance = location;
+    addTearDown(() => GeolocatorPlatform.instance = original);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    calls = [];
+    copied = [];
+    response = 'completed';
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return response;
+    });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      AppControllerScope(
+        controller: controller,
+        child: const MaterialApp(home: SocialScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'share uses a visible button anchor and leaves GPS off by default',
+    (tester) async {
+      await pumpScreen(tester);
+      await _tap(tester, '分享動態');
+      await tester.pumpAndSettle();
+
+      final call = calls.single;
+      expect(call.method, 'share');
+      final arguments = call.arguments as Map<Object?, Object?>;
+      final origin = Rect.fromLTWH(
+        arguments['originX'] as double,
+        arguments['originY'] as double,
+        arguments['originWidth'] as double,
+        arguments['originHeight'] as double,
+      );
+      expect(origin.isEmpty, isFalse);
+      expect(origin.contains(tester.getCenter(find.text('分享動態'))), isTrue);
+      expect(origin.intersect(tester.getRect(find.byType(Scaffold))), origin);
+      expect(arguments['text'], contains('Test rider'));
+      expect(arguments['text'], isNot(contains('google.com/maps')));
+      expect(location.requested, isFalse);
+      expect(copied, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a GPS fix arriving behind another route cannot open the share sheet',
+    (tester) async {
+      await pumpScreen(tester);
+      await _tap(tester, '附上目前位置');
+      await _tap(tester, '分享動態');
+      expect(location.requested, isTrue);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('next page')),
+          ),
+        ),
+      );
+      await tester.pump();
+      location.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('next page'), findsOneWidget);
+      expect(calls, isEmpty);
+      expect(copied, isEmpty);
+    },
+  );
+
+  testWidgets('an account switch cancels a pending GPS share', (tester) async {
+    await pumpScreen(tester);
+    await _tap(tester, '附上目前位置');
+    await _tap(tester, '分享動態');
+    expect(location.requested, isTrue);
+    controller.accountId = 'new-rider';
+    location.complete();
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(copied, isEmpty);
+  });
+
+  testWidgets(
+    'an unknown platform result only copies location on explicit request',
+    (tester) async {
+      await pumpScreen(tester);
+      response = null;
+      await _tap(tester, '附上目前位置');
+      await _tap(tester, '分享動態');
+      location.complete();
+      await tester.pumpAndSettle();
+
+      final text = (calls.single.arguments as Map)['text'] as String;
+      expect(text, contains('google.com/maps'));
+      expect(copied, isEmpty);
+      await tester.tap(find.text('複製動態'));
+      await tester.pumpAndSettle();
+      expect(copied, [text]);
+    },
+  );
+}

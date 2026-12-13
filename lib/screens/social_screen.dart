@@ -20,6 +20,8 @@ class SocialScreen extends StatefulWidget {
 
 class _SocialScreenState extends State<SocialScreen> {
   final TextEditingController _noteController = TextEditingController();
+  final GlobalKey _shareButtonKey = GlobalKey();
+
   SocialShareActivity _activity = SocialShareActivity.waiting;
   SocialShareDuration _duration = SocialShareDuration.oneHour;
   LocationSharePrecision _precision = LocationSharePrecision.approximate;
@@ -32,48 +34,94 @@ class _SocialScreenState extends State<SocialScreen> {
     super.dispose();
   }
 
+  // iPad requires a nonempty source rect entirely inside the current view.
+  // The list may have scrolled or the window resized during a GPS request.
+  Rect _shareOrigin() {
+    final view = Offset.zero & MediaQuery.sizeOf(context);
+    final box = _shareButtonKey.currentContext?.findRenderObject();
+    if (box is RenderBox && box.attached && box.hasSize) {
+      final rect = (box.localToGlobal(Offset.zero) & box.size).intersect(view);
+      if (rect.isFinite && !rect.isEmpty) return rect;
+    }
+    return Rect.fromCenter(center: view.center, width: 1, height: 1);
+  }
+
+  bool _stillSharingAs(String accountId) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+    final controller = AppControllerScope.read(context);
+    return controller.isAuthenticated &&
+        controller.authSession?.accountId == accountId;
+  }
+
+  Future<void> _copyUpdate(String accountId, String text) async {
+    if (!_stillSharingAs(accountId)) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (_stillSharingAs(accountId)) _showMessage('已將動態複製到剪貼簿。');
+    } catch (error) {
+      if (_stillSharingAs(accountId)) {
+        _showMessage('無法複製動態：${friendlyErrorMessage(error)}');
+      }
+    }
+  }
+
   Future<void> _shareUpdate() async {
     if (_sharing) {
       return;
     }
-    final displayName =
-        AppControllerScope.of(context).authSession?.displayName ?? '';
+    final session = AppControllerScope.read(context).authSession;
+    if (session == null) return;
+    final includeLocation = _includeLocation;
+    final precision = _precision;
+    final activity = _activity;
+    final duration = _duration;
+    final note = _noteController.text;
     setState(() => _sharing = true);
 
     try {
-      final position = _includeLocation
+      final position = includeLocation
           ? await resolveUserPosition(
               timeLimit: const Duration(seconds: 8),
-              accuracy: _precision == LocationSharePrecision.exact
+              accuracy: precision == LocationSharePrecision.exact
                   ? LocationAccuracy.high
                   : LocationAccuracy.medium,
             )
           : null;
+      if (!_stillSharingAs(session.accountId)) return;
+
       final shareText = SocialShareMessage.compose(
-        displayName: displayName,
-        activity: _activity,
-        duration: _duration,
-        note: _noteController.text,
+        displayName: session.displayName,
+        activity: activity,
+        duration: duration,
+        note: note,
         position: position,
-        precision: _precision,
+        precision: precision,
       );
       final result = await SharePlus.instance.share(
-        ShareParams(text: shareText, subject: 'YetAnotherBusApp 動態分享'),
+        ShareParams(
+          text: shareText,
+          subject: 'YetAnotherBusApp 動態分享',
+          sharePositionOrigin: _shareOrigin(),
+        ),
       );
 
-      if (!mounted) {
-        return;
-      }
+      if (!_stillSharingAs(session.accountId)) return;
       if (result.status == ShareResultStatus.unavailable) {
-        await Clipboard.setData(ClipboardData(text: shareText));
-        _showMessage('無法開啟系統分享面板，已將動態複製到剪貼簿。');
-      } else {
+        // The platform may have shared successfully without reporting the
+        // result. Never put a rider's location on the clipboard implicitly.
+        _showMessage(
+          '系統未回報分享結果。',
+          action: SnackBarAction(
+            label: '複製動態',
+            onPressed: () =>
+                unawaited(_copyUpdate(session.accountId, shareText)),
+          ),
+        );
+      } else if (result.status == ShareResultStatus.success) {
         _showMessage('已開啟分享面板。');
       }
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
+      if (!_stillSharingAs(session.accountId)) return;
       final failure = error is LocationFailure ? error : null;
       _showMessage(
         failure?.message ?? '分享動態失敗：${friendlyErrorMessage(error)}',
@@ -264,6 +312,7 @@ class _SocialScreenState extends State<SocialScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
+                            key: _shareButtonKey,
                             onPressed: _sharing ? null : _shareUpdate,
                             icon: _sharing
                                 ? const SizedBox.square(
