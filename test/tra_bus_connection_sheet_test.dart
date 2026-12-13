@@ -95,6 +95,9 @@ class _Case {
   final odDates = <String?>[];
   String departure = '09:01';
   String arrival = '09:05';
+  String? boardDeparture;
+  String boardStation = '1000';
+  int boardDirection = 1;
   bool originBoard = true;
   DateTime now = DateTime.utc(2026, 12, 13, 1);
   final observer = _Observer();
@@ -157,10 +160,10 @@ class _Case {
       if (!originBoard) return json([]);
       return json([
         {
-          'station_id': '1000',
+          'station_id': boardStation,
           'train_no': '123',
-          'direction': 1,
-          'scheduled_departure': '$departure:00',
+          'direction': boardDirection,
+          'scheduled_departure': boardDeparture ?? '$departure:00',
           'delay_minutes': 9,
           'end_station': '高雄',
         },
@@ -175,7 +178,7 @@ class _Case {
           'train_no': '123',
           'direction': 1,
           'end_station': wrongTerminal ? '臺南' : '高雄',
-          'scheduled_arrival': '$arrival:00',
+          'scheduled_arrival': arrival.length == 5 ? '$arrival:00' : arrival,
           'delay_minutes': 3,
         },
       ]);
@@ -213,7 +216,7 @@ class _Case {
     return json([]);
   }
 
-  Future<void> open(WidgetTester tester, {bool english = false}) async {
+  Future<void> showRows(WidgetTester tester, {bool english = false}) async {
     SharedPreferences.setMockInitialValues({});
     final controller = await createAdTestController(repository: buses);
     addTearDown(controller.dispose);
@@ -243,6 +246,10 @@ class _Case {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester, {bool english = false}) async {
+    await showRows(tester, english: english);
     final action = find.byKey(const ValueKey('tra-bus-123'));
     if (action.evaluate().isEmpty &&
         find.byKey(const ValueKey('tra-past-toggle')).evaluate().isNotEmpty) {
@@ -267,6 +274,75 @@ class _Case {
 }
 
 void main() {
+  testWidgets(
+    'a minute-only departure keeps its live delay and exact transfer seconds',
+    (tester) async {
+      final data = _Case()
+        ..now = DateTime.utc(2026, 12, 13, 1, 4)
+        ..boardDeparture = '09:01:30'
+        ..arrival = '09:10:50';
+      await data.showRows(tester);
+      // At 09:04 the 09:01 train is late, not a collapsed past service.
+      expect(find.byKey(const ValueKey('tra-past-toggle')), findsNothing);
+      expect(find.text('晚 9 分'), findsOneWidget);
+      expect(find.text('09:10 發車'), findsOneWidget);
+      final action = find.byKey(const ValueKey('tra-bus-123'));
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      // Arrival 09:10:50 + 3 min at the destination + 5 min walk leaves
+      // only 70 seconds before 09:20. Never round up to a comfortable transfer.
+      final bus = find.byKey(const ValueKey('tra-bus-TXG101-1-88'));
+      expect(
+        find.descendant(
+          of: bus,
+          matching: find.textContaining('公車約 09:20 到站 · 時間很趕'),
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(bus);
+      await tester.pumpAndSettle();
+      await tester.tap(bus);
+      await tester.idle();
+      final route = Uri.parse(data.observer.last!.settings.name!);
+      expect(route.pathSegments, containsAllInOrder(['route', 'txg', '101']));
+      expect(route.queryParameters, {
+        'routeId': 'TXG101',
+        'pathId': '1',
+        'stopId': '88',
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final (departure, board, station, direction) in [
+    ('09:01', '09:02:00', '1000', 1),
+    ('09:01', '09:01:60', '1000', 1),
+    ('09:01', '09:01:00', '3300', 1),
+    ('09:01', '09:01:00', '1000', 0),
+    ('00:01', '24:01:30', '1000', 1),
+  ]) {
+    testWidgets(
+      'reject a mismatched board for $departure ($board, $station, $direction)',
+      (tester) async {
+        final data = _Case()
+          ..now = departure == '00:01'
+              ? DateTime.utc(2026, 12, 12, 16, 4)
+              : DateTime.utc(2026, 12, 13, 1, 4)
+          ..departure = departure
+          ..boardDeparture = board
+          ..boardStation = station
+          ..boardDirection = direction;
+        await data.showRows(tester);
+        expect(find.byKey(const ValueKey('tra-past-toggle')), findsOneWidget);
+        expect(find.byKey(const ValueKey('tra-train-123')), findsNothing);
+        expect(find.text('晚 9 分'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'TRA OD to station board to one live batch to exact bus platform',
     (tester) async {
