@@ -2294,16 +2294,78 @@ class RouteTripMonitorServiceTest {
         assertTrue(postedText().contains("4 分"))
     }
 
+    private fun displayedStops(): Map<Int, LiveStopState> {
+        awaitQueuedRefreshes()
+        val session = ReflectionHelpers.getField<TrackingSession>(service, "session")
+        return ReflectionHelpers.callInstanceMethod(
+            service, "fetchLiveStopMap", ReflectionHelpers.ClassParameter.from(TrackingSession::class.java, session),
+        )
+    }
+
+    @Test
+    fun replayedSourceOnlyEstimateDoesNotGetAnotherNinetySeconds() =
+        expiredSourceCannotBeRenewedByAReference(null)
+
+    @Test
+    fun aNewCountdownReferenceCannotRenewExpiredSourceData() =
+        expiredSourceCannotBeRenewedByAReference(nowSeconds())
+
+    private fun expiredSourceCannotBeRenewedByAReference(reference: Long?) {
+        val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1)
+        val source = nowSeconds() - 120
+        backend = { path ->
+            if (path.endsWith("/realtime")) {
+                """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":120,"updated_at":$source,"eta_reference_at":$reference}]}]}"""
+            } else "[]"
+        }
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        val raw = ReflectionHelpers.getField<Map<Int, LiveStopState>>(service, "cachedLiveStops").getValue(1)
+        assertEquals("detector time is independent", reference?.times(1000L), raw.observedAtMs)
+        assertNull(displayedStops()[1])
+    }
+
+    @Test
+    fun aFreshVariantDoesNotRenewTheEarlierArrivalOrAnOldVehicle() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG1", "TXG2"), "boardingStopId" to 1,
+        )
+        val t = nowSeconds()
+        backend = familyStopFeed(main = 0 to t - 80, variant = 360 to t, mainArriving = "OLD-001")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertEquals(0, displayedStops().getValue(1).seconds)
+        ShadowSystemClock.advanceBy(15, TimeUnit.SECONDS)
+        val current = displayedStops().getValue(1)
+        assertEquals(360, current.seconds)
+        assertTrue(current.etaEntries.none { it.vehicleId == "OLD-001" })
+        assertFalse(current.vehicleIds.contains("OLD-001"))
+        assertEquals(0L, ride(service).boardingCheckId)
+    }
+
+    @Test
+    fun aFreshEarlierEstimateCannotReviveThePinnedBusOfAnExpiredRoute() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG1", "TXG2"), "boardingStopId" to 1,
+        )
+        val t = nowSeconds()
+        backend = familyStopFeed(main = 360 to t - 80, variant = 120 to t, mainArriving = "OLD-001")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertTrue(displayedStops().getValue(1).vehicleIds.contains("OLD-001"))
+        ShadowSystemClock.advanceBy(15, TimeUnit.SECONDS)
+        val current = displayedStops().getValue(1)
+        assertEquals(120, current.seconds)
+        assertTrue(current.etaEntries.none { it.vehicleId == "OLD-001" })
+        assertFalse(current.vehicleIds.contains("OLD-001"))
+        assertEquals(listOf("TXG2"), current.observations.map { it.source })
+    }
+
     @Test
     fun updatingTheBoardingStopCannotReviveAnotherStopsEstimate() {
         val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 2)
-        fun displayedStops(): Map<Int, LiveStopState> {
-            awaitQueuedRefreshes()
-            val session = ReflectionHelpers.getField<TrackingSession>(service, "session")
-            return ReflectionHelpers.callInstanceMethod(
-                service, "fetchLiveStopMap", ReflectionHelpers.ClassParameter.from(TrackingSession::class.java, session),
-            )
-        }
         val t = System.currentTimeMillis() - 5_000L
         service.onStartCommand(appUpdate(trip, appStop(120, t), nextStop = appStop(360, t - 75_000L)), 0, 1)
         assertEquals(360, displayedStops()[2]?.seconds)

@@ -143,7 +143,7 @@ class RouteTripMonitorService : Service() {
     private var cachedLiveFetchedAtMs = 0L
     private var cachedLiveStops: Map<Int, LiveStopState> = emptyMap()
     /** Under refreshLock. Updating one stop must not renew the others for display. */
-    private val stopDisplayDeadlines = mutableMapOf<Int, Long>()
+    private val stopDisplayDeadlines = mutableMapOf<Int, Map<String, Long>>()
     /** Under refreshLock: a request for the stop feed is out. */
     private var liveStopFetchInFlight = false
     /** Under refreshLock: every family route shares the same polling policy. */
@@ -2592,9 +2592,13 @@ class RouteTripMonitorService : Service() {
         val nowMs = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         for ((id, stop) in stops) {
-            val sourceAge = stop.observedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
-            val observed = minOf(requestedAtElapsedMs, elapsed - sourceAge)
-            stopDisplayDeadlines[id] = observed + STOP_OBSERVATION_MAX_AGE_MS
+            stopDisplayDeadlines[id] = stop.observations.associate { report ->
+                // A new countdown baseline need not mean new source data.
+                // Neither clock can renew an older one, even within a family.
+                val oldest = minOf(report.updatedAtMs ?: nowMs, report.atMs ?: nowMs, nowMs)
+                val observed = minOf(requestedAtElapsedMs, elapsed - (nowMs - oldest))
+                report.source to (observed + STOP_OBSERVATION_MAX_AGE_MS)
+            }
         }
     }
 
@@ -2612,11 +2616,40 @@ class RouteTripMonitorService : Service() {
                 // A failed refresh keeps the last observation for the detector;
                 // expiring its display is not evidence that the bus has left.
                 val elapsed = SystemClock.elapsedRealtime()
-                cachedLiveStops.filterKeys { elapsed <= (stopDisplayDeadlines[it] ?: -1L) }
+                buildMap {
+                    for ((id, stop) in cachedLiveStops) {
+                        val deadlines = stopDisplayDeadlines[id] ?: continue
+                        stop.forDisplay(deadlines, elapsed)?.let { put(id, it) }
+                    }
+                }
             } else {
                 emptyMap()
             }
         }
+    }
+
+    /** Never let one route keep another route's ETA or pinned vehicle on screen. */
+    private fun LiveStopState.forDisplay(deadlines: Map<String, Long>, elapsed: Long): LiveStopState? {
+        if (deadlines.values.all { it >= elapsed }) return this
+        val current = observations.filter { (deadlines[it.source] ?: -1L) >= elapsed }
+        if (current.isEmpty()) return null
+        val sources = current.map { it.source }.toSet()
+        val entries = etaEntries.mapNotNull { entry ->
+            val remaining = entry.sources.intersect(sources)
+            if (remaining.isEmpty()) null else entry.copy(sources = remaining)
+        }
+        val earliest = current.mapNotNull { report ->
+            val observed = report.seconds?.takeIf { it >= 0 } ?: return@mapNotNull null
+            // Prefer the already counted-down value from the route screen.
+            entries.firstOrNull { report.source in it.sources && it.observedSeconds == observed }?.seconds ?: observed
+        }.minOrNull()
+        return copy(
+            seconds = earliest,
+            message = if (earliest == null) current.firstNotNullOfOrNull { it.displayMessage } else null,
+            vehicleIds = entries.mapNotNull { it.vehicleId }.distinct(),
+            etaEntries = entries,
+            observations = current,
+        )
     }
 
     /** The live feed for the route and its variants; empty when fetching failed. */
@@ -3136,6 +3169,9 @@ data class StopObservation(
     val atMs: Long?,
     /** That route's feed says outright that a bus is arriving: by a vehicle's flag, or its message. */
     val arriving: Boolean = false,
+    /** Display metadata only. The detector continues to use [atMs]. */
+    val updatedAtMs: Long? = null,
+    val displayMessage: String? = null,
 ) {
     /** Whether the backend made this observation within the last minute and a half. */
     fun wasMadeRecently(nowMs: Long): Boolean =
