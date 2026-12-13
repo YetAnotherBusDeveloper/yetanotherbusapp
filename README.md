@@ -118,9 +118,16 @@ https://github.com/YetAnotherBusDeveloper/yetanotherbusapp/releases/latest
 | 平台 | 發布檔案 |
 | --- | --- |
 | Android | `YABus-nightly-<commit>.apk` |
+| iOS | `YABus-nightly-<commit>.ipa`（未簽署） |
 | Windows | `YABus-nightly-<commit>-windows-x64-setup.exe` |
 | Linux | `YABus-nightly-<commit>-linux-amd64.deb` / `.AppImage` |
 | macOS | `YABus-nightly-<commit>-macos.dmg` |
+
+#### iOS Nightly 與 LCSign
+
+1. 第一次安裝：從上述 Nightly Release 下載與標籤相同完整 commit 的 `.ipa`，在已安裝的 LCSign 中匯入檔案。舊版 Nightly 不會補發 IPA，請等包含此功能的建置成功發布。
+2. 後續更新：在 YABus「設定 → App 更新」選擇 Nightly，點「立即檢查 App 更新」。有新版本時點「匯入 LCSign」；若無法開啟，可改點「下載 IPA」再手動匯入。
+3. 在 LCSign 使用自己的有效憑證與相符的描述檔簽署、安裝。YABus 只交給 LCSign 官方 GitHub 發布檔的網址，不會收取憑證或自動安裝。小工具等功能仍需對應的簽署權限。
 
 ## 技術棧
 

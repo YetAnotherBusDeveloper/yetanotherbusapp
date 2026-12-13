@@ -1008,6 +1008,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appUpdateDownloadLink => '下載連結';
 
   @override
+  String get appUpdateLcSignImport => '匯入 LCSign';
+
+  @override
+  String get appUpdateDownloadIpa => '下載 IPA';
+
+  @override
+  String get appUpdateIpaInstructions =>
+      '這是未簽署的 IPA。請在 LCSign 用自己的有效憑證與描述檔簽署並安裝。';
+
+  @override
+  String get appUpdateLcSignFailed => '無法開啟 LCSign。你也可以下載 IPA，再手動匯入。';
+
+  @override
+  String get appUpdateIpaUnavailable => '無法確認這份 IPA 仍是最新版本。請重新檢查更新。';
+
+  @override
   String get appUpdateCopyDownloadLink => '複製下載連結';
 
   @override
@@ -4670,6 +4686,22 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get appUpdateDownloadLink => '下載連結';
+
+  @override
+  String get appUpdateLcSignImport => '匯入 LCSign';
+
+  @override
+  String get appUpdateDownloadIpa => '下載 IPA';
+
+  @override
+  String get appUpdateIpaInstructions =>
+      '這是未簽署的 IPA。請在 LCSign 用自己的有效憑證與描述檔簽署並安裝。';
+
+  @override
+  String get appUpdateLcSignFailed => '無法開啟 LCSign。你也可以下載 IPA，再手動匯入。';
+
+  @override
+  String get appUpdateIpaUnavailable => '無法確認這份 IPA 仍是最新版本。請重新檢查更新。';
 
   @override
   String get appUpdateCopyDownloadLink => '複製下載連結';

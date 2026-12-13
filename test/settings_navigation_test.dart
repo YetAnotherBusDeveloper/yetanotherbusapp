@@ -21,6 +21,7 @@ import 'package:taiwanbus_flutter/screens/settings_screen.dart';
 import 'package:taiwanbus_flutter/widgets/ad_density_setting.dart';
 
 import 'support/ad_test_controller.dart';
+import 'support/ios_nightly_fixture.dart' as ios;
 
 const _wearChannel = MethodChannel('tw.avianjay.taiwanbus.flutter/wear_os');
 
@@ -319,6 +320,139 @@ void main() {
       },
     );
   }
+
+  // The settings check button spins until the modal closes.
+  Future<void> pumpDialog(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> openIosUpdate(
+    WidgetTester tester,
+    Future<Object> Function() releases, {
+    double width = 390,
+    double height = 844,
+  }) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final controller = await _pumpHost(
+      tester,
+      width: width,
+      height: height,
+      updateService: ios.service(releases),
+    );
+    await controller.updateAppUpdateChannel(AppUpdateChannel.nightly);
+    await _openCategory(tester, 'App 更新');
+    final checkButton = find.text('立即檢查 App 更新');
+    await tester.ensureVisible(checkButton);
+    await tester.tap(checkButton);
+    await pumpDialog(tester);
+  }
+
+  const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+
+  _settingsTest('iOS Nightly imports only on tap and keeps a manual fallback', (
+    tester,
+  ) async {
+    final urls = <String>[];
+    var checks = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (
+      call,
+    ) async {
+      expect(call.method, 'launch');
+      expect(call.arguments['useSafariVC'], isFalse);
+      urls.add(call.arguments['url'] as String);
+      return urls.length > 1; // First attempt: LCSign is not installed.
+    });
+    await openIosUpdate(
+      tester,
+      () async {
+        checks++;
+        return [ios.release];
+      },
+      width: 320,
+      height: 568,
+    );
+    expect(checks, 1);
+    expect(urls, isEmpty);
+    expect(find.textContaining('未簽署'), findsOneWidget);
+    expect(find.text('下載並安裝'), findsNothing);
+    final importButton = find.text('匯入 LCSign');
+    await tester.tap(importButton);
+    await pumpDialog(tester);
+    expect(checks, 2);
+    final scheme =
+        'loadcontroller://import?url=${Uri.encodeComponent(ios.ipaUrl)}';
+    expect(urls, [scheme]);
+    expect(find.textContaining('無法開啟 LCSign'), findsOneWidget);
+    final download = find.text('下載 IPA');
+    await tester.ensureVisible(download);
+    await tester.tap(download);
+    await pumpDialog(tester);
+    expect(urls, [scheme, ios.ipaUrl]);
+    await tester.tap(importButton);
+    await pumpDialog(tester);
+    expect(urls, [scheme, ios.ipaUrl, scheme]);
+    expect(find.textContaining('無法開啟 LCSign'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  _settingsTest('iOS does not launch a removed IPA or import after dismissal', (
+    tester,
+  ) async {
+    final pending = Completer<Object>();
+    var checks = 0;
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (
+      call,
+    ) async {
+      calls.add(call);
+      return true;
+    });
+    await openIosUpdate(tester, () async {
+      checks++;
+      if (checks == 1) return [ios.release];
+      if (checks == 2) {
+        return [
+          {...ios.release, 'assets': []},
+        ];
+      }
+      if (checks == 3) {
+        const nextSha = 'cccccccccccccccccccccccccccccccccccccccc';
+        return [
+          {
+            ...ios.release,
+            'tag_name': 'nightly-$nextSha',
+            'assets': [
+              {
+                ...ios.ipa,
+                'name': 'YABus-nightly-$nextSha.ipa',
+                'browser_download_url': ios.ipaUrl.replaceAll(
+                  ios.latestSha,
+                  nextSha,
+                ),
+              },
+            ],
+          },
+        ];
+      }
+      return pending.future;
+    });
+    await tester.tap(find.text('匯入 LCSign'));
+    await pumpDialog(tester);
+    expect(find.textContaining('無法確認這份 IPA'), findsOneWidget);
+    await tester.tap(find.text('下載 IPA'));
+    await pumpDialog(tester);
+    expect(find.textContaining('無法確認這份 IPA'), findsOneWidget);
+    await tester.tap(find.text('匯入 LCSign'));
+    await tester.pump();
+    expect(checks, 4);
+    await tester.tap(find.text('關閉'));
+    await tester.pumpAndSettle();
+    pending.complete([ios.release]);
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   _settingsTest('manual Nightly check displays its result and failure reason', (
     tester,

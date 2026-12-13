@@ -539,6 +539,8 @@ jobs:
     name: Build iOS unsigned IPA
     runs-on: macos-latest
     needs: verify
+    outputs:
+      ipa_sha256: ${{ steps.verify-ipa.outputs.sha256 }}
 
     steps:
       - name: Checkout
@@ -602,11 +604,44 @@ jobs:
           cd ../../..
           rm -rf build/ipa/temp
 
+      - name: Verify unsigned iOS Nightly
+        id: verify-ipa
+        shell: python3 {0}
+        run: |
+          import hashlib, os, plistlib, re, zipfile
+          from pathlib import Path
+
+          ipa = Path("build/ipa/Generated_IPA.ipa")
+          sha = os.environ["GITHUB_SHA"]
+          app = "Payload/YABus.app/"
+          widget = app + "PlugIns/YABusWidgets.appex/"
+          with zipfile.ZipFile(ipa) as archive:
+              files = archive.namelist()
+              apps = [p for p in files if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", p)]
+              if (apps != [app + "Info.plist"] or len(files) != len(set(files))
+                      or archive.testzip() is not None):
+                  raise SystemExit("Expected one intact YABus app in the IPA.")
+              info = plistlib.loads(archive.read(app + "Info.plist"))
+              extension = plistlib.loads(archive.read(widget + "Info.plist"))
+              if (info.get("CFBundleIdentifier") != "tw.avianjay.taiwanbus.flutter"
+                      or info.get("CFBundlePackageType") != "APPL"
+                      or info.get("CFBundleExecutable") != "YABus"
+                      or not archive.getinfo(app + "YABus").file_size
+                      or not archive.getinfo(app + "Frameworks/App.framework/App").file_size
+                      or any(p.endswith("/embedded.mobileprovision") for p in files)
+                      or app + "_CodeSignature/CodeResources" in files
+                      or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                      or extension.get("YABusGitSha") != sha):
+                  raise SystemExit("Expected an unsigned YABus IPA for this commit.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("sha256=" + hashlib.sha256(ipa.read_bytes()).hexdigest(), file=output)
+
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v6
         with:
           name: ios-unsigned-ipa
           path: build/ipa/Generated_IPA.ipa
+          if-no-files-found: error
 
   publish-nightly:
     name: Publish Nightly
@@ -628,12 +663,22 @@ jobs:
           path: nightly-artifacts
           pattern: '*-release'
 
+      - name: Download verified iOS artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: ios-unsigned-ipa
+          path: nightly-artifacts/ios-unsigned-ipa
+
       - name: Publish rolling nightly release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          IPA_SHA256: ${{ needs.build-ios-ipa.outputs.ipa_sha256 }}
         run: |
           set -euo pipefail
+          ipa_path="nightly-artifacts/ios-unsigned-ipa/Generated_IPA.ipa"
+          [[ "$IPA_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$IPA_SHA256" "$ipa_path" | sha256sum --check --strict
           rolling_marker='YABUS_ROLLING_NIGHTLY'
           new_tag="nightly-$GITHUB_SHA"
           short_sha="${GITHUB_SHA::7}"
@@ -644,7 +689,7 @@ jobs:
           add_asset() {
             local source="$1"
             local target="$2"
-            if [[ -n "$source" ]]; then
+            if [[ -f "$source" && -s "$source" ]]; then
               cp "$source" "nightly-release/$target"
               release_files+=("nightly-release/$target")
               expected_asset_names+=("$target")
@@ -656,9 +701,10 @@ jobs:
           add_asset "$(find nightly-artifacts/linux-release -type f -name '*.deb' -print -quit)" "YABus-nightly-$GITHUB_SHA-linux-amd64.deb"
           add_asset "$(find nightly-artifacts/linux-release -type f -name '*.AppImage' -print -quit)" "YABus-nightly-$GITHUB_SHA-linux-amd64.AppImage"
           add_asset "$(find nightly-artifacts/macos-release -type f -name '*.dmg' -print -quit)" "YABus-nightly-$GITHUB_SHA-macos.dmg"
+          add_asset "$ipa_path" "YABus-nightly-$GITHUB_SHA.ipa"
 
-          if [[ ${#release_files[@]} -ne 5 ]]; then
-            echo "Expected 5 installable nightly assets, found ${#release_files[@]}." >&2
+          if [[ ${#release_files[@]} -ne 6 ]]; then
+            echo "Expected 6 nightly assets, found ${#release_files[@]}." >&2
             exit 1
           fi
 
@@ -676,6 +722,33 @@ jobs:
                 --jq '.[] | select(.prerelease == true and (.tag_name | test("^nightly-[0-9a-f]{40}$"))) | .tag_name' \
                 | sed -n '1p'
             )"
+          fi
+
+          verify_download_urls() {
+            local published_json="$1" expected_name asset_url
+            for expected_name in "${expected_asset_names[@]}"; do
+              asset_url="$(
+                jq -er --arg name "$expected_name" \
+                  '.assets[] | select(.name == $name and .size > 0) | .url' \
+                  <<<"$published_json"
+              )"
+              if [[ "$expected_name" == *.ipa && "$asset_url" != "https://github.com/$GITHUB_REPOSITORY/releases/download/$new_tag/$expected_name" ]]; then
+                echo 'Unexpected Nightly IPA URL.' >&2
+                exit 1
+              fi
+              curl --fail --silent --show-error --location --head "$asset_url" \
+                >/dev/null
+            done
+          }
+
+          # A re-run for an already live tag must never clobber (then on
+          # failure delete) that release's own verified assets.
+          if [[ "$rolling_tag" == "$new_tag" ]]; then
+            existing="$(gh release view "$rolling_tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets)"
+            if [[ "$(jq -r '.isDraft' <<<"$existing")" == false ]]; then
+              verify_download_urls "$existing"
+              exit 0
+            fi
           fi
 
           if [[ -z "$rolling_tag" ]]; then
@@ -745,6 +818,11 @@ jobs:
               '.assets[] | select(.name == $name and .size > 0)' \
               <<<"$assets_json" >/dev/null
           done
+          # Verify GitHub received exactly the IPA that passed the macOS job
+          # before touching any asset from the previous rolling release.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id_before" \
+            | jq -e --arg name "YABus-nightly-$GITHUB_SHA.ipa" --arg digest "sha256:$IPA_SHA256" \
+              '.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)' >/dev/null
 
           while IFS=$'\t' read -r asset_api_url asset_name; do
             [[ -z "$asset_name" || "$asset_name" != YABus-nightly-* ]] && continue
@@ -802,15 +880,7 @@ jobs:
             exit 1
           fi
 
-          for expected_name in "${expected_asset_names[@]}"; do
-            asset_url="$(
-              jq -er --arg name "$expected_name" \
-                '.assets[] | select(.name == $name and .size > 0) | .url' \
-                <<<"$published_json"
-            )"
-            curl --fail --silent --show-error --location --head "$asset_url" \
-              >/dev/null
-          done
+          verify_download_urls "$published_json"
 
           if [[ "$rolling_tag" != "$new_tag" ]]; then
             if gh api --method DELETE \

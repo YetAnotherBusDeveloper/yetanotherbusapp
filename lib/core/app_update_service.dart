@@ -11,7 +11,7 @@ import 'models.dart';
 
 enum AppUpdateStatus { unavailable, upToDate, updateAvailable }
 
-enum AppUpdatePackageFormat { apk, zip, exe, dmg, deb, appImage }
+enum AppUpdatePackageFormat { apk, zip, exe, dmg, deb, appImage, ipa }
 
 const _generatedReleaseDownloadTableStart =
     '<!-- YABUS_RELEASE_DOWNLOAD_TABLE_START -->';
@@ -21,6 +21,21 @@ const _rollingNightlyReleaseMarker = '<!-- YABUS_ROLLING_NIGHTLY -->';
 final _fullGitShaPattern = RegExp(r'^[0-9a-f]{40}$');
 
 bool _isFullGitSha(String value) => _fullGitShaPattern.hasMatch(value);
+
+bool get _isNativeIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+// LCSign downloads the URL itself. Never forward a URL from a fork, a
+// different rolling release, or arbitrary release notes to the signing app.
+String _nightlyIpaUrl(String sha) =>
+    'https://github.com/YetAnotherBusDeveloper/yetanotherbusapp/'
+    'releases/download/nightly-$sha/YABus-nightly-$sha.ipa';
+
+bool _isOfficialRollingNightly(Map<String, dynamic> release, String sha) =>
+    AppBuildInfo.repoOwner == 'YetAnotherBusDeveloper' &&
+    AppBuildInfo.repoName == 'yetanotherbusapp' &&
+    release['draft'] == false &&
+    release['tag_name'] == 'nightly-$sha' &&
+    (release['body'] as String? ?? '').contains(_rollingNightlyReleaseMarker);
 
 String? _nightlyShaFromTag(String value) {
   const prefix = 'nightly-';
@@ -151,6 +166,23 @@ class AppUpdateInfo {
   String get latestDisplayLabel => channel == AppUpdateChannel.nightly
       ? _nightlyDisplayLabel(latestVersionLabel)
       : latestVersionLabel;
+
+  Uri? get lcSignImportUri {
+    if (!_isNativeIOS ||
+        channel != AppUpdateChannel.nightly ||
+        packageFormat != AppUpdatePackageFormat.ipa ||
+        !_isFullGitSha(currentVersionLabel) ||
+        !_isFullGitSha(latestVersionLabel) ||
+        currentVersionLabel == latestVersionLabel ||
+        downloadUrl != _nightlyIpaUrl(latestVersionLabel)) {
+      return null;
+    }
+    return Uri(
+      scheme: 'loadcontroller',
+      host: 'import',
+      queryParameters: {'url': downloadUrl},
+    );
+  }
 }
 
 class AppUpdateCheckResult {
@@ -184,8 +216,8 @@ class AppUpdateService {
           status: AppUpdateStatus.unavailable,
           message: '開發版不檢查 app 更新。',
         ),
-        AppUpdateChannel.nightly => _checkNightlyUpdates(),
-        AppUpdateChannel.release => _checkReleaseUpdates(),
+        AppUpdateChannel.nightly => await _checkNightlyUpdates(),
+        AppUpdateChannel.release => await _checkReleaseUpdates(),
       };
     } catch (error) {
       return AppUpdateCheckResult(
@@ -221,7 +253,9 @@ class AppUpdateService {
     final latestSha = _nightlyShaFromTag(
       nightlyRelease['tag_name']?.toString() ?? '',
     );
-    if (latestSha == null) {
+    if (latestSha == null ||
+        (_isNativeIOS &&
+            !_isOfficialRollingNightly(nightlyRelease, latestSha))) {
       return const AppUpdateCheckResult(
         status: AppUpdateStatus.unavailable,
         message: '找不到可用的 nightly 發布版本。',
@@ -262,7 +296,9 @@ class AppUpdateService {
         title: 'Nightly 更新',
         summary: 'Nightly 建置 ${latestSha.substring(0, 7)} 已可下載。',
         downloadUrl: downloadUrl,
-        packageFormat: _packageFormatFromAssetName(assetName),
+        packageFormat: _isNativeIOS
+            ? AppUpdatePackageFormat.ipa
+            : _packageFormatFromAssetName(assetName),
         detailsUrl: compareUrl,
         notes: releaseNotes,
       ),
@@ -355,6 +391,22 @@ class AppUpdateService {
     List<dynamic> assets,
     String sha,
   ) {
+    if (_isNativeIOS) {
+      final matches = assets.whereType<Map<String, dynamic>>().where(
+        (asset) => asset['name'] == 'YABus-nightly-$sha.ipa',
+      );
+      if (matches.length == 1) {
+        final ipa = matches.single;
+        if (ipa['state'] == 'uploaded' &&
+            ipa['size'] is int &&
+            (ipa['size'] as int) > 0 &&
+            ipa['browser_download_url'] == _nightlyIpaUrl(sha)) {
+          return ipa;
+        }
+      }
+      return const <String, dynamic>{};
+    }
+
     final expectedName = 'YABus-nightly-$sha$_platformAssetSuffix';
     return assets.whereType<Map<String, dynamic>>().firstWhere(
       (asset) => asset['name'] == expectedName,
