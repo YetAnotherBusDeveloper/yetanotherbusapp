@@ -69,6 +69,7 @@ class _Fixture {
   var sharing = false;
   var readStatus = 200;
   var approvalStatus = 200;
+  http.Response? revokeFailure;
   var ttl = 300;
   Completer<void>? heldRead;
   final key = GlobalKey<NavigatorState>();
@@ -96,6 +97,7 @@ class _Fixture {
       return json({'revision': 8});
     }
     if (action == 'stop' || action == 'stop-all' || action == 'disconnect') {
+      if (revokeFailure case final failure?) return failure;
       sharing = false;
       if (action == 'disconnect') hasContact = false;
       return http.Response('', 204);
@@ -323,6 +325,84 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'a throttled stop and immediate stop-all remain unconfirmed until retry',
+    (tester) async {
+      final fixture = _Fixture()
+        ..sharing = true
+        ..revokeFailure = http.Response(
+          '',
+          429,
+          headers: {'retry-after': '95'},
+        );
+      await fixture.pump(tester);
+      final earliest = DateTime.now().add(const Duration(seconds: 95));
+      await tap(tester, '停止分享');
+      expect(find.textContaining('未確認停止分享'), findsOneWidget);
+      final message = tester.widget<Text>(find.textContaining('未確認停止分享')).data!;
+      final retry = RegExp(
+        r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d',
+      ).firstMatch(message)![0]!;
+      expect(DateTime.parse(retry).isBefore(earliest), isFalse);
+      expect(
+        DateTime.parse(
+          retry,
+        ).isAfter(DateTime.now().add(const Duration(seconds: 96))),
+        isFalse,
+      );
+      expect(find.textContaining('仍可停止'), findsNothing);
+
+      await tap(tester, '停止全部');
+      expect(find.textContaining('未確認停止全部分享'), findsOneWidget);
+      expect(find.textContaining(retry), findsOneWidget);
+      expect(find.textContaining('已停止'), findsNothing);
+      expect(find.textContaining('公園'), findsNothing);
+      await tester.pump(const Duration(minutes: 2));
+      expect(fixture.sharing, isTrue);
+      expect(fixture.requests.map((r) => r.url.pathSegments.last), [
+        'meetups',
+        'stop',
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('a limited disconnect is not a confirmed unpairing', (
+    tester,
+  ) async {
+    final fixture = _Fixture()
+      ..sharing = true
+      ..revokeFailure = http.Response('', 429);
+    await fixture.pump(tester);
+    await tap(tester, '解除配對');
+    await tap(tester, '確定解除雙方配對');
+    expect(find.textContaining('未確認解除配對'), findsOneWidget);
+    expect(fixture.hasContact, isTrue);
+    expect(fixture.sharing, isTrue);
+    expect(fixture.requests.last.url.pathSegments.last, 'disconnect');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('only an acknowledged manual retry confirms stop-all', (
+    tester,
+  ) async {
+    final fixture = _Fixture()
+      ..sharing = true
+      ..revokeFailure = http.Response('', 429, headers: {'retry-after': '0'});
+    await fixture.pump(tester);
+    await tap(tester, '停止全部');
+    expect(find.textContaining('未確認停止全部分享'), findsOneWidget);
+    expect(fixture.sharing, isTrue);
+    fixture.revokeFailure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(fixture.sharing, isTrue);
+    await tap(tester, '停止全部');
+    expect(fixture.sharing, isFalse);
+    expect(find.text('已停止全部分享。'), findsOneWidget);
+    expect(find.textContaining('未確認'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'poll cooldown still allows stopping all, without a loaded contact list',

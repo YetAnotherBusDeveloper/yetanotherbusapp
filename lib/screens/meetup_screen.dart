@@ -162,10 +162,11 @@ class _MeetupsState extends State<_Meetups>
 
   Future<void> _run({
     Future<void> Function()? action,
-    bool revoke = false,
+    String? revocation,
     String? success,
     String? Function(int status)? recoverRejection,
   }) async {
+    final revoke = revocation != null;
     if (!_active || _revoking || (_busy && !revoke)) return;
     final epoch = ++_epoch;
     bool current() => mounted && _active && epoch == _epoch;
@@ -177,7 +178,8 @@ class _MeetupsState extends State<_Meetups>
       if (revoke) _clearPrivateData();
     });
     var confirmed = false;
-    var notice = success;
+    final confirmation = revoke ? '已$revocation。' : success;
+    var notice = confirmation;
     try {
       if (action != null) {
         try {
@@ -208,21 +210,30 @@ class _MeetupsState extends State<_Meetups>
       if (!current()) return;
       setState(() {
         _clearPrivateData();
-        _message = confirmed && success != null
-            ? '$success 名單暫時無法更新。'
+        _message = confirmed && confirmation != null
+            ? '$confirmation 名單暫時無法更新。'
             : switch (error) {
                 MeetupFailure(status: 401) => '請重新登入。',
                 MeetupFailure(status: 404) => '配對碼已失效，或伺服器未開放好友會合。',
                 MeetupFailure(status: 409) => '配對或分享狀態已改變，請重新整理後再確認。',
                 MeetupFailure(status: 422) => '請確認配對碼，或重新選擇有效站牌。',
-                ApiRequestException(statusCode: 429) =>
-                  '操作過於頻繁，請稍後重新整理。仍可停止全部分享。',
+                ApiRequestException(:final retryAt) when revocation != null =>
+                  _unconfirmedRevocation(revocation, retryAt),
+                ApiRequestException(statusCode: 429) => '操作過於頻繁，請稍後重新整理。',
                 _ => '無法確認結果，請重新整理。若擔心仍在分享，請按「停止全部」。',
               };
       });
     } finally {
       if (current()) setState(() => _busy = _revoking = false);
     }
+  }
+
+  // All revocations share one cooldown. A blocked stop-all can be rejected
+  // locally. Show the same deadline, rounded up, without replaying a write.
+  String _unconfirmedRevocation(String action, DateTime retryAt) {
+    final retry = retryAt.toLocal().add(const Duration(seconds: 1));
+    final time = retry.toString().split('.').first;
+    return '未確認$action。對方可能仍看得到分享。請於 $time 後手動重試。';
   }
 
   Future<void> _approve(String code) => _run(
@@ -260,11 +271,7 @@ class _MeetupsState extends State<_Meetups>
         TextButton(
           onPressed: _revoking
               ? null
-              : () => _run(
-                  action: () => _api.stop(),
-                  revoke: true,
-                  success: '已停止全部分享。',
-                ),
+              : () => _run(action: () => _api.stop(), revocation: '停止全部分享'),
           child: const Text('停止全部'),
         ),
       ],
@@ -362,8 +369,7 @@ class _MeetupsState extends State<_Meetups>
               TextButton(
                 onPressed: () => _run(
                   action: () => _api.stop(id: c.id),
-                  revoke: true,
-                  success: '已停止分享。',
+                  revocation: '停止分享',
                 ),
                 child: const Text('停止分享'),
               ),
@@ -375,11 +381,7 @@ class _MeetupsState extends State<_Meetups>
                     _editing = null;
                   });
                 } else {
-                  _run(
-                    action: () => _api.disconnect(c.id),
-                    revoke: true,
-                    success: '已解除配對。',
-                  );
+                  _run(action: () => _api.disconnect(c.id), revocation: '解除配對');
                 }
               },
               child: Text(
