@@ -6,6 +6,11 @@ import 'transit_repository.dart';
 /// geographic fallback rather than silently defaulting to Taipei.
 BusProvider traStationBusProvider(RailStation station) {
   final id = station.stationId.trim();
+  // 南靖 is in Chiayi County, but the stops at the station are served by
+  // Tainan's Yellow 9 in both directions. Use one network, not a second scan.
+  // https://busmap.tainan.gov.tw/ebus/pathInfo.jsp?pathId=1509
+  if (id == '4100') return BusProvider.tnn;
+
   for (final entry in _stationIds.entries) {
     if (entry.value.contains(id)) return entry.key;
   }

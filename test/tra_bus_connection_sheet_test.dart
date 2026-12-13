@@ -37,6 +37,30 @@ class _Buses extends BusRepository {
     int limit = 20,
   }) async {
     queries.add((provider, latitude, longitude, radiusMeters, limit));
+    if (provider == BusProvider.tnn) {
+      return [
+        NearbyStopResult(
+          route: RouteSummary.fromMap({
+            'route_id': 'TNN150932',
+            'route_key': 932,
+            'provider': 'tnn',
+            'route_name': '黃9',
+            'sequence': 1,
+            'description': '新營',
+          }),
+          stop: const StopInfo(
+            routeKey: 932,
+            pathId: 1,
+            stopId: 8563,
+            stopName: '南靖火車站',
+            sequence: 6,
+            lat: 23.41372,
+            lon: 120.38596,
+          ),
+          distanceMeters: 66.95,
+        ),
+      ];
+    }
     if (provider != BusProvider.txg) return [];
     return [
       for (final path in [0, 1])
@@ -97,6 +121,8 @@ class _Case {
         {'station_id': '1000', 'name': '臺北', 'lat': 25.04, 'lon': 121.5},
         {'station_id': '1010', 'name': '萬華', 'lat': 25.03339, 'lon': 121.49996},
         {'station_id': '1070', 'name': '鶯歌', 'lat': 24.95455, 'lon': 121.35517},
+        {'station_id': '4090', 'name': '水上', 'lat': 23.43398, 'lon': 120.39971},
+        {'station_id': '4100', 'name': '南靖', 'lat': 23.41344, 'lon': 120.38654},
         {
           'station_id': '3300',
           'name': '臺中',
@@ -157,16 +183,17 @@ class _Case {
     if (path.contains('/batchroutes/')) {
       if (batchDown) return http.Response('unavailable', 503);
       final source = now.subtract(Duration(seconds: expired ? 91 : 0));
+      final yellow9 = path.endsWith('/TNN150932/realtime');
       return json({
         'routes': {
-          'TXG101': {
+          (yellow9 ? 'TNN150932' : 'TXG101'): {
             'paths': [
-              for (final pathId in [0, 1])
+              for (final pathId in [if (!yellow9) 0, 1])
                 {
                   'pathid': pathId,
                   'stops': [
                     {
-                      'stopid': '88',
+                      'stopid': yellow9 ? '8563' : '88',
                       'eta': pathId == 1 ? (tightFirst ? 840 : 960) : 720,
                       if (tightFirst && pathId == 1)
                         'etas': [
@@ -289,6 +316,7 @@ void main() {
   for (final (id, city) in [
     ('1010', BusProvider.tpe),
     ('1070', BusProvider.nwt),
+    ('4090', BusProvider.cyq),
   ]) {
     testWidgets('TRA $id only looks up the station municipality', (
       tester,
@@ -304,6 +332,35 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+  testWidgets('Nanjing uses only Tainan and opens the Yellow 9 platform', (
+    tester,
+  ) async {
+    final data = _Case(destination: '4100');
+    await data.open(tester);
+    expect(data.buses.queries, [
+      (BusProvider.tnn, 23.41344, 120.38654, 500.0, 25),
+    ]);
+    expect(data.paths.where((p) => p.contains('/batchroutes/')), [
+      '/api/v1/batchroutes/TNN150932/realtime',
+    ]);
+    expect(find.textContaining('黃9 · 往 新營'), findsOneWidget);
+    expect(find.textContaining('南靖火車站'), findsOneWidget);
+    expect(find.textContaining('公車約 09:16 到站'), findsOneWidget);
+    final bus = find.byKey(const ValueKey('tra-bus-TNN150932-1-8563'));
+    await tester.ensureVisible(bus);
+    await tester.pumpAndSettle();
+    await tester.tap(bus);
+    await tester.idle();
+    final route = Uri.parse(data.observer.last!.settings.name!);
+    expect(route.pathSegments, containsAllInOrder(['route', 'tnn', '932']));
+    expect(route.queryParameters, {
+      'routeId': 'TNN150932',
+      'pathId': '1',
+      'stopId': '8563',
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('TRA shows the safer following bus at the same platform', (
     tester,
   ) async {
