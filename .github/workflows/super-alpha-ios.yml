@@ -1,4 +1,4 @@
-name: Verify unsigned YABus host-only replacement
+name: Verify unsigned YABus with Live Activities only
 
 # Reached through the existing Build dispatch. No inherited credentials,
 # Nightly environment, cache, signing, release or deployment steps.
@@ -75,7 +75,7 @@ jobs:
             !/ios/YABus/GoogleService-Info.plist
           persist-credentials: false
 
-      - name: Derive the original-ID host without WidgetKit or Live Activities
+      - name: Derive the original-ID host and Live Activity without Home Screen widgets
         working-directory: app
         run: |
           set -euo pipefail
@@ -98,7 +98,7 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter precache --ios
           flutter build ios --release --no-pub --no-codesign --config-only --flavor=YABus \
-            --build-name=9.9.9 --build-number=2 \
+            --build-name=9.9.9 --build-number=3 \
             --dart-define=YABUS_SUPER_ALPHA=true --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
             --dart-define=APP_UPDATE_CHANNEL=developer
           defines=$(cd "$source_root" && python3 -B "$helper" defines "$RUNNER_TEMP/alpha-src/ios/Flutter/Generated.xcconfig")
@@ -108,22 +108,24 @@ jobs:
             APP_GIT_SHA="$APP_GIT_SHA" DART_DEFINES="$defines" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
 
-      - name: Check archive identity, version, revision and unsigned host
+      - name: Check both unsigned binaries, the app identity and the Live Activity
         working-directory: app
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Alpha.xcarchive/Products/Applications/YABus.app"
           python3 -B ../ci/tool/ios-replacement/prepare.py check "$app"
-          test ! -e "$app/_CodeSignature"
-          exe=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
-          [[ $exe =~ ^[A-Za-z0-9_-]+$ ]]
-          xcrun lipo "$app/$exe" -verify_arch arm64
-          if LC_ALL=C codesign -d "$app" 2>"$RUNNER_TEMP/alpha-status"; then
-            echo 'Refusing a signed target.' >&2
-            exit 1
-          fi
-          grep -Fq 'code object is not signed at all' "$RUNNER_TEMP/alpha-status"
-          echo "Verified unsigned host-only YABus 9.9.9+2 from $APP_GIT_SHA" >>"$GITHUB_STEP_SUMMARY"
+          for target in "$app" "$app/PlugIns/YABusWidgets.appex"; do
+            test ! -e "$target/_CodeSignature"
+            exe=$(plutil -extract CFBundleExecutable raw -o - "$target/Info.plist")
+            [[ $exe =~ ^[A-Za-z0-9_-]+$ ]]
+            xcrun lipo "$target/$exe" -verify_arch arm64
+            if LC_ALL=C codesign -d "$target" 2>"$RUNNER_TEMP/alpha-status"; then
+              echo 'Refusing a signed target.' >&2
+              exit 1
+            fi
+            grep -Fq 'code object is not signed at all' "$RUNNER_TEMP/alpha-status"
+          done
+          echo "Verified unsigned YABus and Live Activity 9.9.9+3 from $APP_GIT_SHA" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Package and encrypt for one recipient
         if: inputs.recipient != ''
@@ -139,6 +141,7 @@ jobs:
           unzip -tq super-alpha.ipa
           unzip -Z1 super-alpha.ipa >members
           grep -Fxq 'Payload/YABus.app/Info.plist' members
+          grep -Fxq 'Payload/YABus.app/PlugIns/YABusWidgets.appex/YABusWidgets' members
           age -r "$RECIPIENT" -o super-alpha.ipa.age super-alpha.ipa
           test "$(head -n 1 super-alpha.ipa.age)" = age-encryption.org/v1
           shasum -a 256 super-alpha.ipa super-alpha.ipa.age >>"$GITHUB_STEP_SUMMARY"
@@ -147,7 +150,7 @@ jobs:
         if: success() && inputs.recipient != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: yabus-host-only-ios-unsigned-${{ env.APP_GIT_SHA }}
+          name: yabus-live-activity-ios-unsigned-${{ env.APP_GIT_SHA }}
           path: ${{ runner.temp }}/super-alpha.ipa.age
           if-no-files-found: error
           retention-days: 1

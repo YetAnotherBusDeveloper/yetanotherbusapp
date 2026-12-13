@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       super_alpha_bundle:
-        description: 'super-alpha only: confirm tw.avianjay.taiwanbus.flutter for encrypted host-only replacement; blank verifies only.'
+        description: 'super-alpha only: confirm tw.avianjay.taiwanbus.flutter for encrypted Live Activity replacement; blank verifies only.'
         required: false
         type: string
         default: ''

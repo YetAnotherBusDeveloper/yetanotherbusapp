@@ -1,8 +1,8 @@
-# Unsigned iOS host-only replacement check
+# Unsigned iOS Live Activity replacement check
 
 This path is **not** the side-by-side alpha. It preserves the YABus host
 bundle ID (`tw.avianjay.taiwanbus.flutter`) and `yabus:` links. It builds
-9.9.9 (2), one build above 9.9.9 (1). This does not confer upgrade rights.
+9.9.9 (3), one build above the host-only 9.9.9 (2). This does not confer upgrade rights.
 It never signs, installs, removes the old app, or publishes a release.
 
 ## Manual build
@@ -36,21 +36,33 @@ and verification information.
 
 ## What changes in the disposable export
 
-The source overlay drops the widget dependency and embedding, App Group
-and associated domain requests, Live Activities, native account callback,
-and Google production configuration. It does not change the original app
-project. It uses the developer channel and requires one exact
+The disposable export keeps the existing WidgetKit extension with only
+`BusArrivalLiveActivity`. The original iOS 17+ extension target is retained;
+it is not a promise of Dynamic Island support on every device. The local
+ActivityKit bridge uses `pushType: nil`; it doesn't need APNs or an App Group.
+The app supplies updates, not the extension. New ETAs still need app network
+access and background updates depend on iOS. There is no Home Screen widget,
+shared favorites storage, universal links, native account callback or Google
+production configuration. It uses the developer channel and requires one exact
 `YABUS_SUPER_ALPHA=true`, `APP_GIT_SHA` and `APP_UPDATE_CHANNEL=developer`
 in Flutter's generated compiler settings. The unsigned device archive is
 checked again for the expected host, version, SHA, architecture, and
-absence of extensions and profiles.
+exactly one WidgetKit extension matching the host build and revision, and
+absence of embedded profiles. Archive checks cannot confirm phone behavior.
 
 Favorites, settings and searches use ordinary app preferences
 (`lib/core/storage_service.dart`, keys `favorite_groups`, `app_settings`,
 `search_history`). Widget data is a copy, not the source of these values.
-The host-only build does not access that copy or provide widgets, Live
-Activities, universal links, sign-in or account sync. It is not a data
-sandbox: a genuine in-place update can read and write existing preferences.
+The Live Activity build doesn't use that copy or offer account sync.
+It is not a data sandbox: a genuine in-place update can read and write
+existing preferences.
 Back up first. Verify the signing identity, entitlements, device and update
 eligibility separately before installation. If verification fails, stop;
 do not uninstall the app to work around an update failure.
+
+A later device build must sign the nested extension
+(`tw.avianjay.taiwanbus.flutter.widgets`) and containing app separately
+with the same signing identity. Each must have a compatible profile for
+its own App ID and device. A host-only explicit profile cannot sign the
+extension. Never strip the extension or change identity to work around a
+profile mismatch. Neither profiles nor signing material belong in this job.

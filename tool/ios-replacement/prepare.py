@@ -1,4 +1,4 @@
-"""Unsigned, host-only, original-ID YABus QA archive. Does not sign, install or change a checkout.
+"""Unsigned, Live Activity only, original-ID YABus QA archive. Does not sign, install or change a checkout.
 
 Run from the pinned app checkout, not from the workflow helper directory.
 This is intentionally separate from the side-by-side exporter and its signer.
@@ -35,18 +35,32 @@ def export(output):
     original = plistlib.loads(files[path])
     require(original == {isolated.GROUPS: [GROUP], DOMAIN: DOMAINS},
             "Unexpected original capabilities")
-    # No shared storage, extension or universal links in this host-only build.
-    # The ordinary app container and the yabus: URL scheme need no entitlement.
-    files[path] = plistlib.dumps({})
+    # Local ActivityKit updates need neither App Groups nor APNs. Keep the
+    # existing URL scheme, not the universal links or favorites data share.
+    extension_profile = isolated.ENTITLEMENTS[1]
+    require(plistlib.loads(files[extension_profile]) == {isolated.GROUPS: [GROUP]},
+            "Unexpected extension capabilities")
+    files[path] = files[extension_profile] = plistlib.dumps({})
     scheme = ET.fromstring(files["ios/YABus.xcodeproj/xcshareddata/xcschemes/YABus.xcscheme"])
     entries = scheme.findall(".//BuildActionEntry[@buildForArchiving='YES']/BuildableReference")
     require([e.get("BuildableName") for e in entries] == ["YABus.app"], "Unexpected archive scheme")
 
-    # Disconnect just the two widget edges from the host in the derived tree.
-    # Other targets, including the tests, remain intact but are not archived.
-    for edge in ("A66666666666666666666666 /* Embed App Extensions */",
-                 "ABABABABABABABABABABAB10 /* PBXTargetDependency */"):
-        isolated.replace(files, isolated.PROJECT, r"^\t{4}" + re.escape(edge) + r",\n", "")
+    # Preserve embedding and target dependency. Only remove Home Screen
+    # widget registration, its code and the host's shared-data bridge.
+    project = files[isolated.PROJECT]
+    require(b"A66666666666666666666666 /* Embed App Extensions */," in project and
+            b"ABABABABABABABABABABAB10 /* PBXTargetDependency */," in project and
+            b"YABusWidgets.appex in Embed App Extensions */," in project and
+            b"BusArrivalLiveActivity.swift in Sources */," in project and
+            project.count(b"BusArrivalAttributes.swift in Sources */,") == 2,
+            "Missing Live Activity targets")
+    isolated.replace(files, isolated.PROJECT, r"^.*(?:FavoriteGroupWidgets|WidgetDataBridge)\.swift.*\n", "", 8)
+    del files["ios/YABusWidgets/FavoriteGroupWidgets.swift"], files["ios/YABus/WidgetDataBridge.swift"]
+    bundle = "ios/YABusWidgets/YABusWidgetsBundle.swift"
+    isolated.replace(files, bundle, r"^ +FavoriteGroupWidget\(\)\n", "")
+    require(b"BusArrivalLiveActivity()" in files[bundle] and
+            b"ActivityConfiguration(for: BusArrivalAttributes.self)" in files["ios/YABusWidgets/BusArrivalLiveActivity.swift"],
+            "Missing Live Activity widget")
     isolated.replace(files, isolated.PROJECT, r"^.*GoogleService-Info\.plist.*\n", "", 4)
     isolated.replace(files, isolated.PROJECT, r"^\s*DEVELOPMENT_TEAM = [^;]*;\n", "", 6)
     require(not re.search(rb"DEVELOPMENT_TEAM|DevelopmentTeam|PROVISIONING_PROFILE|GoogleService-Info",
@@ -56,7 +70,12 @@ def export(output):
     info = plistlib.loads(files[path])
     info["CFBundleDisplayName"] = isolated.LABEL
     info["YABusGitSha"] = SHA
-    info.pop("NSSupportsLiveActivities", None)
+    extension = plistlib.loads(files[isolated.INFO[1]])
+    require(info["NSSupportsLiveActivities"] is True and extension["NSSupportsLiveActivities"] is True,
+            "Live Activities disabled")
+    extension.update(CFBundleDisplayName="YABus Live Activity", YABusGitSha=SHA,
+                     CFBundleShortVersionString="9.9.9", CFBundleVersion="3")
+    files[isolated.INFO[1]] = plistlib.dumps(extension, sort_keys=False)
     link, = info["CFBundleURLTypes"]
     require("yabus" in link["CFBundleURLSchemes"], "Missing original URL scheme")
     link["CFBundleURLSchemes"] = ["yabus"]
@@ -68,16 +87,13 @@ def export(output):
     files[path] = plistlib.dumps(info, sort_keys=False)
     delegate = "ios/YABus/AppDelegate.swift"
     isolated.replace(files, delegate, r"^ +GMSServices\.provideAPIKey\(.*\)\n", "")
-    isolated.replace(files, delegate, r"^ +LiveActivityBridge\.shared\.endAllActivitiesFromHost\(\)\n", "")
-    isolated.replace(files, delegate,
-                     r"^ +(?:WidgetData|LiveActivity)Bridge\.shared\.configure\(messenger: messenger\)\n", "", 2)
-    # Avoid retrying missing native channels while saving a favorite.
-    for path in ("lib/core/ios_widget_integration.dart", "lib/core/live_activity_service.dart"):
-        isolated.replace(files, path,
-                         r"static bool get _isIOS =>\n +!kIsWeb && defaultTargetPlatform == TargetPlatform\.iOS;",
-                         "static bool get _isIOS => false;")
-    isolated.replace(files, "lib/core/live_activity_service.dart",
-                     r"^import 'package:flutter/foundation\.dart';\n", "")
+    for entry in (delegate, "ios/YABus/SceneDelegate.swift"):
+        isolated.replace(files, entry, r"^ +WidgetDataBridge\.shared\.configure\(messenger: messenger\)\n", "")
+        require(b"LiveActivityBridge.shared.configure(messenger: messenger)" in files[entry],
+                "Missing native activity channel")
+    isolated.replace(files, "lib/core/ios_widget_integration.dart",
+                     r"static bool get _isIOS =>\n +!kIsWeb && defaultTargetPlatform == TargetPlatform\.iOS;",
+                     "static bool get _isIOS => false;")
     isolated.replace(files, "ios/YABus/AppLaunchBridge.swift",
                      r'^    if host == "auth-callback" \{\n      return authPayload.*\n    }\n', "")
 
@@ -104,13 +120,15 @@ def defines(config):
 
 def check(app):
     path = app / "Info.plist"
+    ext = app / "PlugIns" / "YABusWidgets.appex"
     require(app.name == "YABus.app" and app.is_dir() and not app.is_symlink() and not path.is_symlink()
             and not (app / "PlugIns").is_symlink() and not any(app.rglob("GoogleService-Info.plist"))
-            and not any(app.rglob("*.mobileprovision")) and not any(app.rglob("*.appex"))
-            and not any(app.rglob("*.app")), "Unexpected app, extension, SDK or profile")
+            and not any(app.rglob("*.mobileprovision")) and list(app.rglob("*.appex")) == [ext]
+            and not any(app.rglob("*.app")) and ext.is_dir() and not ext.is_symlink()
+            and not (ext / "Info.plist").is_symlink(), "Unexpected app, extension, SDK or profile")
     info = plistlib.loads(path.read_bytes())
     require(info["CFBundleIdentifier"] == APP and info["YABusGitSha"] == SHA
-            and info["CFBundleDisplayName"] == isolated.LABEL and not info.get("NSSupportsLiveActivities")
+            and info["CFBundleDisplayName"] == isolated.LABEL and info["NSSupportsLiveActivities"] is True
             and info["DTPlatformName"] == "iphoneos" and not isolated.CREDENTIAL_KEYS.intersection(info),
             "Wrong device archive identity or SDK settings")
     link, = info["CFBundleURLTypes"]
@@ -118,8 +136,15 @@ def check(app):
             and info["GADApplicationIdentifier"] == isolated.TEST_ADMOB_ID
             and info["FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED"] is True
             and info["FirebaseMessagingAutoInitEnabled"] is False, "Unexpected host configuration")
-    require(info["CFBundleShortVersionString"] == "9.9.9" and info["CFBundleVersion"] == "2",
-            "Expected the replacement build 9.9.9+2")
+    require(info["CFBundleShortVersionString"] == "9.9.9" and info["CFBundleVersion"] == "3",
+            "Expected the replacement build 9.9.9+3")
+    activity = plistlib.loads((ext / "Info.plist").read_bytes())
+    require(activity["CFBundleIdentifier"] == APP + ".widgets" and activity["YABusGitSha"] == SHA
+            and activity["CFBundleExecutable"] == "YABusWidgets" and activity["DTPlatformName"] == "iphoneos"
+            and activity["NSSupportsLiveActivities"] is True
+            and activity["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension"
+            and all(activity[key] == info[key] for key in ("CFBundleShortVersionString", "CFBundleVersion"))
+            and not isolated.CREDENTIAL_KEYS.intersection(activity), "Invalid Live Activity extension")
 
 
 if __name__ == "__main__":
