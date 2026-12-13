@@ -89,15 +89,42 @@ jobs:
                  --dart-define=APP_GIT_SHA="$APP_GIT_SHA")
           flutter test --no-pub "${flags[@]}" test/super_alpha_profile_test.dart
           flutter build apk --release --no-pub --target-platform android-arm64 --split-per-abi "${flags[@]}"
+          echo "Reading the release variant's debug signing fingerprint from Gradle"
+          (cd android && ./gradlew --offline --console=plain :app:signingReport \
+            -Ptarget-platform=android-arm64 -Pdart-defines="$(printf %s YABUS_SUPER_ALPHA=true | base64)") \
+            > "$RUNNER_TEMP/signing-report.txt"
 
       - name: Check signed APK identity, launcher, runtime flags and architecture
         run: |
           set -euo pipefail
           apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          echo "Checking the APK signature with $signer"
           "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signature.txt"
-          grep -qx 'Number of signers: 1' "$RUNNER_TEMP/signature.txt"
-          grep -Eq '^Signer #1 certificate DN: .*CN=Android Debug(,|$)' "$RUNNER_TEMP/signature.txt"
+          # Build Tools 37 changed "Signer #1" to scheme-specific prefixes.
+          # Trust the runner's actual certificate, not its formatting or name.
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          temp = Path(os.environ["RUNNER_TEMP"])
+          report = (temp / "signing-report.txt").read_text()
+          release = re.findall(r"^Variant: release\n(.*?)^----------", report, re.M | re.S)
+          if len(release) != 1:
+              raise SystemExit("Missing or ambiguous Gradle release signing configuration")
+          fields = dict(line.split(": ", 1) for line in release[0].splitlines() if ": " in line)
+          expected = fields.get("SHA-256", "").replace(":", "").lower()
+          if (fields.get("Config") != "debug" or
+                  Path(fields.get("Store", "")).resolve() != (temp / "alpha-android/debug.keystore").resolve() or
+                  not re.fullmatch(r"[0-9a-f]{64}", expected)):
+              raise SystemExit("Expected the disposable runner debug keystore and SHA-256")
+          signature = (temp / "signature.txt").read_text()
+          if re.findall(r"^Number of signers: (\d+)$", signature, re.M) != ["1"]:
+              raise SystemExit("Expected exactly one verified APK signer")
+          digests = re.findall(r"certificate SHA-256 digest: (\S+)$", signature, re.M)
+          if {digest.lower() for digest in digests} != {expected}:
+              raise SystemExit("APK certificate does not match the runner's signing key")
+          print("Verified one matching debug signer; checking manifest and arm64 payload")
+          PY
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/manifest.xml"
           python3 - "$apk" "$RUNNER_TEMP/manifest.xml" <<'PY'
           import os, sys, xml.etree.ElementTree as ET, zipfile
