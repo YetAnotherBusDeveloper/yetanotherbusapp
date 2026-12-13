@@ -2738,6 +2738,7 @@ String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
 
 EtaPresentation buildEtaPresentation(
   StopInfo stop, {
+  DateTime? now,
   required bool alwaysShowSeconds,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
@@ -2761,7 +2762,7 @@ EtaPresentation buildEtaPresentation(
     );
   }
 
-  final seconds = effectiveStopEtaSeconds(stop);
+  final seconds = effectiveStopEtaSeconds(stop, now: now);
   if (seconds == null) {
     return EtaPresentation(
       text: '--',

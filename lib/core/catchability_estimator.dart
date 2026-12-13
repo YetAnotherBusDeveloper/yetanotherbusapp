@@ -112,7 +112,7 @@ CatchabilityAssessment? _estimateTravelCatchability({
 /// The catchability of [stop]'s next bus, from the same effective ETA its
 /// badge counts down, or null when the badge is not showing a live countdown:
 /// no realtime data yet, a status message such as 未發車 or a scheduled time
-/// in place of the ETA, or realtime data too old to trust.
+/// in place of the ETA, or an absent or stale realtime timestamp.
 CatchabilityAssessment? estimateStopCatchability(
   StopInfo stop, {
   required double distanceMeters,
@@ -139,6 +139,10 @@ CatchabilityAssessment? estimateStopTravelCatchability(
 
 int? _liveCatchabilityEtaSeconds(StopInfo stop, {DateTime? now}) {
   if (stop.msg?.trim().isNotEmpty ?? false) return null;
-  if (isStopRealtimeStale(stop, now: now)) return null;
-  return effectiveStopEtaSeconds(stop, now: now);
+  final clock = now ?? DateTime.now();
+  final updatedAt = stopRealtimeUpdatedAt(stop, now: clock);
+  if (updatedAt == null || clock.difference(updatedAt) > maxRealtimeStopAge) {
+    return null;
+  }
+  return effectiveStopEtaSeconds(stop, now: clock);
 }

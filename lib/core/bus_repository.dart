@@ -5606,6 +5606,27 @@ class LiveStopPayload {
   final String? etaReferenceAt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
+
+  /// Applies one realtime observation, including absent fields. Reusing old
+  /// fields could make a previous countdown look like a fresh prediction.
+  StopInfo replaceRealtimeFor(StopInfo stop) => StopInfo(
+    routeKey: stop.routeKey,
+    pathId: stop.pathId,
+    stopId: stop.stopId,
+    stopName: stop.stopName,
+    sequence: stop.sequence,
+    lon: stop.lon,
+    lat: stop.lat,
+    rawStopId: stop.rawStopId,
+    stopNameEn: stop.stopNameEn,
+    sec: sec,
+    msg: msg,
+    t: t,
+    etaReferenceAt: etaReferenceAt,
+    buses: buses,
+    etas: etas,
+    routeObservations: stop.routeObservations,
+  );
 }
 
 typedef LiveStopMap = Map<String, LiveStopPayload>;
