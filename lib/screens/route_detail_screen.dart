@@ -506,6 +506,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _locationTrackingGeneration += 1;
     _locationTrackingInFlight = null;
     _positionSubscription?.cancel();
+    if (_stopsTripMonitorOnClose) {
+      if (_isAndroid && widget.remoteTrip != null) {
+        unawaited(
+          AndroidTripMonitor.stopIfTracking(_buildTripMonitorSession()),
+        );
+      } else {
+        unawaited(AndroidTripMonitor.stop());
+      }
+    }
     _tabController?.dispose();
     for (final controller in _scrollControllers.values) {
       controller.dispose();
@@ -515,9 +524,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     if (!_viewingOnly) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
-    }
-    if (_stopsTripMonitorOnClose) {
-      unawaited(AndroidTripMonitor.stop());
     }
     _remoteTripRetrySnackBar?.close();
     if (_remoteTripPhase != _RemoteTripPhase.starting) {
@@ -3097,17 +3103,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     final RemoteTripReport report;
     if (_isAndroid) {
-      final outcome = await AndroidTripMonitor.startChecked(
-        session,
-        replaceTripKey: launch.replaceTripKey,
-      );
-      report = remoteTripReportForStart(
-        outcome,
-        tripSessionId: session.tripSessionId,
-      );
-      if (report.isStarted) {
-        _startedTripMonitorHere = true;
-      }
+      report = await _startRemoteTripAndroid(launch, session);
     } else {
       report = await _startRemoteTripLiveActivity(launch, active);
     }
@@ -3119,10 +3115,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     if (!mounted) {
-      if (report.isStarted && _isAndroid) {
-        // Started for a screen that is gone, which would have stopped it.
-        unawaited(AndroidTripMonitor.stop());
-      }
       _remoteTripPhase = _RemoteTripPhase.starting;
       _remoteTripLeft();
       return;
@@ -3130,6 +3122,63 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _finishRemoteTrip(report);
     if (report.isStarted && _isAndroid) {
       await _syncBackgroundTripMonitorPausedState(session: session);
+    }
+  }
+
+  Future<RemoteTripReport> _startRemoteTripAndroid(
+    RemoteTripLaunch launch,
+    TripMonitorSession requested,
+  ) async {
+    const declined = RemoteTripReport('declined', 'user_declined');
+    var sent = requested;
+    var replaceKey = launch.replaceTripKey;
+    while (true) {
+      final outcome = await AndroidTripMonitor.startChecked(
+        sent,
+        replaceTripKey: replaceKey,
+      );
+      final report = remoteTripReportForStart(
+        outcome,
+        tripSessionId: sent.tripSessionId,
+      );
+      if (!report.isStarted) return report;
+
+      // The service acknowledged what was sent, not necessarily what the
+      // rider has on screen now. Clearing a stop can keep the same session ID.
+      if (!mounted ||
+          !AppControllerScope.read(
+            context,
+          ).settings.enableRouteBackgroundMonitor) {
+        unawaited(AndroidTripMonitor.stopIfCurrent(outcome.tripKey));
+        return declined;
+      }
+      final current = _buildTripMonitorSession();
+      if (current != null &&
+          current.providerName == sent.providerName &&
+          current.routeKey == sent.routeKey &&
+          current.tripSessionId == sent.tripSessionId &&
+          current.pathId == sent.pathId &&
+          current.boardingStopId == sent.boardingStopId &&
+          current.destinationStopId == sent.destinationStopId) {
+        _startedTripMonitorHere = true;
+        return identical(sent, requested) ? report : declined;
+      }
+
+      // Only an explicit new rider choice can cause another start, guarded
+      // against the exact setup acknowledged above. Never issue an ordinary
+      // unguarded start or stop in response to a delayed acknowledgement.
+      if (current == null ||
+          !_riderSetUpTripHere ||
+          current.tripSessionId == null ||
+          current.tripSessionId == sent.tripSessionId ||
+          outcome.tripKey == null ||
+          !_isRouteVisible ||
+          _backgroundTripMonitorPaused) {
+        unawaited(AndroidTripMonitor.stopIfCurrent(outcome.tripKey));
+        return declined;
+      }
+      sent = current;
+      replaceKey = outcome.tripKey;
     }
   }
 

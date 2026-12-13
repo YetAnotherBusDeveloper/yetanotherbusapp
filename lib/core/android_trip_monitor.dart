@@ -363,20 +363,26 @@ class AndroidTripMonitor {
     if (outcome.status != TripMonitorStartStatus.unknown) {
       return outcome;
     }
-    final tripSessionId = session.tripSessionId;
     final active = await activeTrip();
-    if (tripSessionId != null &&
-        active != null &&
-        !active.awaitingDestination &&
-        active.tripSessionId == tripSessionId) {
+    if (active != null && _tracksSetup(active, session)) {
       return TripMonitorStartOutcome(
         TripMonitorStartStatus.started,
-        tripSessionId: tripSessionId,
+        tripSessionId: session.tripSessionId,
         tripKey: active.key,
       );
     }
     return outcome;
   }
+
+  static bool _tracksSetup(ActiveTripInfo active, TripMonitorSession session) =>
+      session.tripSessionId != null &&
+      !active.awaitingDestination &&
+      active.tripSessionId == session.tripSessionId &&
+      active.providerName == session.providerName &&
+      active.routeKey == session.routeKey &&
+      active.pathId == session.pathId &&
+      active.boardingStopId == session.boardingStopId &&
+      active.destinationStopId == session.destinationStopId;
 
   /// The trip being tracked (or a ride paused on board for a destination);
   /// null when there is none or it cannot be told.
@@ -433,6 +439,21 @@ class AndroidTripMonitor {
       return;
     }
     await _invokeMethod<void>('stopTripMonitor');
+  }
+
+  /// Only release the setup acknowledged by a late checked start. Never
+  /// fall back to stopping a different setup if the channel is unavailable.
+  static Future<void> stopIfCurrent(String? tripKey) async {
+    if (tripKey == null || tripKey.isEmpty) return;
+    await _invokeMethod<void>('stopTripMonitorIfCurrent', {'tripKey': tripKey});
+  }
+
+  static Future<void> stopIfTracking(TripMonitorSession? session) async {
+    if (session == null || session.tripSessionId == null) return;
+    final active = await activeTrip();
+    if (active != null && _tracksSetup(active, session)) {
+      await stopIfCurrent(active.key);
+    }
   }
 
   static Future<AndroidDeviceInfo?> getAndroidDeviceInfo() async {

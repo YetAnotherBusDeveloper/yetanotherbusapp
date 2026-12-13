@@ -3138,6 +3138,16 @@ class RouteTripMonitorService : Service() {
             }
         }
 
+        // MainActivity dispatches this on the same main thread as onStartCommand.
+        // Compare and stop together: a late reply must not end a newer setup
+        // or clear a ride paused while the screen was leaving.
+        fun stopIfCurrent(tripKey: String) {
+            val service = runningInstance?.get() ?: return
+            if (service.session != null && service.currentActiveTrip()?.key == tripKey) {
+                service.stopTracking()
+            }
+        }
+
         fun stop(context: Context) {
             val intent = Intent(context, RouteTripMonitorService::class.java).apply {
                 action = ACTION_STOP

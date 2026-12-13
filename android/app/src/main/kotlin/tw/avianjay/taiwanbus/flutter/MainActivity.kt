@@ -249,6 +249,11 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "stopTripMonitorIfCurrent" -> {
+                    call.argument<String>("tripKey")?.let { RouteTripMonitorService.stopIfCurrent(it) }
+                    result.success(null)
+                }
+
                 "getAndroidDeviceInfo" -> {
                     result.success(getAndroidDeviceInfo())
                 }

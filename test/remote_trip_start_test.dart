@@ -409,13 +409,22 @@ void main() {
             TripMonitorStartStatus.unknown,
           );
 
-          tracked = {
+          final cleared = {
             'key': 'trip:42',
             'provider': 'tpe',
             'routeKey': 355841368,
             'pathId': 1,
             'tripSessionId': 'remote-1',
+            'boardingStopId': 2001,
           };
+          tracked = cleared;
+          // A destination may have been cleared while keeping the same
+          // tripSessionId. That no longer confirms this request.
+          expect(
+            (await AndroidTripMonitor.startChecked(session('remote-1'))).status,
+            TripMonitorStartStatus.unknown,
+          );
+          tracked = {...cleared, 'destinationStopId': 2005};
           final confirmed = await AndroidTripMonitor.startChecked(
             session('remote-1'),
           );

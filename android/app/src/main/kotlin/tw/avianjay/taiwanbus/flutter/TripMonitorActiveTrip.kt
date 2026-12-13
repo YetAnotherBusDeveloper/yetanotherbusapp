@@ -1,5 +1,13 @@
 package tw.avianjay.taiwanbus.flutter
 
+// Editing a destination keeps the boarding detector and its tripId alive.
+// Replacement consent, unlike the detector, belongs to the exact setup shown
+// to the rider. A clear can also change the destination without a new session.
+private fun activeTripKey(tripId: Long, session: TrackingSession?): String {
+    val destination = session?.destinationLaunchStopId ?: session?.destinationStopId?.toLong()
+    return "trip:$tripId:$destination:${session?.tripSessionId.orEmpty()}"
+}
+
 /**
  * The trip this phone is looking after right now, as far as starting another
  * would have to replace it.
@@ -83,7 +91,7 @@ internal fun activeTripOf(
 ): ActiveTrip? {
     if (session != null) {
         return ActiveTrip(
-            key = "trip:$tripId",
+            key = activeTripKey(tripId, session),
             provider = session.provider,
             routeKey = session.routeKey,
             routeId = session.routeId,
@@ -161,7 +169,7 @@ data class TripStartOutcome(
         fun started(session: TrackingSession?, tripId: Long) = TripStartOutcome(
             status = STARTED,
             tripSessionId = session?.tripSessionId,
-            tripKey = "trip:$tripId",
+            tripKey = activeTripKey(tripId, session),
         )
 
         fun failed(reason: String) = TripStartOutcome(status = FAILED, reason = reason)

@@ -132,14 +132,57 @@ class TripMonitorStartOutcomeTest {
     }
 
     @Test
+    fun replacementConsentExpiresWhenTheRiderChangesDestinationOnTheSameBus() {
+        val first = trip(routeKey = 1, board = 1, destination = 3) + mapOf("tripSessionId" to "first")
+        val shown = deliverChecked(first, startId = 1)
+        val original = RouteTripMonitorService.activeTrip(service)!!
+        assertEquals(original.key, outcomes[shown]?.tripKey)
+        // A destination edit keeps the detector (and the physical ride) alive.
+        val edited = trip(routeKey = 1, board = 1, destination = 2) + mapOf("tripSessionId" to "edited")
+        service.onStartCommand(startIntent(edited), 0, 2)
+        val current = RouteTripMonitorService.activeTrip(service)!!
+        val incoming = trip(routeKey = 2, board = 1, destination = 2) + mapOf("tripSessionId" to "remote")
+        val stale = deliverChecked(incoming, startId = 3, guard = true, replaceTripKey = original.key)
+        assertEquals(TripStartOutcome.ACTIVE_TRIP, outcomes[stale]?.status)
+        assertEquals("edited", trackedSession()?.tripSessionId)
+        assertEquals(2, trackedSession()?.destinationStopId)
+        assertEquals(current.key, outcomes[stale]?.activeTrip?.key)
+        val accepted = deliverChecked(incoming, startId = 4, guard = true, replaceTripKey = current.key)
+        assertEquals(TripStartOutcome.STARTED, outcomes[accepted]?.status)
+        assertEquals("remote", trackedSession()?.tripSessionId)
+    }
+
+    @Test
+    fun aLateStopOnlyReleasesItsOwnSetupAndDoesNotClearANewerDestination() {
+        val original = trip(routeKey = 1, board = 1, destination = 3) + mapOf("tripSessionId" to "rider")
+        val token = deliverChecked(original, startId = 1)
+        val firstKey = outcomes.getValue(token).tripKey!!
+        service.onStartCommand(startIntent(original), 0, 2)
+        assertEquals(firstKey, service.currentActiveTrip()?.key)
+
+        // Clearing a destination does not necessarily issue a new tripSessionId.
+        val cleared = trip(routeKey = 1, board = 1, destination = null) + mapOf("tripSessionId" to "rider")
+        service.onStartCommand(startIntent(cleared), 0, 3)
+        val currentKey = service.currentActiveTrip()!!.key
+        RouteTripMonitorService.stopIfCurrent(firstKey)
+        assertEquals(currentKey, service.currentActiveTrip()?.key)
+        assertFalse(shadow.isStoppedBySelf)
+        RouteTripMonitorService.stopIfCurrent(currentKey)
+        assertNull(service.currentActiveTrip())
+        assertTrue(shadow.isStoppedBySelf)
+    }
+
+    @Test
     fun theSameTripSetUpAgainIsNotAConflict() {
         val trip = trip(routeKey = 1, board = 1, destination = 3)
         service.onStartCommand(startIntent(trip + mapOf("tripSessionId" to "a")), 0, 1)
+        val original = service.currentActiveTrip()!!.key
 
         val token = deliverChecked(trip + mapOf("tripSessionId" to "again"), startId = 2, guard = true)
 
         assertEquals(TripStartOutcome.STARTED, outcomes[token]?.status)
         assertEquals("again", outcomes[token]?.tripSessionId)
+        assertFalse(original == service.currentActiveTrip()?.key)
     }
 
     @Test

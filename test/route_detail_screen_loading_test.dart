@@ -440,6 +440,12 @@ class _LiveActivityLocation extends _BackgroundLocation {
 class _RemoteTripScreen {
   final monitorCalls = <String>[];
   final checkedStarts = <Map<Object?, Object?>>[];
+  final replacementKeys = <Object?>[];
+  final releasedKeys = <Object?>[];
+  final normalStarts = <Map<Object?, Object?>>[];
+  Map<Object?, Object?>? activeTrip;
+  bool anotherTripTookOver = false;
+  Completer<void>? checkedReply;
   final reports = <String>[];
   final activityStart = Completer<String>();
   int activityStarts = 0;
@@ -507,6 +513,12 @@ void _remoteTripTest(
       call,
     ) async {
       fake.monitorCalls.add(call.method);
+      if (call.method == 'getActiveTrip' && fake.activeTrip != null) {
+        return fake.activeTrip;
+      }
+      if (call.method == 'startOrUpdateTripMonitor') {
+        fake.normalStarts.add((call.arguments as Map)['session'] as Map);
+      }
       if (call.method == 'getActiveTrip' && sameTripActive) {
         return {
           'key': 'trip:17',
@@ -523,7 +535,17 @@ void _remoteTripTest(
       if (call.method == 'startTripMonitorChecked') {
         final session = (call.arguments as Map)['session'] as Map;
         fake.checkedStarts.add(session);
-        return {'status': 'started', 'tripSessionId': session['tripSessionId']};
+        fake.replacementKeys.add((call.arguments as Map)['replaceTripKey']);
+        if (fake.anotherTripTookOver) return {'status': 'active_trip'};
+        await fake.checkedReply?.future;
+        return {
+          'status': 'started',
+          'tripSessionId': session['tripSessionId'],
+          'tripKey': 'trip:${fake.checkedStarts.length}',
+        };
+      }
+      if (call.method == 'stopTripMonitorIfCurrent') {
+        fake.releasedKeys.add((call.arguments as Map)['tripKey']);
       }
       if (call.method == 'isTripMonitorPaused') return false;
       return null;
@@ -2135,6 +2157,112 @@ void main() {
         expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
       },
     );
+
+    _remoteTripTest(
+      'an Android checked start cannot confirm a trip edited while awaiting its reply',
+      (tester, repository, fake) async {
+        fake.checkedReply = Completer<void>();
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        final requested = fake.checkedStarts.single;
+        expect(requested['boardingStopId'], 3);
+        await _riderChangesBoardingStop(tester);
+        expect(fake.reports, isEmpty);
+        fake.checkedReply!.complete();
+        await _frames(tester, 8);
+        expect(fake.reports, ['declined/user_declined']);
+        expect(fake.replacementKeys, [null, 'trip:1']);
+        expect(fake.checkedStarts.last['boardingStopId'], 5);
+        expect(
+          fake.checkedStarts.last['tripSessionId'],
+          isNot(requested['tripSessionId']),
+        );
+        for (final update in fake.normalStarts) {
+          expect(update['boardingStopId'], 5);
+          expect(
+            update['tripSessionId'],
+            fake.checkedStarts.last['tripSessionId'],
+          );
+        }
+      },
+    );
+
+    _remoteTripTest(
+      'a rider edit cannot replace a newer trip that took over while Android replied',
+      (tester, repository, fake) async {
+        fake.checkedReply = Completer<void>();
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        expect(fake.checkedStarts, hasLength(1));
+        await _riderChangesBoardingStop(tester);
+        fake.anotherTripTookOver = true;
+        fake.checkedReply!.complete();
+        await _frames(tester, 8);
+        expect(fake.reports, ['declined/active_trip']);
+        expect(fake.replacementKeys, [null, 'trip:1']);
+        expect(fake.releasedKeys, isEmpty);
+        expect(fake.normalStarts, isEmpty);
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+      },
+    );
+
+    _remoteTripTest(
+      'clearing a destination while Android starts releases only the acknowledged setup',
+      (tester, repository, fake) async {
+        fake.checkedReply = Completer<void>();
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        expect(fake.checkedStarts, hasLength(1));
+        await tester.tap(find.byTooltip('背景乘車提醒'));
+        await _frames(tester);
+        await tester.tap(find.text('清除下車提醒'));
+        await _frames(tester, 8);
+        fake.checkedReply!.complete();
+        await _frames(tester, 8);
+        expect(fake.reports, ['declined/user_declined']);
+        expect(fake.releasedKeys, ['trip:1']);
+        expect(fake.checkedStarts, hasLength(1));
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+      },
+    );
+
+    _remoteTripTest(
+      'Back during Android start does not issue an unconditional stop',
+      (tester, repository, fake) async {
+        fake.checkedReply = Completer<void>();
+        fake.rechecks.single.complete(_RemoteTripScreen.opened());
+        await _frames(tester);
+        expect(fake.checkedStarts, hasLength(1));
+        Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+        await _frames(tester, 8);
+        expect(find.byType(RouteDetailScreen), findsNothing);
+        fake.checkedReply!.complete();
+        await _frames(tester, 8);
+        expect(fake.reports, ['declined/user_declined']);
+        expect(fake.releasedKeys, ['trip:1']);
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+      },
+    );
+
+    for (final changed in [false, true]) {
+      _remoteTripTest(
+        'Back after a checked start releases only the accepted destination (changed: $changed)',
+        (tester, repository, fake) async {
+          fake.rechecks.single.complete(_RemoteTripScreen.opened());
+          await _frames(tester);
+          expect(fake.reports, ['started/null']);
+          fake.activeTrip = {
+            ...fake.checkedStarts.single,
+            'key': changed ? 'trip:2' : 'trip:1',
+            if (changed) 'destinationStopId': 6,
+          };
+          Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+          await _frames(tester, 8);
+          expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+          expect(fake.releasedKeys, changed ? isEmpty : ['trip:1']);
+        },
+      );
+    }
 
     _remoteTripTest(
       'an iOS start that spans a stop change is not reported for the old trip',
