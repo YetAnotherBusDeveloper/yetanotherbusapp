@@ -133,7 +133,7 @@ PlateStopEstimate? nextReportedPlateStop(
       }
       final seconds = eta.isArriving
           ? 0
-          : effectiveStopEtaSecondsForVehicle(stop, eta.vehicleId, now: now);
+          : effectiveStopEtaSecondsForReport(stop, eta, now: now);
       if (seconds == null || (seconds <= 0 && !eta.isArriving)) continue;
       if (seconds == soonest) {
         tied = true;

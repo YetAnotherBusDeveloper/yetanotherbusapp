@@ -157,11 +157,27 @@ class _PlateRepository extends BusRepository {
       t: DateTime.now().toIso8601String(),
       etas: const [StopEta(vehicleId: 'KKA-1234', sec: 15)],
     );
+    // The first row for Terminal 2 is only a synthetic estimate. The
+    // genuine report is later than the one for Terminal 1.
+    final later = StopInfo(
+      routeKey: 307,
+      pathId: 1,
+      stopId: 124,
+      stopName: 'Terminal 2',
+      sequence: 5,
+      lon: 121.51,
+      lat: 25,
+      t: stop.t,
+      etas: const [
+        StopEta(vehicleId: 'KKA-1234', sec: 8, estimated: true),
+        StopEta(vehicleId: 'KKA-1234', sec: 120),
+      ],
+    );
     return RouteDetailData(
       route: found.route,
       paths: const [],
       stopsByPath: {
-        1: [stop],
+        1: [stop, later],
       },
       hasLiveData: true,
     );
@@ -306,6 +322,7 @@ void main() {
       expect(repository.details, ['TPE307']);
       expect(find.textContaining('Bus Co, Metro Transit'), findsOneWidget);
       expect(find.textContaining('Terminal 1'), findsOneWidget);
+      expect(find.textContaining('Terminal 2'), findsNothing);
       await tester.pump(const Duration(seconds: 16));
       expect(find.textContaining('Terminal 1'), findsNothing);
       expect(repository.details, ['TPE307']);

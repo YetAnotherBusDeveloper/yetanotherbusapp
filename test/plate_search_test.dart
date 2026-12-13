@@ -265,6 +265,40 @@ void main() {
       );
     });
 
+    test('only a validated same-plate row can rank or expire a stop', () {
+      const rejected = StopEta(vehicleId: 'KKA-1234', sec: 8, estimated: true);
+      const later = StopEta(vehicleId: 'KKA-1234', sec: 120);
+      final first = stop(1, later).copyWith(etas: const [rejected, later]);
+      final second = stop(2, const StopEta(vehicleId: 'KKA-1234', sec: 40));
+      final found = next([first, second]);
+      expect(found?.stop.stopId, 2);
+      expect(found?.expiresAt, _now.add(const Duration(seconds: 40)));
+
+      // The chosen row has its own calculation time; the stop-level clock
+      // still applies when a feed does not supply one.
+      final timed = StopEta(
+        vehicleId: 'KKA-1234',
+        sec: 45,
+        etaReferenceAt: _now
+            .subtract(const Duration(seconds: 10))
+            .toIso8601String(),
+      );
+      final revised = first.copyWith(etas: [rejected, timed]);
+      expect(next([revised, second])?.stop.stopId, 1);
+      expect(next([revised])?.expiresAt, _now.add(const Duration(seconds: 35)));
+      final fallback = first.copyWith(
+        t: _now.subtract(const Duration(seconds: 15)).toIso8601String(),
+        etas: const [
+          rejected,
+          StopEta(vehicleId: 'KKA-1234', sec: 45),
+        ],
+      );
+      expect(
+        next([fallback])?.expiresAt,
+        _now.add(const Duration(seconds: 30)),
+      );
+    });
+
     test(
       'never assigns another bus, stale, guessed, ambiguous or cross-path ETA',
       () {
