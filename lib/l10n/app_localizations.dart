@@ -6524,6 +6524,36 @@ abstract class AppLocalizations {
   /// **'Buses arrived {range}'**
   String etaAccuracyActual(String range);
 
+  /// No description provided for @etaPlanningMedian.
+  ///
+  /// In en, this message translates to:
+  /// **'At opening, the median error from {arrivals} arrivals in this direction and range suggests about {minutes} min until arrival.'**
+  String etaPlanningMedian(int arrivals, int minutes);
+
+  /// No description provided for @etaPlanningReady.
+  ///
+  /// In en, this message translates to:
+  /// **'To allow for early buses, aim to be at the stop within {minutes} min of opening this panel.'**
+  String etaPlanningReady(int minutes);
+
+  /// No description provided for @etaPlanningReadyNow.
+  ///
+  /// In en, this message translates to:
+  /// **'An early bus could be close. Be ready at the stop now.'**
+  String get etaPlanningReadyNow;
+
+  /// No description provided for @etaRevisionEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Same bus: ETA moved about {minutes} min earlier since the last update.'**
+  String etaRevisionEarlier(int minutes);
+
+  /// No description provided for @etaRevisionLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Same bus: ETA moved about {minutes} min later since the last update.'**
+  String etaRevisionLater(int minutes);
+
   /// No description provided for @etaAccuracyBandLabel.
   ///
   /// In en, this message translates to:

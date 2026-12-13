@@ -956,7 +956,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   _EtaAccuracyFigures? _etaAccuracyFiguresFor(int pathId) {
     final accuracy = _etaAccuracy;
     final path = accuracy?.reliablePathFor(pathId);
-    return accuracy == null || path == null
+    return accuracy == null ||
+            accuracy.routeId != _etaAccuracyRouteId ||
+            path == null
         ? null
         : (path: path, windowDays: accuracy.windowDays);
   }
@@ -989,9 +991,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       ),
       path: path,
       windowDays: figures.windowDays,
-      shownSeconds: etaAccuracyShownSeconds(
+      shownSecondsAt: (now) => etaAccuracyShownSeconds(
         stop,
         routeId: detail.route.routeId,
+        now: now,
       ),
     );
   }
@@ -1417,6 +1420,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           msg: previousStop.msg,
           t: previousStop.t,
           etaReferenceAt: previousStop.etaReferenceAt,
+          etaReferenceIsReceipt: previousStop.etaReferenceIsReceipt,
           buses: previousStop.buses,
           etas: previousStop.etas,
           routeObservations: previousStop.routeObservations,
@@ -5145,6 +5149,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               msg: livePayload.msg,
               t: livePayload.t,
               etaReferenceAt: livePayload.etaReferenceAt,
+              etaReferenceIsReceipt: livePayload.etaReferenceIsReceipt,
               buses: livePayload.buses,
             );
       return _RelatedStopRouteEta(result: result, liveStop: liveStop);

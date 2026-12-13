@@ -3702,6 +3702,29 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String etaPlanningMedian(int arrivals, int minutes) {
+    return '以開啟時的預估，加上同方向 $arrivals 次相同區間的誤差中位數，約 $minutes 分鐘後到。';
+  }
+
+  @override
+  String etaPlanningReady(int minutes) {
+    return '為防公車提早，建議從開啟此頁起 $minutes 分鐘內到站。';
+  }
+
+  @override
+  String get etaPlanningReadyNow => '公車可能提早，建議現在就在站牌候車。';
+
+  @override
+  String etaRevisionEarlier(int minutes) {
+    return '同一班車預估比上次提早約 $minutes 分鐘到站。';
+  }
+
+  @override
+  String etaRevisionLater(int minutes) {
+    return '同一班車預估比上次延後約 $minutes 分鐘到站。';
+  }
+
+  @override
   String etaAccuracyBandLabel(int min, int max) {
     return '$min–$max 分';
   }
@@ -7450,6 +7473,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String etaAccuracyActual(String range) {
     return '實際$range到';
+  }
+
+  @override
+  String etaPlanningMedian(int arrivals, int minutes) {
+    return '以開啟時的預估，加上同方向 $arrivals 次相同區間的誤差中位數，約 $minutes 分鐘後到。';
+  }
+
+  @override
+  String etaPlanningReady(int minutes) {
+    return '為防公車提早，建議從開啟此頁起 $minutes 分鐘內到站。';
+  }
+
+  @override
+  String get etaPlanningReadyNow => '公車可能提早，建議現在就在站牌候車。';
+
+  @override
+  String etaRevisionEarlier(int minutes) {
+    return '同一班車預估比上次提早約 $minutes 分鐘到站。';
+  }
+
+  @override
+  String etaRevisionLater(int minutes) {
+    return '同一班車預估比上次延後約 $minutes 分鐘到站。';
   }
 
   @override

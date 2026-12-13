@@ -10,6 +10,7 @@ import '../core/app_routes.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/bus_repository.dart';
+import '../core/eta_accuracy.dart';
 import '../core/models.dart';
 import '../core/refresh_backoff.dart';
 import '../l10n/app_localizations.dart';
@@ -53,6 +54,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
   late final AnimationController _countdownProgressController;
   ModalRoute<dynamic>? _route;
   List<FavoriteResolvedItem> _items = const [];
+  Map<String, int> _etaRevisions = const {};
   Map<String, StationPassbyData> _stationDataByKey = const {};
   bool _isLoading = false;
   bool _isRouteVisible = true;
@@ -113,6 +115,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
         ..stop()
         ..value = 0;
       _items = const [];
+      _etaRevisions = const {};
       _stationDataByKey = const {};
       _isLoading = false;
       _error = null;
@@ -373,17 +376,29 @@ class _FavoritesScreenState extends State<_FavoritesView>
         return;
       }
 
+      final revisions = <String, int>{};
       final enrichedItems = baseItems.map((item) {
         final requestKey = _routeRequestKey(item.reference);
         final routeId = routeIdByRequestKey[requestKey];
         final liveMap = routeId == null ? null : batchLiveMap[routeId];
         final payload = liveMap?['${item.stop.pathId}:${item.stop.stopId}'];
+        final key = _favoriteItemKey(item.reference);
+        final previousItem = previousItemsByKey[key];
         if (payload != null) {
-          return _applyLivePayload(item, payload);
+          final current = _applyLivePayload(item, payload);
+          if (previousItem != null &&
+              _loadedGroupName == groupName &&
+              previousItem.route.routeId == item.route.routeId &&
+              previousItem.reference.routeId == item.reference.routeId) {
+            final revision = etaRevisionMinutes(
+              previousItem.stop,
+              current.stop,
+            );
+            if (revision != null) revisions[key] = revision;
+          }
+          return current;
         }
 
-        final previousItem =
-            previousItemsByKey[_favoriteItemKey(item.reference)];
         if (previousItem != null && hasRealtimeStopData(previousItem.stop)) {
           return FavoriteResolvedItem(
             reference: item.reference,
@@ -404,6 +419,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
         _loadedGroupName = groupName;
         _loadedSignature = signature;
         _items = enrichedItems;
+        _etaRevisions = revisions;
       });
 
       final stationEntries = await stationEntriesFuture;
@@ -1266,6 +1282,19 @@ class _FavoritesScreenState extends State<_FavoritesView>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_etaRevisions[_favoriteItemKey(reference)]
+                    case final int shift
+                    when !isStopRealtimeStale(item.stop) &&
+                        (effectiveStopEtaSeconds(item.stop) ?? 0) > 0)
+                  Text(
+                    shift < 0
+                        ? l10n.etaRevisionEarlier(-shift)
+                        : l10n.etaRevisionLater(shift),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 if (controller.favoriteGroupKind(currentGroupName) ==
                     FavoriteGroupKind.mixed) ...[
                   _buildFavoriteTypeBadge(context, FavoriteItemType.boarding),

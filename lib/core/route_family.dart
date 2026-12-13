@@ -69,7 +69,9 @@ StopInfo mergeRouteFamilyStopLiveData(
           sec: stop.sec,
           msg: stop.msg,
           isArriving: stop.etas.any((eta) => eta.isArriving),
+          carOnStop: stop.buses.any((bus) => bus.carOnStop),
           etaReferenceAt: stop.etaReferenceAt,
+          etaReferenceIsReceipt: stop.etaReferenceIsReceipt,
           updatedAt: stop.t,
         ),
       );
@@ -142,6 +144,8 @@ StopInfo mergeRouteFamilyStopLiveData(
     msg: primaryEtaStop == null ? primaryMessageStop.msg : null,
     t: (primaryEtaStop ?? primaryMessageStop).t,
     etaReferenceAt: (primaryEtaStop ?? primaryMessageStop).etaReferenceAt,
+    etaReferenceIsReceipt:
+        (primaryEtaStop ?? primaryMessageStop).etaReferenceIsReceipt,
     buses: busesById.values.toList(growable: false),
     etas: etasByKey.values.toList(growable: false),
     routeObservations: routeObservations.values.toList(growable: false),

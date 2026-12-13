@@ -2249,7 +2249,9 @@ class StopRouteObservation {
     this.sec,
     this.msg,
     this.isArriving = false,
+    this.carOnStop = false,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
     this.updatedAt,
   });
 
@@ -2259,7 +2261,11 @@ class StopRouteObservation {
 
   /// That route's feed flags a vehicle as arriving at the stop.
   final bool isArriving;
+
+  /// A vehicle on this route (not a sibling) is at the stop.
+  final bool carOnStop;
   final String? etaReferenceAt;
+  final bool etaReferenceIsReceipt;
   final String? updatedAt;
 
   /// As [stopRealtimeObservedAt] is for a stop.
@@ -2285,6 +2291,7 @@ class StopInfo {
     this.msg,
     this.t,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
     this.buses = const [],
     this.etas = const [],
     this.routeObservations = const [],
@@ -2324,6 +2331,9 @@ class StopInfo {
 
   /// Time against which [sec] was calculated, distinct from source time [t].
   final String? etaReferenceAt;
+
+  /// A local countdown anchor for legacy responses, not a feed timestamp.
+  final bool etaReferenceIsReceipt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
 
@@ -2342,6 +2352,7 @@ class StopInfo {
     String? msg,
     String? t,
     String? etaReferenceAt,
+    bool? etaReferenceIsReceipt,
     List<BusVehicle>? buses,
     List<StopEta>? etas,
     List<StopRouteObservation>? routeObservations,
@@ -2360,6 +2371,8 @@ class StopInfo {
       msg: msg ?? this.msg,
       t: t ?? this.t,
       etaReferenceAt: etaReferenceAt ?? this.etaReferenceAt,
+      etaReferenceIsReceipt:
+          etaReferenceIsReceipt ?? this.etaReferenceIsReceipt,
       buses: buses ?? this.buses,
       etas: etas ?? this.etas,
       routeObservations: routeObservations ?? this.routeObservations,
@@ -2735,8 +2748,17 @@ DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
 /// A stop keeps its last live data while realtime is unavailable, and a
 /// placeholder has none, so this — not the moment the data is looked at —
 /// is what tells a new observation from the old one shown again.
-DateTime? stopRealtimeObservedAt(StopInfo stop, {DateTime? now}) {
+///
+/// With [requireSource], a local receipt alone cannot establish freshness.
+DateTime? stopRealtimeObservedAt(
+  StopInfo stop, {
+  DateTime? now,
+  bool requireSource = false,
+}) {
   final clock = now ?? DateTime.now();
+  if (requireSource && stop.etaReferenceIsReceipt) {
+    return _parseStopRealtimeUpdatedAt(stop.t, clock);
+  }
   return _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock) ??
       _parseStopRealtimeUpdatedAt(stop.t, clock);
 }
