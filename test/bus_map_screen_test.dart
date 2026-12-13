@@ -589,7 +589,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('map-compass')));
       await tester.pump();
       expect(host.commands.any((call) => call.method == 'north'), isTrue);
-      expect(host.markers[id]!['heading'], 90);
+      // Once the route loads, its eastbound segment has a geodesic bearing
+      // of 89.999788°, not the snapshot's exact 90° azimuth.
+      expect(host.markers[id]!['heading'], closeTo(90, 0.001));
       await host.event('tap');
       await _pumpFrames(tester);
       expect(host.lines, isEmpty);

@@ -55,12 +55,18 @@ jobs:
           # Let age validate the encoding and checksum before starting the build.
           printf 'preflight' | age -r "$RECIPIENT" >/dev/null
 
-      - name: Check out only the archive helper from the dispatch
+      - name: Check out archive helper and test fixtures from the dispatch
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.sha }}
           path: ci
-          sparse-checkout: tool/ios-replacement
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tool/ios-replacement/
+            /test/apple_bus_map_test.dart
+            /test/bus_map_screen_test.dart
+            /test/super_alpha_profile_test.dart
+            /test/mapkit_host.dart
           persist-credentials: false
 
       - name: Check out reviewed app revision
@@ -97,8 +103,12 @@ jobs:
           cd "$RUNNER_TEMP/alpha-src"
           flutter pub get --enforce-lockfile
           flutter precache --ios
-          flutter test --no-pub --dart-define=YABUS_SUPER_ALPHA=true \
-            test/apple_bus_map_test.dart test/bus_map_screen_test.dart test/super_alpha_profile_test.dart
+          # The app export excludes tests. Stage only the dispatch's three suites and shared host.
+          suites=(test/apple_bus_map_test.dart test/bus_map_screen_test.dart test/super_alpha_profile_test.dart)
+          git -C "$GITHUB_WORKSPACE/ci" archive "$GITHUB_SHA" "${suites[@]}" test/mapkit_host.dart |
+            tar -x -C "$RUNNER_TEMP/alpha-src"
+          flutter test --no-pub --dart-define=YABUS_SUPER_ALPHA=true "${suites[@]}"
+          mv test "$RUNNER_TEMP/alpha-test-sources"
           flutter build ios --release --no-pub --no-codesign --config-only --flavor=YABus \
             --build-name=9.9.9 --build-number=4 \
             --dart-define=YABUS_SUPER_ALPHA=true --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
