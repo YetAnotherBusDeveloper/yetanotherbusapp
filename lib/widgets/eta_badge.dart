@@ -112,6 +112,7 @@ class _EtaBadgeState extends State<EtaBadge> {
         l10n.etaTaipeiShort,
         report?.attribution ?? l10n.etaTaipeiSource,
       ),
+      'ntpc_opendata' => (l10n.etaNewTaipeiShort, l10n.etaNewTaipeiSource),
       'taichung_ebus' => (l10n.etaTaichungShort, l10n.etaTaichungSource),
       _ => (null, null),
     };
@@ -127,11 +128,9 @@ class _EtaBadgeState extends State<EtaBadge> {
     final untimed = stop.etaSnapshot.state == EtaSnapshotState.untimed;
     // Keep a positive legacy value as a static, explicitly undated reading.
     // Never format an untimed zero as an arrival.
-    final caption =
-        label ??
-        (!isLoading && untimed && (stop.sec ?? 0) > 0
-            ? l10n.etaSeconds(stop.sec!)
-            : null);
+    final reading = !isLoading && untimed && (stop.sec ?? 0) > 0
+        ? l10n.etaSeconds(stop.sec!)
+        : null;
     return Tooltip(
       message: [
         ?credit,
@@ -155,7 +154,7 @@ class _EtaBadgeState extends State<EtaBadge> {
           switchInCurve: AppMotion.curve,
           switchOutCurve: AppMotion.curve,
           child: FittedBox(
-            key: ValueKey((isLoading, text, caption)),
+            key: ValueKey((isLoading, text, reading, label)),
             fit: BoxFit.scaleDown,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -166,8 +165,10 @@ class _EtaBadgeState extends State<EtaBadge> {
                   maxLines: 2,
                   style: style,
                 ),
-                if (caption != null)
-                  Text(caption, style: style.copyWith(fontSize: size * .17)),
+                if (reading != null)
+                  Text(reading, style: style.copyWith(fontSize: size * .2)),
+                if (label != null)
+                  Text(label, style: style.copyWith(fontSize: size * .17)),
               ],
             ),
           ),

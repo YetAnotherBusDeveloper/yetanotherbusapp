@@ -170,6 +170,8 @@ class RouteTripMonitorService : Service() {
     private var cachedLivePathId: Int? = null
     private var cachedLiveFetchedAtMs = 0L
     private var cachedLiveStops: Map<Int, LiveStopState> = emptyMap()
+    /** Under refreshLock. Updating one stop must not renew the others for display. */
+    private val stopDisplayDeadlines = mutableMapOf<Int, Map<String, Long>>()
     /** Under refreshLock: a request for the stop feed is out. */
     private var liveStopFetchInFlight = false
     /** Under refreshLock: every family route shares the same polling policy. */
@@ -631,6 +633,8 @@ class RouteTripMonitorService : Service() {
         synchronized(refreshLock) {
             cachedLiveStops = known + news
             val nowElapsed = SystemClock.elapsedRealtime()
+            if (known.isEmpty()) stopDisplayDeadlines.clear()
+            recordStopDisplayDeadlines(news, nowElapsed)
             if (standsInForAFetch) {
                 cachedLiveFetchedAtMs = nowElapsed
             } else if (cachedLiveRouteIds != routeIds || cachedLivePathId != session.pathId) {
@@ -1291,6 +1295,8 @@ class RouteTripMonitorService : Service() {
                     cachedLivePathId = session.pathId
                     cachedLiveFetchedAtMs = requestedAtElapsedMs
                     cachedLiveStops = liveStops
+                    stopDisplayDeadlines.clear()
+                    recordStopDisplayDeadlines(liveStops, requestedAtElapsedMs)
                 }
                 noteStopObservationsTaken(liveStops)
                 feedBoardingEta(trip.detector, session, liveStops, fromTheApp = false)
@@ -2936,10 +2942,30 @@ class RouteTripMonitorService : Service() {
         cachedLivePathId = null
         cachedLiveFetchedAtMs = 0L
         cachedLiveStops = emptyMap()
+        stopDisplayDeadlines.clear()
         busFeedRefreshByRoute.clear()
         liveStopBackoffUntilMs = 0L
         // A request still out is for the trip that was; its answer is dropped.
         liveStopFetchInFlight = false
+    }
+
+    /**
+     * Under refreshLock. Keep the time already spent at the source, then age
+     * on the monotonic clock, including during sleep. A legacy response with
+     * no timestamp can live no longer than 90 seconds from its request.
+     */
+    private fun recordStopDisplayDeadlines(stops: Map<Int, LiveStopState>, requestedAtElapsedMs: Long) {
+        val nowMs = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
+        for ((id, stop) in stops) {
+            stopDisplayDeadlines[id] = stop.observations.associate { report ->
+                // A new countdown baseline need not mean new source data.
+                // Neither clock can renew an older one, even within a family.
+                val oldest = minOf(report.updatedAtMs ?: nowMs, report.atMs ?: nowMs, nowMs)
+                val observed = minOf(requestedAtElapsedMs, elapsed - (nowMs - oldest))
+                report.source to (observed + STOP_OBSERVATION_MAX_AGE_MS)
+            }
+        }
     }
 
     /**
@@ -2953,11 +2979,43 @@ class RouteTripMonitorService : Service() {
         }
         return synchronized(refreshLock) {
             if (cachedLiveRouteIds == session.realtimeRouteIds && cachedLivePathId == session.pathId) {
-                cachedLiveStops
+                // A failed refresh keeps the last observation for the detector;
+                // expiring its display is not evidence that the bus has left.
+                val elapsed = SystemClock.elapsedRealtime()
+                buildMap {
+                    for ((id, stop) in cachedLiveStops) {
+                        val deadlines = stopDisplayDeadlines[id] ?: continue
+                        stop.forDisplay(deadlines, elapsed)?.let { put(id, it) }
+                    }
+                }
             } else {
                 emptyMap()
             }
         }
+    }
+
+    /** Never let one route keep another route's ETA or pinned vehicle on screen. */
+    private fun LiveStopState.forDisplay(deadlines: Map<String, Long>, elapsed: Long): LiveStopState? {
+        if (deadlines.values.all { it >= elapsed }) return this
+        val current = observations.filter { (deadlines[it.source] ?: -1L) >= elapsed }
+        if (current.isEmpty()) return null
+        val sources = current.map { it.source }.toSet()
+        val entries = etaEntries.mapNotNull { entry ->
+            val remaining = entry.sources.intersect(sources)
+            if (remaining.isEmpty()) null else entry.copy(sources = remaining)
+        }
+        val earliest = current.mapNotNull { report ->
+            val observed = report.seconds?.takeIf { it >= 0 } ?: return@mapNotNull null
+            // Prefer the already counted-down value from the route screen.
+            entries.firstOrNull { report.source in it.sources && it.observedSeconds == observed }?.seconds ?: observed
+        }.minOrNull()
+        return copy(
+            seconds = earliest,
+            message = if (earliest == null) current.firstNotNullOfOrNull { it.displayMessage } else null,
+            vehicleIds = entries.mapNotNull { it.vehicleId }.distinct(),
+            etaEntries = entries,
+            observations = current,
+        )
     }
 
     /** The live feed for the route and its variants; empty when fetching failed. */
@@ -3496,6 +3554,9 @@ data class StopObservation(
     val atMs: Long?,
     /** That route's feed says outright that a bus is arriving: by a vehicle's flag, or its message. */
     val arriving: Boolean = false,
+    /** Display metadata only. The detector continues to use [atMs]. */
+    val updatedAtMs: Long? = null,
+    val displayMessage: String? = null,
 ) {
     /** Whether the backend made this observation within the last minute and a half. */
     fun wasMadeRecently(nowMs: Long): Boolean =

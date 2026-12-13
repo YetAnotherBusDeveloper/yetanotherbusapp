@@ -54,10 +54,11 @@ class TripMonitorStop {
       liveData: {
         'eta': effectiveStopEtaSeconds(stop, now: now),
         'observedEta': fresh ? stop.sec : null,
-        'observedAtMs': stopRealtimeObservedAt(
-          stop,
-          now: now,
-        )?.millisecondsSinceEpoch,
+        // A newer timestamp with no ETA is a departure on Android. A stale
+        // snapshot is not evidence that a previously arriving bus left.
+        'observedAtMs': fresh
+            ? stopRealtimeObservedAt(stop, now: now)?.millisecondsSinceEpoch
+            : null,
         // A stop merged from the routes of a family: what each of them
         // observed. The soonest estimate above is the badge; these are what
         // the feed said — an estimate, a bus arriving — each with the moment

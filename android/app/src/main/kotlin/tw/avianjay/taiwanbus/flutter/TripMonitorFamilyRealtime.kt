@@ -112,6 +112,9 @@ private fun liveStops(
     source: String,
     fallbackDirection: Boolean = false,
 ): Map<Int, LiveStopState> = buildMap {
+    // A cached route can still have recent timestamps after a failed refresh.
+    // It is not a new observation of an arriving or departing bus.
+    if (snapshot.optBoolean("stale", false)) return@buildMap
     for (stop in stopsForDirection(snapshot, direction, fallbackDirection)) {
         val id = stopId(stop.opt("stopid"))
         if (id > 0) put(id, parseTripMonitorLiveStop(stop, source))
@@ -165,6 +168,7 @@ internal fun parseTripMonitorLiveStop(stop: JSONObject, source: String = ""): Li
             source = text(observation, "source") ?: source,
             seconds = integer(observation.opt("eta")),
             atMs = long(observation.opt("atMs")),
+            displayMessage = text(observation, "message"),
             arriving = observation.optBoolean("arriving", false) ||
                 saysABusIsArriving(text(observation, "message")),
         )
@@ -182,6 +186,9 @@ internal fun parseTripMonitorLiveStop(stop: JSONObject, source: String = ""): Li
                     seconds = if (stop.has("observedEta")) integer(stop.opt("observedEta")) else seconds,
                     atMs = long(stop.opt("observedAtMs"))
                         ?: long(stop.opt("eta_reference_at"))?.let { it * 1_000L },
+                    updatedAtMs = long(stop.opt("updated_at"))
+                        ?.takeIf { it in 1L..Long.MAX_VALUE / 1_000L }?.times(1_000L),
+                    displayMessage = message,
                     arriving = etas.any { it.isArriving } || saysABusIsArriving(message),
                 ),
             )

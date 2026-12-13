@@ -98,7 +98,7 @@ http.Response _topology(String id) => _json({
 Future<RouteDetailData> _detail(BusRepository repo, [String id = _tpe]) =>
     repo.getCompleteBusInfo(
       307,
-      provider: id == _txg ? BusProvider.txg : BusProvider.tpe,
+      provider: busProviderFromString(id.substring(0, 3)),
       routeIdHint: id,
     );
 
@@ -216,6 +216,8 @@ void main() {
       final android = TripMonitorStop.fromStop(stale).liveData!;
       expect(android['eta'], isNull);
       expect(android['observedEta'], isNull);
+      // A new clock plus a missing ETA is a departure to the native monitor.
+      expect(android['observedAtMs'], isNull);
       expect(android['etas'], isEmpty);
       expect(
         repo.getRecentRouteDetail(
@@ -234,6 +236,31 @@ void main() {
       expect(requests, 1);
     },
   );
+
+  testWidgets('NTPC fallback credits the provider of the selected ETA', (
+    tester,
+  ) async {
+    const id = 'NWT157491';
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final repo = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/stops')) return _topology(id);
+        return _json(
+          _snapshot(
+            id,
+            _row('ntpc_opendata', seconds: 45, sourceAt: now, referenceAt: now),
+          ),
+        );
+      }),
+    );
+    final detail = (await tester.runAsync(() => _detail(repo, id)))!;
+    final stop = detail.stopsByPath[0]!.single;
+    await _show(tester, stop);
+    expect(find.text('新北市府'), findsOneWidget);
+    expect(find.text('北市公運處'), findsNothing);
+    await _show(tester, stop, english: true);
+    expect(find.text('New Taipei'), findsOneWidget);
+  });
 
   testWidgets('a visible loaded badge expires without requesting a refresh', (
     tester,
@@ -327,6 +354,12 @@ void main() {
     await _show(tester, stop);
     expect(find.text('時間不明'), findsOneWidget);
     expect(find.text('中市 eBus'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 2));
+    expect(find.text('93秒'), findsOneWidget);
+    expect(find.text('進站中'), findsNothing);
+    await _show(tester, stop.copyWith(sec: 0));
+    expect(find.text('0秒'), findsNothing);
+    expect(find.text('進站中'), findsNothing);
     expect(etaAccuracyShownSeconds(stop, routeId: _txg), isNull);
     expect(stopRealtimeObservedAt(stop), isNull);
   });
@@ -377,6 +410,90 @@ void main() {
         greaterThan(290),
       );
       expect(etaAccuracyShownSeconds(stale, routeId: _tpe), isNull);
+    },
+  );
+
+  testWidgets('arrival-only variant preserves the fresh service badge', (
+    tester,
+  ) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final stop = StopInfo(
+      routeKey: 1,
+      pathId: 0,
+      stopId: 33210,
+      stopName: 'Station',
+      sequence: 1,
+      lat: 25,
+      lon: 121,
+      t: now.toString(),
+    );
+    final merged = mergeRouteFamilyStopLiveData(
+      stop.copyWith(msg: '尚未發車'),
+      [
+        stop.copyWith(etas: const [StopEta(isArriving: true)]),
+      ],
+      baseRouteId: _tpe,
+      sharedRouteIds: ['TPE2'],
+    );
+
+    await _show(tester, merged);
+    expect(find.text('尚未\n發車'), findsOneWidget);
+    expect(isLiveActivityBusAtStop(merged), isTrue);
+    expect(merged.etas.single.routeIds, ['TPE2']);
+    expect(merged.routeObservations.last.isArriving, isTrue);
+  });
+
+  test(
+    'a live arrival-only family member survives a stale selected route',
+    () async {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final repo = BusRepository(
+        client: MockClient(
+          (_) async => _json({
+            'routes': {
+              _tpe: _snapshot(
+                _tpe,
+                _row('taipei_opendata', sourceAt: now, referenceAt: now),
+                stale: true,
+              ),
+              'TPE2': _snapshot('TPE2', {
+                'stopid': '33210',
+                'updated_at': now - 2,
+                'eta_reference_at': now,
+                'etas': [
+                  {'is_arriving': true, 'source': 'tdx'},
+                ],
+              }),
+            },
+          }),
+        ),
+      );
+      final live = await repo.getBatchLiveStopMaps([_tpe, 'TPE2']);
+      const topology = StopInfo(
+        routeKey: 1,
+        pathId: 0,
+        stopId: 33210,
+        stopName: 'Station',
+        sequence: 1,
+        lat: 25,
+        lon: 121,
+      );
+      final merged = mergeRouteFamilyStopLiveData(
+        live[_tpe]!.values.single.replaceRealtimeFor(topology),
+        [live['TPE2']!.values.single.replaceRealtimeFor(topology)],
+        baseRouteId: _tpe,
+        sharedRouteIds: ['TPE2'],
+      );
+      expect(isLiveActivityBusAtStop(merged), isTrue);
+      expect(merged.etaSnapshot.report, isNull);
+      expect(merged.t, (now - 2).toString());
+      expect(merged.sec, isNull);
+      expect(etaAccuracyShownSeconds(merged, routeId: _tpe), isNull);
+      expect(
+        (TripMonitorStop.fromStop(merged).liveData!['etas'] as List)
+            .single['is_arriving'],
+        isTrue,
+      );
     },
   );
 
@@ -528,19 +645,73 @@ void main() {
     },
   );
 
+  // BusAPI test_route_aliases.py: both directions now use the surviving
+  // route ID, but old favorites and widgets still request the absorbed ID.
+  for (final batch in [false, true]) {
+    test(
+      'a merged route keeps its direction aliases (batch: $batch)',
+      () async {
+        const old = 'INTTHB181502';
+        const canonical = 'INTTHB181501';
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final snapshot = _snapshot(
+          canonical,
+          null,
+          reverse: _row('tdx', seconds: 45, sourceAt: now, referenceAt: now),
+        );
+        var calls = 0;
+        final repo = BusRepository(
+          client: MockClient((request) async {
+            calls++;
+            return _json(
+              batch
+                  ? {
+                      'routes': {canonical: snapshot, old: snapshot},
+                    }
+                  : snapshot,
+            );
+          }),
+        );
+        final map = batch
+            ? (await repo.getBatchLiveStopMaps([old]))[old]!
+            : await repo.getLiveStopMap(old);
+        expect(map.values.single.sec, 45);
+        expect((await repo.getLiveStopMap(old)).values.single.sec, 45);
+        expect(calls, 1);
+      },
+    );
+  }
+
+  test('a known route cannot borrow its neighbor’s snapshot', () async {
+    final repo = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/stops')) return _topology(_tpe);
+        return _json(_snapshot('TPE2', _row('tdx')));
+      }),
+    );
+    await repo.getRouteTopology(
+      307,
+      provider: BusProvider.tpe,
+      routeIdHint: _tpe,
+    );
+    await expectLater(repo.getLiveStopMap(_tpe), throwsFormatException);
+  });
+
   test('invalid route identity is not a successful empty response', () async {
     final repo = BusRepository(
       client: MockClient((request) async {
         final wrong = _snapshot(_txg, _row('taichung_ebus'));
         if (request.url.path.contains('/batchroutes/')) {
           return _json({
-            'routes': {_tpe: wrong, _txg: _snapshot(_txg, null)},
+            'routes': {_tpe: wrong, 'TXG2': wrong, _txg: _snapshot(_txg, null)},
           });
         }
         return _json(wrong);
       }),
     );
-    expect(await repo.getBatchLiveStopMaps([_txg, _tpe]), {_txg: isEmpty});
+    expect(await repo.getBatchLiveStopMaps([_txg, _tpe, 'TXG2']), {
+      _txg: isEmpty,
+    });
     await expectLater(repo.getLiveStopMap(_tpe), throwsFormatException);
   });
 

@@ -291,6 +291,55 @@ class TripMonitorFamilyRealtimeTest {
         assertEquals(90, client.fetch(session().copy(familyRouteIds = emptyList())).getValue(1).seconds)
     }
 
+    @Test
+    fun staleSingleSnapshotCannotReportAnArrivalAndRecoversOnRefresh() {
+        val trip = session().copy(familyRouteIds = emptyList())
+        var stale = true
+        val client = TripMonitorFamilyRealtime { path ->
+            assertEquals("routes/TXG500/realtime", path)
+            live("1", 0, "MAIN-001").observedAt(1_794_376_374L).put("stale", stale)
+        }
+
+        assertTrue(client.fetch(trip).isEmpty())
+        stale = false
+        val fresh = client.fetch(trip).getValue(1)
+        assertEquals(0, fresh.seconds)
+        assertEquals(1_794_376_374_000L, fresh.observedAtMs)
+    }
+
+    @Test
+    fun familyOnlyMergesObservationsFromFreshSnapshots() {
+        var stalePrimary = false
+        var staleVariant = true
+        var topologyRequests = 0
+        val client = TripMonitorFamilyRealtime { path ->
+            when (path) {
+                "batchroutes/TXG500,TXG501/realtime" -> batch(
+                    live("1", 600, "MAIN-001").put("stale", stalePrimary),
+                    live("ALIAS", 0, "FAMILY-001").put("stale", staleVariant),
+                )
+                "routes/TXG501/stops" -> {
+                    topologyRequests++
+                    topology("ALIAS")
+                }
+                else -> error("unexpected URL: $path")
+            }
+        }
+
+        val primary = client.fetch(session()).getValue(1)
+        assertEquals(600, primary.seconds)
+        assertEquals(listOf("MAIN-001"), primary.vehicleIds)
+        assertEquals(0, topologyRequests)
+        stalePrimary = true
+        assertTrue(client.fetch(session()).isEmpty())
+        staleVariant = false
+        val variant = client.fetch(session()).getValue(1)
+        assertEquals(0, variant.seconds)
+        assertEquals(listOf("FAMILY-001"), variant.vehicleIds)
+        assertEquals("TXG501", variant.observations.single().source)
+        assertEquals(1, topologyRequests)
+    }
+
     private fun session() = TrackingSession(
         provider = "txg", routeKey = 500, routeId = "TXG500", routeName = "500",
         pathId = 0, pathName = "去程", appInForeground = false,
