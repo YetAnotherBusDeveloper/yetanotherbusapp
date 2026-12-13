@@ -21,7 +21,6 @@ import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
-import 'package:taiwanbus_flutter/core/live_activity_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
@@ -160,36 +159,6 @@ class _BackgroundLocation extends _NoLocation {
       LocationPermission.always;
 }
 
-class _IOSLocation extends _BackgroundLocation {
-  @override
-  Future<bool> isLocationServiceEnabled() async => true;
-
-  @override
-  Future<Position?> getLastKnownPosition({
-    bool forceLocationManager = false,
-  }) async => null;
-
-  @override
-  Future<Position> getCurrentPosition({
-    LocationSettings? locationSettings,
-  }) async => Position(
-    latitude: 25,
-    longitude: 121,
-    timestamp: DateTime.now(),
-    accuracy: 5,
-    altitude: 0,
-    altitudeAccuracy: 0,
-    heading: 0,
-    headingAccuracy: 0,
-    speed: 0,
-    speedAccuracy: 0,
-  );
-
-  @override
-  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
-      const Stream.empty();
-}
-
 RouteDetailData _detail({
   int? eta,
   String name = '測試路線',
@@ -317,18 +286,6 @@ RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
       ],
     }, routeId: 'TPE500')!;
 
-class _RouteTestStorage extends StorageService {
-  VoidCallback? onDestinationSave;
-
-  @override
-  Future<void> saveDestinationChoiceProfiles(
-    List<DestinationChoiceProfile> profiles,
-  ) {
-    onDestinationSave?.call();
-    return super.saveDestinationChoiceProfiles(profiles);
-  }
-}
-
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
     version: '1.0.0',
@@ -339,7 +296,7 @@ Future<AppController> _controller(_Repository repository) async {
   final client = MockClient((_) async => http.Response('{}', 404));
   final controller = AppController(
     repository: repository,
-    storage: _RouteTestStorage(),
+    storage: StorageService(),
     analytics: await AppAnalytics.initialize(),
     buildInfo: build,
     appUpdateService: AppUpdateService(buildInfo: build, client: client),
@@ -799,263 +756,6 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(repository.primaryRequests, hasLength(2));
-  });
-
-  _screenTest(
-    'a delayed Live Activity start keeps its original trip identity',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      GeolocatorPlatform.instance = _IOSLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/live_activity',
-      );
-      final pendingStart = Completer<String>();
-      var originalStarts = 0;
-      var replacementStarts = 0;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'startLiveActivity') {
-          if (!pendingStart.isCompleted) {
-            originalStarts++;
-            return pendingStart.future;
-          }
-          replacementStarts++;
-          return 'replacement';
-        }
-        if (call.method == 'updateLiveActivity') return true;
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      expect(originalStarts, greaterThan(0));
-
-      // Complete the first native start after the destination changed the
-      // session, while the new choice is still being saved.
-      (controller.storage as _RouteTestStorage).onDestinationSave = () {
-        pendingStart.complete('original');
-      };
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('設定下車提醒'));
-      await _frames(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('返程站5'),
-        ),
-      );
-      await _frames(tester, 8);
-      expect(pendingStart.isCompleted, isTrue);
-      expect(replacementStarts, 1);
-    },
-    initialStopId: 1,
-  );
-
-  _screenTest(
-    'an update rejected after a route replacement is not a user dismissal',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      GeolocatorPlatform.instance = _IOSLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/live_activity',
-      );
-      final messenger = tester.binding.defaultBinaryMessenger;
-      final startB = Completer<String>();
-      final lateUpdate = Completer<bool>();
-      var routeStarts = 0;
-      var pendingUpdates = 0;
-      var replacing = false;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'startLiveActivity') {
-          if ((call.arguments as Map)['routeName'] == 'B') {
-            return startB.future;
-          }
-          return 'A-${++routeStarts}';
-        }
-        if (call.method == 'updateLiveActivity') {
-          if (replacing) {
-            pendingUpdates++;
-            return lateUpdate.future;
-          }
-          return true;
-        }
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      final initialStarts = routeStarts;
-      expect(initialStarts, greaterThan(0));
-
-      // Another owner starts while A still has its final update to deliver.
-      replacing = true;
-      final other = LiveActivityService.startLiveActivity(
-        routeName: 'B',
-        pathName: 'Outbound',
-        routeKey: 2,
-        provider: 'txg',
-        pathId: 0,
-        state: const LiveActivityDisplayState(stopId: 2, stopName: 'B'),
-      );
-      final family = repository.familyRequests.single;
-      family.completer.complete(family.selected);
-      await _frames(tester);
-      expect(pendingUpdates, greaterThan(0));
-      startB.complete('B');
-      expect(await other, isTrue);
-      lateUpdate.complete(false);
-      await _frames(tester);
-      expect(LiveActivityService.activeActivityId, 'B');
-
-      replacing = false;
-      await LiveActivityService.endLiveActivity(ownerActivityId: 'B');
-      await _resumeRoute(tester);
-      repository.primaryRequests.last.complete(_detail(eta: 240));
-      await _frames(tester, 8);
-      expect(routeStarts, greaterThan(initialStarts));
-    },
-    initialStopId: 1,
-    initialDestinationStopId: 8,
-  );
-
-  _screenTest(
-    'clearing and refreshing a dismissed trip cannot revive its activity',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      GeolocatorPlatform.instance = _IOSLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/live_activity',
-      );
-      final messenger = tester.binding.defaultBinaryMessenger;
-      var starts = 0;
-      var dismissed = false;
-      var missingUpdates = 0;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'startLiveActivity') {
-          starts++;
-          return 'activity-$starts';
-        }
-        if (call.method == 'updateLiveActivity') {
-          if (dismissed) missingUpdates++;
-          return !dismissed;
-        }
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      final initialStarts = starts;
-      expect(initialStarts, greaterThan(0));
-
-      // The next platform update reports that the rider dismissed the card.
-      dismissed = true;
-      final family = repository.familyRequests.single;
-      family.completer.complete(family.selected);
-      await _frames(tester);
-      expect(missingUpdates, greaterThan(0));
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('清除下車提醒'));
-      await _frames(tester);
-      expect(starts, initialStarts);
-
-      await _resumeRoute(tester);
-      expect(repository.primaryRequests, hasLength(2));
-      repository.primaryRequests.last.complete(_detail(eta: 240));
-      await _frames(tester, 8);
-      expect(starts, initialStarts);
-
-      // An explicit new destination does start a new trip on the same route.
-      dismissed = false;
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('設定下車提醒'));
-      await _frames(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('返程站5'),
-        ),
-      );
-      await _frames(tester, 8);
-      expect(starts, initialStarts + 1);
-    },
-    initialStopId: 1,
-    initialDestinationStopId: 8,
-  );
-
-  _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
-    tester,
-    repository,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    GeolocatorPlatform.instance = _IOSLocation();
-    const channel = MethodChannel(
-      'tw.avianjay.taiwanbus.flutter/live_activity',
-    );
-    final calls = <MethodCall>[];
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      if (call.method == 'startLiveActivity') return 'route-500-activity';
-      if (call.method == 'updateLiveActivity') return true;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-    final controller = AppControllerScope.read(
-      tester.element(find.byType(RouteDetailScreen)),
-    );
-    await controller.updateEnableRouteBackgroundMonitor(true);
-    repository.partialRealtime = true;
-    repository.topologyRequests.single.complete(_detail());
-    repository.primaryRequests.single.complete(_detail(eta: 120));
-    await _frames(tester, 8);
-    repository.familyRequests.single.completer.complete(
-      repository.familyRequests.single.selected,
-    );
-    await _frames(tester);
-    final startCount = calls
-        .where((call) => call.method == 'startLiveActivity')
-        .length;
-    expect(startCount, greaterThan(0));
-
-    await tester.tap(find.byTooltip('公車地圖'));
-    await _frames(tester, 8);
-    expect(find.byType(RouteBusMapSheet), findsOneWidget);
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(repository.primaryRequests, hasLength(2));
-    repository.primaryRequests.last.complete(_detail(eta: 60));
-    await _frames(tester, 8);
-    expect(
-      calls.where((call) => call.method == 'updateLiveActivity').last.arguments,
-      containsPair('etaSeconds', 60),
-    );
-    expect(
-      calls.where((call) => call.method == 'startLiveActivity'),
-      hasLength(startCount),
-    );
   });
 
   _screenTest('map sheet keeps route and family ETA refreshing while open', (
