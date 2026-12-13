@@ -462,6 +462,22 @@ Future<void> _frames(WidgetTester tester, [int count = 5]) async {
   }
 }
 
+Future<void> _pickTripStop(
+  WidgetTester tester,
+  String label,
+  String name,
+) async {
+  await tester.tap(find.text(label));
+  await _frames(tester);
+  final row = find.descendant(
+    of: find.byType(BottomSheet),
+    matching: find.widgetWithText(ListTile, name),
+  );
+  await tester.ensureVisible(row);
+  await tester.tap(row);
+  await _frames(tester, 8);
+}
+
 Future<void> _resumeRoute(WidgetTester tester) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
   await tester.pump();
@@ -1681,21 +1697,9 @@ void main() {
       await tester.tap(find.text('返程'));
       await _frames(tester);
 
-      Future<void> pick(String label, String name) async {
-        await tester.tap(find.text(label));
-        await _frames(tester);
-        final row = find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.widgetWithText(ListTile, name),
-        );
-        await tester.ensureVisible(row);
-        await tester.tap(row);
-        await _frames(tester, 8);
-      }
-
-      await pick('選上車站', '返程站1');
+      await _pickTripStop(tester, '選上車站', '返程站1');
       expect(controller.history.single.destinationStopId, isNull);
-      await pick('下車站：返程站4', '返程站4');
+      await _pickTripStop(tester, '下車站：返程站4', '返程站4');
       final confirmed = controller.history.single;
       expect(confirmed.pathId, 1);
       expect(confirmed.pathName, '返程');
@@ -1721,6 +1725,51 @@ void main() {
       expect(reopened.initialStopId, 1);
       expect(reopened.initialDestinationPathId, 1);
       expect(reopened.initialDestinationStopId, 4);
+    },
+    home: const SearchScreen(),
+  );
+
+  _screenTest(
+    'a newer reverse search does not block editing the original trip',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(SearchScreen)),
+      );
+      for (final path in [0, 1]) {
+        await controller.addHistoryEntry(
+          _detail(name: '500').route,
+          provider: BusProvider.tpe,
+          pathId: path,
+        );
+      }
+      await _frames(tester);
+      final newer = controller.history.first;
+      final original = controller.history.last;
+      await tester.tap(find.byIcon(Icons.history_rounded).last);
+      await _frames(tester);
+      repository.topologyRequests.single.complete(_detail(name: '500'));
+      repository.primaryRequests.single.complete(
+        _detail(name: '500', eta: 120),
+      );
+      await _frames(tester, 8);
+
+      await tester.tap(find.text('返程'));
+      await _frames(tester);
+      await _pickTripStop(tester, '選上車站', '返程站1');
+      await _pickTripStop(tester, '選下車站', '返程站4');
+      expect(controller.history, [newer, original]);
+
+      await tester.tap(find.text('去程'));
+      await _frames(tester);
+      await _pickTripStop(tester, '下車站：去程站4', '去程站5');
+      expect(controller.history.first, same(newer));
+      expect(controller.history.last.timestampMs, original.timestampMs);
+      expect(controller.history.last.pathId, 0);
+      expect(controller.history.last.destinationStopId, 5);
+      expect(
+        (await controller.storage.loadHistory()).last.destinationStopId,
+        5,
+      );
     },
     home: const SearchScreen(),
   );

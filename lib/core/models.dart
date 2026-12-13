@@ -841,11 +841,25 @@ class SearchHistoryEntry {
     this.destinationStopId,
     this.destinationStopName,
     required this.timestampMs,
-  }) : departurePathId = departurePathId ?? pathId,
+    int? visitPathId,
+    this.visitRevision = 0,
+  }) : visitPathId = visitRevision == 0
+           ? departurePathId ?? pathId
+           : visitPathId,
+       departurePathId = departurePathId ?? pathId,
        departurePathName = departurePathName ?? pathName;
 
   factory SearchHistoryEntry.fromJson(Map<String, dynamic> json) {
+    final revision = json['visitRevision'];
+    final origin = json['visitPathId'];
+    final revised =
+        revision is int &&
+        revision > 0 &&
+        json.containsKey('visitPathId') &&
+        (origin == null || origin is int);
     return SearchHistoryEntry(
+      visitRevision: revised ? revision : 0,
+      visitPathId: revised ? origin as int? : null,
       provider: busProviderFromString(json['provider'] as String? ?? 'tpe'),
       routeKey: (json['routeKey'] as num?)?.toInt() ?? 0,
       routeName: json['routeName'] as String? ?? '',
@@ -889,6 +903,13 @@ class SearchHistoryEntry {
   final String? destinationStopName;
   final int timestampMs;
 
+  // Synced edits refer to the original visit, even after several direction
+  // changes. No previous stop data or separate list of tombstones is kept.
+  final int? visitPathId;
+  final int visitRevision;
+  (BusProvider, int, int?, int) get visitKey =>
+      (provider, routeKey, visitPathId, timestampMs);
+
   int? get pathId => departurePathId;
   String? get pathName => departurePathName;
 
@@ -913,6 +934,10 @@ class SearchHistoryEntry {
       if (destinationStopName != null)
         'destinationStopName': destinationStopName,
       'timestampMs': timestampMs,
+      if (visitRevision > 0) ...{
+        'visitPathId': visitPathId,
+        'visitRevision': visitRevision,
+      },
     };
   }
 }

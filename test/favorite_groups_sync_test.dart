@@ -162,6 +162,148 @@ void main() {
     },
   );
 
+  Future<AppController> historyDevice(
+    StorageService storage,
+    _FakeAccountSyncService cloud, {
+    String id = 'test-device',
+  }) async {
+    final buildInfo = AppBuildInfo(
+      version: '1.0.0',
+      buildNumber: '1',
+      gitSha: 'test',
+      defaultUpdateChannel: AppUpdateChannel.release,
+    );
+    final controller = AppController(
+      repository: BusRepository(),
+      storage: storage,
+      analytics: await AppAnalytics.initialize(),
+      buildInfo: buildInfo,
+      appUpdateService: AppUpdateService(buildInfo: buildInfo),
+      appUpdateInstaller: createAppUpdateInstaller(),
+      authService: _FakeAuthService(),
+      accountSyncService: cloud,
+    );
+    addTearDown(controller.dispose);
+    await controller.completeAuthCallback(
+      AppLaunchAction(
+        target: AppLaunchTarget.authCallback,
+        authToken: 'test-token',
+        authAccountId: 'test-account',
+        authDeviceId: id,
+        authRole: 'user',
+        authProvider: 'test',
+        authDisplayName: 'Test User',
+      ),
+    );
+    return controller;
+  }
+
+  test(
+    'moving a remote visit survives a preferences sync round trip',
+    () async {
+      const visit = {
+        'provider': 'tpe',
+        'routeKey': 500,
+        'routeName': '500',
+        'pathId': 0,
+        'timestampMs': 10,
+      };
+      final phone = {
+        'modifiedAtMs': 10,
+        'history': [
+          visit,
+          {...visit, 'pathId': 2, 'timestampMs': 9},
+        ],
+      };
+      final cloud = _FakeAccountSyncService(
+        remotePreferences: {
+          'routeHistory': {
+            'version': 3,
+            'devices': {'phone': phone},
+          },
+        },
+      );
+      final controller = await historyDevice(StorageService(), cloud);
+      await controller.setRouteHistorySyncEnabled(true);
+      await controller.setAccountSyncEnabled(true);
+      expect(controller.history.map((entry) => entry.pathId), [0, 2]);
+      final opened = controller.history.first;
+
+      Future<SearchHistoryEntry?> move(
+        AppController device,
+        SearchHistoryEntry entry,
+        int path,
+        int stop,
+      ) => device.updateLatestHistoryDestination(
+        provider: BusProvider.tpe,
+        routeKey: 500,
+        openedEntry: entry,
+        departurePathId: path,
+        boardingStopId: 3,
+        boardingStopName: 'First',
+        destinationPathId: path,
+        destinationStopId: stop,
+        destinationStopName: 'Last',
+      );
+
+      await move(controller, opened, 1, 4);
+      expect(controller.history.map((entry) => entry.pathId), [1, 2]);
+      const prefs = AccountSyncNamespace.preferences;
+      await controller.syncAccountNamespace(prefs);
+      final devices =
+          (cloud.preferencePayload!['routeHistory'] as Map)['devices'] as Map;
+      expect(devices['phone'], phone);
+      expect(controller.history.map((entry) => entry.pathId), [1, 2]);
+      expect(controller.history.first.timestampMs, 10);
+      expect(controller.history.first.destinationStopId, 4);
+      expect(
+        (await controller.storage.loadHistory()).map((entry) => entry.pathId),
+        [1, 2],
+      );
+
+      // Bootstrap the original device from its unchanged bucket. A different
+      // visit to the same route and original direction must not be hidden.
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.saveAccountSyncLocalState(
+        'test-account',
+        AccountSyncLocalState.empty().copyWith(
+          routeHistoryDevicePayload: phone,
+        ),
+      );
+      final echo = _FakeAccountSyncService(
+        remotePreferences: {
+          'routeHistory': {
+            'version': 3,
+            'devices': {
+              ...devices,
+              'older': {
+                'history': [
+                  {...visit, 'timestampMs': 7},
+                ],
+              },
+            },
+          },
+        },
+      );
+      final original = await historyDevice(storage, echo, id: 'phone');
+      await original.setRouteHistorySyncEnabled(true);
+      await original.setAccountSyncEnabled(true);
+      expect(original.history.map((e) => e.pathId), [1, 2, 0]);
+      expect(original.history.last.timestampMs, 7);
+
+      // Returning to the original path is a new edit, not a new visit. A
+      // handle from before either sync must no longer be able to edit it.
+      await move(original, original.history.first, 0, 5);
+      await original.syncAccountNamespace(prefs);
+      expect(original.history.map((e) => e.pathId), [0, 2]);
+      expect(original.history.first.timestampMs, 10);
+      expect(original.history.first.destinationStopId, 5);
+      expect(await move(original, opened, 1, 6), isNull);
+      expect(original.history.first.destinationStopId, 5);
+    },
+  );
+
   test(
     'route history sync is opt-in, preserves other devices, and removes its own bucket when disabled',
     () async {
@@ -201,35 +343,7 @@ void main() {
           },
         },
       );
-      final buildInfo = AppBuildInfo(
-        version: '1.0.0',
-        buildNumber: '1',
-        gitSha: 'test',
-        defaultUpdateChannel: AppUpdateChannel.release,
-      );
-      final controller = AppController(
-        repository: BusRepository(),
-        storage: storage,
-        analytics: await AppAnalytics.initialize(),
-        buildInfo: buildInfo,
-        appUpdateService: AppUpdateService(buildInfo: buildInfo),
-        appUpdateInstaller: createAppUpdateInstaller(),
-        authService: _FakeAuthService(),
-        accountSyncService: syncService,
-      );
-      addTearDown(controller.dispose);
-
-      await controller.completeAuthCallback(
-        const AppLaunchAction(
-          target: AppLaunchTarget.authCallback,
-          authToken: 'test-token',
-          authAccountId: 'test-account',
-          authDeviceId: 'test-device',
-          authRole: 'user',
-          authProvider: 'test',
-          authDisplayName: 'Test User',
-        ),
-      );
+      final controller = await historyDevice(storage, syncService);
       expect(controller.routeHistorySyncEnabled, isFalse);
 
       final openedSearch = await controller.addHistoryEntry(
@@ -669,9 +783,9 @@ class _FakeAuthService extends AuthService {
 
   @override
   Future<AuthAccount> fetchAccount() async {
-    return const AuthAccount(
+    return AuthAccount(
       accountId: 'test-account',
-      deviceId: 'test-device',
+      deviceId: _fakeSession!.deviceId,
       role: 'user',
       device: null,
       identities: [],

@@ -3191,10 +3191,11 @@ class AppController extends ChangeNotifier {
             (entry) =>
                 identical(entry, opened) ||
                 (routeHistorySyncEnabled &&
-                    entry.provider == opened.provider &&
-                    entry.routeKey == opened.routeKey &&
+                    entry.visitKey == opened.visitKey &&
+                    entry.visitRevision == opened.visitRevision &&
                     entry.pathId == opened.pathId &&
-                    entry.timestampMs == opened.timestampMs),
+                    entry.boardingStopId == opened.boardingStopId &&
+                    entry.destinationStopId == opened.destinationStopId),
           );
     if (opened == null && index == -1) {
       index = _history.indexWhere(
@@ -3202,9 +3203,11 @@ class AppController extends ChangeNotifier {
       );
     }
     if (index == -1 || !sameRoute(_history[index])) return null;
-    if (_history.take(index).any(sameDirection)) return null;
-
     final previous = _history[index];
+    // A newer search protects its direction, not the rest of this visit.
+    // Keep the original handle in the route screen's chain of pending edits.
+    if (_history.take(index).any(sameDirection)) return previous;
+
     final updated = SearchHistoryEntry(
       provider: previous.provider,
       routeKey: previous.routeKey,
@@ -3220,6 +3223,8 @@ class AppController extends ChangeNotifier {
       destinationStopId: destinationStopId,
       destinationStopName: destinationStopName,
       timestampMs: previous.timestampMs,
+      visitPathId: previous.visitPathId,
+      visitRevision: _tracksDeviceRouteHistory ? previous.visitRevision + 1 : 0,
     );
     _history = [
       for (final entry in _history)
@@ -3230,7 +3235,7 @@ class AppController extends ChangeNotifier {
     ];
     await storage.saveHistory(_history);
     if (_history.contains(updated)) {
-      await _recordSyncedHistoryEntry(updated, replacing: previous);
+      await _recordSyncedHistoryEntry(updated);
     }
     notifyListeners();
     return updated;
@@ -4387,10 +4392,7 @@ class AppController extends ChangeNotifier {
     return profiles;
   }
 
-  Future<void> _recordSyncedHistoryEntry(
-    SearchHistoryEntry entry, {
-    SearchHistoryEntry? replacing,
-  }) async {
+  Future<void> _recordSyncedHistoryEntry(SearchHistoryEntry entry) async {
     if (!_tracksDeviceRouteHistory) return;
     final history =
         _historyFromRouteHistoryDevice(
@@ -4402,9 +4404,7 @@ class AppController extends ChangeNotifier {
                   item.routeKey != entry.routeKey ||
                   (item.pathId != entry.pathId &&
                       !(entry.pathId != null && item.pathId == null) &&
-                      !(replacing != null &&
-                          item.pathId == replacing.pathId &&
-                          item.timestampMs == replacing.timestampMs)),
+                      item.visitKey != entry.visitKey),
             )
             .toList();
     history.insert(0, entry);
@@ -4569,15 +4569,16 @@ class AppController extends ChangeNotifier {
       await _saveAccountSyncLocalState();
     }
 
-    final historyByRoute = <String, SearchHistoryEntry>{};
+    // A device may update another device's visit, but can only publish to
+    // its own bucket. Resolve revisions before grouping by final direction.
+    final visits = <(BusProvider, int, int?, int), SearchHistoryEntry>{};
     final profileParts = <String, List<RouteUsageProfile>>{};
     final destinationChoiceParts = <String, List<DestinationChoiceProfile>>{};
     for (final devicePayload in devices.values) {
       for (final entry in _historyFromRouteHistoryDevice(devicePayload)) {
-        final key = '${entry.provider.name}:${entry.routeKey}:${entry.pathId}';
-        final existing = historyByRoute[key];
-        if (existing == null || entry.timestampMs > existing.timestampMs) {
-          historyByRoute[key] = entry;
+        final existing = visits[entry.visitKey];
+        if (existing == null || entry.visitRevision > existing.visitRevision) {
+          visits[entry.visitKey] = entry;
         }
       }
       for (final profile in _profilesFromRouteHistoryDevice(devicePayload)) {
@@ -4621,6 +4622,14 @@ class AppController extends ChangeNotifier {
       );
     }
 
+    final historyByRoute = <(BusProvider, int, int?), SearchHistoryEntry>{};
+    for (final entry in visits.values) {
+      final key = (entry.provider, entry.routeKey, entry.pathId);
+      final existing = historyByRoute[key];
+      if (existing == null || entry.timestampMs > existing.timestampMs) {
+        historyByRoute[key] = entry;
+      }
+    }
     _history = historyByRoute.values.toList()
       ..sort((left, right) => right.timestampMs.compareTo(left.timestampMs));
     _history = _history.take(_settings.maxHistory).toList(growable: false);

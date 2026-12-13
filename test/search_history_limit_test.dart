@@ -93,9 +93,16 @@ void main() {
       final older = search(0);
       await older;
       await search(1);
-      expect(await confirm(older, 1), isNull);
-      expect(controller.history.first.pathId, 1);
-      expect(controller.history.first.destinationStopId, isNull);
+      final rejected = confirm(older, 1);
+      final restored = confirm(rejected, 0);
+      expect(await rejected, same(await older));
+      expect((await restored)!.destinationStopId, 2);
+      expect(controller.history.map((e) => e.pathId), [1, 0, 2]);
+      expect(controller.history.map((e) => e.destinationStopId), [
+        null,
+        2,
+        null,
+      ]);
 
       await controller.updateMaxHistory(0);
       final disabled = search(0);
