@@ -135,6 +135,45 @@ class FavoriteWidgetRenderingTest {
     }
 
     @Test
+    fun overflowingEstimatesDoNotWrapIntoArrivals() {
+        for (raw in listOf("4294967296", "2147483648", "-2147483649")) {
+            assertInvalidEstimate(raw)
+        }
+    }
+
+    @Test
+    fun fractionalEstimatesDoNotTruncateIntoArrivals() {
+        for (raw in listOf("-0.5", "0.5", "59.9")) {
+            assertInvalidEstimate(raw)
+        }
+    }
+
+    private fun assertInvalidEstimate(raw: String) {
+        val id = widget(station, boarding)
+        val view = refresh(
+            id,
+            """{"sides":[{"routes":[{"eta":$raw}]}]}""",
+            """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":$raw}]}]}""",
+        )
+        assertEquals("station ETA $raw", "更新失敗", eta(view, 0))
+        assertEquals("boarding ETA $raw", "更新失敗", eta(view, 1))
+        assertEquals("timestamp for ETA $raw", previousUpdate, lastUpdate(id))
+    }
+
+    @Test
+    fun exactNumbersAndIntegerStringsStillUpdateBothWidgetEntries() {
+        val id = widget(station, boarding)
+        val view = refresh(
+            id,
+            """{"sides":[{"routes":[{"eta":60.0}]}]}""",
+            """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":"0"}]}]}""",
+        )
+        assertEquals("1分", eta(view, 0))
+        assertEquals("進站中", eta(view, 1))
+        assertNotEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
     fun explicitEmptyArraysAreSuccessfulNoServiceUpdates() {
         val id = widget(station, boarding)
         val view = refresh(id, """{"sides":[]}""", """{"paths":[]}""")

@@ -763,7 +763,11 @@ object FavoriteGroupWidgetSupport {
 
     private fun toIntOrNull(raw: Any?): Int? {
         return when (raw) {
-            is Number -> raw.toInt()
+            // JSONObject can return a Long or Double. Narrowing first can
+            // turn an overflow or a fractional estimate into an arriving bus.
+            is Number -> raw.toDouble().takeIf {
+                it >= Int.MIN_VALUE && it <= Int.MAX_VALUE && it % 1.0 == 0.0
+            }?.toInt()
             else -> raw?.toString()?.trim()?.toIntOrNull()
         }
     }
