@@ -46,6 +46,22 @@ class _Repository extends BusRepository {
   RouteDetailData? recentDetail;
   bool partialRealtime = false;
   RouteEtaAccuracy? etaAccuracy;
+  List<NearbyStopResult> nearbyStops = const [];
+  Object? nearbyError;
+  final nearbyRequests = <(BusProvider, double, double)>[];
+
+  @override
+  Future<List<NearbyStopResult>> fetchNearbyStops({
+    required BusProvider provider,
+    required double latitude,
+    required double longitude,
+    double radiusMeters = 500,
+    int limit = 20,
+  }) async {
+    nearbyRequests.add((provider, latitude, longitude));
+    if (nearbyError case final error?) throw error;
+    return nearbyStops;
+  }
 
   /// False while the accuracy request fails, as it does offline.
   bool etaAccuracyAnswered = true;
@@ -1388,6 +1404,104 @@ void main() {
       stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
       expect(stop.sec, 120);
       expect(stop.t, stale.toIso8601String());
+    },
+  );
+
+  _screenTest(
+    'stop dialog can retry failed bus transfers instead of showing no routes',
+    (tester, repository) async {
+      final detail = _detail();
+      repository.nearbyError = TimeoutException('test bus API failure');
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      final retry = find.byKey(const ValueKey('retry-nearby-bus-transfers'));
+      final l10n = AppLocalizations.of(tester.element(retry));
+      expect(retry, findsOneWidget);
+      expect(find.text(l10n.errorTimeout), findsOneWidget);
+      expect(find.text(l10n.transferEmpty), findsNothing);
+      expect(repository.nearbyRequests, hasLength(1));
+
+      repository.nearbyError = null;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await _frames(tester);
+      expect(retry, findsNothing);
+      expect(find.text(l10n.errorTimeout), findsNothing);
+      expect(repository.nearbyRequests, hasLength(2));
+    },
+  );
+
+  _screenTest(
+    'shows transfers in the stop dialog and opens the selected route and stop',
+    (tester, repository) async {
+      final detail = _detail();
+      final stop = detail.stopsByPath[1]!.first;
+      repository.nearbyStops = [
+        NearbyStopResult(route: detail.route, stop: stop, distanceMeters: 0),
+        const NearbyStopResult(
+          route: RouteSummary(
+            sourceProvider: 'TPE',
+            hashMd5: '',
+            routeKey: 617,
+            routeId: 'TPE617',
+            routeName: '617',
+            officialRouteName: '617',
+            description: '新莊',
+            category: '',
+            sequence: 0,
+            rtrip: 0,
+          ),
+          stop: StopInfo(
+            routeKey: 617,
+            pathId: 0,
+            stopId: 42,
+            stopName: '附近站牌',
+            sequence: 2,
+            lat: 25.001,
+            lon: 121,
+          ),
+          distanceMeters: 111,
+        ),
+      ];
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+
+      expect(repository.nearbyRequests, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+
+      final dialog = find.byType(SimpleDialog);
+      Finder inDialog(Finder child) =>
+          find.descendant(of: dialog, matching: child);
+      expect(repository.nearbyRequests, [
+        (BusProvider.tpe, stop.lat, stop.lon),
+      ]);
+      expect(inDialog(find.text('附近轉乘方式')), findsOneWidget);
+      expect(inDialog(find.text('附近站牌')), findsOneWidget);
+      expect(inDialog(find.textContaining('111')), findsOneWidget);
+      expect(inDialog(find.text('往 新莊')), findsOneWidget);
+      expect(inDialog(find.text(detail.route.routeName)), findsNothing);
+
+      final transfer = inDialog(find.text('617'));
+      await tester.ensureVisible(transfer);
+      await tester.tap(transfer);
+      await _frames(tester);
+
+      expect(dialog, findsNothing);
+      final route = tester.widget<RouteDetailScreen>(
+        find.byType(RouteDetailScreen),
+      );
+      expect(route.routeKey, 617);
+      expect(route.routeIdHint, 'TPE617');
+      expect(route.initialPathId, 0);
+      expect(route.initialStopId, 42);
     },
   );
 
