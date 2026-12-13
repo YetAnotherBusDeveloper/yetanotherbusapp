@@ -283,6 +283,7 @@ RouteDetailData _detail({
   DateTime? updatedAt,
   List<String> family = const [],
   bool withBus = false,
+  bool spacedStops = false,
   String routeId = 'TPE500',
 }) => RouteDetailData(
   route: RouteSummary(
@@ -325,7 +326,7 @@ RouteDetailData _detail({
                 ? null
                 : '${path == 0 ? 'Outbound' : 'Inbound'} Stop $i',
             sequence: i,
-            lat: 25,
+            lat: spacedStops ? 25 + (i - 1) * .004 : 25,
             lon: 121,
             sec: eta,
             t: eta == null
@@ -348,6 +349,40 @@ RouteDetailData _detail({
   hasLiveData: eta != null,
   familyRouteIds: family,
 );
+
+class _IosRide extends _BackgroundLocation {
+  final fixes = StreamController<Position>.broadcast();
+
+  Position at(int stop) => Position(
+    latitude: 25 + (stop - 1) * .004,
+    longitude: 121,
+    timestamp: DateTime.now().subtract(Duration(seconds: stop == 1 ? 20 : 0)),
+    accuracy: 8,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 9,
+    speedAccuracy: 1,
+  );
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => at(1);
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      fixes.stream;
+}
 
 RouteEtaAccuracy _accuracy({
   required bool earlyOnPath1,
@@ -585,6 +620,114 @@ void _screenTest(
 }
 
 void main() {
+  _screenTest(
+    'iOS confirmed ride coasts but alerts even while a poll is in flight',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final ride = _IosRide();
+      GeolocatorPlatform.instance = ride;
+      addTearDown(ride.fixes.close);
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      const activity = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      const notifications = MethodChannel(
+        'dexterous.com/flutter/local_notifications',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final updates = <Map<Object?, Object?>>[];
+      var cancellations = 0;
+      messenger.setMockMethodCallHandler(notifications, (call) async {
+        if (call.method == 'cancel') cancellations++;
+        if (call.method == 'checkPermissions') {
+          return {'isEnabled': true, 'isAlertEnabled': true};
+        }
+        return call.method == 'initialize' ? true : null;
+      });
+      messenger.setMockMethodCallHandler(activity, (call) async {
+        if (call.method == 'startLiveActivity') return 'ride';
+        if (call.method == 'updateLiveActivity') {
+          updates.add(call.arguments as Map);
+          return true;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(activity, null);
+        messenger.setMockMethodCallHandler(notifications, null);
+      });
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      Future<void> answerPoll() async {
+        repository.primaryRequests.last.complete(
+          _detail(eta: 600, withBus: true, spacedStops: true),
+        );
+        await _frames(tester);
+        final family = repository.familyRequests.last;
+        family.completer.complete(family.selected);
+        await _frames(tester);
+      }
+
+      repository.topologyRequests.single.complete(_detail(spacedStops: true));
+      await answerPoll();
+      expect(ride.fixes.hasListener, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      try {
+        ride.fixes.add(ride.at(2));
+        await tester.pump();
+        expect(repository.primaryRequests, hasLength(2));
+        await answerPoll();
+        expect(updates.last['displayStopId'], 12);
+        final published = updates.length;
+        final cancelled = cancellations;
+        for (var i = 0; i < 10; i++) {
+          ride.fixes.add(ride.at(2));
+          await tester.pump();
+        }
+        await tester.pump(const Duration(seconds: 16));
+        expect(updates, hasLength(published));
+        expect(cancellations, cancelled);
+        expect(repository.primaryRequests, hasLength(2));
+        await tester.pump(const Duration(seconds: 15));
+        expect(repository.primaryRequests, hasLength(3));
+
+        for (final stop in [10, 11, 11]) {
+          ride.fixes.add(ride.at(stop));
+          await tester.pump();
+        }
+        expect(updates.skip(published).map((m) => m['alertKind']).nonNulls, [
+          'destination_imminent',
+          'destination_arriving',
+        ]);
+        expect(cancellations, cancelled);
+        await tester.pump(const Duration(minutes: 1));
+        expect(repository.primaryRequests, hasLength(3));
+        await answerPoll();
+        // The near-stop interval is back to 15 s, not 30 s.
+        await tester.pump(const Duration(seconds: 16));
+        expect(repository.primaryRequests, hasLength(4));
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+      }
+
+      // Completing a stale background fetch must not overwrite the screen.
+      final published = updates.length;
+      repository.primaryRequests[3].complete(_detail(eta: 5));
+      await tester.pump();
+      final family = repository.familyRequests.last;
+      family.completer.complete(family.selected);
+      await _frames(tester);
+      expect(updates, hasLength(published));
+    },
+    initialStopId: 1,
+    initialDestinationStopId: 12,
+  );
+
   test('learned destination requires matching path and a later stop', () {
     final stops = _detail().stopsByPath[0]!;
     final matching = DestinationChoiceProfile(

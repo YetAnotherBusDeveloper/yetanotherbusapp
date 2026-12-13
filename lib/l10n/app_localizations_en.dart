@@ -3294,6 +3294,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get databasePresenceRouteName => 'Route name';
 
   @override
+  String get discordPresenceTripBoarded => 'On the bus';
+
+  @override
+  String discordPresenceTripBoardedStopsLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'On the bus, $count stops to go',
+      one: 'On the bus, 1 stop to go',
+      zero: 'On the bus, almost there',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get discordPresenceTripOvershot => 'Missed my stop, someone tell me!';
+
+  @override
+  String discordPresenceTripOvershotStops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rode $count stops past mine, someone tell me!',
+      one: 'Rode 1 stop past mine, someone tell me!',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String databaseVersionAvailable(int version) {
     return 'Update available: v$version';
   }

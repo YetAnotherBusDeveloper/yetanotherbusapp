@@ -13,6 +13,7 @@ import android.graphics.drawable.Icon
 import android.location.Location
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -63,6 +64,12 @@ class RouteTripMonitorService : Service() {
     private var session: TrackingSession? = null
     @Volatile
     private var appInForeground = true
+        set(value) {
+            field = value
+            if (value && overshootConfirmedAtMs != 0L) {
+                overshootSeenInApp = true
+            }
+        }
     private var foregroundStarted = false
 
     /**
@@ -133,7 +140,25 @@ class RouteTripMonitorService : Service() {
     private var destinationSetupPromptSent = false
     private var arrivalDetectedAtMs = 0L
     private var destinationAlertStage = 0
-    private var overshootAlertSent = false
+
+    /**
+     * When the rider was first told they had ridden past their destination;
+     * 0 while they have not been. From then on the trip is kept up to remind
+     * them, rather than ended there and then: see [followOvershoot]. Read
+     * off the main thread only to word the tracking notification.
+     */
+    @Volatile
+    private var overshootConfirmedAtMs = 0L
+
+    /** How many times the rider has been alerted to the overshoot, the first time included. */
+    private var overshootAlertsPosted = 0
+    private var lastOvershootAlertAtMs = 0L
+
+    /** The rider has had the app in front of them since the overshoot was confirmed. */
+    private var overshootSeenInApp = false
+    // A rider can choose a new destination without replacing the detector.
+    // Each confirmed overshoot gets its own answer, shared by its reminders.
+    private var overshootSequence = 0L
     private var lastWentBackgroundAtMs = 0L
     private var refreshInFlight = false
     private var refreshPending = false
@@ -149,21 +174,36 @@ class RouteTripMonitorService : Service() {
     private var liveStopBackoffUntilMs = 0L
     private var wakeLock: PowerManager.WakeLock? = null
 
+    // Chosen on the main thread; the feed scheduler reads it from the IO thread.
+    @Volatile
+    private var cadence = TripMonitorCadence.NORMAL
+    // A requested interval isn't necessarily the one Play services accepted.
+    private var registeredCadence: TripMonitorCadence? = null
+    private var pendingCadence: TripMonitorCadence? = null
+    private var normalFailures = 0
+    private var locationRetry: Runnable? = null
+    private var locationGeneration = 0L
+    private var cruiseUnavailable = false
+
     private val pollingRunnable = object : Runnable {
         override fun run() {
-            if (!foregroundStarted) {
+            if (!foregroundStarted || session == null) {
                 return
             }
             // Refresh in the foreground too: the notification, the ETA text and
             // the boarding question all depend on this loop, and skipping it
             // while the app is open was why boarding went unnoticed.
             refreshNotification()
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            mainHandler.postDelayed(this, cadence.pollMs)
         }
     }
 
-    private val locationCallback = object : LocationCallback() {
+    private var locationCallback: LocationCallback? = null
+
+    private fun newLocationCallback() = object : LocationCallback() {
         override fun onLocationResult(locationResult: LocationResult) {
+            // A callback already queued before a stop must not feed a later trip.
+            if (locationCallback !== this || !foregroundStarted || session == null) return
             val location = locationResult.lastLocation ?: return
             latestLocation = location
             onUserLocation(location)
@@ -199,14 +239,13 @@ class RouteTripMonitorService : Service() {
         // reading preferences, initializing Play Services or building OEM extras.
         // A queued start can reach this instance after a stop, so do this for
         // every start command, not just in onCreate().
-        if (intent?.action == ACTION_START_OR_UPDATE || intent?.action == null) {
-            if (!ensureForegroundStarted()) {
-                stopTracking()
-                return START_NOT_STICKY
-            }
-        }
         if (intent == null || intent.action == null) {
-            // A sticky restart has no persisted session to restore.
+            ensureForegroundStarted()
+            // The trip was lost, but Android can still be showing its warning.
+            stopTracking(cancelAlertNotification = !hasPostedOvershootAlert())
+            return START_NOT_STICKY
+        }
+        if (intent.action == ACTION_START_OR_UPDATE && !ensureForegroundStarted()) {
             stopTracking()
             return START_NOT_STICKY
         }
@@ -223,6 +262,20 @@ class RouteTripMonitorService : Service() {
             }
 
             ACTION_PAUSE -> {
+                // The app sends a reason or an explicit session. A notification
+                // speaks only for its own trip; an old, unscoped button speaks
+                // for none, even if it starts the service after a stop.
+                val appRequest = intent.data == null && !intent.hasExtra(EXTRA_TRIP_ID) &&
+                    (intent.hasExtra(EXTRA_PAUSE_REASON) || intent.hasExtra(EXTRA_SESSION_JSON))
+                if (!appRequest) {
+                    if (session == null) {
+                        stopSelf(startId)
+                        return START_NOT_STICKY
+                    }
+                    if (!isForTheCurrentTrip(intent) || intent.data != pauseUri(tripId)) {
+                        return START_STICKY
+                    }
+                }
                 val reason = intent.getStringExtra(EXTRA_PAUSE_REASON)
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
@@ -241,11 +294,11 @@ class RouteTripMonitorService : Service() {
                 }
                 AppRuntimeStateStore.setAppInForeground(this, appInForeground)
                 if (session == null) {
-                    stopTracking()
+                    stopTracking(cancelAlertNotification = !hasPostedOvershootAlert())
                     return START_NOT_STICKY
                 }
+                updateCadence(currentRideSnapshot(), restart = true)
                 refreshNotification(force = true)
-                startPolling()
                 return START_STICKY
             }
 
@@ -286,6 +339,7 @@ class RouteTripMonitorService : Service() {
                 }
                 boardingAlertSent = true
                 cancelBoardingCheckPrompt()
+                updateCadence(currentRideSnapshot())
                 refreshNotification(force = true)
                 return START_STICKY
             }
@@ -319,10 +373,34 @@ class RouteTripMonitorService : Service() {
                 destinationSetupPromptSent = false
                 arrivalDetectedAtMs = 0L
                 destinationAlertStage = 0
-                overshootAlertSent = false
+                // Not on that bus, so not carried past anything on it either.
+                forgetOvershoot(withdrawAlert = true)
                 cancelBoardingCheckPrompt()
+                updateCadence(currentRideSnapshot())
                 refreshNotification(force = true)
                 return START_STICKY
+            }
+
+            ACTION_ACKNOWLEDGE_OVERSHOOT -> {
+                if (session == null) {
+                    // Android can retain an unseen warning across a sticky restart.
+                    stopTracking(cancelAlertNotification = hasPostedOvershootAlert(intent))
+                    return START_NOT_STICKY
+                }
+                if (!isForTheCurrentTrip(intent) || intent.data != overshootUri()) {
+                    // The notification ID is shared. Only dismiss the leftover
+                    // warning if it has not already been replaced by another.
+                    if (hasPostedOvershootAlert(intent)) notificationManager.cancel(ALERT_NOTIFICATION_ID)
+                    return START_STICKY
+                }
+                if (overshootConfirmedAtMs == 0L) {
+                    // Of an overshoot since put right, another destination
+                    // chosen say, which took its alert away then.
+                    return START_STICKY
+                }
+                // The rider knows: there is nothing left to remind them of.
+                pauseTracking(PAUSE_REASON_OVERSHOT)
+                return START_NOT_STICKY
             }
 
             ACTION_START_OR_UPDATE -> {
@@ -402,16 +480,18 @@ class RouteTripMonitorService : Service() {
                     destinationSetupPromptSent = false
                     arrivalDetectedAtMs = 0L
                     destinationAlertStage = 0
-                    overshootAlertSent = false
+                    forgetOvershoot(withdrawAlert = true)
                     cancelBoardingCheckPrompt()
                 } else if (destinationChanged) {
                     // Choosing a destination after boarding must not unlock the
                     // current vehicle and fall back to the next bus at the
                     // boarding stop. Only the destination alert lifecycle is new.
+                    // A rider who missed their stop and chose one further on
+                    // rides on to it, told of that as of any other.
                     destinationSetupPromptSent = false
                     arrivalDetectedAtMs = 0L
                     destinationAlertStage = 0
-                    overshootAlertSent = false
+                    forgetOvershoot(withdrawAlert = true)
                 }
                 // The session and the detector built for it change hands in one
                 // step: a refresh still fetching for the previous trip looks
@@ -425,7 +505,11 @@ class RouteTripMonitorService : Service() {
                     } else {
                         parsedSession
                     }
-                    publishTracking(true)
+                    // A new trip waits until its first ride is published; an
+                    // update of the trip being watched keeps how far it got.
+                    if (startsNewTrip || !tripPresence.isActive) {
+                        publishTripPresence(TripPresence.waitingFor(parsedSession))
+                    }
                     val tracking = if (startsNewTrip) {
                         createDetector(parsedSession).also { created ->
                             if (resumedRide != null) {
@@ -477,10 +561,16 @@ class RouteTripMonitorService : Service() {
                 }
 
                 createAlertNotificationChannel()
-                requestLocationUpdates()
+                if (startsNewTrip) {
+                    stopLocationUpdates()
+                    cruiseUnavailable = false
+                }
                 acquireWakeLock()
+                // A changed destination invalidates the old distance until the
+                // detector has a snapshot for the replacement.
+                val ride = if (destinationChanged || startsNewTrip) RideSnapshot() else currentRideSnapshot()
+                updateCadence(ride, restart = true)
                 refreshNotification(force = true)
-                startPolling()
             }
         }
         return START_STICKY
@@ -533,7 +623,7 @@ class RouteTripMonitorService : Service() {
                 cachedLiveFetchedAtMs = nowElapsed
             } else if (cachedLiveRouteIds != routeIds || cachedLivePathId != session.pathId) {
                 // Nothing has been fetched for this trip yet: it is due.
-                cachedLiveFetchedAtMs = nowElapsed - LIVE_STOP_REFRESH_INTERVAL_MS
+                cachedLiveFetchedAtMs = nowElapsed - TripMonitorCadence.CRUISE.stopFeedMs
             }
             cachedLiveRouteIds = routeIds
             cachedLivePathId = session.pathId
@@ -648,15 +738,11 @@ class RouteTripMonitorService : Service() {
         // A refresh still in flight has no trip left to apply itself to.
         synchronized(detectorLock) {
             session = null
-            publishTracking(false)
+            publishTripPresence(TripPresence.IDLE)
             detector = null
         }
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         releaseWakeLock()
         ioExecutor.shutdownNow()
         feedExecutor.shutdownNow()
@@ -664,10 +750,12 @@ class RouteTripMonitorService : Service() {
     }
 
     /**
-     * A partial wake lock for as long as a trip is being tracked.
+     * Preserve the bounded lock for an active trip, including slower polling.
+     * A successful Fused registration cannot guarantee the next fix arrives.
+     * The timer must still notice a lost fix and restore normal polling.
      *
      * With the screen off and the phone still, the CPU suspends between wakeups
-     * and the 15-second refresh loop stalls — the app cannot then tell "still
+     * and the refresh loop stalls — the app cannot then tell "still
      * waiting at the stop" from "already on the bus". Holding this keeps the
      * loop and the detector's timers running for the length of the trip.
      *
@@ -797,40 +885,100 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    private fun updateCadence(ride: RideSnapshot, restart: Boolean = false) {
+        if (!foregroundStarted || session == null) return
+        val target = cadence.next(ride, appInForeground, System.currentTimeMillis())
+        val next = if (target == TripMonitorCadence.CRUISE &&
+            (cruiseUnavailable || normalFailures > 0 || !hasLocationPermission())
+        ) {
+            TripMonitorCadence.NORMAL
+        } else {
+            target
+        }
+        val changed = next != cadence
+        cadence = next
+        // Keep near-stop polling fast even if the location provider is failing.
+        if (changed || restart) startPolling()
+        if (changed || restart || registeredCadence != next) requestLocationUpdates()
+    }
+
+    private fun stopLocationUpdates() {
+        locationGeneration++
+        locationRetry?.let { mainHandler.removeCallbacks(it) }
+        locationRetry = null
+        normalFailures = 0
+        registeredCadence = null
+        pendingCadence = null
+        cadence = TripMonitorCadence.NORMAL
+        val callback = locationCallback ?: return
+        locationCallback = null
+        if (::fusedLocationClient.isInitialized) {
+            runCatching { fusedLocationClient.removeLocationUpdates(callback) }
+        }
+    }
+
     private fun requestLocationUpdates() {
-        // Detection needs the user's own track, so updates are requested
-        // whenever any location permission is held. Requiring the "allow all
-        // the time" grant here is what used to leave the whole boarding state
-        // machine inert: a location-type foreground service started while the
-        // app was visible keeps while-in-use access after it goes to the
-        // background, so the stricter grant is not needed to keep tracking.
+        // While-in-use access is enough for a location FGS started while visible.
         if (!hasLocationPermission()) {
+            stopLocationUpdates()
             return
         }
-        if (!::fusedLocationClient.isInitialized) {
-            fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            LOCATION_UPDATE_INTERVAL_MS,
-        ).setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
-            // No distance filter: a phone waiting at the stop must keep
-            // reporting, both so the app can tell the user is still there and
-            // so a fix is ready the moment they board.
+        val target = cadence
+        // Screen refreshes must not bypass a pending request or the retry budget.
+        if (pendingCadence == target || (pendingCadence == null && registeredCadence == target) ||
+            locationRetry != null || normalFailures > NORMAL_RETRY_DELAYS_MS.size
+        ) return
+        // Keep accuracy and unbatched delivery. The ride detector rejects
+        // coarse fixes; reducing frequency must not lose its route evidence.
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, target.locationMs)
+            .setMinUpdateIntervalMillis(target.minLocationMs)
             .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(false)
             .build()
-
-        runCatching {
-            fusedLocationClient.requestLocationUpdates(
-                request,
-                locationCallback,
-                Looper.getMainLooper(),
-            )
+        val first = locationCallback == null
+        val callback = locationCallback ?: newLocationCallback().also { locationCallback = it }
+        val generation = ++locationGeneration
+        pendingCadence = target
+        fun registrationFinished(success: Boolean) {
+            if (generation != locationGeneration || session == null) return
+            pendingCadence = null
+            registeredCadence = target.takeIf { success }
+            if (success) {
+                normalFailures = 0
+                return
+            }
+            if (target == TripMonitorCadence.CRUISE) {
+                // The previous subscription may or may not have survived. Rearm
+                // NORMAL explicitly, then stay there for the rest of this trip.
+                cruiseUnavailable = true
+                updateCadence(currentRideSnapshot())
+                return
+            }
+            // Do not rely on a future GPS fix to repair a lost subscription.
+            // Keep the same callback so a surviving old request can still report.
+            normalFailures++
+            val delay = NORMAL_RETRY_DELAYS_MS.getOrNull(normalFailures - 1) ?: return
+            val retry = Runnable {
+                if (generation != locationGeneration || session == null || !foregroundStarted) return@Runnable
+                locationRetry = null
+                requestLocationUpdates()
+            }
+            locationRetry = retry
+            mainHandler.postDelayed(retry, delay)
         }
+        // Reusing the callback replaces, rather than stacks, the previous request.
+        runCatching {
+            if (!::fusedLocationClient.isInitialized) {
+                fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+            }
+            fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnCompleteListener { registrationFinished(it.isSuccessful) }
+        }.onFailure { registrationFinished(false) }
+
+        if (!first) return
         runCatching {
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                if (location != null) {
+                if (location != null && generation == locationGeneration && session != null) {
                     latestLocation = location
                     onUserLocation(location)
                     refreshNotification()
@@ -855,7 +1003,7 @@ class RouteTripMonitorService : Service() {
         if (!foregroundStarted) {
             return
         }
-        mainHandler.postDelayed(pollingRunnable, POLL_INTERVAL_MS)
+        mainHandler.postDelayed(pollingRunnable, cadence.pollMs)
     }
 
     private fun stopPolling() {
@@ -964,7 +1112,12 @@ class RouteTripMonitorService : Service() {
         // A snapshot overtaken by a later one is dropped there too.
         postIfStillTracking(trackedSession, ride) {
             notificationManager.notify(TRACKING_NOTIFICATION_ID, notification)
+            // Before the alerts, which can end the trip and with it presence.
+            publishTripPresence(
+                tripPresenceOf(trackedSession, trackingSnapshot, overshot = overshootConfirmedAtMs != 0L),
+            )
             maybeSendTripAlerts(trackedSession, trackingSnapshot)
+            updateCadence(ride)
         }
     }
 
@@ -1004,11 +1157,18 @@ class RouteTripMonitorService : Service() {
             if (detector !== trip.detector) {
                 return
             }
+            // A confirmed ride keeps its detector when its family changes.
+            // Don't let an older refresh recreate a feed just removed under
+            // this same lock; the updated session schedules its own refresh.
+            if (this.session !== session && this.session?.realtimeRouteIds != routeIds) {
+                return
+            }
             synchronized(refreshLock) {
+                val intervals = cadence
                 val stopsDue = !liveStopFetchInFlight && nowElapsed >= liveStopBackoffUntilMs && (
                     cachedLiveRouteIds != routeIds ||
                         cachedLivePathId != session.pathId ||
-                        nowElapsed - cachedLiveFetchedAtMs >= LIVE_STOP_REFRESH_INTERVAL_MS
+                        nowElapsed - cachedLiveFetchedAtMs >= intervals.stopFeedMs
                     )
                 if (stopsDue) {
                     liveStopFetchInFlight = true
@@ -1017,7 +1177,7 @@ class RouteTripMonitorService : Service() {
                     val state = busFeedRefreshByRoute[routeId]
                     state == null || (state.request == null && nowElapsed >= state.retryAtElapsedMs &&
                         (state.fetchedAtElapsedMs == null ||
-                            nowElapsed - state.fetchedAtElapsedMs >= LIVE_BUS_REFRESH_INTERVAL_MS))
+                            nowElapsed - state.fetchedAtElapsedMs >= intervals.busFeedMs))
                 }.associateWith { Any() }
                 busesDue.forEach { (routeId, request) ->
                     busFeedRefreshByRoute[routeId] =
@@ -1071,6 +1231,9 @@ class RouteTripMonitorService : Service() {
         val submitted = runCatching {
             feedExecutor.execute {
                 try {
+                    // Work submitted just before a stop or trip change can
+                    // still be queued. Do not start another HTTP request for it.
+                    if (synchronized(detectorLock) { detector !== trip.detector }) return@execute
                     if (runCatching(fetch).isFailure) {
                         abandonForTrip()
                     }
@@ -1439,7 +1602,7 @@ class RouteTripMonitorService : Service() {
                 boardingDistanceMeters = ride.boardingStopDistanceMeters,
                 boardingVehicleId = boardingVehicleId,
                 boardingVehiclePassedStop = false,
-                boardingPromptEligible = ride.boardingPromptDue,
+                boardingQuestionId = ride.boardingCheckId.takeIf { ride.boardingPromptDue && it != 0L },
                 destinationName = destinationStop?.stopName,
                 nearestStopDistanceMeters = nearestStopDistanceMeters,
             )
@@ -1471,7 +1634,7 @@ class RouteTripMonitorService : Service() {
         val remainingStops = ride.remainingStops ?: (destinationIndex - journeyStartIndex)
             .coerceAtLeast(0)
 
-        return TrackingSnapshot(
+        val onBoard = TrackingSnapshot(
             title = "${session.routeName} · ${destinationStop.stopName}",
             content = when {
                 remainingStops == 0 -> "已接近 ${destinationStop.stopName}"
@@ -1486,6 +1649,7 @@ class RouteTripMonitorService : Service() {
             hasBoarded = true,
             destinationName = destinationStop.stopName,
             remainingStops = remainingStops,
+            measuredRemainingStops = ride.remainingStops,
             destinationDistanceMeters = ride.destinationDistanceMeters,
             boardingName = boardingStop?.stopName,
             boardingVehicleId = ride.trackedVehicleId ?: boardingVehicleId,
@@ -1496,6 +1660,15 @@ class RouteTripMonitorService : Service() {
             carriedPastDestination = ride.carriedPastDestination,
             alighted = ride.alightingEvidence != null,
             canTellAlighting = ride.canTellAlighting,
+        )
+        // Once the rider has been told, the notification kept up to remind
+        // them says what they were told, not that the stop is near.
+        if (overshootConfirmedAtMs == 0L) {
+            return onBoard
+        }
+        return onBoard.copy(
+            content = overshootText(destinationStop.stopName, onBoard.stopsPastDestination),
+            shortCriticalText = "坐過站",
         )
     }
 
@@ -1686,6 +1859,18 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    /**
+     * The island sometimes shows a question where the ongoing notification
+     * always offers a manual action. Bind both answers to the question in this
+     * snapshot, not a potentially newer one in the detector.
+     */
+    private fun TrackingSnapshot.islandBoardedIntent(manual: PendingIntent): PendingIntent? =
+        when {
+            boardingActions() == null -> null
+            boardingQuestionId != null -> createMarkBoardedPendingIntent(boardingQuestionId)
+            else -> manual
+        }
+
     /** The counterpart button, offered once a ride is being tracked. */
     private fun TrackingSnapshot.notBoardedAction(): String? {
         return if (hasBoarded) "還沒上車" else null
@@ -1860,8 +2045,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -1940,8 +2125,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -1973,13 +2158,17 @@ class RouteTripMonitorService : Service() {
         session: TrackingSession,
         snapshot: TrackingSnapshot,
     ) {
+        if (overshootConfirmedAtMs != 0L) {
+            followOvershoot(session, snapshot)
+            return
+        }
         if (snapshot.passedDestinationByStops != null || snapshot.carriedPastDestination) {
             // Fixes can skip the destination entirely. Passing it is also an
             // arrival baseline, without restarting a countdown already running.
             if (arrivalDetectedAtMs == 0L) {
                 arrivalDetectedAtMs = System.currentTimeMillis()
             }
-            if (maybeSendOvershotAlert(session, snapshot)) {
+            if (maybeConfirmOvershoot(session, snapshot)) {
                 return
             }
             maybePauseAfterArrivalGrace(session, snapshot)
@@ -2268,21 +2457,25 @@ class RouteTripMonitorService : Service() {
         }
     }
 
-    private fun maybeSendOvershotAlert(
+    /**
+     * Whether the rider has now ridden past their destination, sure enough
+     * to tell them; they are told, the first time, if so.
+     */
+    private fun maybeConfirmOvershoot(
         session: TrackingSession,
         snapshot: TrackingSnapshot,
     ): Boolean {
-        if (overshootAlertSent) {
-            return true
-        }
         if (arrivalDetectedAtMs == 0L) {
             return false
         }
-        val sinceArrivalMs = System.currentTimeMillis() - arrivalDetectedAtMs
+        val now = System.currentTimeMillis()
+        val sinceArrivalMs = now - arrivalDetectedAtMs
         if (sinceArrivalMs < OVERSHOOT_CONFIRM_DELAY_MS) {
             return false
         }
-        val destinationName = snapshot.destinationName ?: return false
+        if (snapshot.destinationName == null) {
+            return false
+        }
         val passedByStops = snapshot.passedDestinationByStops
         val destinationDistanceMeters = snapshot.destinationDistanceMeters ?: return false
         if (destinationDistanceMeters <= DESTINATION_OVERSHOOT_DISTANCE_METERS) {
@@ -2306,36 +2499,123 @@ class RouteTripMonitorService : Service() {
             return false
         }
 
-        overshootAlertSent = true
+        overshootConfirmedAtMs = now
+        overshootSequence++
+        overshootSeenInApp = appInForeground
+        publishTripPresence(tripPresenceOf(session, snapshot, overshot = true))
+        postOvershootAlert(session, snapshot, now)
+        return true
+    }
+
+    /**
+     * Keeps on at a rider who has been told they rode past their destination.
+     *
+     * Ending the trip with the one alert, as the monitor used to, left a
+     * rider who missed it — the phone in a pocket, the bus loud — riding on
+     * with nothing more said, and their Discord presence gone. So the trip is
+     * kept up: the alert comes again every [OVERSHOOT_REMINDER_INTERVAL_MS],
+     * up to [OVERSHOOT_MAX_ALERTS] times in all, for as long as the app stays
+     * out of sight (in front of them, it has been seen); and presence asks
+     * friends to tell them.
+     *
+     * Then it ends, so that it neither nags nor runs the GPS on: as arrived,
+     * when the rider is back at their destination; as overshot, when they
+     * get off, or [OVERSHOOT_MAX_FOLLOW_MS] on. The alert is left up then,
+     * as it was when the trip ended with it: it may not have been seen, and
+     * one fix thrown wide can put the rider back at the stop. Saying they
+     * know (the alert's "我知道了", or dismissing it), choosing another
+     * destination, "還沒上車" and stopping the trip end it where those are
+     * handled.
+     */
+    private fun followOvershoot(session: TrackingSession, snapshot: TrackingSnapshot) {
+        val now = System.currentTimeMillis()
+        when {
+            isBackAtDestination(snapshot) ->
+                pauseTracking(PAUSE_REASON_ARRIVED, preserveAlertNotification = true)
+            snapshot.alighted || now - overshootConfirmedAtMs >= OVERSHOOT_MAX_FOLLOW_MS ->
+                pauseTracking(PAUSE_REASON_OVERSHOT, preserveAlertNotification = true)
+            else -> maybeRemindOfOvershoot(session, snapshot, now)
+        }
+    }
+
+    /**
+     * Back within the distance the overshoot was told from, short of the
+     * next stop: walked back, or come back on a bus the other way.
+     */
+    private fun isBackAtDestination(snapshot: TrackingSnapshot): Boolean {
+        val distanceMeters = snapshot.destinationDistanceMeters ?: return false
+        return snapshot.passedDestinationByStops == null &&
+            distanceMeters <= DESTINATION_OVERSHOOT_DISTANCE_METERS
+    }
+
+    private fun maybeRemindOfOvershoot(session: TrackingSession, snapshot: TrackingSnapshot, nowMs: Long) {
+        if (overshootSeenInApp ||
+            overshootAlertsPosted >= OVERSHOOT_MAX_ALERTS ||
+            nowMs - lastOvershootAlertAtMs < OVERSHOOT_REMINDER_INTERVAL_MS
+        ) {
+            return
+        }
+        postOvershootAlert(session, snapshot, nowMs)
+    }
+
+    /**
+     * Alerts the rider, again each time, that they rode past their
+     * destination — by as many stops as are now known. Saying they know, or
+     * dismissing it, ends the trip.
+     */
+    private fun postOvershootAlert(session: TrackingSession, snapshot: TrackingSnapshot, nowMs: Long) {
+        val destinationName = snapshot.destinationName ?: return
+        overshootAlertsPosted++
+        lastOvershootAlertAtMs = nowMs
+        val acknowledge = createAcknowledgeOvershootPendingIntent()
         notificationManager.notify(
             ALERT_NOTIFICATION_ID,
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_status_bus)
+                .addExtras(Bundle().apply {
+                    putBoolean(EXTRA_OVERSHOOT_ALERT, true)
+                    putString(EXTRA_OVERSHOOT_OWNER, overshootUri().toString())
+                })
                 .setContentTitle("可能坐過站了")
-                .setContentText(
-                    if (passedAStop) {
-                        "你已超過 $destinationName $passedByStops 站"
-                    } else {
-                        "你已經過 $destinationName"
-                    },
-                )
+                .setContentText("你" + overshootText(destinationName, snapshot.stopsPastDestination))
                 .setSubText(session.pathName)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
+                // Each reminder is to be heard, not just to update the text.
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setContentIntent(createOpenRoutePendingIntent(session))
+                .setDeleteIntent(acknowledge)
+                .addAction(NotificationCompat.Action.Builder(0, "我知道了", acknowledge).build())
                 .build(),
         )
-        pauseTracking(
-            PAUSE_REASON_OVERSHOT,
-            preserveAlertNotification = true,
-        )
-        return true
+    }
+
+    private fun hasPostedOvershootAlert(answer: Intent? = null): Boolean =
+        notificationManager.activeNotifications.any {
+            val extras = it.notification.extras
+            it.id == ALERT_NOTIFICATION_ID && extras.getBoolean(EXTRA_OVERSHOOT_ALERT) &&
+                (answer == null || (answer.data != null && extras.getString(EXTRA_OVERSHOOT_OWNER) == answer.dataString))
+        }
+
+    /**
+     * Ends the overshoot, if there is one, and with [withdrawAlert] takes its
+     * alert away: once the ride it was about is no longer one past its
+     * destination.
+     */
+    private fun forgetOvershoot(withdrawAlert: Boolean) {
+        if (withdrawAlert && overshootConfirmedAtMs != 0L) {
+            notificationManager.cancel(ALERT_NOTIFICATION_ID)
+        }
+        overshootConfirmedAtMs = 0L
+        overshootAlertsPosted = 0
+        lastOvershootAlertAtMs = 0L
+        overshootSeenInApp = false
     }
 
     private fun maybePauseAfterArrivalGrace(session: TrackingSession, snapshot: TrackingSnapshot) {
-        if (arrivalDetectedAtMs == 0L || overshootAlertSent) {
+        if (arrivalDetectedAtMs == 0L) {
             return
         }
         val sinceArrivalMs = System.currentTimeMillis() - arrivalDetectedAtMs
@@ -2435,9 +2715,18 @@ class RouteTripMonitorService : Service() {
         )
     }
 
+    // A new setup on the same line can keep the detector. Include both
+    // identities in the token itself: FLAG_UPDATE_CURRENT rewrites extras.
+    private fun pauseUri(forTrip: Long): Uri =
+        Uri.parse("yabus-trip-monitor://pause/$forTrip").buildUpon()
+            .appendPath(session?.tripSessionId.orEmpty()).build()
+
     private fun createStopPendingIntent(): PendingIntent {
+        val forTrip = tripId
         val intent = Intent(this, RouteTripMonitorService::class.java).apply {
             action = ACTION_PAUSE
+            data = pauseUri(forTrip)
+            putExtra(EXTRA_TRIP_ID, forTrip)
         }
         return PendingIntent.getService(
             this,
@@ -2488,10 +2777,28 @@ class RouteTripMonitorService : Service() {
         )
     }
 
+    private fun overshootUri(): Uri = Uri.parse("yabus-trip-monitor://overshoot/$tripId/$overshootSequence")
+
+    /** "我知道了" on the overshoot alert, and dismissing it; see [ACTION_ACKNOWLEDGE_OVERSHOOT]. */
+    private fun createAcknowledgeOvershootPendingIntent(): PendingIntent {
+        val forTrip = tripId
+        val intent = Intent(this, RouteTripMonitorService::class.java).apply {
+            action = ACTION_ACKNOWLEDGE_OVERSHOOT
+            data = overshootUri()
+            putExtra(EXTRA_TRIP_ID, forTrip)
+        }
+        return PendingIntent.getService(
+            this,
+            409,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun answeredBoardingCheckId(intent: Intent): Long? =
         intent.getLongExtra(EXTRA_BOARDING_CHECK_ID, 0L).takeIf { it != 0L }
 
-    /** Whether a boarding button's [intent] was made for the trip now being tracked. */
+    /** Whether a notification button's [intent] was made for the trip now being tracked. */
     private fun isForTheCurrentTrip(intent: Intent): Boolean =
         intent.getLongExtra(EXTRA_TRIP_ID, 0L).let { it != 0L && it == tripId }
 
@@ -2532,10 +2839,10 @@ class RouteTripMonitorService : Service() {
         destinationSetupPromptSent = false
         arrivalDetectedAtMs = 0L
         destinationAlertStage = 0
-        overshootAlertSent = false
+        forgetOvershoot(withdrawAlert = false)
         synchronized(detectorLock) {
             session = null
-            publishTracking(false)
+            publishTripPresence(TripPresence.IDLE)
             detector = null
             latestRide = RideSnapshot()
             boardingStopObservations.clear()
@@ -2551,11 +2858,7 @@ class RouteTripMonitorService : Service() {
         cancelBoardingCheckPrompt()
         releaseWakeLock()
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -2792,26 +3095,27 @@ class RouteTripMonitorService : Service() {
 
     companion object {
         /**
-         * Whether a trip is being tracked right now: true from the moment a
-         * session is set until it is cleared, which every stop and pause (the
-         * rider's, or the monitor's own on arrival, overshoot and the
-         * background auto-pause) goes through. The app's Discord presence
-         * follows it.
+         * Where the tracked trip stands, for the app's Discord presence.
+         * Active from the moment a session is set until it is cleared, which
+         * every stop and pause (the rider's, or the monitor's own on arrival,
+         * at the end of an overshoot and the background auto-pause) goes
+         * through; in between, each ride published moves it on, and an
+         * overshoot being told makes it [TripPresencePhase.OVERSHOT].
          */
         @Volatile
-        var isTracking: Boolean = false
+        var tripPresence: TripPresence = TripPresence.IDLE
             private set
 
         /** Called on whatever thread changed the state. */
         @Volatile
-        var trackingListener: ((Boolean) -> Unit)? = null
+        var tripPresenceListener: ((TripPresence) -> Unit)? = null
 
-        private fun publishTracking(value: Boolean) {
-            if (isTracking == value) {
+        private fun publishTripPresence(value: TripPresence) {
+            if (tripPresence == value) {
                 return
             }
-            isTracking = value
-            trackingListener?.invoke(value)
+            tripPresence = value
+            tripPresenceListener?.invoke(value)
         }
 
         private const val ACTION_START_OR_UPDATE =
@@ -2828,6 +3132,8 @@ class RouteTripMonitorService : Service() {
             "tw.avianjay.taiwanbus.flutter.action.RESUME_TRIP_MONITOR"
         private const val ACTION_STOP =
             "tw.avianjay.taiwanbus.flutter.action.STOP_TRIP_MONITOR"
+        private const val ACTION_ACKNOWLEDGE_OVERSHOOT =
+            "tw.avianjay.taiwanbus.flutter.action.ACKNOWLEDGE_OVERSHOOT"
 
         private const val EXTRA_SESSION_JSON = "session_json"
         private const val EXTRA_APP_IN_FOREGROUND = "app_in_foreground"
@@ -2835,6 +3141,8 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_PRESERVE_PAUSE = "preserve_pause"
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
+        private const val EXTRA_OVERSHOOT_ALERT = "overshoot_alert"
+        private const val EXTRA_OVERSHOOT_OWNER = "overshoot_owner"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
@@ -2844,13 +3152,10 @@ class RouteTripMonitorService : Service() {
         private const val BOARDING_CHECK_NOTIFICATION_ID = 6023
 
         private const val BACKEND_BASE_URL = "https://bus.avianjay.sbs"
-        private const val POLL_INTERVAL_MS = 15_000L
-        private const val LIVE_STOP_REFRESH_INTERVAL_MS = 20_000L
-        private const val LIVE_BUS_REFRESH_INTERVAL_MS = 15_000L
         private const val LIVE_FETCH_BACKOFF_MS = 60_000L
         private const val MIN_REFRESH_INTERVAL_MS = 2_000L
-        private const val LOCATION_UPDATE_INTERVAL_MS = 12_000L
-        private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 6_000L
+        // Two retries within one normal location interval, not one per poll or fix.
+        private val NORMAL_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L)
         private const val BACKGROUND_AUTO_PAUSE_GRACE_MS = 90_000L
 
         /**
@@ -2866,6 +3171,22 @@ class RouteTripMonitorService : Service() {
         private const val PROGRESS_POINT_UNIT = 100
         private const val PROGRESS_POINT_COLOR = 0x80000000.toInt()
         private const val OVERSHOOT_CONFIRM_DELAY_MS = 45_000L
+
+        /**
+         * How often a rider who rode past their stop is alerted again: about
+         * a stop's ride in town, so each one goes on to say a stop more.
+         */
+        private const val OVERSHOOT_REMINDER_INTERVAL_MS = 60_000L
+
+        /** Alerts of an overshoot in all, the first included: four minutes of them. */
+        private const val OVERSHOOT_MAX_ALERTS = 5
+
+        /**
+         * How long a trip is kept up after the overshoot is told, for want of
+         * anything else to end it: past the last alert, and long enough for
+         * friends to see presence ask them to tell the rider.
+         */
+        private const val OVERSHOOT_MAX_FOLLOW_MS = 10 * 60 * 1000L
         private const val ARRIVAL_AUTO_PAUSE_DELAY_MS = 60_000L
 
         /**
@@ -3165,9 +3486,20 @@ data class TrackingSnapshot(
     val boardingDistanceMeters: Double? = null,
     val boardingVehicleId: String? = null,
     val boardingVehiclePassedStop: Boolean = false,
-    val boardingPromptEligible: Boolean = false,
+    /** The specific departure being asked about, never an unseen, pending question. */
+    val boardingQuestionId: Long? = null,
     val destinationName: String? = null,
+    /**
+     * Stops left to the destination on board. Where the ride's position is
+     * not known, the notification falls back to the whole journey from the
+     * boarding stop; [measuredRemainingStops] does not.
+     */
     val remainingStops: Int? = null,
+    /**
+     * [remainingStops] as measured from the rider's or their bus's position;
+     * null when neither is known, rather than the fallback.
+     */
+    val measuredRemainingStops: Int? = null,
     val destinationDistanceMeters: Double? = null,
     val passedDestinationByStops: Int? = null,
     val nearestStopDistanceMeters: Double? = null,
@@ -3180,7 +3512,19 @@ data class TrackingSnapshot(
     val alighted: Boolean = false,
     /** See [RideSnapshot.canTellAlighting]. */
     val canTellAlighting: Boolean = false,
-)
+) {
+    /**
+     * How many stops the rider has ridden past the destination, where the
+     * ride's progress is good enough to say; null otherwise, and short of the
+     * next stop.
+     */
+    val stopsPastDestination: Int?
+        get() = passedDestinationByStops?.takeIf { it > 0 && hasRouteValidProgress }
+}
+
+/** What a rider past [destinationName] is told of it: by [stopsPast] stops, when known. */
+internal fun overshootText(destinationName: String, stopsPast: Int?): String =
+    if (stopsPast != null) "已超過 $destinationName $stopsPast 站" else "已經過 $destinationName"
 
 data class VehicleCandidate(
     val vehicleId: String,

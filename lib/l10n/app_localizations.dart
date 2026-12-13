@@ -5296,6 +5296,30 @@ abstract class AppLocalizations {
   /// **'Route name'**
   String get databasePresenceRouteName;
 
+  /// Discord presence while a background trip alert has detected the rider on board and no destination is set.
+  ///
+  /// In en, this message translates to:
+  /// **'On the bus'**
+  String get discordPresenceTripBoarded;
+
+  /// Discord presence while a background trip alert has detected the rider on board; count is the number of stops left to the destination.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0 {On the bus, almost there} =1 {On the bus, 1 stop to go} other {On the bus, {count} stops to go}}'**
+  String discordPresenceTripBoardedStopsLeft(int count);
+
+  /// Discord presence while a background trip alert keeps reminding a rider who rode past their destination, asking friends to tell them; used before the next stop is reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Missed my stop, someone tell me!'**
+  String get discordPresenceTripOvershot;
+
+  /// Discord presence while a background trip alert keeps reminding a rider who rode past their destination, asking friends to tell them; count is how many stops past it they are.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {Rode 1 stop past mine, someone tell me!} other {Rode {count} stops past mine, someone tell me!}}'**
+  String discordPresenceTripOvershotStops(int count);
+
   /// No description provided for @databaseVersionAvailable.
   ///
   /// In en, this message translates to:

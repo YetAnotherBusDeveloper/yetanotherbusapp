@@ -5,14 +5,31 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
+import android.database.Cursor
 import android.location.Location
+import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
+import org.json.JSONObject
 import android.os.SystemClock
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import java.lang.reflect.Proxy
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowBuild
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowSystemProperties
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
@@ -63,6 +80,7 @@ class RouteTripMonitorServiceTest {
 
     @After
     fun tearDown() {
+        RouteTripMonitorService.tripPresenceListener = null
         service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 99)
         controller.destroy()
         assertTrue(ioExecutor().awaitTermination(5, TimeUnit.SECONDS))
@@ -426,6 +444,77 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun presenceFollowsTheTripFromWaitingToOnBoardToNone() {
+        val seen = mutableListOf<TripPresence>()
+        RouteTripMonitorService.tripPresenceListener = { seen += it }
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        val waiting = TripPresence(TripPresencePhase.WAITING, routeName = "1", provider = "txg")
+        val onBoard = waiting.copy(phase = TripPresencePhase.BOARDED, remainingStops = 1)
+
+        ShadowSystemClock.advanceBy(10, TimeUnit.MINUTES)
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 2)
+        service.onStartCommand(startIntent(trip), 0, 1)
+        assertEquals(waiting, RouteTripMonitorService.tripPresence)
+
+        awaitQueuedRefreshes()
+        feedFix(stopIndex = 0, ageMinutes = 1)
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        refreshAndDeliverAlerts()
+        assertEquals(onBoard, RouteTripMonitorService.tripPresence)
+
+        // The route screen re-sends the trip it set up on every refresh.
+        service.onStartCommand(startIntent(trip), 0, 3)
+        assertEquals("the same trip keeps its ride", onBoard, RouteTripMonitorService.tripPresence)
+        refreshAndDeliverAlerts()
+        assertEquals(onBoard, RouteTripMonitorService.tripPresence)
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertEquals(listOf(waiting, onBoard, TripPresence.IDLE), seen)
+    }
+
+    @Test
+    fun aConfirmedRideWithNoPositionTellsNoCountOfStopsLeft() {
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(trip), 0, 1)
+        // No fix and no bus: nothing says how far the ride has got.
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        refreshAndDeliverAlerts()
+        assertTrue(ride(service).hasBoarded)
+        assertNull(ride(service).remainingStops)
+
+        // The notification still falls back to the whole journey…
+        val tracking = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6021 }.notification
+        assertTrue(
+            "${tracking.extras.getString(Notification.EXTRA_TEXT)}",
+            tracking.extras.getString(Notification.EXTRA_TEXT)!!.startsWith("距離 三站 還有 2 站"),
+        )
+        // …which presence must not pass off as how many are left now.
+        assertEquals(
+            TripPresence(TripPresencePhase.BOARDED, remainingStops = null, routeName = "1", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+    }
+
+    @Test
+    fun anotherTripWaitsAfresh() {
+        boardHeadingForTheSecondStop()
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
+
+        service.onStartCommand(
+            startIntent(threeStopSession() + mapOf("routeKey" to 7, "routeName" to "7")),
+            0,
+            3,
+        )
+
+        assertEquals(
+            TripPresence(TripPresencePhase.WAITING, routeName = "7", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+    }
+
+    @Test
     fun theWakeLockDoesNotOutliveTheTrip() {
         val lockOf = {
             ReflectionHelpers.getField<android.os.PowerManager.WakeLock?>(service, "wakeLock")
@@ -438,6 +527,227 @@ class RouteTripMonitorServiceTest {
         service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 2)
 
         assertNull("a stopped trip must not keep the CPU awake", lockOf())
+    }
+
+    private inner class RideLocations {
+        val requests = mutableListOf<Long>()
+        val removed = mutableListOf<LocationCallback>()
+        lateinit var callback: LocationCallback
+        var respond: (Long) -> Task<Void> = { Tasks.forResult<Void>(null) }
+        val trip = sessionPayload() + mapOf(
+            "appInForeground" to false,
+            "boardingStopId" to 1,
+            "destinationStopId" to 10,
+            "stops" to (1..10).map { id ->
+                mapOf(
+                    "stopId" to id, "stopName" to "Stop $id", "sequence" to id,
+                    "lat" to 24.1 + (id - 1) * 0.0045, "lon" to 120.6,
+                )
+            },
+        )
+        val closer = trip + ("destinationStopId" to 2)
+        val desired: TripMonitorCadence get() = ReflectionHelpers.getField(service, "cadence")
+        val registered: TripMonitorCadence? get() = ReflectionHelpers.getField(service, "registeredCadence")
+
+        init {
+            shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            val fused = Proxy.newProxyInstance(
+                FusedLocationProviderClient::class.java.classLoader,
+                arrayOf(FusedLocationProviderClient::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "requestLocationUpdates" -> {
+                        val interval = (args!![0] as LocationRequest).intervalMillis
+                        requests += interval
+                        callback = args[1] as LocationCallback
+                        respond(interval)
+                    }
+                    "getLastLocation" -> Tasks.forResult<Location?>(null)
+                    "removeLocationUpdates" -> {
+                        removed += args!![0] as LocationCallback
+                        Tasks.forResult<Void>(null)
+                    }
+                    else -> error("unexpected fused call: " + method.name)
+                }
+            }
+            ReflectionHelpers.setField(service, "fusedLocationClient", fused)
+        }
+
+        fun awake() = ReflectionHelpers.getField<android.os.PowerManager.WakeLock?>(service, "wakeLock")
+            ?.isHeld == true
+
+        fun board() {
+            service.onStartCommand(startIntent(trip), 0, 1)
+            awaitQueuedRefreshes()
+            val firstFix = Location("fused").apply {
+                latitude = 24.1
+                longitude = 120.6
+                accuracy = 10f
+                speed = 8f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+            }
+            callback.onLocationResult(LocationResult.create(listOf(firstFix)))
+            refreshRide()
+            assertEquals(listOf(12_000L), requests)
+            assertTrue(awake())
+
+            service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+            awaitQueuedRefreshes()
+            assertEquals(listOf(12_000L, 30_000L), requests)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun approach() {
+            service.onStartCommand(startIntent(closer), 0, 3)
+            awaitQueuedRefreshes()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun normalRegistrationRetriesAfterCruiseEvenWithoutAnotherFix() = with(RideLocations()) {
+        board()
+        val retry = TaskCompletionSource<Void>()
+        respond = {
+            if (requests.size == 3) Tasks.forException<Void>(IllegalStateException("busy")) else retry.task
+        }
+        approach()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(2, TimeUnit.SECONDS)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L), requests)
+        assertEquals(TripMonitorCadence.NORMAL, desired)
+        assertNotEquals(TripMonitorCadence.NORMAL, registered)
+        approach() // A route-screen refresh must not stack a pending registration.
+        retry.setResult(null)
+        main.idleFor(10, TimeUnit.SECONDS)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+        assertEquals(4, requests.size)
+        assertTrue(awake())
+    }
+
+    @Test
+    fun normalRegistrationRetriesAreBoundedEvenWhenTheProviderThrows() = with(RideLocations()) {
+        board()
+        respond = { throw IllegalStateException("provider unavailable") }
+        approach()
+        repeat(3) { approach() }
+        assertEquals(3, requests.size)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L, 12_000L), requests)
+        repeat(3) { approach() }
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertEquals(5, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, desired)
+        assertTrue(awake())
+    }
+
+    @Test
+    fun stoppingTheTripCancelsAPendingLocationRetry() = with(RideLocations()) {
+        board()
+        respond = { Tasks.forException<Void>(IllegalStateException("temporary")) }
+        approach()
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        assertEquals(listOf(callback), removed)
+        assertFalse(awake())
+    }
+
+    @Test
+    fun replacementCannotInheritALateFailedRegistrationOrRetry() = with(RideLocations()) {
+        board()
+        val late = TaskCompletionSource<Void>()
+        respond = {
+            if (requests.size == 3) Tasks.forException<Void>(IllegalStateException("temporary")) else late.task
+        }
+        approach()
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(2, TimeUnit.SECONDS)
+        assertEquals(4, requests.size)
+        val previous = callback
+        respond = { Tasks.forResult<Void>(null) }
+        service.onStartCommand(startIntent(trip + ("routeKey" to 7)), 0, 4)
+        late.setException(IllegalStateException("the old trip ended"))
+        main.idleFor(12, TimeUnit.SECONDS)
+        assertEquals(listOf(previous), removed)
+        assertNotEquals(previous, callback)
+        assertEquals(5, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun deniedLocationCancelsTheRetryUntilPermissionReturns() = with(RideLocations()) {
+        board()
+        respond = { Tasks.forException<Void>(IllegalStateException("temporary")) }
+        approach()
+        val previous = callback
+        shadowOf(service.application).denyPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS)
+        assertEquals(3, requests.size)
+        assertEquals(listOf(previous), removed)
+        respond = { Tasks.forResult<Void>(null) }
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        approach()
+        assertNotEquals(previous, callback)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L), requests)
+    }
+
+    @Test
+    fun failingCruiseExplicitlyRearmsNormalEvenIfTheOldNormalRequestSucceeded() = with(RideLocations()) {
+        val cruise = TaskCompletionSource<Void>()
+        respond = { if (it == 30_000L) cruise.task else Tasks.forResult<Void>(null) }
+        board()
+        cruise.setException(IllegalStateException("cruise unavailable"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(3, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun backgroundRideSlowsOnlyAfterBoardingAndRearmsForACloserDestination() = with(RideLocations()) {
+        val registration = TaskCompletionSource<Void>()
+        respond = { if (it == 30_000L) registration.task else Tasks.forResult<Void>(null) }
+        board()
+        assertTrue("never sleep while the new registration is still pending", awake())
+        registration.setResult(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("registration success cannot guarantee a future fix", awake())
+
+        // A screen refresh must not stack a duplicate GPS subscription.
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        assertEquals(listOf(12_000L, 30_000L), requests)
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 2)), 0, 4)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        assertTrue(awake())
+        assertEquals(2, ReflectionHelpers.getField<Int>(service, "destinationAlertStage"))
+
+        val previous = callback
+        service.onStartCommand(startIntent(trip + ("boardingStopId" to 2)), 0, 5)
+        assertNotEquals(previous, callback)
+        assertEquals(listOf(previous), removed)
+        val latest = ReflectionHelpers.getField<Location?>(service, "latestLocation")
+        previous.onLocationResult(LocationResult.create(listOf(Location("late"))))
+        assertEquals(latest, ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 6)
+        assertEquals(listOf(previous, callback), removed)
+        callback.onLocationResult(LocationResult.create(listOf(Location("fused"))))
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertFalse(awake())
+        assertNull(ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+        assertFalse(RouteTripMonitorService.tripPresence.isActive)
+        assertEquals(0, service.feedFetchesInFlight.get())
     }
 
     @Test
@@ -903,6 +1213,222 @@ class RouteTripMonitorServiceTest {
         refreshAndDeliverAlerts()
         assertEquals("你有上車嗎？", notifications.getNotification(6023)?.extras?.getString(Notification.EXTRA_TITLE))
         assertEquals("準備上車", notifications.getNotification(6022)?.extras?.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Only the device capability check is simulated. Run the real vendor builder and service. */
+    private fun enableHyperIsland() {
+        ShadowBuild.setManufacturer("Xiaomi")
+        ShadowSystemProperties.override("persist.sys.feature.island", "true")
+        Robolectric.buildContentProvider(IslandFocusProvider::class.java)
+            .create(ProviderInfo().apply { authority = "miui.statusbar.notification.public" })
+    }
+
+    class IslandFocusProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun call(method: String, arg: String?, extras: Bundle?) =
+            Bundle().apply { putBoolean("canShowFocus", method == "canShowFocus") }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(
+            uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?,
+        ) = 0
+        override fun query(
+            uri: Uri, projection: Array<out String>?, selection: String?,
+            selectionArgs: Array<out String>?, sortOrder: String?,
+        ): Cursor? = null
+    }
+
+    /** Resolve only visible text buttons, not merely actions present in the extras. */
+    @Suppress("DEPRECATION")
+    private fun islandButtonTokens(): Map<String, PendingIntent> {
+        val notification = shadowOf(service.getSystemService(NotificationManager::class.java))
+            .getNotification(6021)
+        val extras = notification.extras
+        val payload = JSONObject(requireNotNull(extras.getString("miui.focus.param")))
+            .getJSONObject("param_v2")
+        val buttons = payload.getJSONArray("textButton")
+        val actions = requireNotNull(extras.getBundle("miui.focus.actions"))
+        return (0 until buttons.length()).associate { index ->
+            val button = buttons.getJSONObject(index)
+            val key = button.getString("actionIntent")
+            val action = requireNotNull(actions.getParcelable<Notification.Action>(key))
+            assertEquals(3, button.getInt("actionIntentType"))
+            val title = button.getString("actionTitle")
+            assertEquals(title, action.title.toString())
+            title to action.actionIntent
+        }
+    }
+
+    private fun islandButtons(): Map<String, Intent> =
+        islandButtonTokens().mapValues { shadowOf(it.value).savedIntent }
+
+    @Test
+    @Config(sdk = [28, 34, 36])
+    fun aDelayedPauseCannotStopTheReplacementTrip() {
+        enableHyperIsland()
+        val outbound = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3, "tripSessionId" to "out",
+        )
+        val inbound = reversed(outbound) + mapOf(
+            "boardingStopId" to 3, "destinationStopId" to 1, "tripSessionId" to "back",
+        )
+        fun stopButton() = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6021 }.notification.actions
+            .single { it.title.toString() == "停止" }.actionIntent
+        fun deliver(button: PendingIntent, startId: Int): Int {
+            button.send()
+            val intent = requireNotNull(shadowOf(service.application).nextStartedService)
+            return service.onStartCommand(intent, 0, startId)
+        }
+
+        service.onStartCommand(startIntent(outbound), 0, 1)
+        refreshAndDeliverAlerts()
+        // Hold the actual token, not a copy of its extras: FLAG_UPDATE_CURRENT
+        // could otherwise silently retarget a tap for the next trip.
+        val oldStop = stopButton()
+        val oldPause = islandButtonTokens().getValue("暫停")
+        service.onStartCommand(startIntent(inbound), 0, 2)
+        refreshAndDeliverAlerts()
+        val stop = stopButton()
+        val pause = islandButtonTokens().getValue("暫停")
+        deliver(islandButtonTokens().getValue("我已上車"), 3)
+        assertTrue(ride(service).hasBoarded)
+        deliver(oldStop, 4)
+        assertNull("the old notification paused the new trip", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(Service.START_STICKY, deliver(oldPause, 5))
+        assertTrue(ride(service).hasBoarded)
+        assertFalse(shadow.isStoppedBySelf)
+        assertNotEquals(oldStop, stop)
+        assertEquals(stop, pause)
+
+        assertEquals(Service.START_NOT_STICKY, deliver(pause, 6))
+        val paused = requireNotNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals("back", paused.tripSessionId)
+        assertEquals("user", paused.reason)
+        RouteTripMonitorService.resume(service)
+        service.onStartCommand(requireNotNull(shadowOf(service.application).nextStartedService), 0, 7)
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        service.onStartCommand(startIntent(inbound), 0, 8)
+        refreshAndDeliverAlerts()
+        assertEquals(Service.START_STICKY, deliver(stop, 9))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(Service.START_NOT_STICKY, deliver(stopButton(), 10))
+        assertEquals("back", AppRuntimeStateStore.loadPausedTripMonitor(service)?.tripSessionId)
+    }
+
+    @Test
+    fun pauseFollowsTheSameSetupButNotAReselectionOnTheSameRoute() {
+        val route = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "first")), 0, 1)
+        refreshAndDeliverAlerts()
+        val first = buttonIntent(6021, "停止")
+
+        // A re-selection can keep the same detector. A screen opened later
+        // without an explicit choice must still keep that newer setup's token.
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "second")), 0, 2)
+        refreshAndDeliverAlerts()
+        val second = buttonIntent(6021, "停止")
+        assertNotEquals(first.data, second.data)
+        assertEquals(Service.START_STICKY, service.onStartCommand(first, 0, 3))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        service.onStartCommand(startIntent(route), 0, 4)
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(second, 0, 5))
+        assertEquals("second", AppRuntimeStateStore.loadPausedTripMonitor(service)?.tripSessionId)
+    }
+
+    @Test
+    fun anUnscopedLegacyButtonIsNotAnAppPauseCommand() {
+        val legacy = command("PAUSE_TRIP_MONITOR")
+        service.onStartCommand(startIntent(), 0, 1)
+        assertEquals(Service.START_STICKY, service.onStartCommand(legacy, 0, 2))
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertTrue(RouteTripMonitorService.tripPresence.isActive)
+
+        RouteTripMonitorService.pause(service, null, "user")
+        service.onStartCommand(requireNotNull(shadowOf(service.application).nextStartedService), 0, 3)
+        assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertFalse(RouteTripMonitorService.tripPresence.isActive)
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(legacy, 0, 4))
+        assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+    }
+
+    @Test
+    fun hyperIslandManualBoardingKeepsPauseAndSwitchesToTheDestination() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG200", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        val waiting = islandButtons()
+        assertEquals(listOf("我已上車", "暫停"), waiting.keys.toList())
+        assertFalse(waiting.getValue("我已上車").hasExtra("boarding_check_id"))
+        assertEquals(buttonIntent(6021, "我已上車").data, waiting.getValue("我已上車").data)
+        assertEquals(buttonIntent(6021, "停止").action, waiting.getValue("暫停").action)
+        service.onStartCommand(waiting.getValue("我已上車"), 0, 2)
+        assertTrue(ride(service).hasBoarded)
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
+        awaitOnMainThread("manual boarding should publish the destination without a new feed") {
+            notifications.getNotification(6021)?.actions.orEmpty().any { it.title == "還沒上車" }
+        }
+        assertEquals(listOf("暫停"), islandButtons().keys.toList())
+        val title = notifications.getNotification(6021).extras.getCharSequence(Notification.EXTRA_TITLE)
+        assertTrue(title.toString().contains("三站"))
+    }
+
+    @Test
+    fun hyperIslandAnswersOnlyTheQuestionItDisplayed() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        val id = raiseAQuestionAbout("BUS-A", trip)
+        assertNotEquals(0L, id)
+        val prompt = islandButtons()
+        assertEquals(listOf("我已上車", "還沒上車"), prompt.keys.toList())
+        for ((title, intent) in prompt) {
+            assertEquals(id, intent.getLongExtra("boarding_check_id", 0L))
+            assertEquals(buttonIntent(6023, title).data, intent.data)
+        }
+        assertFalse(buttonIntent(6021, "我已上車").hasExtra("boarding_check_id"))
+        service.onStartCommand(prompt.getValue("我已上車"), 0, 2)
+        assertEquals("BUS-A", ride(service).trackedVehicleId)
+        service.onStartCommand(prompt.getValue("還沒上車"), 0, 3)
+        assertTrue("a stale answer must not undo the ride", ride(service).hasBoarded)
+    }
+
+    @Test
+    fun hyperIslandDeclineDoesNotLetAnOldYesBoardTheRider() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        assertNotEquals(0L, raiseAQuestionAbout("BUS-A", trip))
+        val prompt = islandButtons()
+        service.onStartCommand(prompt.getValue("還沒上車"), 0, 2)
+        service.onStartCommand(prompt.getValue("我已上車"), 0, 3)
+        assertFalse(ride(service).hasBoarded)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf("我已上車", "暫停"), islandButtons().keys.toList())
+    }
+
+    @Test
+    fun hyperIslandManualBoardingWithoutADestinationAsksForOne() {
+        enableHyperIsland()
+        val trip = threeStopSession() + mapOf("routeId" to "TXG200")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf("暫停"), islandButtons().keys.toList())
+        service.onStartCommand(startIntent(trip + mapOf("boardingStopId" to 1)), 0, 2)
+        refreshAndDeliverAlerts()
+        service.onStartCommand(islandButtons().getValue("我已上車"), 0, 3)
+        assertTrue(ride(service).hasBoarded)
+        assertEquals("boarded_no_destination", awaitPause().reason)
+        val prompt = shadowOf(service.getSystemService(NotificationManager::class.java))
+            .getNotification(6022)
+        assertEquals("已偵測上車", prompt.extras.getString(Notification.EXTRA_TITLE))
     }
 
     @Test
@@ -2481,6 +3007,7 @@ class RouteTripMonitorServiceTest {
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", beforeDeadline)
         refreshAndDeliverAlerts()
         assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals("not told yet", TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
         assertEquals(
             "later overshot snapshots must not restart the clock",
             beforeDeadline,
@@ -2490,7 +3017,7 @@ class RouteTripMonitorServiceTest {
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 45_000L)
         refreshAndDeliverAlerts()
 
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
         val alert = service.getSystemService(NotificationManager::class.java)
             .activeNotifications.single { it.id == 6022 }.notification
         assertEquals("可能坐過站了", alert.extras.getString(Notification.EXTRA_TITLE))
@@ -2550,7 +3077,7 @@ class RouteTripMonitorServiceTest {
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
         refreshAndDeliverAlerts()
 
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
         val alert = service.getSystemService(NotificationManager::class.java)
             .activeNotifications.single { it.id == 6022 }.notification
         assertEquals("可能坐過站了", alert.extras.getString(Notification.EXTRA_TITLE))
@@ -2574,6 +3101,7 @@ class RouteTripMonitorServiceTest {
             ReflectionHelpers.getField<Long>(service, "arrivalDetectedAtMs") != 0L,
         )
         assertNull("not confirmed yet", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals("not confirmed yet", TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
 
         for (age in 44L downTo 8L step 12) {
             feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = age)
@@ -2585,7 +3113,7 @@ class RouteTripMonitorServiceTest {
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 56_000L)
         refreshAndDeliverAlerts()
 
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
         val alert = service.getSystemService(NotificationManager::class.java)
             .activeNotifications.single { it.id == 6022 }.notification
         assertEquals("可能坐過站了", alert.extras.getString(Notification.EXTRA_TITLE))
@@ -2621,10 +3149,11 @@ class RouteTripMonitorServiceTest {
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
         refreshAndDeliverAlerts()
         assertNull("still moving off along the route: not over as arrived", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
 
         feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 0)
         refreshAndDeliverAlerts()
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
     }
 
     @Test
@@ -2659,6 +3188,7 @@ class RouteTripMonitorServiceTest {
         refreshAndDeliverAlerts()
         assertNull(ride(service).alightingEvidence)
         assertNull("standing still is not getting off", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
 
         // Then it moves off, with them on it.
         for ((age, meters) in listOf(48L to 30.0, 36L to 80.0, 24L to 130.0, 12L to 180.0, 0L to 230.0)) {
@@ -2666,7 +3196,7 @@ class RouteTripMonitorServiceTest {
         }
         refreshAndDeliverAlerts()
 
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
         val alert = service.getSystemService(NotificationManager::class.java)
             .activeNotifications.single { it.id == 6022 }.notification
         assertEquals("你已經過 二站", alert.extras.getString(Notification.EXTRA_TEXT))
@@ -2690,13 +3220,14 @@ class RouteTripMonitorServiceTest {
         assertFalse(ride(service).carriedPastDestination)
         assertNull(ride(service).alightingEvidence)
         assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
 
         // The queue clears.
         for ((age, meters) in listOf(48L to 170.0, 36L to 220.0, 24L to 270.0, 12L to 320.0, 0L to 370.0)) {
             feedFixPast(destinationStop = 1, meters = meters, ageSeconds = age)
         }
         refreshAndDeliverAlerts()
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
     }
 
     @Test
@@ -3240,6 +3771,60 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun aQueuedRefreshCannotRestartARemovedFamilyFeedAfterBoarding() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG2"),
+            "boardingStopId" to 1, "destinationStopId" to 3,
+        )
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        backend = { path ->
+            if (path.endsWith("/realtime/buses")) {
+                requests += path
+                "[]"
+            } else null
+        }
+        service.onStartCommand(startIntent(trip), 0, 1)
+        awaitQueuedRefreshes()
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        awaitQueuedRefreshes()
+        assertTrue(ride(service).hasBoarded)
+        assertTrue(requests.any { it.contains("/TXG2/") })
+        requests.clear()
+        backend = { path ->
+            requests += path
+            when (path) {
+                "/api/v1/routes/TXG1/realtime/buses" -> "[]"
+                "/api/v1/routes/TXG2/realtime/buses" -> busFeed("REMOVED", stopsOf(trip).first())
+                "/api/v1/routes/TXG2/stops" -> variantTopology(trip, 0, 1, 2)
+                else -> null
+            }
+        }
+
+        // A refresh read the old family on the IO thread. Removing a variant
+        // keeps the confirmed detector but must invalidate that request plan.
+        val oldTrip = ReflectionHelpers.callInstanceMethod<Any>(service, "currentTrip")
+        beforeTheNextRefresh {
+            service.onStartCommand(startIntent(trip + mapOf("familyRouteIds" to emptyList<String>())), 0, 3)
+            ReflectionHelpers.callInstanceMethod<Any?>(
+                service,
+                "requestLiveData",
+                ReflectionHelpers.ClassParameter.from(oldTrip.javaClass, oldTrip),
+            )
+        }
+        awaitQueuedRefreshes()
+        val state = ReflectionHelpers.getField<Map<String, Any>>(service, "busFeedRefreshByRoute")
+        assertNull("the ride must not lock onto a removed variant", ride(service).trackedVehicleId)
+        assertFalse("a stale refresh must not request the removed variant", requests.any { it.contains("/TXG2/") })
+        assertFalse("a stale refresh must not recreate the removed feed", "TXG2" in state)
+        assertTrue(ride(service).hasBoarded)
+
+        // Putting the variant back is a new request, not a stale cache hit.
+        service.onStartCommand(startIntent(trip), 0, 4)
+        awaitQueuedRefreshes()
+        assertEquals("REMOVED", ride(service).trackedVehicleId)
+    }
+
+    @Test
     fun aRemovedFamilyVariantsInFlightResponseCannotReachTheConfirmedRide() {
         val trip = threeStopSession() + mapOf(
             "routeId" to "TXG1", "familyRouteIds" to listOf("TXG2"),
@@ -3377,6 +3962,336 @@ class RouteTripMonitorServiceTest {
         }
     }
 
+    @Test
+    fun anOvershootKeepsTheTripUpAndAsksForHelpUntilTheRiderSaysTheyKnow() {
+        val seen = mutableListOf<TripPresence>()
+        RouteTripMonitorService.tripPresenceListener = { seen += it }
+        jumpPastDestination()
+        val pastIt = TripPresence(TripPresencePhase.BOARDED, remainingStops = 0, routeName = "1", provider = "txg")
+        assertEquals("past it, not yet sure enough to say", pastIt, RouteTripMonitorService.tripPresence)
+
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 45_000L)
+        refreshAndDeliverAlerts()
+
+        val overshot = TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg", passedStops = 1)
+        assertEquals(overshot, RouteTripMonitorService.tripPresence)
+        assertToldOfOvershoot()
+        assertEquals("你已超過 二站 1 站", overshootAlert()!!.extras.getString(Notification.EXTRA_TEXT))
+        refreshAndDeliverAlerts()
+        assertEquals(overshot, RouteTripMonitorService.tripPresence)
+        assertEquals(
+            "the trip's own notification says it too",
+            "已超過 二站 1 站",
+            trackingNotification().extras.getString(Notification.EXTRA_TEXT),
+        )
+
+        service.onStartCommand(buttonIntent(notificationId = 6022, title = "我知道了"), 0, 3)
+
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertNull("known, so put away", overshootAlert())
+        assertNull(ReflectionHelpers.getField<Any?>(service, "session"))
+        assertEquals(listOf(pastIt, overshot, TripPresence.IDLE), seen.takeLast(3))
+    }
+
+    @Test
+    fun anOvershootWhosePositionIsLostTellsNoCountOfStopsPassed() {
+        assertBusOnlyOvershoot(stalePhoneFix = false)
+        assertEquals(
+            TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg", passedStops = 1),
+            RouteTripMonitorService.tripPresence,
+        )
+
+        // The bus is next heard of a kilometre off the route, and the phone
+        // has no fix: nothing says how far on the ride has got.
+        val offTheRoute = stopsOf(threeStopSession())[2] + mapOf("lon" to 120.61)
+        val heardAt = nowSeconds() + 60
+        backend = { path ->
+            if (path.endsWith("/realtime/buses")) {
+                busFeed("TRACKED-001", offTheRoute, pathId = 0, gpsTimeSeconds = heardAt)
+            } else {
+                null
+            }
+        }
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        assertNull("${ride(service)}", ride(service).passedDestinationByStops)
+
+        assertToldOfOvershoot()
+        // The count last measured is not passed off as how many there are now.
+        assertEquals(
+            TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+        assertEquals("已經過 二站", trackingNotification().extras.getString(Notification.EXTRA_TEXT))
+    }
+
+    @Test
+    fun anOvershootWarningSurvivesAStickyRestart() {
+        rideOnPastTheSecondStop()
+        val acknowledge = buttonIntent(notificationId = 6022, title = "我知道了")
+
+        controller.destroy()
+        assertTrue(ioExecutor().awaitTermination(5, TimeUnit.SECONDS))
+        setUp()
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 1))
+        assertTrue(shadow.isStoppedBySelf)
+        assertTrue(shadow.isForegroundStopped)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNotNull(overshootAlert())
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(appInForeground(true), 0, 2))
+        assertNotNull(overshootAlert())
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(acknowledge, 0, 3))
+        assertNull(overshootAlert())
+    }
+
+    @Test
+    fun theOvershootAlertComesAgainEveryMinuteFiveTimesInAll() {
+        rideOnPastTheSecondStop()
+        assertEquals(1, overshootAlertsPosted())
+
+        refreshAndDeliverAlerts()
+        assertEquals("not again within the minute", 1, overshootAlertsPosted())
+        repeat(4) {
+            ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
+            refreshAndDeliverAlerts()
+        }
+        assertEquals(5, overshootAlertsPosted())
+        assertEquals(
+            "each one is to be heard",
+            0,
+            overshootAlert()!!.flags and Notification.FLAG_ONLY_ALERT_ONCE,
+        )
+
+        ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertEquals("five in all", 5, overshootAlertsPosted())
+        assertToldOfOvershoot()
+    }
+
+    @Test
+    fun theOvershootIsNotAlertedAgainAfterABriefForegroundVisit() {
+        rideOnPastTheSecondStop()
+
+        service.onStartCommand(appInForeground(true), 0, 4)
+        service.onStartCommand(appInForeground(false), 0, 5)
+        ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertEquals(1, overshootAlertsPosted())
+        assertToldOfOvershoot()
+    }
+
+    @Test
+    fun theOvershootIsNotAlertedAgainWhenConfirmedInTheForeground() {
+        rideOnPastTheSecondStop(confirmInForeground = true)
+
+        service.onStartCommand(appInForeground(false), 0, 4)
+        ReflectionHelpers.setField(service, "lastOvershootAlertAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertEquals(1, overshootAlertsPosted())
+        assertToldOfOvershoot()
+    }
+
+    @Test
+    fun dismissingTheOvershootAlertIsSayingTheRiderKnows() {
+        rideOnPastTheSecondStop()
+
+        service.onStartCommand(shadowOf(overshootAlert()!!.deleteIntent).savedIntent, 0, 4)
+
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNull(ReflectionHelpers.getField<Any?>(service, "session"))
+    }
+
+    @Test
+    fun gettingOffPastTheDestinationEndsTheOvershoot() {
+        rideOnPastTheSecondStop()
+
+        feedFixPast(destinationStop = 1, meters = 280.0, ageSeconds = 40, lateralMeters = 400.0)
+        feedFixPast(destinationStop = 1, meters = 280.0, ageSeconds = 20, lateralMeters = 400.0)
+        assertEquals(AlightingEvidence.LEFT_THE_ROUTE, ride(service).alightingEvidence)
+        refreshAndDeliverAlerts()
+
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNotNull("what it says is so: it is left up", overshootAlert())
+    }
+
+    @Test
+    fun comingBackToTheDestinationEndsTheTripAsArrived() {
+        rideOnPastTheSecondStop()
+
+        feedFixPast(destinationStop = 1, meters = 150.0, ageSeconds = 40)
+        feedFixPast(destinationStop = 1, meters = 50.0, ageSeconds = 20)
+        feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 0)
+        assertNull(ride(service).alightingEvidence)
+        refreshAndDeliverAlerts()
+
+        assertEquals("arrived", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNotNull("one fix thrown wide can say as much: it is left up", overshootAlert())
+    }
+
+    @Test
+    fun anOvershootIsFollowedForTenMinutesAtMost() {
+        rideOnPastTheSecondStop()
+
+        ReflectionHelpers.setField(service, "overshootConfirmedAtMs", System.currentTimeMillis() - 590_000L)
+        refreshAndDeliverAlerts()
+        assertToldOfOvershoot()
+
+        ReflectionHelpers.setField(service, "overshootConfirmedAtMs", System.currentTimeMillis() - 600_000L)
+        refreshAndDeliverAlerts()
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertEquals(TripPresence.IDLE, RouteTripMonitorService.tripPresence)
+        assertNotNull("left up, as it may not have been seen", overshootAlert())
+
+        // Answered once the trip is over, it is put away all the same.
+        service.onStartCommand(buttonIntent(notificationId = 6022, title = "我知道了"), 0, 4)
+        assertNull(overshootAlert())
+    }
+
+    @Test
+    fun aDelayedAcknowledgementCannotDismissTheNextTripsOvershoot() {
+        rideOnPastTheSecondStop()
+        val old = buttonIntent(notificationId = 6022, title = "我知道了")
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        rideOnPastTheSecondStop()
+        val current = buttonIntent(notificationId = 6022, title = "我知道了")
+        assertNotEquals(old.data, current.data)
+
+        service.onStartCommand(old, 0, 5)
+
+        assertToldOfOvershoot()
+        service.onStartCommand(current, 0, 6)
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+    }
+
+    @Test
+    fun aDelayedAcknowledgementCannotPauseANewOvershootOnTheSameRide() {
+        rideOnPastTheSecondStop()
+        val old = buttonIntent(notificationId = 6022, title = "我知道了")
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1)
+        val originalId = ReflectionHelpers.getField<Long>(service, "tripId")
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 3)), 0, 4)
+        assertNull(overshootAlert())
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 2)), 0, 5)
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertToldOfOvershoot()
+        assertEquals(originalId, ReflectionHelpers.getField<Long>(service, "tripId"))
+
+        service.onStartCommand(old, 0, 6)
+
+        assertToldOfOvershoot()
+        service.onStartCommand(buttonIntent(notificationId = 6022, title = "我知道了"), 0, 7)
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+    }
+
+    @Test
+    fun anOvershootAlertLeftUpIsPutAwayWhenAnsweredDuringTheNextTrip() {
+        rideOnPastTheSecondStop()
+        ReflectionHelpers.setField(service, "overshootConfirmedAtMs", System.currentTimeMillis() - 600_000L)
+        refreshAndDeliverAlerts()
+        assertNull(ReflectionHelpers.getField<Any?>(service, "session"))
+        val iKnow = buttonIntent(notificationId = 6022, title = "我知道了")
+
+        // Walked back, the rider sets off again from the stop they missed.
+        val nextTrip = threeStopSession() + mapOf("boardingStopId" to 2, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(nextTrip), 0, 5)
+        awaitQueuedRefreshes()
+        val nextTripId = ReflectionHelpers.getField<Long>(service, "tripId")
+        assertNotNull("left up into the next trip, as before", overshootAlert())
+
+        service.onStartCommand(iKnow, 0, 6)
+
+        assertNull("the button does what it says", overshootAlert())
+        assertNotNull("the next trip goes on", ReflectionHelpers.getField<Any?>(service, "session"))
+        assertEquals(nextTripId, ReflectionHelpers.getField<Long>(service, "tripId"))
+        assertEquals(TripPresencePhase.WAITING, RouteTripMonitorService.tripPresence.phase)
+    }
+
+    @Test
+    fun choosingAStopFurtherOnRidesOnToIt() {
+        jumpPastDestination()
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 45_000L)
+        refreshAndDeliverAlerts()
+        assertToldOfOvershoot()
+        val iKnow = buttonIntent(notificationId = 6022, title = "我知道了")
+
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
+        service.onStartCommand(startIntent(trip), 0, 3)
+        assertNull("withdrawn: the ride goes on to the new stop", overshootAlert())
+        refreshAndDeliverAlerts()
+
+        assertTrue(ride(service).hasBoarded)
+        assertEquals(TripPresencePhase.BOARDED, RouteTripMonitorService.tripPresence.phase)
+        assertNull(overshootAlert())
+        // The alert answered late speaks of an overshoot that is no more.
+        service.onStartCommand(iKnow, 0, 4)
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertNotNull(ReflectionHelpers.getField<Any?>(service, "session"))
+    }
+
+    @Test
+    fun notOnTheBusAfterAllWithdrawsTheOvershoot() {
+        rideOnPastTheSecondStop()
+
+        service.onStartCommand(buttonIntent(notificationId = 6021, title = "還沒上車"), 0, 4)
+        assertNull(overshootAlert())
+        refreshAndDeliverAlerts()
+
+        assertEquals(TripPresencePhase.WAITING, RouteTripMonitorService.tripPresence.phase)
+        assertNull(overshootAlert())
+        assertEquals(0L, ReflectionHelpers.getField<Long>(service, "overshootConfirmedAtMs"))
+    }
+
+    /**
+     * On board for the second stop and carried 280 m past it at a bus's pace
+     * — short of the next stop — and told of it.
+     * The last fix is a minute old, which leaves room for later ones.
+     */
+    private fun rideOnPastTheSecondStop(confirmInForeground: Boolean = false) {
+        boardHeadingForTheSecondStop()
+        service.onStartCommand(appInForeground(confirmInForeground), 0, 3)
+        feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 100)
+        feedFixPast(destinationStop = 1, meters = 80.0, ageSeconds = 88)
+        feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 76)
+        feedFixPast(destinationStop = 1, meters = 280.0, ageSeconds = 64)
+        assertTrue(ride(service).carriedPastDestination)
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertToldOfOvershoot()
+        assertEquals("你已經過 二站", overshootAlert()!!.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals(
+            TripPresence(TripPresencePhase.OVERSHOT, routeName = "1", provider = "txg"),
+            RouteTripMonitorService.tripPresence,
+        )
+    }
+
+    /** The rider has been told they rode past their stop, and the trip is kept up to remind them. */
+    private fun assertToldOfOvershoot() {
+        assertNull("kept up, not ended", AppRuntimeStateStore.loadPausedTripMonitor(service))
+        assertNotNull(ReflectionHelpers.getField<Any?>(service, "session"))
+        assertEquals(TripPresencePhase.OVERSHOT, RouteTripMonitorService.tripPresence.phase)
+        assertNotNull("told", overshootAlert())
+    }
+
+    /** The overshoot alert, while it is up. */
+    private fun overshootAlert(): Notification? = service.getSystemService(NotificationManager::class.java)
+        .activeNotifications.firstOrNull { it.id == 6022 }?.notification
+        ?.takeIf { it.extras.getString(Notification.EXTRA_TITLE) == "可能坐過站了" }
+
+    private fun overshootAlertsPosted(): Int = ReflectionHelpers.getField(service, "overshootAlertsPosted")
+
+    private fun trackingNotification(): Notification = service.getSystemService(NotificationManager::class.java)
+        .activeNotifications.single { it.id == 6021 }.notification
+
+    private fun appInForeground(inForeground: Boolean) =
+        command("SET_TRIP_MONITOR_APP_FOREGROUND").putExtra("app_in_foreground", inForeground)
+
     private fun assertBusOnlyOvershoot(stalePhoneFix: Boolean) {
         ShadowSystemClock.advanceBy(10, TimeUnit.MINUTES)
         val trip = threeStopSession() + mapOf(
@@ -3411,7 +4326,7 @@ class RouteTripMonitorServiceTest {
 
         ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
         refreshAndDeliverAlerts()
-        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+        assertToldOfOvershoot()
         val alert = service.getSystemService(NotificationManager::class.java)
             .activeNotifications.single { it.id == 6022 }.notification
         assertEquals("可能坐過站了", alert.extras.getString(Notification.EXTRA_TITLE))
