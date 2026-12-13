@@ -196,30 +196,14 @@ jobs:
           warm pom fb97a3028bb1eb4c4b3d1ab9c23c8b6b245842139f76194afc16afe002a212c2f93baff400a83cb6f35e525d0753e5b13aeda172fbdf0f628b25d21aa4a065d6
           warm jar 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
 
-      - name: Test Android trip notification updates
+      - name: Test Android trip notifications, location cadence and presence
         working-directory: android
         run: >
           ./gradlew :app:testDebugUnitTest
           --tests '*TripNotificationTextTest'
           --tests '*RouteTripMonitorServiceTest'
           --tests '*TripMonitorCadenceTest'
-          --console=plain
-
-      - name: Test Android Discord presence trip state
-        working-directory: android
-        run: >
-          ./gradlew :app:testDebugUnitTest
           --tests '*TripPresenceTest'
-          --tests '*RouteTripMonitorServiceTest.presenceFollowsTheTripFromWaitingToOnBoardToNone*'
-          --tests '*RouteTripMonitorServiceTest.aConfirmedRideWithNoPositionTellsNoCountOfStopsLeft*'
-          --tests '*RouteTripMonitorServiceTest.anotherTripWaitsAfresh*'
-          --tests '*RouteTripMonitorServiceTest.anOvershoot*'
-          --tests '*RouteTripMonitorServiceTest.theOvershoot*'
-          --tests '*RouteTripMonitorServiceTest.dismissingTheOvershootAlertIsSayingTheRiderKnows*'
-          --tests '*RouteTripMonitorServiceTest.gettingOffPastTheDestinationEndsTheOvershoot*'
-          --tests '*RouteTripMonitorServiceTest.comingBackToTheDestinationEndsTheTripAsArrived*'
-          --tests '*RouteTripMonitorServiceTest.choosingAStopFurtherOnRidesOnToIt*'
-          --tests '*RouteTripMonitorServiceTest.notOnTheBusAfterAllWithdrawsTheOvershoot*'
           --console=plain
 
       - name: Verify packaged AppFunctions

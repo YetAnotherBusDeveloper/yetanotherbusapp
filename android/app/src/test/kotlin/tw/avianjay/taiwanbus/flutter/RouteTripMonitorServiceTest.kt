@@ -720,7 +720,7 @@ class RouteTripMonitorServiceTest {
         shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
         assertFalse(awake())
         assertNull(ReflectionHelpers.getField<Location?>(service, "latestLocation"))
-        assertFalse(RouteTripMonitorService.isTracking)
+        assertFalse(RouteTripMonitorService.tripPresence.isActive)
         assertEquals(0, service.feedFetchesInFlight.get())
     }
 
@@ -1318,12 +1318,12 @@ class RouteTripMonitorServiceTest {
         service.onStartCommand(startIntent(), 0, 1)
         assertEquals(Service.START_STICKY, service.onStartCommand(legacy, 0, 2))
         assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
-        assertTrue(RouteTripMonitorService.isTracking)
+        assertTrue(RouteTripMonitorService.tripPresence.isActive)
 
         RouteTripMonitorService.pause(service, null, "user")
         service.onStartCommand(requireNotNull(shadowOf(service.application).nextStartedService), 0, 3)
         assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
-        assertFalse(RouteTripMonitorService.isTracking)
+        assertFalse(RouteTripMonitorService.tripPresence.isActive)
         assertEquals(Service.START_NOT_STICKY, service.onStartCommand(legacy, 0, 4))
         assertEquals("user", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
     }
@@ -4125,6 +4125,43 @@ class RouteTripMonitorServiceTest {
         // Answered once the trip is over, it is put away all the same.
         service.onStartCommand(buttonIntent(notificationId = 6022, title = "我知道了"), 0, 4)
         assertNull(overshootAlert())
+    }
+
+    @Test
+    fun aDelayedAcknowledgementCannotDismissTheNextTripsOvershoot() {
+        rideOnPastTheSecondStop()
+        val old = buttonIntent(notificationId = 6022, title = "我知道了")
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        rideOnPastTheSecondStop()
+        val current = buttonIntent(notificationId = 6022, title = "我知道了")
+        assertNotEquals(old.data, current.data)
+
+        service.onStartCommand(old, 0, 5)
+
+        assertToldOfOvershoot()
+        service.onStartCommand(current, 0, 6)
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
+    }
+
+    @Test
+    fun aDelayedAcknowledgementCannotPauseANewOvershootOnTheSameRide() {
+        rideOnPastTheSecondStop()
+        val old = buttonIntent(notificationId = 6022, title = "我知道了")
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1)
+        val originalId = ReflectionHelpers.getField<Long>(service, "tripId")
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 3)), 0, 4)
+        assertNull(overshootAlert())
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 2)), 0, 5)
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+        assertToldOfOvershoot()
+        assertEquals(originalId, ReflectionHelpers.getField<Long>(service, "tripId"))
+
+        service.onStartCommand(old, 0, 6)
+
+        assertToldOfOvershoot()
+        service.onStartCommand(buttonIntent(notificationId = 6022, title = "我知道了"), 0, 7)
+        assertEquals("overshot", AppRuntimeStateStore.loadPausedTripMonitor(service)?.reason)
     }
 
     @Test

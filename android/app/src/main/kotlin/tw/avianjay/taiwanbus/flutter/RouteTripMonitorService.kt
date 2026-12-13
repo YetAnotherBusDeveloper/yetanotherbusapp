@@ -156,6 +156,9 @@ class RouteTripMonitorService : Service() {
 
     /** The rider has had the app in front of them since the overshoot was confirmed. */
     private var overshootSeenInApp = false
+    // A rider can choose a new destination without replacing the detector.
+    // Each confirmed overshoot gets its own answer, shared by its reminders.
+    private var overshootSequence = 0L
     private var lastWentBackgroundAtMs = 0L
     private var refreshInFlight = false
     private var refreshPending = false
@@ -376,15 +379,14 @@ class RouteTripMonitorService : Service() {
 
             ACTION_ACKNOWLEDGE_OVERSHOOT -> {
                 if (session == null) {
-                    // The trip has ended since, and left the alert up.
-                    stopTracking()
+                    // Android can retain an unseen warning across a sticky restart.
+                    stopTracking(cancelAlertNotification = hasPostedOvershootAlert(intent))
                     return START_NOT_STICKY
                 }
-                if (!isForTheCurrentTrip(intent)) {
-                    // Left up by a trip since ended, and answered during
-                    // this one: that alert is the one up, and is put away.
-                    // Replaced by one of this trip's, it can no longer be.
-                    notificationManager.cancel(ALERT_NOTIFICATION_ID)
+                if (!isForTheCurrentTrip(intent) || intent.data != overshootUri()) {
+                    // The notification ID is shared. Only dismiss the leftover
+                    // warning if it has not already been replaced by another.
+                    if (hasPostedOvershootAlert(intent)) notificationManager.cancel(ALERT_NOTIFICATION_ID)
                     return START_STICKY
                 }
                 if (overshootConfirmedAtMs == 0L) {
@@ -2494,6 +2496,7 @@ class RouteTripMonitorService : Service() {
         }
 
         overshootConfirmedAtMs = now
+        overshootSequence++
         overshootSeenInApp = appInForeground
         publishTripPresence(tripPresenceOf(session, snapshot, overshot = true))
         postOvershootAlert(session, snapshot, now)
@@ -2565,7 +2568,10 @@ class RouteTripMonitorService : Service() {
             ALERT_NOTIFICATION_ID,
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_status_bus)
-                .addExtras(Bundle().apply { putBoolean(EXTRA_OVERSHOOT_ALERT, true) })
+                .addExtras(Bundle().apply {
+                    putBoolean(EXTRA_OVERSHOOT_ALERT, true)
+                    putString(EXTRA_OVERSHOOT_OWNER, overshootUri().toString())
+                })
                 .setContentTitle("可能坐過站了")
                 .setContentText("你" + overshootText(destinationName, snapshot.stopsPastDestination))
                 .setSubText(session.pathName)
@@ -2582,9 +2588,12 @@ class RouteTripMonitorService : Service() {
         )
     }
 
-    private fun hasPostedOvershootAlert(): Boolean = notificationManager.activeNotifications.any {
-        it.id == ALERT_NOTIFICATION_ID && it.notification.extras.getBoolean(EXTRA_OVERSHOOT_ALERT)
-    }
+    private fun hasPostedOvershootAlert(answer: Intent? = null): Boolean =
+        notificationManager.activeNotifications.any {
+            val extras = it.notification.extras
+            it.id == ALERT_NOTIFICATION_ID && extras.getBoolean(EXTRA_OVERSHOOT_ALERT) &&
+                (answer == null || (answer.data != null && extras.getString(EXTRA_OVERSHOOT_OWNER) == answer.dataString))
+        }
 
     /**
      * Ends the overshoot, if there is one, and with [withdrawAlert] takes its
@@ -2764,14 +2773,14 @@ class RouteTripMonitorService : Service() {
         )
     }
 
+    private fun overshootUri(): Uri = Uri.parse("yabus-trip-monitor://overshoot/$tripId/$overshootSequence")
+
     /** "我知道了" on the overshoot alert, and dismissing it; see [ACTION_ACKNOWLEDGE_OVERSHOOT]. */
     private fun createAcknowledgeOvershootPendingIntent(): PendingIntent {
         val forTrip = tripId
         val intent = Intent(this, RouteTripMonitorService::class.java).apply {
             action = ACTION_ACKNOWLEDGE_OVERSHOOT
-            // Each trip's alert answers for that trip alone, as the boarding
-            // buttons do.
-            data = Uri.parse("yabus-trip-monitor://overshoot/$forTrip")
+            data = overshootUri()
             putExtra(EXTRA_TRIP_ID, forTrip)
         }
         return PendingIntent.getService(
@@ -3128,6 +3137,7 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
         private const val EXTRA_OVERSHOOT_ALERT = "overshoot_alert"
+        private const val EXTRA_OVERSHOOT_OWNER = "overshoot_owner"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
