@@ -226,6 +226,9 @@ npm run verify:web
 npm run serve:web
 ```
 
+`npm run test:web` 會用模擬的 `ASSETS` 直接測試 Worker；`npm run verify:web` 則透過 Wrangler 測試實際建置。
+目前 `wrangler.toml` 優先回傳靜態檔案，因此本機預覽的 Service Worker 腳本和字型都要重新驗證（`max-age=0, must-revalidate`），不會套用 Worker 程式碼中的禁止快取或一週快取。
+
 若只需要 Flutter App 的開發預覽，可直接執行 `flutter run -d chrome`，不會啟動 Wrangler 或 Worker。
 
 宣傳首頁由 [BusAPI Server](https://github.com/YetAnotherBusDeveloper/busapiserver) 提供。

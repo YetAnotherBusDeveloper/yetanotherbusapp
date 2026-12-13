@@ -57,6 +57,28 @@ try {
     }
     console.log(`${response.status} ${path}`);
   }
+
+  // These built assets bypass the Worker. Check the actual preview policy,
+  // including query strings, and don't mistake the HTML shell for a missing file.
+  for (const [path, type] of [
+    ['/sw.js?v=2', 'text/javascript'],
+    ['/firebase-messaging-sw.js', 'text/javascript'],
+    ['/assets/fonts/MaterialIcons-Regular.otf', 'font/otf'],
+  ]) {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(`${base}${path}`, { method, redirect: 'manual' });
+      const mime = response.headers.get('content-type')?.split(';')[0];
+      const cache = response.headers.get('cache-control') ?? '';
+      const directives = cache.toLowerCase().split(',').map((value) => value.trim());
+      const size = (await response.arrayBuffer()).byteLength;
+      const bodyMatches = method === 'GET' ? size > 0 : size === 0;
+      if (response.status !== 200 || mime !== type || !bodyMatches ||
+          !directives.includes('max-age=0') || !directives.includes('must-revalidate')) {
+        throw new Error(`${method} ${path}: ${response.status} ${mime}, ${size} bytes, cache-control: ${cache}`);
+      }
+      console.log(`${response.status} ${method} ${path}`);
+    }
+  }
 } finally {
   if (process.platform === 'win32') {
     try {
