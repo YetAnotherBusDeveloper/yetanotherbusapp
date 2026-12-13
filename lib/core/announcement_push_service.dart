@@ -87,6 +87,11 @@ class AnnouncementPushService {
     final bootstrap = await FirebaseBootstrap.initialize();
     _webVapidKey = bootstrap.webVapidKey;
     if (!bootstrap.firebaseReady || !bootstrap.messagingReady) {
+      // A local notification from an earlier process can still launch the
+      // Android app. Reading its intent needs neither FCM nor permission.
+      if (!kIsWeb) {
+        await _openLocalLaunchNotification();
+      }
       return;
     }
 
@@ -166,7 +171,10 @@ class AnnouncementPushService {
       ),
     );
     _localNotificationsReady = true;
+    await _openLocalLaunchNotification();
+  }
 
+  Future<void> _openLocalLaunchNotification() async {
     // A tap on one of these notifications that launched the app is not
     // passed to the callback above: it is only told here. Shown while the
     // app was in front (a trip request, an arrival reminder, an
