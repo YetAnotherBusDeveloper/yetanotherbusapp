@@ -170,6 +170,7 @@ jobs:
         run: >
           ./gradlew :app:testDebugUnitTest
           --tests '*TripNotificationTextTest'
+          --tests '*TripMonitorEnhancedSurfaceSupportTest'
           --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
           --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
           --console=plain

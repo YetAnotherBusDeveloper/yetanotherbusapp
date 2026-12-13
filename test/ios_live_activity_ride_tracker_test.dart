@@ -829,6 +829,15 @@ void main() {
         expect(observe(0, 0), isFalse);
       });
 
+      test('a delayed bus cannot turn overlapping fixes into boarding', () {
+        // Reopen the window with two 25 m accuracy radii. The same bus
+        // stays one stop behind while the measured position advances 40 m.
+        tracker.reset();
+        expect(observe(0, 0, accuracy: 25), isFalse);
+        expect(tracker.boardingWindowOpen, isTrue);
+        expect(observe(25, 40, nearestIndex: 5, accuracy: 25), isFalse);
+      });
+
       test('steady 4 m/s ride can clear two 20 m accuracy radii', () {
         // At 60 s (240 - 40) / 60 is still below 3.5 m/s; at 90 s it clears it.
         for (var t = 10; t <= 70; t += 10) {

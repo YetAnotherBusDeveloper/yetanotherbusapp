@@ -857,6 +857,78 @@ void main() {
     initialStopId: 1,
   );
 
+  _screenTest(
+    'clearing and refreshing a dismissed trip cannot revive its activity',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      GeolocatorPlatform.instance = _IOSLocation();
+      const channel = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var starts = 0;
+      var dismissed = false;
+      var missingUpdates = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'startLiveActivity') {
+          starts++;
+          return 'activity-$starts';
+        }
+        if (call.method == 'updateLiveActivity') {
+          if (dismissed) missingUpdates++;
+          return !dismissed;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      final initialStarts = starts;
+      expect(initialStarts, greaterThan(0));
+
+      // The next platform update reports that the rider dismissed the card.
+      dismissed = true;
+      final family = repository.familyRequests.single;
+      family.completer.complete(family.selected);
+      await _frames(tester);
+      expect(missingUpdates, greaterThan(0));
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      await tester.tap(find.text('清除下車提醒'));
+      await _frames(tester);
+      expect(starts, initialStarts);
+
+      await _resumeRoute(tester);
+      expect(repository.primaryRequests, hasLength(2));
+      repository.primaryRequests.last.complete(_detail(eta: 240));
+      await _frames(tester, 8);
+      expect(starts, initialStarts);
+
+      // An explicit new destination does start a new trip on the same route.
+      dismissed = false;
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      await tester.tap(find.text('設定下車提醒'));
+      await _frames(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('返程站5'),
+        ),
+      );
+      await _frames(tester, 8);
+      expect(starts, initialStarts + 1);
+    },
+    initialStopId: 1,
+    initialDestinationStopId: 8,
+  );
+
   _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
     tester,
     repository,
