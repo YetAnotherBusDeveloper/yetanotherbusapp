@@ -42,15 +42,8 @@ object TripMonitorEnhancedSurfaceSupport {
     private const val STATUS_SUFFIX = "\u5230\u7ad9"
     private const val STOPS_SUFFIX = "\u7ad9"
     private const val ARRIVING_TEXT = "\u9032\u7ad9"
-    private const val IMMINENT_WAITING_STATUS_TEXT = "\u5373\u5c07\u9032\u7ad9"
-    private const val IMMINENT_BOARDED_STATUS_TEXT = "\u5373\u5c07\u62b5\u9054"
-    private const val PHASE_WAITING_LABEL = "\u7b49\u5f85\u4e0a\u8eca"
-    private const val PHASE_BOARDED_LABEL = "\u5df2\u4e0a\u8eca"
+    private const val IMMINENT_STATUS_TEXT = "\u5373\u5c07\u9032\u7ad9"
     private const val ETA_ESTIMATE_LABEL = "\u9810\u4f30"
-    internal const val WAITING_ACCENT_COLOR = 0xFFF5AD14.toInt()
-    internal const val IMMINENT_ACCENT_COLOR = 0xFFF56B24.toInt()
-    internal const val BOARDED_ACCENT_COLOR = 0xFF27B875.toInt()
-    internal const val PASSED_ACCENT_COLOR = 0xFFC62828.toInt()
     private const val BOARDING_PROMPT_TITLE = "\u6709\u4e0a\u8eca\u55ce\uff1f"
     private const val MARK_BOARDED_TEXT = "\u6211\u5df2\u4e0a\u8eca"
     private const val NOT_BOARDED_TEXT = "\u9084\u6c92\u4e0a\u8eca"
@@ -276,16 +269,11 @@ object TripMonitorEnhancedSurfaceSupport {
             )
 
         if (hyperStatus.countdownTargetTimeMs != null) {
-            val imminentLabel = if (snapshot.hasBoarded) {
-                IMMINENT_BOARDED_STATUS_TEXT
-            } else {
-                IMMINENT_WAITING_STATUS_TEXT
-            }
             builder
                 .setScene("timer")
                 .setHintTimer(
                     frontText1 = ETA_ESTIMATE_LABEL,
-                    mainText1 = imminentLabel,
+                    mainText1 = IMMINENT_STATUS_TEXT,
                     timer = buildHyperCountdownTimerInfo(hyperStatus.countdownTargetTimeMs),
                     action = openAction,
                 )
@@ -357,7 +345,7 @@ object TripMonitorEnhancedSurfaceSupport {
         notification.extras.putString("miui.focus.param", builder.buildJsonParam())
     }
 
-    internal fun buildCompactStatusText(snapshot: TrackingSnapshot): String {
+    private fun buildCompactStatusText(snapshot: TrackingSnapshot): String {
         normalizeShortCriticalText(snapshot.shortCriticalText)?.let {
             return compactText(it, HYPER_STATUS_MAX_LENGTH)
         }
@@ -377,7 +365,7 @@ object TripMonitorEnhancedSurfaceSupport {
         return compactText(snapshot.content.ifBlank { snapshot.title }, HYPER_STATUS_MAX_LENGTH)
     }
 
-    internal fun buildPrimarySurfaceText(snapshot: TrackingSnapshot): String {
+    private fun buildPrimarySurfaceText(snapshot: TrackingSnapshot): String {
         val stops = resolveTrackedStops(snapshot)
         val etaText = resolveTrackedEtaText(snapshot)
 
@@ -395,15 +383,13 @@ object TripMonitorEnhancedSurfaceSupport {
         return compactText(snapshot.content.ifBlank { snapshot.title }, 32)
     }
 
-    internal fun buildSecondarySurfaceText(
+    private fun buildSecondarySurfaceText(
         session: TrackingSession,
         snapshot: TrackingSnapshot,
     ): String {
-        val phaseLabel = if (snapshot.hasBoarded) PHASE_BOARDED_LABEL else PHASE_WAITING_LABEL
         val stopName = inferDisplayStopName(session, snapshot)
         return compactText(
             listOfNotNull(
-                phaseLabel,
                 stopName?.takeIf { it.isNotBlank() },
                 session.routeName.trim().takeIf { it.isNotEmpty() },
             ).joinToString(SEPARATOR).ifBlank {
@@ -413,36 +399,26 @@ object TripMonitorEnhancedSurfaceSupport {
         )
     }
 
-    internal fun buildHyperIslandRouteDetail(
+    private fun buildHyperIslandRouteDetail(
         session: TrackingSession,
         snapshot: TrackingSnapshot,
     ): String? {
-        val phaseLabel = if (snapshot.hasBoarded) PHASE_BOARDED_LABEL else PHASE_WAITING_LABEL
-        val detail = snapshot.content.trim().takeIf {
+        return snapshot.content.trim().takeIf {
             it.isNotEmpty() &&
                 !it.contains(session.routeName)
         } ?: snapshot.subText.trim().takeIf {
                 it.isNotEmpty() &&
                     !it.contains(session.routeName)
             }
-        if (detail == null) {
-            return phaseLabel
-        }
-        return if (detail.contains(phaseLabel)) detail else "$phaseLabel$SEPARATOR$detail"
     }
 
-    internal fun buildHyperIslandStatus(snapshot: TrackingSnapshot): HyperIslandStatus {
+    private fun buildHyperIslandStatus(snapshot: TrackingSnapshot): HyperIslandStatus {
         val stops = resolveTrackedStops(snapshot)
         val etaText = resolveTrackedEtaText(snapshot)
         val countdownTargetTimeMs = resolveHyperCountdownTargetTimeMs(snapshot, etaText)
         val showImminentState = countdownTargetTimeMs != null || isImmediateEtaText(etaText)
-        val imminentLabel = if (snapshot.hasBoarded) {
-            IMMINENT_BOARDED_STATUS_TEXT
-        } else {
-            IMMINENT_WAITING_STATUS_TEXT
-        }
         val statusText = when {
-            showImminentState -> imminentLabel
+            showImminentState -> IMMINENT_STATUS_TEXT
             etaText != null && stops != null && stops > 0 && isDurationLikeEta(etaText) ->
                 compactText(
                     "${formatHyperIslandEtaText(etaText)}|${formatHyperIslandStopsText(stops)}",
@@ -452,7 +428,7 @@ object TripMonitorEnhancedSurfaceSupport {
             etaText != null -> compactText(formatHyperIslandEtaText(etaText), HYPER_STATUS_MAX_LENGTH)
             stops != null && stops > 0 ->
                 compactText(formatHyperIslandStopsText(stops), HYPER_STATUS_MAX_LENGTH)
-            stops != null -> if (snapshot.hasBoarded) IMMINENT_BOARDED_STATUS_TEXT else ARRIVING_TEXT
+            stops != null -> ARRIVING_TEXT
             else -> compactText(snapshot.content.ifBlank { snapshot.title }, HYPER_STATUS_MAX_LENGTH)
         }
         return HyperIslandStatus(
@@ -506,7 +482,7 @@ object TripMonitorEnhancedSurfaceSupport {
         }
     }
 
-    internal fun deriveProgressPercent(snapshot: TrackingSnapshot): Int? {
+    private fun deriveProgressPercent(snapshot: TrackingSnapshot): Int? {
         val progressMax = snapshot.progressMax ?: return null
         val progressValue = snapshot.progressValue ?: return null
         if (progressMax <= 0) {
@@ -517,14 +493,14 @@ object TripMonitorEnhancedSurfaceSupport {
             .coerceIn(0, 100)
     }
 
-    internal fun resolveAccentColor(snapshot: TrackingSnapshot): Int {
+    private fun resolveAccentColor(snapshot: TrackingSnapshot): Int {
         return when {
-            snapshot.passedDestinationByStops != null -> PASSED_ACCENT_COLOR
-            snapshot.hasBoarded -> BOARDED_ACCENT_COLOR
-            (snapshot.boardingStopsAway != null && snapshot.boardingStopsAway <= 1) ||
-                isImmediateEtaText(snapshot.boardingEtaText) -> IMMINENT_ACCENT_COLOR
+            snapshot.passedDestinationByStops != null -> Color.parseColor("#C62828")
+            snapshot.hasBoarded -> Color.parseColor("#2E7D32")
+            snapshot.boardingStopsAway != null && snapshot.boardingStopsAway <= 1 ->
+                Color.parseColor("#EF6C00")
 
-            else -> WAITING_ACCENT_COLOR
+            else -> Color.parseColor("#1565C0")
         }
     }
 
@@ -616,7 +592,7 @@ object TripMonitorEnhancedSurfaceSupport {
         return normalized.take(maxLength - 3).trimEnd() + "..."
     }
 
-    internal data class HyperIslandStatus(
+    private data class HyperIslandStatus(
         val statusText: String,
         val countdownTargetTimeMs: Long?,
         val showImminentState: Boolean,
