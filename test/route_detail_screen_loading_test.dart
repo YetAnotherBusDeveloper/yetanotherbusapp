@@ -1381,6 +1381,8 @@ void main() {
           onStop: () => stops++,
         );
         if (!paused) {
+          await tester.tap(find.text('下車站：返程站8'));
+          await _frames(tester);
           await AndroidTripMonitor.startOrUpdate(
             const TripMonitorSession(
               providerName: 'txg',
@@ -1397,6 +1399,10 @@ void main() {
         final sent = sessions.length;
         allowed = false;
         await _resumeRoute(tester);
+        if (!paused) {
+          Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+          await _frames(tester);
+        }
         expect(stops, 0);
         expect(sessions, hasLength(sent));
       },
@@ -1406,31 +1412,110 @@ void main() {
   }
 
   _screenTest(
-    'reselecting the same drop-off starts a fresh trip after a pause',
+    'revoking alerts behind the map stops only the active monitor without a prompt',
     (tester, repository) async {
+      var allowed = true;
+      var stops = 0;
+      var prompts = 0;
+      _notificationAccess(tester, () => allowed);
       final sessions = await _watchTheTripOnScreen(
         tester,
         repository,
-        destination: 4,
-        paused: (session) => session['tripSessionId'] == null,
+        onStop: () => stops++,
+        onPermissionRequest: () => prompts++,
       );
-      final sent = sessions.length;
-      await tester.tap(find.text('下車站：返程站4'));
-      await _frames(tester);
-      final row = find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.widgetWithText(ListTile, '返程站4'),
-      );
-      await tester.ensureVisible(row);
-      await tester.tap(row);
+      await tester.tap(find.byTooltip('公車地圖'));
       await _frames(tester, 8);
-      expect(sessions.length, greaterThan(sent));
-      expect(sessions.last['tripSessionId'], isNotNull);
-      expect(sessions.last['destinationStopId'], 4);
+      final map = find.byType(RouteBusMapSheet);
+      expect(map, findsOneWidget);
+      final sent = sessions.length;
+      allowed = false;
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      Navigator.of(tester.element(map)).pop();
+      await _frames(tester);
+      expect(stops, 1);
+      expect(sessions, hasLength(sent));
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      expect(find.text('檢查提醒權限'), findsOneWidget);
+      expect(prompts, 0);
     },
     initialStopId: 3,
-    initialDestinationStopId: 4,
+    initialDestinationStopId: 8,
   );
+
+  _screenTest(
+    'granting alerts behind the picker does not start tracking until uncovered',
+    (tester, repository) async {
+      var allowed = false;
+      var prompts = 0;
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+        onPermissionRequest: () => prompts++,
+      );
+      await tester.tap(find.text('下車站：返程站8'));
+      await _frames(tester);
+      allowed = true;
+      await _resumeRoute(tester);
+      expect(sessions, isEmpty);
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await _frames(tester);
+      expect(sessions, isNotEmpty);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  for (final paused in [false, true]) {
+    _screenTest(
+      'reselecting the same drop-off never relearns it (paused: $paused)',
+      (tester, repository) async {
+        final sessions = await _watchTheTripOnScreen(
+          tester,
+          repository,
+          destination: 4,
+          paused: (session) => paused && session['tripSessionId'] == null,
+        );
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        Future<void> select(int stopId) async {
+          await tester.tap(find.text('下車站：返程站4'));
+          await _frames(tester);
+          final row = find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.widgetWithText(ListTile, '返程站$stopId'),
+          );
+          await tester.ensureVisible(row);
+          await tester.tap(row);
+          await _frames(tester, 8);
+        }
+
+        final sent = sessions.length;
+        await select(4);
+        expect(controller.destinationChoiceProfiles, isEmpty);
+        expect(sessions.last['destinationStopId'], 4);
+        if (paused) {
+          expect(sessions.length, greaterThan(sent));
+          expect(sessions.last['tripSessionId'], isNotNull);
+        } else {
+          expect(sessions.last['tripSessionId'], isNull);
+        }
+        await select(5);
+        final learned = controller.destinationChoiceProfiles.single;
+        expect(learned.destinationStopId, 5);
+        expect(learned.selectionTimestampsMs, hasLength(1));
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 4,
+    );
+  }
 
   _screenTest(
     'clearing manual boarding never reuses the nearest drop-off as boarding',

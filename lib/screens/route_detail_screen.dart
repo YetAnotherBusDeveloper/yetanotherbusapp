@@ -221,6 +221,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Timer? _routeVisitTimer;
   bool? _wakelockEnabled;
   final Object _androidMonitorOwner = Object();
+  bool _androidAccessRecheckPending = false;
   bool _backgroundTripMonitorReady = false;
   bool _backgroundTripMonitorPromptInProgress = false;
   bool _samsungLiveNotificationPromptInProgress = false;
@@ -2080,6 +2081,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void didPopNext() {
     _isRouteVisible = true;
+    // The map or a dialog can skip the normal refresh below. Complete a
+    // deferred access check before reusing the old monitor-ready state.
+    if (_androidAccessRecheckPending && _appIsForeground) {
+      unawaited(_configureBackgroundTripMonitorIfNeeded());
+    }
     if (_supplementaryDialogDepth > 0) {
       return;
     }
@@ -2611,7 +2617,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  Future<LocationPermission?> _readAndroidTripAccess() async {
+    final covered = !_isRouteVisible;
+    // Once uncovered, didPopNext owns the new check. Ignore the older result.
+    bool stale() => !mounted || (covered && _isRouteVisible);
+    final enabled = await TripMonitorNotifications.androidNotificationsEnabled();
+    if (stale() || enabled == null) return null;
+    if (!enabled) {
+      await _handleRevokedAndroidTripAccess();
+      return null;
+    }
+    final permission = await Geolocator.checkPermission();
+    if (stale()) return null;
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      await _handleRevokedAndroidTripAccess();
+    }
+    return permission;
+  }
+
   Future<void> _handleRevokedAndroidTripAccess() async {
+    if (_isRouteVisible) _androidAccessRecheckPending = false;
     if (!_backgroundTripMonitorReady) return;
     setState(() => _backgroundTripMonitorReady = false);
     // Revoking notifications does not itself stop a foreground service.
@@ -2640,12 +2666,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required bool forcePermissionCheck,
     required bool interactive,
   }) async {
-    if (!mounted || !_isRouteVisible) {
-      return;
+    if (!mounted) return;
+    if (_isAndroid && forcePermissionCheck && !interactive) {
+      _androidAccessRecheckPending = true;
+      if (!_isRouteVisible && _backgroundTripMonitorReady) {
+        // The owner can stop on a confirmed revocation behind a sheet, but
+        // never request access or start a monitor until the page is visible.
+        await _readAndroidTripAccess();
+        return;
+      }
     }
+    if (!_isRouteVisible) return;
 
     final controller = AppControllerScope.read(context);
     if (!controller.settings.enableRouteBackgroundMonitor) {
+      _androidAccessRecheckPending = false;
       _backgroundTripMonitorReady = false;
       if (_isAndroid) {
         await AndroidTripMonitor.stop();
@@ -2770,23 +2805,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    if (!_backgroundTripMonitorReady || forcePermissionCheck) {
-      final notificationsEnabled =
-          await TripMonitorNotifications.androidNotificationsEnabled();
-      if (!mounted || !_isRouteVisible) return;
-      if (notificationsEnabled == null) return;
-      if (!notificationsEnabled) {
-        await _handleRevokedAndroidTripAccess();
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (!mounted || !_isRouteVisible) return;
+    if (!_backgroundTripMonitorReady ||
+        forcePermissionCheck ||
+        _androidAccessRecheckPending) {
+      var permission = await _readAndroidTripAccess();
+      if (!mounted || !_isRouteVisible || permission == null) return;
+      _androidAccessRecheckPending = false;
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
-        if (permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          await _handleRevokedAndroidTripAccess();
-        }
         if (!interactive) {
           return;
         }
@@ -2854,6 +2880,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (!mounted ||
         !_isRouteVisible ||
+        _androidAccessRecheckPending ||
         !_backgroundTripMonitorReady ||
         !controller.settings.enableRouteBackgroundMonitor) {
       return;
@@ -3045,7 +3072,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     final stop = _findStopById(_currentPathStops, choice.stop!.stopId);
-    // Re-selecting a paused trip's stop deliberately starts a new session.
     if (stop == null) return;
     await _setDestinationStop(stop);
   }
@@ -3096,6 +3122,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _findStopById(_currentPathStops, stop.stopId) == null) {
       return;
     }
+    // An unchanged stop can restart a paused trip, but it is not a new
+    // destination choice for learning or recent search history.
+    final unchanged = _isDestinationStop(stop);
+    if (unchanged && !_backgroundTripMonitorPaused) return;
     if (stop.stopId == boardingStop?.stopId) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -3128,7 +3158,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         return;
       }
     }
-    if (boardingStop != null && pathId != null) {
+    if (!unchanged && boardingStop != null && pathId != null) {
       final controller = AppControllerScope.read(context);
       await controller.recordDestinationChoice(
         provider: widget.provider,
