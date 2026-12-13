@@ -2833,6 +2833,16 @@ int? effectiveStopEtaSecondsForVehicle(
   if (eta == null) {
     return effectiveStopEtaSeconds(stop, now: now);
   }
+  return effectiveStopEtaSecondsForReport(stop, eta, now: now);
+}
+
+/// Count down this specific report, not the first one with the same plate.
+/// One feed can supply both an estimate and a live observation for a bus.
+int? effectiveStopEtaSecondsForReport(
+  StopInfo stop,
+  StopEta eta, {
+  DateTime? now,
+}) {
   return _effectiveEtaSeconds(
     eta.sec,
     eta.updatedAt ?? stop.t,

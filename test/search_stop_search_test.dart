@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -140,7 +141,51 @@ class _Observer extends NavigatorObserver {
   }
 }
 
-Future<_SearchController> _createController() async {
+class _PlateRepository extends BusRepository {
+  _PlateRepository({required super.client});
+  final details = <String?>[];
+
+  @override
+  Future<RouteDetailData> getCompleteBusInfo(
+    int routeKey, {
+    required BusProvider provider,
+    String? routeIdHint,
+    String? routeNameHint,
+  }) async {
+    details.add(routeIdHint);
+    final found = result('Next stop');
+    final stop = found.matchedStop.copyWith(
+      t: DateTime.now().toIso8601String(),
+      etas: const [StopEta(vehicleId: 'KKA-1234', sec: 15)],
+    );
+    // The first row for Terminal 2 is only a synthetic estimate. The
+    // genuine report is later than the one for Terminal 1.
+    final later = StopInfo(
+      routeKey: 307,
+      pathId: 1,
+      stopId: 124,
+      stopName: 'Terminal 2',
+      sequence: 5,
+      lon: 121.51,
+      lat: 25,
+      t: stop.t,
+      etas: const [
+        StopEta(vehicleId: 'KKA-1234', sec: 8, estimated: true),
+        StopEta(vehicleId: 'KKA-1234', sec: 120),
+      ],
+    );
+    return RouteDetailData(
+      route: found.route,
+      paths: const [],
+      stopsByPath: {
+        1: [stop, later],
+      },
+      hasLiveData: true,
+    );
+  }
+}
+
+Future<_SearchController> _createController({BusRepository? repository}) async {
   const info = AppBuildInfo(
     version: '1.0.0',
     buildNumber: '1',
@@ -149,7 +194,7 @@ Future<_SearchController> _createController() async {
   );
   final client = MockClient((_) async => http.Response('{}', 200));
   return _SearchController(
-    repository: BusRepository(client: client),
+    repository: repository ?? BusRepository(client: client),
     storage: StorageService(),
     analytics: await AppAnalytics.initialize(),
     buildInfo: info,
@@ -221,6 +266,130 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
+
+  searchTest(
+    'plate entry loads one region, filters offline and keeps route direction',
+    (tester) async {
+      final requests = <String>[];
+      final repository = _PlateRepository(
+        client: MockClient((request) async {
+          requests.add(request.url.path);
+          if (request.url.path.endsWith('/operators')) {
+            return http.Response(
+              jsonEncode([
+                {'operator_id': 'op1', 'name': 'Bus Co'},
+                {'operator_id': 'op2', 'name': 'Metro Transit'},
+              ]),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'buses': [
+                {
+                  'id': 'KKA-1234',
+                  'routeid': 'TPE307',
+                  'direction': 1,
+                  'status': 0,
+                  'lat': 25.03,
+                  'lon': 121.56,
+                  'time': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                },
+              ],
+              'routes': {
+                'TPE307': {'name': '307'},
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      final controller = await _createController(repository: repository);
+      addTearDown(controller.dispose);
+      final observer = _Observer();
+      await _pumpSearch(tester, controller, observer: observer);
+      await tester.tap(find.byKey(const ValueKey('search-open-plate-search')));
+      await tester.pumpAndSettle();
+      expect(observer.lastPushed!.settings.name, 'plate_search');
+      await typeQuery(tester, '１２３４');
+      await typeQuery(tester, 'kka 1234');
+      expect(requests, ['/api/v1/cities/TPE/buses']);
+      expect(find.textContaining('Inbound'), findsOneWidget);
+      expect(find.textContaining('Taipei'), findsWidgets);
+      expect(find.text('KKA-1234'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(repository.details, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('plate-search-details')));
+      await tester.pumpAndSettle();
+      expect(requests, [
+        '/api/v1/cities/TPE/buses',
+        '/api/v1/routes/TPE307/operators',
+      ]);
+      expect(repository.details, ['TPE307']);
+      expect(find.textContaining('Bus Co, Metro Transit'), findsOneWidget);
+      expect(find.textContaining('Terminal 1'), findsOneWidget);
+      expect(find.textContaining('Terminal 2'), findsNothing);
+      await tester.pump(const Duration(seconds: 16));
+      expect(find.textContaining('Terminal 1'), findsNothing);
+      expect(repository.details, ['TPE307']);
+      await tester.tap(find.text('KKA-1234'));
+      final uri = Uri.parse(observer.lastPushed!.settings.name!);
+      expect(uri.queryParameters['pathId'], '1');
+      expect(uri.queryParameters['routeId'], 'TPE307');
+    },
+  );
+
+  searchTest(
+    'switching the plate region keeps the query without scanning other cities',
+    (tester) async {
+      final requests = <String>[];
+      final controller = await _createController(
+        repository: BusRepository(
+          client: MockClient((request) async {
+            requests.add(request.url.path);
+            if (request.url.path.contains('/TPE/')) {
+              return http.Response('{}', 404);
+            }
+            return http.Response(
+              jsonEncode({
+                'buses': [
+                  {
+                    'id': 'B-1234',
+                    'routeid': 'NWT307',
+                    'lat': 25,
+                    'lon': 121,
+                    'status': 99,
+                  },
+                ],
+              }),
+              200,
+            );
+          }),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await _pumpSearch(tester, controller);
+      await tester.tap(find.byKey(const ValueKey('search-open-plate-search')));
+      await tester.pumpAndSettle();
+      await typeQuery(tester, '1234');
+      expect(
+        find.byKey(const ValueKey('plate-search-no-feed')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('plate-search-region')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(find.text('New Taipei City')));
+      await tester.pumpAndSettle();
+      expect(requests, [
+        '/api/v1/cities/TPE/buses',
+        '/api/v1/cities/NWT/buses',
+      ]);
+      expect(find.text('B-1234'), findsOneWidget);
+      expect(find.text('Not in service'), findsOneWidget);
+      expect(find.text('No report time'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   searchTest(
     'unified search finds routes by stop name without downloads and opens the stop',
