@@ -349,7 +349,9 @@ int? etaAccuracyShownSeconds(
         break;
       }
     }
-    if (observation == null || observation.isArriving) {
+    if (observation == null ||
+        observation.isArriving ||
+        observation.carOnStop) {
       return null;
     }
     own = StopInfo(
@@ -364,10 +366,11 @@ int? etaAccuracyShownSeconds(
       msg: observation.msg,
       t: observation.updatedAt,
       etaReferenceAt: observation.etaReferenceAt,
+      etaReferenceIsReceipt: observation.etaReferenceIsReceipt,
     );
   }
   final clock = now ?? DateTime.now();
-  final observed = stopRealtimeObservedAt(own, now: clock);
+  final observed = stopRealtimeObservedAt(own, now: clock, requireSource: true);
   if (own.msg?.trim().isNotEmpty == true ||
       own.buses.any((bus) => bus.carOnStop) ||
       observed == null ||

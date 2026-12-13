@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
@@ -1393,6 +1395,110 @@ void main() {
       expect(stop.sec, 120);
       expect(stop.t, stale.toIso8601String());
     },
+  );
+
+  _screenTest(
+    'undated legacy ETA shows the badge but never offers a live plan',
+    (tester, repository) async {
+      final detail = (await tester.runAsync(() async {
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+        final timestamp = DateTime.now().subtract(const Duration(seconds: 30));
+        final snapshots = [
+          <String, Object?>{},
+          {'updated_at': timestamp.toIso8601String()},
+          {'eta_reference_at': timestamp.toIso8601String()},
+          {'updated_at': 'invalid'},
+          {'updated_at': 8640000000000001},
+          {
+            'updated_at': timestamp
+                .add(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+          {
+            'updated_at': timestamp
+                .subtract(const Duration(minutes: 5))
+                .toIso8601String(),
+          },
+        ];
+        final api = BusRepository(
+          client: MockClient((request) async {
+            final live = request.url.path.endsWith('/realtime');
+            if (!live && !request.url.path.endsWith('/stops')) {
+              return http.Response('not found', 404);
+            }
+            return http.Response(
+              jsonEncode({
+                'routeid': 'TPE500',
+                'name': '500',
+                'paths': [
+                  {
+                    'pathid': 1,
+                    'name': 'Inbound',
+                    'stops': [
+                      for (final (index, snapshot) in snapshots.indexed)
+                        {
+                          'stopid': index + 1,
+                          'seq': index + 1,
+                          'name': 'Stop $index',
+                          if (live) ...{'eta': 400, ...snapshot},
+                        },
+                    ],
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        );
+        return api.getCompleteBusInfo(
+          500,
+          provider: BusProvider.tpe,
+          routeIdHint: 'TPE500',
+        );
+      }))!;
+      final stops = detail.stopsByPath[1]!;
+      final received = DateTime.parse(stops[1].etaReferenceAt!);
+      final clock = received.add(const Duration(seconds: 10));
+      expect(stops.first.sec, 400);
+      // A real source time validates legacy ETAs without double-ageing them.
+      expect(effectiveStopEtaSeconds(stops[1], now: clock), 390);
+      expect(
+        etaAccuracyShownSeconds(stops[1], routeId: 'TPE500', now: clock),
+        390,
+      );
+      final reference = DateTime.parse(stops[2].etaReferenceAt!);
+      expect(
+        etaAccuracyShownSeconds(
+          stops[2],
+          routeId: 'TPE500',
+          now: reference.add(const Duration(seconds: 40)),
+        ),
+        360,
+      );
+      for (final invalid in stops.skip(3)) {
+        expect(
+          etaAccuracyShownSeconds(invalid, routeId: 'TPE500', now: clock),
+          isNull,
+        );
+      }
+
+      repository.topologyRequests.single.complete(_detail());
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+      final badge = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first;
+      expect(badge.stop.sec, 400);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.byType(EtaAccuracySheet), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
   _screenTest(

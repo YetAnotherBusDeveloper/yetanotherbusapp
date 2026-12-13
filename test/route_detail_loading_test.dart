@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/route_search_ranking.dart';
 
@@ -41,7 +42,7 @@ Map<String, Object> stopsPayload(
   ],
 };
 
-Map<String, Object> livePayload(String id, int eta) => {
+Map<String, Object> livePayload(String id, int eta, {bool dated = true}) => {
   'routeid': id,
   'paths': [
     {
@@ -51,7 +52,7 @@ Map<String, Object> livePayload(String id, int eta) => {
           'stopid': 'S0',
           'eta': eta,
           'message': '',
-          'updated_at': DateTime.now().toIso8601String(),
+          if (dated) 'updated_at': DateTime.now().toIso8601String(),
           'buses': [
             {'id': '$id-bus', 'type': 'normal'},
           ],
@@ -239,6 +240,47 @@ void main() {
       expect(liveRequests, 2);
     },
   );
+
+  test('only the dated route in a family gets a live plan', () async {
+    for (final selectedDated in [false, true]) {
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/TXG500/stops')) {
+            return jsonResponse(stopsPayload('TXG500'));
+          }
+          if (path.endsWith('/TXG500/realtime')) {
+            return jsonResponse(
+              livePayload('TXG500', 400, dated: selectedDated),
+            );
+          }
+          if (path.endsWith('/routes')) return jsonResponse(familyPayload());
+          if (path.endsWith('/TXG501/stops')) {
+            return jsonResponse(stopsPayload('TXG501', name: '500延'));
+          }
+          if (path.contains('/batchroutes/')) {
+            return jsonResponse({
+              'routes': {
+                'TXG501': livePayload('TXG501', 300, dated: !selectedDated),
+              },
+            });
+          }
+          throw StateError('Unexpected request: $path');
+        }),
+      );
+      final family = await watch(repository).last;
+      final stop = family.detail.stopsByPath[0]!.single;
+      expect(stop.routeObservations, hasLength(2));
+      expect(
+        etaAccuracyShownSeconds(stop, routeId: 'TXG500'),
+        selectedDated ? isNotNull : isNull,
+      );
+      expect(
+        etaAccuracyShownSeconds(stop, routeId: 'TXG501'),
+        selectedDated ? isNull : isNotNull,
+      );
+    }
+  });
 
   test(
     'stops and selected ETA render independently of slow family requests',

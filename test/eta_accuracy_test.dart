@@ -8,6 +8,7 @@ import 'package:taiwanbus_flutter/core/api_http.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/route_family.dart';
 
 Map<String, Object?> _band(
   int min,
@@ -505,6 +506,38 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('only a vehicle at this route’s stop rules out planning', () {
+      final clock = DateTime.now();
+      final boarding = _stop(sec: 400, at: clock).copyWith(
+        buses: const [
+          BusVehicle(
+            id: 'TEST',
+            type: '0',
+            note: '',
+            full: false,
+            carOnStop: true,
+          ),
+        ],
+      );
+      final waiting = _stop(sec: 360, at: clock);
+      for (final selected in [true, false]) {
+        final merged = mergeRouteFamilyStopLiveData(
+          selected ? boarding : waiting,
+          [selected ? waiting : boarding],
+          baseRouteId: 'A',
+          sharedRouteIds: const ['B'],
+        );
+        expect(
+          etaAccuracyShownSeconds(merged, routeId: 'A', now: clock),
+          selected ? isNull : 360,
+        );
+        expect(
+          etaAccuracyShownSeconds(merged, routeId: 'B', now: clock),
+          selected ? 360 : isNull,
+        );
+      }
     });
 
     test('on a family stop is what the route itself observed', () {
