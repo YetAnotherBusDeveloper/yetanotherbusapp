@@ -5008,6 +5008,18 @@ abstract class AppLocalizations {
   /// **'Route name'**
   String get databasePresenceRouteName;
 
+  /// Discord presence while a background trip alert has detected the rider on board and no destination is set.
+  ///
+  /// In en, this message translates to:
+  /// **'On the bus'**
+  String get discordPresenceTripBoarded;
+
+  /// Discord presence while a background trip alert has detected the rider on board; count is the number of stops left to the destination.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0 {On the bus, almost there} =1 {On the bus, 1 stop to go} other {On the bus, {count} stops to go}}'**
+  String discordPresenceTripBoardedStopsLeft(int count);
+
   /// No description provided for @databaseVersionAvailable.
   ///
   /// In en, this message translates to:

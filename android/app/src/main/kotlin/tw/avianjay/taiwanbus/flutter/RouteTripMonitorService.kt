@@ -421,7 +421,11 @@ class RouteTripMonitorService : Service() {
                     } else {
                         parsedSession
                     }
-                    publishTracking(true)
+                    // A new trip waits until its first ride is published; an
+                    // update of the trip being watched keeps how far it got.
+                    if (startsNewTrip || !tripPresence.isActive) {
+                        publishTripPresence(TripPresence.waitingFor(parsedSession))
+                    }
                     val tracking = if (startsNewTrip) {
                         createDetector(parsedSession).also { created ->
                             if (resumedRide != null) {
@@ -644,7 +648,7 @@ class RouteTripMonitorService : Service() {
         // A refresh still in flight has no trip left to apply itself to.
         synchronized(detectorLock) {
             session = null
-            publishTracking(false)
+            publishTripPresence(TripPresence.IDLE)
             detector = null
         }
         mainHandler.removeCallbacksAndMessages(null)
@@ -960,6 +964,8 @@ class RouteTripMonitorService : Service() {
         // A snapshot overtaken by a later one is dropped there too.
         postIfStillTracking(trackedSession, ride) {
             notificationManager.notify(TRACKING_NOTIFICATION_ID, notification)
+            // Before the alerts, which can end the trip and with it presence.
+            publishTripPresence(tripPresenceOf(trackedSession, trackingSnapshot))
             maybeSendTripAlerts(trackedSession, trackingSnapshot)
         }
     }
@@ -1482,6 +1488,7 @@ class RouteTripMonitorService : Service() {
             hasBoarded = true,
             destinationName = destinationStop.stopName,
             remainingStops = remainingStops,
+            measuredRemainingStops = ride.remainingStops,
             destinationDistanceMeters = ride.destinationDistanceMeters,
             boardingName = boardingStop?.stopName,
             boardingVehicleId = ride.trackedVehicleId ?: boardingVehicleId,
@@ -2531,7 +2538,7 @@ class RouteTripMonitorService : Service() {
         overshootAlertSent = false
         synchronized(detectorLock) {
             session = null
-            publishTracking(false)
+            publishTripPresence(TripPresence.IDLE)
             detector = null
             latestRide = RideSnapshot()
             boardingStopObservations.clear()
@@ -2788,26 +2795,26 @@ class RouteTripMonitorService : Service() {
 
     companion object {
         /**
-         * Whether a trip is being tracked right now: true from the moment a
-         * session is set until it is cleared, which every stop and pause (the
-         * rider's, or the monitor's own on arrival, overshoot and the
-         * background auto-pause) goes through. The app's Discord presence
-         * follows it.
+         * Where the tracked trip stands, for the app's Discord presence.
+         * Active from the moment a session is set until it is cleared, which
+         * every stop and pause (the rider's, or the monitor's own on arrival,
+         * overshoot and the background auto-pause) goes through; in between,
+         * each ride published moves it on.
          */
         @Volatile
-        var isTracking: Boolean = false
+        var tripPresence: TripPresence = TripPresence.IDLE
             private set
 
         /** Called on whatever thread changed the state. */
         @Volatile
-        var trackingListener: ((Boolean) -> Unit)? = null
+        var tripPresenceListener: ((TripPresence) -> Unit)? = null
 
-        private fun publishTracking(value: Boolean) {
-            if (isTracking == value) {
+        private fun publishTripPresence(value: TripPresence) {
+            if (tripPresence == value) {
                 return
             }
-            isTracking = value
-            trackingListener?.invoke(value)
+            tripPresence = value
+            tripPresenceListener?.invoke(value)
         }
 
         private const val ACTION_START_OR_UPDATE =
@@ -3161,7 +3168,17 @@ data class TrackingSnapshot(
     val boardingVehiclePassedStop: Boolean = false,
     val boardingPromptEligible: Boolean = false,
     val destinationName: String? = null,
+    /**
+     * Stops left to the destination on board. Where the ride's position is
+     * not known, the notification falls back to the whole journey from the
+     * boarding stop; [measuredRemainingStops] does not.
+     */
     val remainingStops: Int? = null,
+    /**
+     * [remainingStops] as measured from the rider's or their bus's position;
+     * null when neither is known, rather than the fallback.
+     */
+    val measuredRemainingStops: Int? = null,
     val destinationDistanceMeters: Double? = null,
     val passedDestinationByStops: Int? = null,
     val nearestStopDistanceMeters: Double? = null,
