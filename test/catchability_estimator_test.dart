@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/catchability_estimator.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
@@ -108,6 +109,54 @@ void main() {
           reason: live.msg,
         );
       }
+    });
+
+    test('gives no advice for an ETA without a verifiable timestamp', () {
+      final untimed = stop(sec: 300);
+
+      expect(
+        estimateStopCatchability(untimed, distanceMeters: 20, now: now),
+        isNull,
+      );
+    });
+
+    test('a new observation cannot give an embedded old ETA a fresh time', () {
+      final old = stop(sec: 300, age: const Duration(minutes: 4));
+      final refreshed = LiveStopPayload(
+        sec: null,
+        msg: null,
+        t: now.toIso8601String(),
+        buses: const [],
+        etas: const [],
+      ).replaceRealtimeFor(old);
+
+      expect(refreshed.stopId, old.stopId);
+      expect(refreshed.sec, isNull);
+      expect(
+        estimateStopCatchability(refreshed, distanceMeters: 20, now: now),
+        isNull,
+      );
+    });
+
+    test('a live countdown replaces the previous status message', () {
+      final old = stop(msg: '未發車', age: const Duration(seconds: 30));
+      final refreshed = LiveStopPayload(
+        sec: 50,
+        msg: null,
+        t: now.toIso8601String(),
+        buses: const [],
+        etas: const [],
+      ).replaceRealtimeFor(old);
+
+      expect(refreshed.msg, isNull);
+      expect(
+        estimateStopCatchability(
+          refreshed,
+          distanceMeters: 20,
+          now: now,
+        )?.status,
+        CatchabilityStatus.possible,
+      );
     });
 
     test('gives no estimate from stale realtime data', () {
