@@ -192,11 +192,16 @@ def check_build(target, bundle, sha, env):
 
 def check_app(app, bundle, sha):
     validate_identity(bundle, sha)
+    require(app.suffix == ".app" and app.is_dir() and not app.is_symlink()
+            and not (app / "PlugIns").is_symlink(), "Expected a local application bundle")
     widgets = list((app / "PlugIns").glob("*.appex"))
-    require(app.suffix == ".app" and len(widgets) == 1 and not any(app.rglob("GoogleService-Info.plist")),
+    require(len(widgets) == 1 and widgets[0].is_dir() and not widgets[0].is_symlink()
+            and all(not (p / "Info.plist").is_symlink() for p in (app, widgets[0]))
+            and not any(app.rglob("GoogleService-Info.plist")),
             "Expected one embedded extension and no GoogleService-Info.plist")
     pair = [plistlib.loads((path / "Info.plist").read_bytes()) for path in (app, widgets[0])]
     validate_info(pair, bundle, sha, built=True)
+    return app, widgets[0]
 
 
 def main():

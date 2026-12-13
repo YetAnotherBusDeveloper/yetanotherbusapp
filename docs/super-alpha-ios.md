@@ -49,11 +49,33 @@ production ID/group, strip the widget or enable unrelated capabilities.
 Use a generic build destination, not Run, until ownership and provisioning
 are confirmed. Keep the same Release-YABus configuration and defines.
 
-Before installing, recheck the final signed app metadata with `check-app`.
-Locally verify signatures and entitlements for the host and embedded
-extension: correct identifiers and team, only the dedicated group, no
-production associated domains or unexpected shared Keychain groups.
-Do not upload signing files. Stop if the installer proposes replacing any
-existing app. On a compatible iPhone, separately test icon/name, independent
-favorites, both widget deep links, and Live Activity start/update/end.
-A source or unsigned build check cannot prove those behaviors.
+## Before installing a signed app
+
+Use the **trusted source checkout** on a Mac to check the exact final
+development-signed `.app`, not an unsigned intermediate or a store build.
+Use the expected bundle and full SHA from the export, not values copied
+from an unknown package. Repeat after any re-signing or repackaging.
+
+```sh
+python3 ios/scripts/verify_super_alpha_signing.py "$SIGNED_APP" "$BUNDLE" "$SHA" --check-device
+```
+
+The owner can enter the target device ID **locally at the hidden prompt**.
+Do not send it in chat, set it in the environment or pass it as an argument.
+Omitting the flag checks only that both profiles share at least one device;
+that is **not** a check for this phone. The tool never contacts or installs
+on a phone. Do not submit profiles, signing archives or keys to CI.
+
+The command reuses `check-app`, calls macOS `codesign --verify --strict`
+for both targets and compares the [signed entitlements and embedded
+profiles](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)
+in memory. Each target must have its own exact App ID, the same authorized
+Apple signer, team, App ID prefix and dedicated group, a current development
+profile and no unexpected signed capabilities. It does **not** establish
+Apple server trust, revocation status, provenance of the source revision or
+final iOS acceptance. No claim of device readiness follows from synthetic
+tests (`python3 ios/scripts/test_verify_super_alpha_signing.py`).
+
+Stop on any failure or if the installer proposes replacing an existing app.
+On a compatible iPhone, separately test icon/name, independent favorites,
+both widget deep links, and Live Activity start/update/end.
