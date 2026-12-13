@@ -917,9 +917,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       ),
       path: path,
       windowDays: figures.windowDays,
-      shownSeconds: etaAccuracyShownSeconds(
+      shownSecondsAt: (now) => etaAccuracyShownSeconds(
         stop,
         routeId: detail.route.routeId,
+        now: now,
       ),
     );
   }

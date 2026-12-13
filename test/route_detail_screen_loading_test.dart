@@ -1562,6 +1562,68 @@ void main() {
   );
 
   _screenTest(
+    'an open stop sheet ages its countdown, then keeps only the history',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.textContaining('現在 6 分'), findsOneWidget);
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
+      final requests = repository.etaAccuracyRequests.length;
+      final liveRequests = repository.primaryRequests.length;
+
+      // A modal suspends route refreshes, not the passage of time.
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(find.textContaining('現在 5 分'), findsOneWidget);
+      // The plan explicitly references the estimate at opening.
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.textContaining('分鐘內到站'), findsNothing);
+      expect(find.textContaining('現在 '), findsNothing);
+      expect(find.text('依過去 30 天、290 次到站紀錄統計。實際仍以現場為準。'), findsOneWidget);
+      expect(repository.etaAccuracyRequests, hasLength(requests));
+      expect(repository.primaryRequests, hasLength(liveRequests));
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  for (final (name, eta, age) in [
+    ('the stop sheet never gives an older feed a fresh 90 seconds', 400, 80),
+    ('the stop sheet does not borrow a different historical band', 305, 0),
+    ('the stop sheet retires the plan under a minute', 65, 0),
+  ]) {
+    _screenTest(name, (tester, repository) async {
+      final live = _detail(
+        eta: eta,
+        updatedAt: DateTime.now().subtract(Duration(seconds: age)),
+      );
+      repository.topologyRequests.single.complete(live);
+      repository.primaryRequests.single.complete(live);
+      await _frames(tester, 10);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      await tester.tap(find.text('預估準不準'));
+      await _frames(tester);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
+      expect(find.textContaining('現在 '), findsNothing);
+      expect(find.byType(EtaAccuracySheet), findsOneWidget);
+    }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
+  }
+
+  _screenTest(
     'ETA accuracy stays out of the way without a notice or enough data',
     (tester, repository) async {
       repository.topologyRequests.single.complete(_detail(eta: 400));
