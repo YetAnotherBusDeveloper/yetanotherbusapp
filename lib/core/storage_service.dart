@@ -201,7 +201,16 @@ class StorageService {
       (key, value) =>
           MapEntry(key, value.map((item) => item.toJson()).toList()),
     );
-    await prefs.setString(_favoritesKey, jsonEncode(payload));
+    try {
+      if (!await prefs.setString(_favoritesKey, jsonEncode(payload))) {
+        throw StateError('Failed to save favorite groups');
+      }
+    } catch (_) {
+      // The legacy preferences API updates its cache before the host accepts
+      // a write. A rejected stop must not reappear when Favorites reopens.
+      await prefs.reload();
+      rethrow;
+    }
     await prefs.setInt(
       _favoritesLastModifiedAtKey,
       modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,

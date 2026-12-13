@@ -799,13 +799,30 @@ class AppController extends ChangeNotifier {
   Future<void> _persistFavoriteGroups({
     int? modifiedAtMs,
     bool scheduleSync = true,
+    Map<String, List<FavoriteItem>>? nextGroups,
+    Map<String, FavoriteGroupKind>? nextKinds,
   }) async {
     final effectiveModifiedAtMs =
         modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch;
-    await storage.saveFavoriteGroups(
-      _favoriteGroups,
-      modifiedAtMs: effectiveModifiedAtMs,
-    );
+    final previousGroups = _favoriteGroups;
+    final previousKinds = _favoriteGroupKinds;
+    if (nextGroups != null) _favoriteGroups = nextGroups;
+    if (nextKinds != null) _favoriteGroupKinds = nextKinds;
+    try {
+      await storage.saveFavoriteGroups(
+        _favoriteGroups,
+        modifiedAtMs: effectiveModifiedAtMs,
+      );
+    } catch (_) {
+      // A failed save must not block a retry or make a failed undo stick.
+      // Never roll back a newer edit or a completed write (e.g. widget sync).
+      if (nextGroups != null && identical(_favoriteGroups, nextGroups)) {
+        _favoriteGroups = previousGroups;
+        _favoriteGroupKinds = previousKinds;
+        notifyListeners();
+      }
+      rethrow;
+    }
     await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
     _favoriteGroupsLastModifiedAtMs = effectiveModifiedAtMs;
     if (scheduleSync) {
@@ -3852,9 +3869,10 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    _favoriteGroups = {..._favoriteGroups, trimmed: <FavoriteItem>[]};
-    _favoriteGroupKinds = {..._favoriteGroupKinds, trimmed: kind};
-    await _persistFavoriteGroups();
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups, trimmed: <FavoriteItem>[]},
+      nextKinds: {..._favoriteGroupKinds, trimmed: kind},
+    );
     await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
     await AndroidHomeIntegration.refreshFavoriteWidgets();
     await _syncWearOsSnapshot(requestRefresh: false);
@@ -3905,14 +3923,8 @@ class AppController extends ChangeNotifier {
       }
     }
 
-    if (!_favoriteGroups.containsKey(targetGroup)) {
-      _favoriteGroups = {..._favoriteGroups, targetGroup: <FavoriteItem>[]};
-      _favoriteGroupKinds = {
-        ..._favoriteGroupKinds,
-        targetGroup: _groupKindForItemType(favorite.type),
-      };
-    }
-    if (!favoriteGroupKind(targetGroup).accepts(favorite)) {
+    final newGroup = !_favoriteGroups.containsKey(targetGroup);
+    if (!newGroup && !favoriteGroupKind(targetGroup).accepts(favorite)) {
       throw FavoriteGroupTypeMismatchException(targetGroup, favorite.type);
     }
 
@@ -3949,8 +3961,15 @@ class AppController extends ChangeNotifier {
       );
     }
 
-    _favoriteGroups = next;
-    await _persistFavoriteGroups();
+    await _persistFavoriteGroups(
+      nextGroups: next,
+      nextKinds: newGroup
+          ? {
+              ..._favoriteGroupKinds,
+              targetGroup: _groupKindForItemType(favorite.type),
+            }
+          : null,
+    );
     await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
     await AndroidHomeIntegration.refreshFavoriteWidgets();
     await _syncWearOsSnapshot(requestRefresh: false);
@@ -4052,8 +4071,7 @@ class AppController extends ChangeNotifier {
         entry.key: List<FavoriteItem>.from(entry.value),
     };
     next[groupName]?.removeWhere((item) => item.sameAs(favorite));
-    _favoriteGroups = next;
-    await _persistFavoriteGroups();
+    await _persistFavoriteGroups(nextGroups: next);
     await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
     await AndroidHomeIntegration.refreshFavoriteWidgets();
     await _syncWearOsSnapshot(requestRefresh: false);
