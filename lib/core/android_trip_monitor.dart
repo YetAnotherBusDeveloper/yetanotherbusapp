@@ -65,15 +65,16 @@ class TripMonitorStop {
         if (stop.routeObservations.isNotEmpty)
           'observations': [
             for (final observation in stop.routeObservations)
-              {
-                'source': observation.routeId,
-                'eta': observation.sec,
-                'atMs': observation
-                    .observedAt(now: now)
-                    ?.millisecondsSinceEpoch,
-                'arriving': observation.isArriving,
-                'message': observation.msg,
-              },
+              if (!observation.isStaleAt(now))
+                {
+                  'source': observation.routeId,
+                  'eta': observation.sec,
+                  'atMs': observation
+                      .observedAt(now: now)
+                      ?.millisecondsSinceEpoch,
+                  'arriving': observation.isArriving,
+                  'message': observation.msg,
+                },
           ],
         'message': fresh ? stop.msg : null,
         'buses': [

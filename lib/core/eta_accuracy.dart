@@ -367,6 +367,7 @@ int? etaAccuracyShownSeconds(
       t: observation.updatedAt,
       etaReferenceAt: observation.etaReferenceAt,
       etaReferenceIsReceipt: observation.etaReferenceIsReceipt,
+      etaSnapshot: observation.etaSnapshot,
     );
   }
   final clock = now ?? DateTime.now();
