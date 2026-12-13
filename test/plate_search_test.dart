@@ -10,6 +10,7 @@ CityBus _bus(
   String routeId = 'r1',
   DateTime? updatedAt,
   int? pathId = 0,
+  int? status,
 }) => CityBus(
   routeUid: 'uid-$routeId',
   routeId: routeId,
@@ -17,6 +18,7 @@ CityBus _bus(
     id: plate,
     routeId: routeId,
     pathId: pathId,
+    statusCode: status,
     lat: 25.0,
     lon: 121.5,
     updatedAt: updatedAt ?? _now.subtract(const Duration(seconds: 20)),
@@ -57,7 +59,10 @@ void main() {
     });
 
     test('a full-width query finds an ASCII plate', () {
-      final s = _snapshot(BusProvider.tpe, [_bus('KKA-1234'), _bus('EAL-0012')]);
+      final s = _snapshot(BusProvider.tpe, [
+        _bus('KKA-1234'),
+        _bus('EAL-0012'),
+      ]);
       expect(
         searchBusesByPlate([s], 'ＫＫＡ－１２３４', now: _now).map((r) => r.plate),
         ['KKA-1234'],
@@ -112,10 +117,11 @@ void main() {
         _bus('123-AB'),
         _bus('123'),
       ]);
-      expect(
-        searchBusesByPlate([s], '123', now: _now).map((r) => r.plate),
-        ['123', '123-AB', 'XX-123-A'],
-      );
+      expect(searchBusesByPlate([s], '123', now: _now).map((r) => r.plate), [
+        '123',
+        '123-AB',
+        'XX-123-A',
+      ]);
     });
 
     test('live reports sort before stale ones within a rank', () {
@@ -123,15 +129,21 @@ void main() {
         _bus('AAA-1', updatedAt: _now.subtract(const Duration(minutes: 30))),
         _bus('AAA-2'),
       ]);
-      expect(
-        searchBusesByPlate([s], 'aaa', now: _now).map((r) => r.plate),
-        ['AAA-2', 'AAA-1'],
-      );
+      expect(searchBusesByPlate([s], 'aaa', now: _now).map((r) => r.plate), [
+        'AAA-2',
+        'AAA-1',
+      ]);
     });
 
     test('searches every city and reports which city each bus is in', () {
-      final other = _snapshot(BusProvider.nwt, [_bus('KKA-1234', routeId: 'r2')]);
-      final results = searchBusesByPlate([snapshot, other], 'kka1234', now: _now);
+      final other = _snapshot(BusProvider.nwt, [
+        _bus('KKA-1234', routeId: 'r2'),
+      ]);
+      final results = searchBusesByPlate(
+        [snapshot, other],
+        'kka1234',
+        now: _now,
+      );
       expect(results.map((r) => r.provider).toSet(), {
         BusProvider.tpe,
         BusProvider.nwt,
@@ -142,6 +154,31 @@ void main() {
   group('freshness', () {
     PlateSearchResult result(CityBusSnapshot s) =>
         PlateSearchResult(snapshot: s, cityBus: s.buses.single);
+
+    test('a renewed snapshot is not a GPS timestamp', () {
+      const vehicle = CityBus(
+        routeUid: 'uid-r1',
+        routeId: 'r1',
+        bus: RouteRealtimeBus(
+          id: 'A-1',
+          routeId: 'r1',
+          pathId: 0,
+          lat: 25,
+          lon: 121,
+        ),
+      );
+      final s = _snapshot(BusProvider.tpe, [vehicle]);
+      expect(result(s).isStale(_now), isTrue);
+      expect(result(s).reportedAt, isNull);
+      expect(plateFocusFor(s, vehicle, _now), PlateFocus.centerOnly);
+    });
+
+    test('future GPS fixes cannot keep a plate live indefinitely', () {
+      final s = _snapshot(BusProvider.tpe, [
+        _bus('A-1', updatedAt: _now.add(const Duration(hours: 1))),
+      ]);
+      expect(result(s).isStale(_now), isTrue);
+    });
 
     test('a recent report is live', () {
       expect(
@@ -186,6 +223,82 @@ void main() {
     });
   });
 
+  group('nextReportedPlateStop', () {
+    final snapshot = _snapshot(BusProvider.tpe, [_bus('KKA-1234')]);
+    final vehicle = searchBusesByPlate([snapshot], '1234', now: _now).single;
+    StopInfo stop(int id, StopEta eta, {int path = 0, int age = 0}) => StopInfo(
+      routeKey: 1,
+      pathId: path,
+      stopId: id,
+      stopName: 'Station $id',
+      sequence: id,
+      lon: 121,
+      lat: 25,
+      sec: 3,
+      t: _now.subtract(Duration(seconds: age)).toIso8601String(),
+      etas: [eta],
+    );
+    PlateStopEstimate? next(List<StopInfo> stops, {String route = 'r1'}) =>
+        nextReportedPlateStop(
+          vehicle,
+          RouteDetailData(
+            route: RouteSummary.fromMap({'route_id': route}),
+            paths: const [],
+            stopsByPath: {0: stops},
+            hasLiveData: true,
+          ),
+          now: _now,
+        );
+
+    test('normalizes the same plate and uses its own ETA and expiry', () {
+      final found = next([
+        stop(2, const StopEta(vehicleId: 'KKA-1234', sec: 80)),
+        stop(1, const StopEta(vehicleId: 'ｋｋａ 1234', sec: 32)),
+      ]);
+      expect(found?.stop.stopId, 1);
+      expect(found?.expiresAt, _now.add(const Duration(seconds: 32)));
+      expect(
+        next([
+          stop(1, const StopEta(vehicleId: 'KKA-1234', sec: 80), age: 75),
+        ])?.expiresAt,
+        _now.add(const Duration(seconds: 5)),
+      );
+    });
+
+    test(
+      'never assigns another bus, stale, guessed, ambiguous or cross-path ETA',
+      () {
+        const eta = StopEta(vehicleId: 'KKA-1234', sec: 60);
+        expect(next([stop(1, eta)], route: 'r2'), isNull);
+        expect(next([stop(1, eta), stop(2, eta)]), isNull);
+        for (final other in [
+          stop(1, eta, path: 1),
+          stop(1, eta, age: 91),
+          stop(1, const StopEta(vehicleId: 'KKA-12345', sec: 7)),
+          stop(
+            1,
+            const StopEta(vehicleId: 'KKA-1234', sec: 7, estimated: true),
+          ),
+          stop(
+            1,
+            const StopEta(
+              vehicleId: 'KKA-1234',
+              sec: 7,
+              source: 'backfill_buses',
+            ),
+          ),
+          stop(1, const StopEta(vehicleId: 'KKA-1234', sec: 7, msg: '今日未營運')),
+          stop(
+            1,
+            const StopEta(vehicleId: 'KKA-1234', sec: 7, routeIds: ['r2']),
+          ),
+        ]) {
+          expect(next([other]), isNull);
+        }
+      },
+    );
+  });
+
   group('loadPlateSearchIndex', () {
     test('keeps working cities and reports failed ones', () async {
       final index = await loadPlateSearchIndex(
@@ -205,14 +318,15 @@ void main() {
     });
 
     test('a city without a bus feed is skipped, not a failure', () async {
-      final index = await loadPlateSearchIndex([BusProvider.tpe, BusProvider.kee], (
-        provider,
-      ) async {
-        if (provider == BusProvider.kee) {
-          throw CityBusFeedUnavailableException(provider);
-        }
-        return _snapshot(provider, [_bus('A-1')]);
-      });
+      final index = await loadPlateSearchIndex(
+        [BusProvider.tpe, BusProvider.kee],
+        (provider) async {
+          if (provider == BusProvider.kee) {
+            throw CityBusFeedUnavailableException(provider);
+          }
+          return _snapshot(provider, [_bus('A-1')]);
+        },
+      );
       expect(index.snapshots.map((s) => s.provider), [BusProvider.tpe]);
       expect(index.failed, isEmpty);
     });
@@ -245,6 +359,13 @@ void main() {
   });
 
   group('plateFocusFor', () {
+    test('an out-of-service or charter bus is never tracked as in service', () {
+      for (final status in [99, 101]) {
+        final s = _snapshot(BusProvider.tpe, [_bus('A-1', status: status)]);
+        expect(plateFocusFor(s, s.buses.single, _now), PlateFocus.centerOnly);
+      }
+    });
+
     test('a live bus is selected', () {
       final s = _snapshot(BusProvider.tpe, [_bus('A-1')]);
       expect(plateFocusFor(s, s.buses.single, _now), PlateFocus.select);

@@ -23,9 +23,12 @@ bool isCityBusReportStale(
   DateTime now,
 ) {
   if (snapshot.stale) return true;
-  final reported = cityBus.bus.updatedAt ?? snapshot.updatedAt;
+  // A city snapshot's timestamp can advance on "304 Not Modified". That
+  // does not make any individual vehicle's GPS fix newer.
+  final reported = cityBus.bus.updatedAt;
   if (reported == null) return true;
-  return now.difference(reported) > plateReportStaleAfter;
+  final age = now.difference(reported);
+  return age < const Duration(seconds: -15) || age > plateReportStaleAfter;
 }
 
 /// What the city map does when opened on a bus found by plate.
@@ -50,10 +53,13 @@ PlateFocus plateFocusFor(
   DateTime now,
 ) {
   if (cityBus == null) return PlateFocus.missing;
-  return isCityBusReportStale(snapshot, cityBus, now)
+  return isCityBusReportStale(snapshot, cityBus, now) || _notInService(cityBus)
       ? PlateFocus.centerOnly
       : PlateFocus.select;
 }
+
+bool _notInService(CityBus bus) =>
+    bus.bus.statusCode == 99 || bus.bus.statusCode == 101;
 
 /// One bus matched by a plate query, with the city snapshot it came from.
 class PlateSearchResult {
@@ -65,12 +71,15 @@ class PlateSearchResult {
   BusProvider get provider => snapshot.provider;
   String get plate => cityBus.bus.id;
   String get routeName => snapshot.displayNameFor(cityBus);
-  int? get pathId => cityBus.bus.pathId;
+  int? get pathId => cityBus.bus.statusCode == 91 || cityBus.bus.pathId == 255
+      ? null
+      : cityBus.bus.pathId;
+  bool get notInService => _notInService(cityBus);
   double get lat => cityBus.bus.lat;
   double get lon => cityBus.bus.lon;
 
-  /// When the vehicle itself last reported, falling back to the snapshot time.
-  DateTime? get reportedAt => cityBus.bus.updatedAt ?? snapshot.updatedAt;
+  /// When the vehicle itself last reported, not when the city feed refreshed.
+  DateTime? get reportedAt => cityBus.bus.updatedAt;
 
   /// The route to open in 路線詳情, if the feed could pin one.
   String? get detailRouteId => snapshot.detailRouteIdFor(cityBus);
@@ -78,6 +87,69 @@ class PlateSearchResult {
   /// True when the position must not be presented as live: the upstream served
   /// the snapshot from cache, the report is old, or it carries no time at all.
   bool isStale(DateTime now) => isCityBusReportStale(snapshot, cityBus, now);
+}
+
+/// The earliest upcoming stop actually reported for this plate and direction.
+/// Never borrow another vehicle's faster ETA or extrapolate from a map marker.
+typedef PlateStopEstimate = ({StopInfo stop, DateTime expiresAt});
+
+PlateStopEstimate? nextReportedPlateStop(
+  PlateSearchResult result,
+  RouteDetailData detail, {
+  required DateTime now,
+}) {
+  final path = result.pathId;
+  if (path == null ||
+      result.notInService ||
+      result.isStale(now) ||
+      result.cityBus.routeId != detail.route.routeId ||
+      !detail.hasLiveData ||
+      detail.familyRouteIds.isNotEmpty) {
+    return null;
+  }
+
+  final plate = normalizePlate(result.plate);
+  if (plate.isEmpty) return null;
+  PlateStopEstimate? next;
+  int? soonest;
+  bool tied = false;
+  for (final stop in detail.stopsByPath[path] ?? const <StopInfo>[]) {
+    if (stop.pathId != path) continue;
+    for (final eta in stop.etas) {
+      if (normalizePlate(eta.vehicleId ?? '') != plate ||
+          eta.estimated ||
+          isBackfillBusSource(eta.source) ||
+          eta.msg?.trim().isNotEmpty == true ||
+          (eta.routeIds.isNotEmpty &&
+              !eta.routeIds.contains(detail.route.routeId))) {
+        continue;
+      }
+      final source = StopRouteObservation(
+        routeId: detail.route.routeId,
+        updatedAt: eta.updatedAt ?? stop.t,
+      ).observedAt(now: now);
+      if (source == null || now.difference(source) >= maxRealtimeStopAge) {
+        continue;
+      }
+      final seconds = eta.isArriving
+          ? 0
+          : effectiveStopEtaSecondsForVehicle(stop, eta.vehicleId, now: now);
+      if (seconds == null || (seconds <= 0 && !eta.isArriving)) continue;
+      if (seconds == soonest) {
+        tied = true;
+        continue;
+      }
+      if (soonest != null && seconds > soonest) continue;
+      soonest = seconds;
+      tied = false;
+      // Expire rather than silently skipping on to the following stop.
+      var expiry = source.add(maxRealtimeStopAge);
+      final arrival = now.add(Duration(seconds: seconds));
+      if (seconds > 0 && arrival.isBefore(expiry)) expiry = arrival;
+      next = (stop: stop, expiresAt: expiry);
+    }
+  }
+  return tied ? null : next;
 }
 
 /// Buses in [snapshots] whose plate contains [query], best matches first.
@@ -104,14 +176,17 @@ List<PlateSearchResult> searchBusesByPlate(
       final index = plate.indexOf(needle);
       if (index < 0) continue;
       final rank = plate == needle ? 0 : (index == 0 ? 1 : 2);
-      ranked.add((rank, PlateSearchResult(snapshot: snapshot, cityBus: cityBus)));
+      ranked.add((
+        rank,
+        PlateSearchResult(snapshot: snapshot, cityBus: cityBus),
+      ));
     }
   }
   ranked.sort((a, b) {
     final byRank = a.$1.compareTo(b.$1);
     if (byRank != 0) return byRank;
-    final aStale = a.$2.isStale(clock);
-    final bStale = b.$2.isStale(clock);
+    final aStale = a.$2.isStale(clock) || a.$2.notInService;
+    final bStale = b.$2.isStale(clock) || b.$2.notInService;
     if (aStale != bStale) return aStale ? 1 : -1;
     final byPlate = a.$2.plate.compareTo(b.$2.plate);
     if (byPlate != 0) return byPlate;
@@ -129,11 +204,12 @@ class PlateSearchIndex {
 
   bool get allFailed => snapshots.isEmpty && failed.isNotEmpty;
   bool get partial => snapshots.isNotEmpty && failed.isNotEmpty;
+
+  bool get incomplete => snapshots.any((snapshot) => snapshot.truncated);
 }
 
-typedef CitySnapshotLoader = Future<CityBusSnapshot> Function(
-  BusProvider provider,
-);
+typedef CitySnapshotLoader =
+    Future<CityBusSnapshot> Function(BusProvider provider);
 
 /// Fetches one snapshot per city, a few at a time.
 ///

@@ -2790,13 +2790,13 @@ abstract class AppLocalizations {
   /// No description provided for @plateSearchPrompt.
   ///
   /// In en, this message translates to:
-  /// **'Find which route a bus is running by its plate. Full or partial plates work; case, hyphens and spaces are ignored.'**
+  /// **'Enter all or part of a plate. Case, hyphens and spaces are ignored. Tap the region above to switch cities or search intercity buses.'**
   String get plateSearchPrompt;
 
   /// No description provided for @plateSearchNoResults.
   ///
   /// In en, this message translates to:
-  /// **'No running bus matches this plate in the cities searched. It may be out of service.'**
+  /// **'No matching bus in this region. It may be out of service.'**
   String get plateSearchNoResults;
 
   /// No description provided for @plateSearchPartialFailure.
@@ -2814,7 +2814,7 @@ abstract class AppLocalizations {
   /// No description provided for @plateSearchStale.
   ///
   /// In en, this message translates to:
-  /// **'Old report, not a live position'**
+  /// **'Last known position, not live'**
   String get plateSearchStale;
 
   /// No description provided for @plateSearchReported.
@@ -2828,6 +2828,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No report time'**
   String get plateSearchNoReportTime;
+
+  /// No description provided for @plateSearchNoFeed.
+  ///
+  /// In en, this message translates to:
+  /// **'No bus feed for this region. Switch regions to try another.'**
+  String get plateSearchNoFeed;
+
+  /// No description provided for @plateSearchDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Route operators and next stop'**
+  String get plateSearchDetails;
+
+  /// No description provided for @plateSearchNextStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Next reported stop (estimate): {stop}'**
+  String plateSearchNextStop(String stop);
+
+  /// No description provided for @plateSearchNoNextStop.
+  ///
+  /// In en, this message translates to:
+  /// **'No reliable next stop for this bus.'**
+  String get plateSearchNoNextStop;
+
+  /// No description provided for @plateSearchOperators.
+  ///
+  /// In en, this message translates to:
+  /// **'Route operators: {operators}'**
+  String plateSearchOperators(String operators);
+
+  /// No description provided for @plateSearchNoOperators.
+  ///
+  /// In en, this message translates to:
+  /// **'No route operator data.'**
+  String get plateSearchNoOperators;
 
   /// No description provided for @plateSearchViewOnMap.
   ///
