@@ -834,14 +834,28 @@ class AppController extends ChangeNotifier {
           DateTime.now().millisecondsSinceEpoch,
           (_favoriteGroupsLastModifiedAtMs ?? 0) + 1,
         );
-    if (nextKinds != null) await storage.saveFavoriteGroupKinds(nextKinds);
+    // Stage new group types first, but retain removed types until the group
+    // list commits. A restart between writes must not reclassify survivors.
+    final stagedKinds = nextKinds == null
+        ? _favoriteGroupKinds
+        : {..._favoriteGroupKinds, ...nextKinds};
+    final stagedChanges = !mapEquals(stagedKinds, _favoriteGroupKinds);
+    if (stagedChanges) await storage.saveFavoriteGroupKinds(stagedKinds);
     try {
       await storage.saveFavoriteGroups(nextGroups, modifiedAtMs: stamp);
     } catch (_) {
-      if (nextKinds != null) {
+      if (stagedChanges) {
         await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
       }
       rethrow;
+    }
+    if (nextKinds != null && stagedKinds.length != nextKinds.length) {
+      try {
+        await storage.saveFavoriteGroupKinds(nextKinds);
+      } catch (_) {
+        // The loader ignores orphan types; a failed cleanup must not report
+        // a committed deletion as failed. Reusing a name writes its new type.
+      }
     }
     // Do not expose optimistic stars or mark an uncommitted edit as synced.
     _favoriteGroups = nextGroups;

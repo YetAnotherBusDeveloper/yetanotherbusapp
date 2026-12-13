@@ -147,6 +147,43 @@ void main() {
     expect(reopened.accountSyncStatusFor(namespace).localChanges, isTrue);
   });
 
+  test('a deleted group keeps its type until the payload commits', () async {
+    final storage = _GatedStorage();
+    final controller = await signedIn(storage);
+    await controller.restoreAccountNamespace(namespace);
+    Map<String, FavoriteGroupKind>? firstCommit;
+    storage.afterFirstWrite = () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final groups = await storage.loadFavoriteGroups();
+      firstCommit = await storage.loadFavoriteGroupKinds(groups.keys);
+    };
+    await controller.deleteFavoriteGroup('Weekend');
+    // A process restart after the first write must observe either the intact
+    // mixed group or no group at all, never a boarding-only replacement.
+    expect(firstCommit, isNotNull);
+    expect(firstCommit!['Weekend'], anyOf(isNull, FavoriteGroupKind.mixed));
+    expect(firstCommit!['Commute'], FavoriteGroupKind.boarding);
+    expect((await signedIn(storage)).favoriteGroupNames, ['Commute']);
+  });
+
+  test('a failed orphan kind cleanup cannot undo a deletion', () async {
+    final storage = _GatedStorage();
+    final controller = await signedIn(storage);
+    await controller.restoreAccountNamespace(namespace);
+    storage.rejectKinds = true;
+    await controller.deleteFavoriteGroup('Weekend');
+    expect(controller.favoriteGroupNames, ['Commute']);
+    final reopened = await signedIn(storage);
+    expect(reopened.favoriteGroupNames, ['Commute']);
+    storage.rejectKinds = false;
+    await reopened.addFavoriteGroup('Weekend', kind: FavoriteGroupKind.route);
+    expect(
+      (await signedIn(storage)).favoriteGroupKind('Weekend'),
+      FavoriteGroupKind.route,
+    );
+  });
+
   test('account sync preserves a newly created empty favorite group', () async {
     final buildInfo = AppBuildInfo(
       version: '1.0.0',
@@ -749,6 +786,24 @@ class _GatedStorage extends StorageService {
   final release = Completer<void>();
   final reject = Completer<void>();
 
+  var rejectKinds = false;
+  Future<void> Function()? afterFirstWrite;
+
+  Future<void> _observeWrite() async {
+    final observe = afterFirstWrite;
+    afterFirstWrite = null;
+    await observe?.call();
+  }
+
+  @override
+  Future<void> saveFavoriteGroupKinds(
+    Map<String, FavoriteGroupKind> kinds,
+  ) async {
+    if (rejectKinds) throw StateError('kind cleanup rejected');
+    await super.saveFavoriteGroupKinds(kinds);
+    await _observeWrite();
+  }
+
   @override
   Future<void> saveFavoriteGroups(
     Map<String, List<FavoriteItem>> value, {
@@ -760,6 +815,7 @@ class _GatedStorage extends StorageService {
       throw StateError('rejected second edit');
     }
     await super.saveFavoriteGroups(value, modifiedAtMs: modifiedAtMs);
+    await _observeWrite();
     if (pauseNext) {
       pauseNext = false;
       started.complete();
