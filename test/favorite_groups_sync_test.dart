@@ -336,6 +336,27 @@ void main() {
     },
   );
 
+  test(
+    'evicting a destination-only edit preserves the newer remote search',
+    () async {
+      final (desktop, cloud) = await bootHistory('desktop', {'phone': phone});
+      await desktop.updateMaxHistory(2);
+      // Two remote searches on directions 0 and 2, newest first. Edit them in
+      // reverse search order, without changing either departure direction.
+      final recent = desktop.history.first;
+      final older = desktop.history.last;
+      await move(desktop, recent, 0, 4);
+      await move(desktop, older, 2, 5);
+      await searchInbound(desktop);
+      await desktop.syncAccountNamespace(AccountSyncNamespace.preferences);
+
+      expect(desktop.history.map((entry) => entry.pathId), [1, 0]);
+      expect(desktop.history.last.timestampMs, recent.timestampMs);
+      expect(buckets(cloud)['phone'], phone);
+      expect(buckets(cloud)['desktop'], isNot(contains('supersededVisits')));
+    },
+  );
+
   test('concurrent confirmations converge in either device order', () async {
     Future<Map<String, dynamic>> edit(String id, int path, int stop) async {
       final (device, cloud) = await bootHistory(id, {'phone': phone});
