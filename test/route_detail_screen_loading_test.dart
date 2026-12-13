@@ -234,9 +234,13 @@ RouteDetailData _detail({
   familyRouteIds: family,
 );
 
-RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
+RouteEtaAccuracy _accuracy({
+  required bool earlyOnPath1,
+  int windowDays = 30,
+  String routeId = 'TPE500',
+}) =>
     RouteEtaAccuracy.tryParse({
-      'routeid': 'TPE500',
+      'routeid': routeId,
       'window_days': windowDays,
       'paths': [
         {
@@ -284,7 +288,7 @@ RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
           ],
         },
       ],
-    }, routeId: 'TPE500')!;
+    }, routeId: routeId)!;
 
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
@@ -1419,6 +1423,8 @@ void main() {
       expect(find.text('測試路線・往 返程・預估準不準'), findsOneWidget);
       expect(find.text('App 顯示 5–10 分時（現在 6 分）'), findsOneWidget);
       expect(find.text('實際早 2 分～晚 1 分到'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsOneWidget);
+      expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
 
       Navigator.of(tester.element(sheet)).pop();
       await _frames(tester);
@@ -1435,6 +1441,7 @@ void main() {
       );
       expect(find.text('測試路線・預估準不準'), findsOneWidget);
       expect(find.text('App 顯示 3–5 分時'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
       expect(tester.takeException(), isNull);
 
       // The warning belongs to its direction only.
@@ -1501,6 +1508,23 @@ void main() {
 
       hold.complete();
       await _frames(tester);
+      expect(find.text('預估準不準'), findsNothing);
+    },
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
+    'never applies the wrong route returned for this request',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(
+        _detail(eta: 400, routeId: 'TPE501'),
+      );
+      await _frames(tester, 10);
+      expect(repository.etaAccuracyRequests, ['TPE501']);
+      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+      await _frames(tester);
+      expect(find.text('本站發車/到站時刻'), findsOneWidget);
       expect(find.text('預估準不準'), findsNothing);
     },
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
@@ -1580,6 +1604,7 @@ void main() {
       expect(repository.etaAccuracyRequests, ['TPE500']);
 
       // The live answer names another route, whose request goes through.
+      repository.etaAccuracy = _accuracy(earlyOnPath1: true, routeId: 'TPE501');
       repository.etaAccuracyAnswered = true;
       repository.primaryRequests.single.complete(
         _detail(eta: 400, routeId: 'TPE501'),

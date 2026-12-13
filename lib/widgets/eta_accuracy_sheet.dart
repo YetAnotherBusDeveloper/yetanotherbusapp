@@ -107,6 +107,7 @@ class EtaAccuracySheet extends StatelessWidget {
     );
     final shown = shownSeconds;
     final headline = path.headlineBand(shown);
+    final plan = path.planningWindow(shown);
     // Under a minute the badge counts seconds; "now 0 min" would say nothing.
     final current = shown == null || shown < 60 ? null : path.bandFor(shown);
     final showsCurrent = current != null && identical(headline, current);
@@ -145,6 +146,26 @@ class EtaAccuracySheet extends StatelessWidget {
             key: const ValueKey('eta-accuracy-headline'),
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+        if (plan != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            l10n.etaPlanningMedian(
+              plan.arrivals,
+              math.max(1, (plan.medianSeconds / 60).round()),
+            ),
+            key: const ValueKey('eta-planning-median'),
+            style: muted,
+          ),
+          Text(
+            plan.readySeconds < 60
+                ? l10n.etaPlanningReadyNow
+                : l10n.etaPlanningReady(plan.readySeconds ~/ 60),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: cs.primary,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

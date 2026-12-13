@@ -882,7 +882,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   _EtaAccuracyFigures? _etaAccuracyFiguresFor(int pathId) {
     final accuracy = _etaAccuracy;
     final path = accuracy?.reliablePathFor(pathId);
-    return accuracy == null || path == null
+    return accuracy == null ||
+            accuracy.routeId != _etaAccuracyRouteId ||
+            path == null
         ? null
         : (path: path, windowDays: accuracy.windowDays);
   }

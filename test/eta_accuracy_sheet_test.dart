@@ -71,6 +71,9 @@ void main() {
     );
     expect(_text(tester, 'eta-accuracy-headline'), '實際早 2 分～晚 1 分到');
     expect(_highlighted(tester, 300), isTrue);
+    expect(find.textContaining('同方向 100 次'), findsOneWidget);
+    expect(find.textContaining('約 6 分鐘後'), findsOneWidget);
+    expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
     expect(_highlighted(tester, 180), isFalse);
   });
 
@@ -108,6 +111,7 @@ void main() {
 
     expect(_text(tester, 'eta-accuracy-headline-band'), 'App 顯示 3–5 分時');
     expect(_highlighted(tester, 600), isFalse);
+    expect(find.byKey(const ValueKey('eta-planning-median')), findsNothing);
     expect(_highlighted(tester, 180), isFalse);
   });
 
@@ -127,6 +131,20 @@ void main() {
     expect(_text(tester, 'eta-accuracy-headline-band'), 'App 顯示 0–1 分時');
     expect(_text(tester, 'eta-accuracy-headline'), '實際準時到');
     expect(_highlighted(tester, 0), isFalse);
+  });
+
+  testWidgets('does not advise waiting extra time for a usually late bus', (
+    tester,
+  ) async {
+    final path = PathEtaAccuracy(
+      pathId: 0,
+      arrivals: 31,
+      bands: [_band(180, 300, arrivals: 31, p10: 30, p50: 120, p90: 180)],
+    );
+    await tester.pumpWidget(_app(_sheet(shownSeconds: 250, path: path)));
+    expect(find.textContaining('約 6 分鐘後'), findsOneWidget);
+    expect(find.textContaining('4 分鐘內到站'), findsOneWidget);
+    expect(find.textContaining('6 分鐘內到站'), findsNothing);
   });
 
   testWidgets('the strips share an axis wide enough for every reliable band', (
