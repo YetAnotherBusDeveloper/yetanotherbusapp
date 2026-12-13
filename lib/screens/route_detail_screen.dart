@@ -5928,32 +5928,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             ),
             const Divider(height: 1),
-            ListTile(
-              leading: Icon(
-                _backgroundTripMonitorPaused
-                    ? Icons.play_circle_outline_rounded
-                    : Icons.pause_circle_outline_rounded,
+            if (!_viewingOnly)
+              ListTile(
+                leading: Icon(
+                  _backgroundTripMonitorPaused
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.pause_circle_outline_rounded,
+                ),
+                title: Text(
+                  _backgroundTripMonitorPaused
+                      ? l10n.routeDetailResumeBackground
+                      : l10n.routeDetailPauseBackground,
+                ),
+                subtitle: Text(
+                  _backgroundTripMonitorPaused
+                      ? l10n.routeDetailResumeBackgroundMessage
+                      : l10n.routeDetailPauseBackgroundMessage,
+                ),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(
+                    _setBackgroundTripMonitorPaused(
+                      !_backgroundTripMonitorPaused,
+                      reason: 'user',
+                    ),
+                  );
+                },
               ),
-              title: Text(
-                _backgroundTripMonitorPaused
-                    ? l10n.routeDetailResumeBackground
-                    : l10n.routeDetailPauseBackground,
-              ),
-              subtitle: Text(
-                _backgroundTripMonitorPaused
-                    ? l10n.routeDetailResumeBackgroundMessage
-                    : l10n.routeDetailPauseBackgroundMessage,
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(
-                  _setBackgroundTripMonitorPaused(
-                    !_backgroundTripMonitorPaused,
-                    reason: 'user',
-                  ),
-                );
-              },
-            ),
             ListTile(
               leading: Icon(
                 resolvedBoardingStop == null

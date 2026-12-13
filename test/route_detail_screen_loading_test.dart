@@ -623,6 +623,20 @@ void _remoteTripTest(
 
 /// Changes the boarding stop from the trip drawer, as a rider can while the
 /// request is being started.
+Future<void> _checkViewOnlyDrawer(
+  WidgetTester tester,
+  String destinationAction,
+) async {
+  await tester.tap(find.byTooltip('背景乘車提醒'));
+  await _frames(tester);
+  expect(find.text('變更上車站'), findsOneWidget);
+  expect(find.text(destinationAction), findsOneWidget);
+  expect(find.text('暫時停止背景乘車提醒'), findsNothing);
+  expect(find.text('恢復背景乘車提醒'), findsNothing);
+  Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+  await _frames(tester, 8);
+}
+
 Future<void> _riderChangesBoardingStop(WidgetTester tester) async {
   await tester.tap(find.byTooltip('背景乘車提醒'));
   await _frames(tester);
@@ -2094,10 +2108,14 @@ void main() {
       'an arrival reminder can become a trip after an explicit stop choice',
       reminder: true,
       (tester, repository, fake) async {
+        await _checkViewOnlyDrawer(tester, '設定下車提醒');
         expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
         await _riderChangesBoardingStop(tester);
         expect(fake.monitorCalls, contains('startOrUpdateTripMonitor'));
         expect(fake.reports, isEmpty);
+        await tester.tap(find.byTooltip('背景乘車提醒'));
+        await _frames(tester);
+        expect(find.text('暫時停止背景乘車提醒'), findsOneWidget);
       },
     );
 
@@ -2108,6 +2126,7 @@ void main() {
         fake.rechecks.single.complete(_RemoteTripScreen.opened());
         await _frames(tester);
         expect(fake.reports, ['started/null']);
+        await _checkViewOnlyDrawer(tester, '清除下車提醒');
         Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
         await _frames(tester, 8);
         expect(find.byType(RouteDetailScreen), findsNothing);
