@@ -173,6 +173,9 @@ Web 開發／部署工具先切換至 `.node-version` 指定的 Node.js，再執
 修補 [CVE-2026-111497 / HTTP2Shell](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases)。
 只更新 npm 套件無法修補 Node 內建的解碼器。
 App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 解碼器。
+本機 Worker 則使用 Wrangler 隨附的 `workerd`，不是 Node.js 的解碼器。
+請以目前的鎖定檔重新執行 `npm ci`；Wrangler 4.173.1 使用 workerd 1.20261208.1，
+該版本已包含 [上游修正](https://github.com/cloudflare/workerd/pull/8006)。
 
 - `npm ci`／`npm install`：透過 `engines.node`、`engine-strict` 與 `preinstall` 檢查；npm 可能在執行 `preinstall` 前就以 `EBADENGINE` 中止安裝。
 - `npm run serve:web`：透過 `preserve:web` 檢查。
