@@ -3445,6 +3445,67 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get traBusAction => '轉乘公車';
+
+  @override
+  String traBusTitle(String train, String station) {
+    return '$train 次・$station站轉乘公車';
+  }
+
+  @override
+  String traBusScheduled(String time) {
+    return '若列車依表定 $time 抵達。未確認誤點或停駛，請先查核列車狀態。';
+  }
+
+  @override
+  String traBusDelayed(int minutes, String time) {
+    return '下車站看板顯示晚 $minutes 分，推估 $time 抵達。請確認列車仍有行駛。';
+  }
+
+  @override
+  String traBusInfo(String city) {
+    return '僅查詢$city公車，限 500 公尺內最近 25 筆站牌與路線。預留 3 分鐘出站，再以直線每秒 1 公尺估算。實際出口、路口可能更花時間。';
+  }
+
+  @override
+  String get traBusMismatch => '無法核對這班列車的到站時間，請重新確認班表。';
+
+  @override
+  String get traBusEmpty => '附近暫無可比對的公車預估，請在快到站時再試。';
+
+  @override
+  String get traBusUnavailable => '暫時無法查詢附近公車。';
+
+  @override
+  String get traBusExpired => '預估時間已過期，請重新整理再比較。';
+
+  @override
+  String traBusWalk(int meters, int minutes) {
+    return '直線 $meters 公尺，出站加步行約 $minutes 分鐘';
+  }
+
+  @override
+  String traBusArrival(String time) {
+    return '公車約 $time 到站';
+  }
+
+  @override
+  String traBusLater(String time) {
+    return '後續班次約 $time 到站';
+  }
+
+  @override
+  String traBusMargin(int minutes) {
+    return '可能還有約 $minutes 分鐘餘裕';
+  }
+
+  @override
+  String get traBusTight => '時間很趕，餘裕不到 2 分鐘';
+
+  @override
+  String get traBusMiss => '這班可能趕不上';
+
+  @override
   String get traViewTomorrow => '看明天的班次';
 
   @override
@@ -7107,6 +7168,67 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String traAllServicesDeparted(String origin, String destination) {
     return '今天從 $origin 到 $destination 的班次都開完了。';
   }
+
+  @override
+  String get traBusAction => '轉乘公車';
+
+  @override
+  String traBusTitle(String train, String station) {
+    return '$train 次・$station站轉乘公車';
+  }
+
+  @override
+  String traBusScheduled(String time) {
+    return '若列車依表定 $time 抵達。未確認誤點或停駛，請先查核列車狀態。';
+  }
+
+  @override
+  String traBusDelayed(int minutes, String time) {
+    return '下車站看板顯示晚 $minutes 分，推估 $time 抵達。請確認列車仍有行駛。';
+  }
+
+  @override
+  String traBusInfo(String city) {
+    return '僅查詢$city公車，限 500 公尺內最近 25 筆站牌與路線。預留 3 分鐘出站，再以直線每秒 1 公尺估算。實際出口、路口可能更花時間。';
+  }
+
+  @override
+  String get traBusMismatch => '無法核對這班列車的到站時間，請重新確認班表。';
+
+  @override
+  String get traBusEmpty => '附近暫無可比對的公車預估，請在快到站時再試。';
+
+  @override
+  String get traBusUnavailable => '暫時無法查詢附近公車。';
+
+  @override
+  String get traBusExpired => '預估時間已過期，請重新整理再比較。';
+
+  @override
+  String traBusWalk(int meters, int minutes) {
+    return '直線 $meters 公尺，出站加步行約 $minutes 分鐘';
+  }
+
+  @override
+  String traBusArrival(String time) {
+    return '公車約 $time 到站';
+  }
+
+  @override
+  String traBusLater(String time) {
+    return '後續班次約 $time 到站';
+  }
+
+  @override
+  String traBusMargin(int minutes) {
+    return '可能還有約 $minutes 分鐘餘裕';
+  }
+
+  @override
+  String get traBusTight => '時間很趕，餘裕不到 2 分鐘';
+
+  @override
+  String get traBusMiss => '這班可能趕不上';
 
   @override
   String get traViewTomorrow => '看明天的班次';

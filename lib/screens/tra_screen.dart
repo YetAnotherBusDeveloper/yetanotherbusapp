@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/rail_line_stations.dart';
-import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
+import '../core/tra_bus_connection.dart';
 import '../core/transit_repository.dart';
 import '../core/transit_name.dart';
 import '../core/user_location.dart';
@@ -14,6 +14,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/rail_station_picker.dart';
+import '../widgets/tra_bus_connection_sheet.dart';
 import '../widgets/transit_panels.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/ad_banner_widget.dart';
@@ -25,13 +26,17 @@ class TraScreen extends StatefulWidget {
   const TraScreen({
     required this.isActive,
     this.showAdBanner = true,
+    this.repository,
     this.adMinimumDensity = 1,
+    this.clock = DateTime.now,
     super.key,
   });
 
   final bool isActive;
+  final TransitRepository? repository;
   final bool showAdBanner;
   final int adMinimumDensity;
+  final DateTime Function() clock;
 
   @override
   State<TraScreen> createState() => _TraScreenState();
@@ -40,7 +45,7 @@ class TraScreen extends StatefulWidget {
 class _TraScreenState extends State<TraScreen> {
   static const _storageSystem = 'tra';
 
-  final TransitRepository _repo = TransitRepository.shared;
+  TransitRepository get _repo => widget.repository ?? TransitRepository.shared;
 
   bool _loadingStations = true;
   bool _loadingBoard = false;
@@ -55,7 +60,10 @@ class _TraScreenState extends State<TraScreen> {
 
   RailStation? _origin;
   RailStation? _dest;
-  DateTime _date = DateTime.now();
+  // Material's date picker uses local *calendar dates*. Choose the day from
+  // Taiwan's timetable clock without converting midnight to another zone.
+  DateTime get _today => DateUtils.dateOnly(traWallClock(widget.clock()));
+  late DateTime _date = _today;
 
   List<TraOdTrain> _odTrains = const [];
   Map<String, TraLiveBoardEntry> _liveByTrainNo = const {};
@@ -63,9 +71,9 @@ class _TraScreenState extends State<TraScreen> {
   String? _selectedTrainNo;
   bool _showPastTrains = false;
 
-  /// Wall clock used for every "has this train left?" decision, refreshed by
-  /// [_clockTimer] so rows grey out on their own between network refreshes.
-  DateTime _now = DateTime.now();
+  /// Absolute time shared with bus estimates and converted for TRA rows by
+  /// [_buildRows]. [_clockTimer] keeps rows current between network refreshes.
+  late DateTime _now = widget.clock();
 
   Timer? _liveTimer;
   Timer? _clockTimer;
@@ -99,7 +107,7 @@ class _TraScreenState extends State<TraScreen> {
     // Coming back to a tab that sat in the background for a while: the clock
     // has to catch up before anything is drawn, or trains that left 20 minutes
     // ago would still look catchable.
-    setState(() => _now = DateTime.now());
+    setState(() => _now = widget.clock());
     if (_origin != null) {
       _applyOd();
     } else if (!_loadingStations) {
@@ -231,8 +239,8 @@ class _TraScreenState extends State<TraScreen> {
       // on past rows being contiguous.
       final sorted = [...results]
         ..sort((a, b) {
-          final left = parseRailClockTime(a.originDeparture, _date);
-          final right = parseRailClockTime(b.originDeparture, _date);
+          final left = parseTraWallClock(a.originDeparture, _date);
+          final right = parseTraWallClock(b.originDeparture, _date);
           if (left == null || right == null) {
             return 0;
           }
@@ -243,7 +251,7 @@ class _TraScreenState extends State<TraScreen> {
         // Only today has trains worth hiding. On any other date every row is
         // either all-past or all-future, so collapsing would leave the user
         // staring at a disclosure header above an empty list.
-        _showPastTrains = !_isSameDay(_date, DateTime.now());
+        _showPastTrains = !_isSameDay(_date, _today);
       });
     } catch (error) {
       if (!mounted || !_odRequest.isCurrent(request)) return;
@@ -264,7 +272,7 @@ class _TraScreenState extends State<TraScreen> {
     final origin = _origin;
     if (origin == null) return;
     // Delays and estimated positions only exist for today's services.
-    if (!_isSameDay(_date, DateTime.now())) {
+    if (!_isSameDay(_date, _today)) {
       setState(() {
         _liveByTrainNo = const {};
         _trainPositions = const [];
@@ -329,7 +337,7 @@ class _TraScreenState extends State<TraScreen> {
         _cancelTimers();
         return;
       }
-      setState(() => _now = DateTime.now());
+      setState(() => _now = widget.clock());
     });
   }
 
@@ -409,16 +417,18 @@ class _TraScreenState extends State<TraScreen> {
   }
 
   Future<void> _pickDate() async {
+    final today = _today;
     final picked = await showDatePicker(
       context: context,
       initialDate: _date,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 14)),
+      currentDate: today,
+      firstDate: DateUtils.addDaysToDate(today, -1),
+      lastDate: DateUtils.addDaysToDate(today, 14),
     );
     if (picked != null && mounted) {
       setState(() {
         _date = picked;
-        _showPastTrains = !_isSameDay(picked, DateTime.now());
+        _showPastTrains = !_isSameDay(picked, _today);
       });
       _applyOd();
     }
@@ -484,52 +494,43 @@ class _TraScreenState extends State<TraScreen> {
     return null;
   }
 
-  /// Live entry for a timetable row, or `null` when the board has not heard of
-  /// this train.
-  ///
-  /// A board entry whose scheduled departure disagrees with the timetable is
-  /// dropped: that means a different service day slipped through the 10s cache.
+  /// The OD feed gives HH:mm, the station board HH:mm:ss. Match the
+  /// scheduled service minute, including its date (24:01 is not 00:01).
+  /// Never drop seconds in the shared parser used for transfer margins.
   TraLiveBoardEntry? _liveFor(TraOdTrain train) {
     final live = _liveByTrainNo[train.trainNo];
-    if (live == null) {
+    if (live == null ||
+        live.stationId != _origin?.stationId ||
+        live.direction != train.direction) {
       return null;
     }
-    if (live.scheduledDeparture.isEmpty || train.originDeparture.isEmpty) {
-      return live;
-    }
-    final boardMinutes = parseRailClockTime(live.scheduledDeparture, _date);
-    final odMinutes = parseRailClockTime(train.originDeparture, _date);
-    if (boardMinutes == null || odMinutes == null) {
-      return live;
-    }
-    return boardMinutes == odMinutes ? live : null;
+    final board = parseTraWallClock(live.scheduledDeparture, _date);
+    final scheduled = parseTraWallClock(train.originDeparture, _date);
+    if (board == null || scheduled == null) return null;
+    return board.copyWith(second: 0) == scheduled.copyWith(second: 0)
+        ? live
+        : null;
   }
 
   List<_TraOdRow> _buildRows() {
+    final now = traWallClock(_now);
+    final today = _isSameDay(_date, now);
     return _odTrains
         .map((train) {
-          final live = _liveFor(train);
+          final live = today ? _liveFor(train) : null;
           final delay = live?.delayMinutes ?? 0;
+          final departure = parseTraWallClock(train.originDeparture, _date);
+          final effective = delay > 0
+              ? departure?.add(Duration(minutes: delay))
+              : departure;
+          final remaining = effective?.difference(now);
+          final isPast = remaining?.isNegative ?? false;
           return _TraOdRow(
             train: train,
             live: live,
-            isPast: isRailDeparturePast(
-              scheduledDeparture: train.originDeparture,
-              serviceDate: _date,
-              delayMinutes: delay,
-              now: _now,
-            ),
-            minutesUntilDeparture: minutesUntilRailDeparture(
-              scheduledDeparture: train.originDeparture,
-              serviceDate: _date,
-              delayMinutes: delay,
-              now: _now,
-            ),
-            effectiveDeparture: resolveRailDeparture(
-              scheduledDeparture: train.originDeparture,
-              serviceDate: _date,
-              delayMinutes: delay,
-            ),
+            isPast: isPast,
+            minutesUntilDeparture: isPast ? null : remaining?.inMinutes,
+            effectiveDeparture: effective,
           );
         })
         .toList(growable: false);
@@ -675,23 +676,23 @@ class _TraScreenState extends State<TraScreen> {
               onTap: _pickerGroups.isEmpty ? null : _chooseDest,
             ),
             const SizedBox(height: 14),
-            Row(
+            OverflowBar(
+              spacing: 12,
+              overflowSpacing: 4,
+              alignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('tra-date'),
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_rounded),
-                    label: Text(
-                      l10n.scheduleDateLabel(
-                        _date.month,
-                        _date.day,
-                        localizedRailWeekday(l10n, _date.weekday),
-                      ),
+                OutlinedButton.icon(
+                  key: const ValueKey('tra-date'),
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.calendar_today_rounded),
+                  label: Text(
+                    l10n.scheduleDateLabel(
+                      _date.month,
+                      _date.day,
+                      localizedRailWeekday(l10n, _date.weekday),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
                 if (_odTrains.isNotEmpty)
                   Text(
                     l10n.traRemainingServices(upcoming),
@@ -709,6 +710,28 @@ class _TraScreenState extends State<TraScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  VoidCallback? _transferFor(TraOdTrain train) {
+    final dest = _dest;
+    final scheduled = traScheduledArrival(train, _date);
+    if (_loadingOd ||
+        _loadingStations ||
+        _odError != null ||
+        dest == null ||
+        !isTraConnectionPoint(dest.lat, dest.lon) ||
+        scheduled == null ||
+        !canCheckTraConnection(scheduled, _now)) {
+      return null;
+    }
+    return () => showTraBusConnections(
+      context,
+      train: train,
+      destination: dest,
+      scheduled: scheduled,
+      repository: _repo,
+      clock: widget.clock,
     );
   }
 
@@ -761,6 +784,7 @@ class _TraScreenState extends State<TraScreen> {
                     row: row,
                     origin: _origin!,
                     dest: _dest!,
+                    onTransfer: _transferFor(row.train),
                     onTap: () => _showTrainOnMap(row.train.trainNo),
                   ),
                 ),
@@ -776,7 +800,7 @@ class _TraScreenState extends State<TraScreen> {
               action: FilledButton.tonalIcon(
                 onPressed: () {
                   setState(() {
-                    _date = _date.add(const Duration(days: 1));
+                    _date = DateUtils.addDaysToDate(_date, 1);
                     _showPastTrains = true;
                   });
                   _applyOd();
@@ -793,6 +817,7 @@ class _TraScreenState extends State<TraScreen> {
                   row: row,
                   origin: _origin!,
                   dest: _dest!,
+                  onTransfer: _transferFor(row.train),
                   onTap: () => _showTrainOnMap(row.train.trainNo),
                 ),
               ),
@@ -959,12 +984,14 @@ class _TraOdTile extends StatelessWidget {
     required this.row,
     required this.origin,
     required this.dest,
+    required this.onTransfer,
     required this.onTap,
   });
 
   final _TraOdRow row;
   final RailStation origin;
   final RailStation dest;
+  final VoidCallback? onTransfer;
   final VoidCallback onTap;
 
   @override
@@ -1073,6 +1100,12 @@ class _TraOdTile extends StatelessWidget {
                         color: isPast ? cs.outline : cs.onSurfaceVariant,
                       ),
                     ),
+                    if (onTransfer != null)
+                      TextButton(
+                        key: ValueKey('tra-bus-${train.trainNo}'),
+                        onPressed: onTransfer,
+                        child: Text(l10n.traBusAction),
+                      ),
                   ],
                 ),
               ),
