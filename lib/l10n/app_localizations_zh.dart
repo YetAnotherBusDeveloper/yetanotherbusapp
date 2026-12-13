@@ -1805,6 +1805,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get transferAtSameStop => '同站轉乘';
+
+  @override
   String transferRouteCount(String distance, int count) {
     return '$distance・$count 條路線';
   }
@@ -5738,6 +5741,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String transferWalkingRanges(String stopName) {
     return '$stopName\n步行 250 公尺內的公車與 300 公尺內的 YouBike';
   }
+
+  @override
+  String get transferAtSameStop => '同站轉乘';
 
   @override
   String transferRouteCount(String distance, int count) {

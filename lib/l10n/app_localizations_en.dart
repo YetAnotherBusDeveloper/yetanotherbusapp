@@ -2034,6 +2034,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get transferAtSameStop => 'Same stop';
+
+  @override
   String transferRouteCount(String distance, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
