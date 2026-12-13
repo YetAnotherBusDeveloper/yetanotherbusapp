@@ -24,11 +24,20 @@ internal enum class TripMonitorCadence(
         val fixAt = ride.onRouteFixAtMs ?: return NORMAL
         val distance = ride.destinationDistanceMeters ?: return NORMAL
         val stops = ride.remainingStops ?: return NORMAL
-        if (nowMs - fixAt !in 0L..40_000L || !distance.isFinite()) return NORMAL
-        // At 20 m/s the bus travels 600 m per slower sample. Keep several
-        // samples in reserve, and resume normal polling early on fast roads.
+        val ageMs = nowMs - fixAt
+        if (ageMs !in 0L..40_000L || !distance.isFinite()) return NORMAL
+        // Resume normal polling early on fast roads.
         val speed = ride.onRouteSpeedMps ?: return NORMAL
         if (!speed.isFinite() || speed < 0f || speed >= 20f) return NORMAL
+
+        // A long last leg can hide several closely spaced earlier stops.
+        // Leave room for travel since the fix, a full slower interval and
+        // one normal fix before the first alert, even if the bus speeds up.
+        val untilWarning = ride.twoStopWarningDistanceMeters ?: return NORMAL
+        val horizonMs = ageMs + CRUISE.locationMs + NORMAL.locationMs
+        if (!untilWarning.isFinite() || untilWarning <= maxBusStepMeters(horizonMs / 1_000.0)) {
+            return NORMAL
+        }
 
         // Hysteresis prevents toggling the location subscription around a boundary.
         return when {

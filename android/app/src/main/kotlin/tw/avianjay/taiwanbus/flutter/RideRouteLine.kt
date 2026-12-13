@@ -33,6 +33,10 @@ internal class RideRouteLine(private val stops: List<TrackingStop>) {
     /** Metres from the first stop to [stopIndex]. */
     fun alongOfStop(stopIndex: Int): Double = cumulativeMeters[stopIndex.coerceIn(0, stops.size - 1)]
 
+    /** Signed distance to the same boundary used by [stopIndexAt]. */
+    fun metersUntilStopReached(alongMeters: Double, stopIndex: Int): Double =
+        alongOfStop(stopIndex) - STOP_REACHED_TOLERANCE_METERS - alongMeters
+
     fun segmentLengthMeters(segmentIndex: Int): Double {
         val index = segmentIndex.coerceIn(0, (stops.size - 2).coerceAtLeast(0))
         return if (stops.size < 2) 0.0 else cumulativeMeters[index + 1] - cumulativeMeters[index]
