@@ -3671,6 +3671,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     LiveActivityDisplayState displayState,
   ) async {
     final locale = Localizations.localeOf(context).toLanguageTag();
+    // A new destination can change the session while iOS is starting
+    // this activity. Keep the identity of the trip we actually requested.
+    final requestedTripSessionId = _tripSessionId;
     final didStart = await LiveActivityService.startLiveActivity(
       routeName: _detail?.route.transitName.displayForLocale(locale) ?? '',
       pathName: pathInfo.transitName.displayForLocale(locale),
@@ -3693,7 +3696,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityPathId = pathInfo.pathId;
         _liveActivityRouteKey = widget.routeKey;
         _liveActivityProviderName = widget.provider.name;
-        _liveActivityTripSessionId = _tripSessionId;
+        _liveActivityTripSessionId = requestedTripSessionId;
       });
     } else {
       setState(() {

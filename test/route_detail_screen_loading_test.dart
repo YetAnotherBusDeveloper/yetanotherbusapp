@@ -316,6 +316,18 @@ RouteEtaAccuracy _accuracy({required bool earlyOnPath1, int windowDays = 30}) =>
       ],
     }, routeId: 'TPE500')!;
 
+class _RouteTestStorage extends StorageService {
+  VoidCallback? onDestinationSave;
+
+  @override
+  Future<void> saveDestinationChoiceProfiles(
+    List<DestinationChoiceProfile> profiles,
+  ) {
+    onDestinationSave?.call();
+    return super.saveDestinationChoiceProfiles(profiles);
+  }
+}
+
 Future<AppController> _controller(_Repository repository) async {
   const build = AppBuildInfo(
     version: '1.0.0',
@@ -326,7 +338,7 @@ Future<AppController> _controller(_Repository repository) async {
   final client = MockClient((_) async => http.Response('{}', 404));
   final controller = AppController(
     repository: repository,
-    storage: StorageService(),
+    storage: _RouteTestStorage(),
     analytics: await AppAnalytics.initialize(),
     buildInfo: build,
     appUpdateService: AppUpdateService(buildInfo: build, client: client),
@@ -787,6 +799,63 @@ void main() {
     }
     expect(repository.primaryRequests, hasLength(2));
   });
+
+  _screenTest(
+    'a delayed Live Activity start keeps its original trip identity',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      GeolocatorPlatform.instance = _IOSLocation();
+      const channel = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final pendingStart = Completer<String>();
+      var originalStarts = 0;
+      var replacementStarts = 0;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'startLiveActivity') {
+          if (!pendingStart.isCompleted) {
+            originalStarts++;
+            return pendingStart.future;
+          }
+          replacementStarts++;
+          return 'replacement';
+        }
+        if (call.method == 'updateLiveActivity') return true;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      expect(originalStarts, greaterThan(0));
+
+      // Complete the first native start after the destination changed the
+      // session, while the new choice is still being saved.
+      (controller.storage as _RouteTestStorage).onDestinationSave = () {
+        pendingStart.complete('original');
+      };
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      await tester.tap(find.text('設定下車提醒'));
+      await _frames(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('返程站5'),
+        ),
+      );
+      await _frames(tester, 8);
+      expect(pendingStart.isCompleted, isTrue);
+      expect(replacementStarts, 1);
+    },
+    initialStopId: 1,
+  );
 
   _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
     tester,
