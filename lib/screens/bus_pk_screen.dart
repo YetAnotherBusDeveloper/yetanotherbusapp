@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/bus_app.dart';
+import '../core/app_controller.dart';
 import '../core/bus_pk_matcher.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
@@ -10,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/bus_pk_route_picker_sheet.dart';
+import 'favorite_groups_screen.dart';
 import 'route_detail_navigation.dart';
 
 class BusPkScreen extends StatefulWidget {
@@ -31,6 +33,8 @@ class BusPkScreen extends StatefulWidget {
 }
 
 enum _RightDirectionMode { automatic, preserveSwap, manual }
+
+typedef _FavoriteOption = ({FavoriteStop stop, String route, String pole});
 
 class _BusPkScreenState extends State<BusPkScreen> {
   late BusPkRouteTarget _routeA;
@@ -57,6 +61,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
   final ValueNotifier<int> _remainingSeconds = ValueNotifier<int>(0);
   int _refreshIntervalSeconds = 10;
   bool _didInitLoad = false;
+  bool _choosingFavorite = false;
 
   @override
   void initState() {
@@ -86,6 +91,8 @@ class _BusPkScreenState extends State<BusPkScreen> {
     _refreshIntervalSeconds = controller.settings.busUpdateTime.clamp(3, 120);
     if (!_didInitLoad) {
       _didInitLoad = true;
+      // Read existing stars without delaying ETAs. Retry with feedback on tap.
+      controller.ensureFavoritesReady().ignore();
       _startRefreshCycle();
     }
   }
@@ -406,6 +413,163 @@ class _BusPkScreenState extends State<BusPkScreen> {
       return en;
     }
     return ordinal;
+  }
+
+  // A PK match can pair nearby poles with different names and IDs. Snapshot
+  // each column before opening the sheet: refresh may change the pairing.
+  _FavoriteOption? _favoriteOption(
+    BusPkRouteTarget target,
+    RouteDetailData detail,
+    int? selectedPath,
+    StopInfo stop,
+    String locale,
+  ) {
+    final route = detail.route;
+    final targetId = target.routeId?.trim() ?? '';
+    final path = detail.paths
+        .where((p) => p.pathId == selectedPath)
+        .firstOrNull;
+    if (path == null ||
+        stop.pathId != path.pathId ||
+        stop.routeKey != route.routeKey ||
+        (targetId.isNotEmpty && route.routeId.trim().isNotEmpty
+            ? targetId != route.routeId.trim()
+            : target.routeKey != route.routeKey) ||
+        route.routeKey <= 0 ||
+        stop.stopId <= 0) {
+      return null;
+    }
+    return (
+      stop: FavoriteStop(
+        provider: target.provider,
+        routeKey: route.routeKey,
+        routeId: route.routeId.trim().isEmpty ? target.routeId : route.routeId,
+        routeName: route.routeName.trim().isEmpty
+            ? target.routeName
+            : route.routeName,
+        pathId: stop.pathId,
+        stopId: stop.stopId,
+        rawStopId: stop.rawStopId,
+        stopName: stop.stopName,
+      ),
+      route:
+          '${_routeDisplayName(detail, target, locale)} · ${_directionLabel(path, detail, locale)}',
+      pole: stop.transitName.displayForLocale(locale),
+    );
+  }
+
+  Future<void> _chooseFavorite(List<_FavoriteOption> options) async {
+    if (_choosingFavorite) return;
+    _choosingFavorite = true;
+    final controller = AppControllerScope.read(context);
+    final l10n = AppLocalizations.of(context);
+    try {
+      await controller.ensureFavoritesReady();
+      if (!mounted || ModalRoute.isCurrentOf(context) == false) return;
+      final groups = controller.compatibleFavoriteGroupNames(
+        FavoriteItemType.boarding,
+      );
+      Widget optionTile(BuildContext context, _FavoriteOption option) {
+        final saved = groups
+            .where((g) => controller.favoritesInGroup(g).any(option.stop.sameAs))
+            .toList();
+        final provider = localizedBusProvider(l10n, option.stop.provider);
+        return ListTile(
+          key: ValueKey('bus-pk-option-${option.stop.stableKey}'),
+          enabled: saved.isEmpty || saved.length < groups.length,
+          leading: Icon(
+            saved.isEmpty ? Icons.star_border_rounded : Icons.star_rounded,
+          ),
+          title: Text(option.route),
+          subtitle: Text(
+            [
+              '$provider · ${option.pole}',
+              if (saved.isNotEmpty)
+                l10n.routeDetailFavoriteAdded(saved.join(' / ')),
+            ].join('\n'),
+          ),
+          onTap: () => Navigator.pop(context, option),
+        );
+      }
+
+      final choice = await showModalBottomSheet<_FavoriteOption>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 12),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  l10n.routeDetailFavoriteStop,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              for (final option in options) optionTile(context, option),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || choice == null) return;
+      final stop = choice.stop;
+      final group = await selectFavoriteGroup(
+        context,
+        FavoriteItemType.boarding,
+        excludeSaved: stop,
+      );
+      if (!mounted ||
+          group == null ||
+          controller.favoritesInGroup(group).any(stop.sameAs)) {
+        return;
+      }
+      final savedGroup = await controller.addFavoriteStop(
+        stop,
+        groupName: group,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '${choice.route} · ${choice.pole}\n${l10n.routeDetailFavoriteAdded(savedGroup)}',
+            ),
+            persist: MediaQuery.accessibleNavigationOf(context),
+            action: SnackBarAction(
+              label: l10n.commonUndo,
+              onPressed: () async {
+                // An edited or re-added stop belongs to a later action.
+                if (!controller.favoritesInGroup(savedGroup).contains(stop)) {
+                  return;
+                }
+                try {
+                  await controller.removeFavoriteStop(savedGroup, stop);
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(localizedFriendlyError(l10n, error))),
+                  );
+                }
+              },
+            ),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) return;
+      final message = error is FavoriteGroupFullException
+          ? l10n.routeDetailFavoriteLimit(error.maxStops)
+          : localizedFriendlyError(l10n, error);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      _choosingFavorite = false;
+    }
   }
 
   String _formatSingleEtaSeconds(
@@ -740,6 +904,11 @@ class _BusPkScreenState extends State<BusPkScreen> {
       );
     }
 
+    final savedKeys = AppControllerScope.of(context).favoriteGroups.values
+        .expand((items) => items)
+        .whereType<FavoriteStop>()
+        .map((stop) => stop.stableKey)
+        .toSet();
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
       itemCount: commonStops.length,
@@ -749,6 +918,13 @@ class _BusPkScreenState extends State<BusPkScreen> {
         final stopAName = item.stopA.transitName.displayForLocale(locale);
         final stopBName = item.stopB.transitName.displayForLocale(locale);
         final showNearbyNote = item.hasDifferentNames;
+        final options = <_FavoriteOption>[
+          ?_favoriteOption(_routeA, detailA, _pathIdA, item.stopA, locale),
+          ?_favoriteOption(_routeB, detailB, _pathIdB, item.stopB, locale),
+        ];
+        final savedCount = options
+            .where((o) => savedKeys.contains(o.stop.stableKey))
+            .length;
 
         return Card(
           margin: EdgeInsets.zero,
@@ -776,6 +952,24 @@ class _BusPkScreenState extends State<BusPkScreen> {
                             theme.colorScheme.secondaryContainer,
                         foregroundColor:
                             theme.colorScheme.onSecondaryContainer,
+                      ),
+                    if (options.isNotEmpty)
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        visualDensity: VisualDensity.standard,
+                        tooltip:
+                            '${l10n.routeDetailFavoriteStop} · ${options.map((o) => o.pole).toSet().join(' / ')}',
+                        icon: Icon(
+                          savedCount == 0
+                              ? Icons.star_border_rounded
+                              : savedCount == options.length
+                              ? Icons.star_rounded
+                              : Icons.star_half_rounded,
+                        ),
+                        onPressed: () => _chooseFavorite(options),
                       ),
                   ],
                 ),

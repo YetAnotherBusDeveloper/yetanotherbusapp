@@ -15,12 +15,79 @@ class FavoriteGroupDraft {
   final FavoriteGroupKind kind;
 }
 
+/// One matching group needs no prompt. Otherwise let the rider pick or create
+/// a group of the right type. If supplied, [excludeSaved] marks existing
+/// entries without offering to replace them.
+Future<String?> selectFavoriteGroup(
+  BuildContext context,
+  FavoriteItemType itemType, {
+  FavoriteItem? excludeSaved,
+}) async {
+  final controller = AppControllerScope.read(context);
+  await controller.ensureFavoritesReady();
+  if (!context.mounted) return null;
+  final compatible = controller.compatibleFavoriteGroupNames(itemType);
+  bool saved(String group) =>
+      excludeSaved != null &&
+      controller.favoritesInGroup(group).any(excludeSaved.sameAs);
+  if (compatible.length == 1) {
+    return saved(compatible.single) ? null : compatible.single;
+  }
+
+  final l10n = AppLocalizations.of(context);
+  if (compatible.isNotEmpty) {
+    final index = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(l10n.routeDetailSelectFavoriteGroup),
+        children: [
+          for (final (i, group) in compatible.indexed)
+            SimpleDialogOption(
+              onPressed: saved(group)
+                  ? null
+                  : () => Navigator.of(context).pop(i),
+              child: Text(
+                saved(group) ? l10n.routeDetailFavoriteAdded(group) : group,
+              ),
+            ),
+          const Divider(height: 1),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(compatible.length),
+            child: Text(l10n.routeDetailNewGroup),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || index == null) return null;
+    if (index < compatible.length) return compatible[index];
+  }
+
+  final draft = await showFavoriteGroupDialog(
+    context,
+    initialKind: switch (itemType) {
+      FavoriteItemType.route => FavoriteGroupKind.route,
+      FavoriteItemType.station => FavoriteGroupKind.station,
+      FavoriteItemType.boarding => FavoriteGroupKind.boarding,
+    },
+    compatibleItemType: itemType,
+  );
+  if (!context.mounted || draft == null) return null;
+  if (controller.favoriteGroups.containsKey(draft.name)) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(l10n.routeDetailFavoriteGroupDuplicate)),
+    );
+    return null;
+  }
+  await controller.addFavoriteGroup(draft.name, kind: draft.kind);
+  return draft.name;
+}
+
 Future<FavoriteGroupDraft?> showFavoriteGroupDialog(
   BuildContext context, {
   FavoriteGroupKind initialKind = FavoriteGroupKind.boarding,
   FavoriteItemType? compatibleItemType,
-}) async {
-  final textController = TextEditingController();
+}) {
+  var groupName = '';
   final l10n = AppLocalizations.of(context);
   var selectedKind = initialKind;
   final selectableKinds = compatibleItemType == null
@@ -28,17 +95,18 @@ Future<FavoriteGroupDraft?> showFavoriteGroupDialog(
       : FavoriteGroupKind.values
             .where((kind) => kind.acceptsType(compatibleItemType))
             .toList(growable: false);
-  final result = await showDialog<FavoriteGroupDraft>(
+  return showDialog<FavoriteGroupDraft>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         return AlertDialog(
+          scrollable: true,
           title: Text(l10n.favoriteGroupAddTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
-                controller: textController,
+                onChanged: (value) => groupName = value,
                 autofocus: true,
                 decoration: InputDecoration(
                   labelText: l10n.favoriteGroupNameLabel,
@@ -74,7 +142,7 @@ Future<FavoriteGroupDraft?> showFavoriteGroupDialog(
             ),
             FilledButton(
               onPressed: () {
-                final name = textController.text.trim();
+                final name = groupName.trim();
                 if (name.isEmpty) {
                   return;
                 }
@@ -89,8 +157,6 @@ Future<FavoriteGroupDraft?> showFavoriteGroupDialog(
       },
     ),
   );
-  textController.dispose();
-  return result;
 }
 
 class FavoriteGroupsScreen extends StatelessWidget {
