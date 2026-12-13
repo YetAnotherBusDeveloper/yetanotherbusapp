@@ -149,21 +149,40 @@ class RouteTripMonitorService : Service() {
     private var liveStopBackoffUntilMs = 0L
     private var wakeLock: PowerManager.WakeLock? = null
 
+    // Chosen on the main thread; the feed scheduler reads it from the IO thread.
+    @Volatile
+    private var cadence = TripMonitorCadence.NORMAL
+    // A requested interval isn't necessarily the one Play services accepted.
+    private var registeredCadence: TripMonitorCadence? = null
+    private var pendingCadence: TripMonitorCadence? = null
+    private var normalFailures = 0
+    private val normalRetriesExhausted get() = normalFailures > NORMAL_RETRY_DELAYS_MS.size
+    // A screen refresh can carry a stale appInForeground snapshot. Only a
+    // lifecycle command (or the initial trip state) can arm foreground recovery.
+    private var locationRecoveryArmed = false
+    private var locationRetry: Runnable? = null
+    private var locationGeneration = 0L
+    private var cruiseUnavailable = false
+
     private val pollingRunnable = object : Runnable {
         override fun run() {
-            if (!foregroundStarted) {
+            if (!foregroundStarted || session == null) {
                 return
             }
             // Refresh in the foreground too: the notification, the ETA text and
             // the boarding question all depend on this loop, and skipping it
             // while the app is open was why boarding went unnoticed.
             refreshNotification()
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            mainHandler.postDelayed(this, cadence.pollMs)
         }
     }
 
-    private val locationCallback = object : LocationCallback() {
+    private var locationCallback: LocationCallback? = null
+
+    private fun newLocationCallback() = object : LocationCallback() {
         override fun onLocationResult(locationResult: LocationResult) {
+            // A callback already queued before a stop must not feed a later trip.
+            if (locationCallback !== this || !foregroundStarted || session == null) return
             val location = locationResult.lastLocation ?: return
             latestLocation = location
             onUserLocation(location)
@@ -240,8 +259,12 @@ class RouteTripMonitorService : Service() {
                     stopTracking()
                     return START_NOT_STICKY
                 }
+                if (appInForeground && locationRecoveryArmed && normalRetriesExhausted) {
+                    normalFailures = 0
+                }
+                locationRecoveryArmed = !appInForeground
+                updateCadence(currentRideSnapshot(), restart = true)
                 refreshNotification(force = true)
-                startPolling()
                 return START_STICKY
             }
 
@@ -282,6 +305,7 @@ class RouteTripMonitorService : Service() {
                 }
                 boardingAlertSent = true
                 cancelBoardingCheckPrompt()
+                updateCadence(currentRideSnapshot())
                 refreshNotification(force = true)
                 return START_STICKY
             }
@@ -317,6 +341,7 @@ class RouteTripMonitorService : Service() {
                 destinationAlertStage = 0
                 overshootAlertSent = false
                 cancelBoardingCheckPrompt()
+                updateCadence(currentRideSnapshot())
                 refreshNotification(force = true)
                 return START_STICKY
             }
@@ -473,10 +498,17 @@ class RouteTripMonitorService : Service() {
                 }
 
                 createAlertNotificationChannel()
-                requestLocationUpdates()
+                if (startsNewTrip) {
+                    stopLocationUpdates()
+                    locationRecoveryArmed = !appInForeground
+                    cruiseUnavailable = false
+                }
                 acquireWakeLock()
+                // A changed destination invalidates the old distance until the
+                // detector has a snapshot for the replacement.
+                val ride = if (destinationChanged || startsNewTrip) RideSnapshot() else currentRideSnapshot()
+                updateCadence(ride, restart = true)
                 refreshNotification(force = true)
-                startPolling()
             }
         }
         return START_STICKY
@@ -529,7 +561,7 @@ class RouteTripMonitorService : Service() {
                 cachedLiveFetchedAtMs = nowElapsed
             } else if (cachedLiveRouteIds != routeIds || cachedLivePathId != session.pathId) {
                 // Nothing has been fetched for this trip yet: it is due.
-                cachedLiveFetchedAtMs = nowElapsed - LIVE_STOP_REFRESH_INTERVAL_MS
+                cachedLiveFetchedAtMs = nowElapsed - TripMonitorCadence.CRUISE.stopFeedMs
             }
             cachedLiveRouteIds = routeIds
             cachedLivePathId = session.pathId
@@ -648,11 +680,7 @@ class RouteTripMonitorService : Service() {
             detector = null
         }
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         releaseWakeLock()
         ioExecutor.shutdownNow()
         feedExecutor.shutdownNow()
@@ -660,10 +688,12 @@ class RouteTripMonitorService : Service() {
     }
 
     /**
-     * A partial wake lock for as long as a trip is being tracked.
+     * Preserve the bounded lock for an active trip, including slower polling.
+     * A successful Fused registration cannot guarantee the next fix arrives.
+     * The timer must still notice a lost fix and restore normal polling.
      *
      * With the screen off and the phone still, the CPU suspends between wakeups
-     * and the 15-second refresh loop stalls — the app cannot then tell "still
+     * and the refresh loop stalls — the app cannot then tell "still
      * waiting at the stop" from "already on the bus". Holding this keeps the
      * loop and the detector's timers running for the length of the trip.
      *
@@ -793,40 +823,100 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    private fun updateCadence(ride: RideSnapshot, restart: Boolean = false) {
+        if (!foregroundStarted || session == null) return
+        val target = cadence.next(ride, appInForeground, System.currentTimeMillis())
+        val next = if (target == TripMonitorCadence.CRUISE &&
+            (cruiseUnavailable || normalFailures > 0 || !hasLocationPermission())
+        ) {
+            TripMonitorCadence.NORMAL
+        } else {
+            target
+        }
+        val changed = next != cadence
+        cadence = next
+        // Keep near-stop polling fast even if the location provider is failing.
+        if (changed || restart) startPolling()
+        if (changed || restart || registeredCadence != next) requestLocationUpdates()
+    }
+
+    private fun stopLocationUpdates() {
+        locationGeneration++
+        locationRetry?.let { mainHandler.removeCallbacks(it) }
+        locationRetry = null
+        normalFailures = 0
+        registeredCadence = null
+        pendingCadence = null
+        cadence = TripMonitorCadence.NORMAL
+        val callback = locationCallback ?: return
+        locationCallback = null
+        if (::fusedLocationClient.isInitialized) {
+            runCatching { fusedLocationClient.removeLocationUpdates(callback) }
+        }
+    }
+
     private fun requestLocationUpdates() {
-        // Detection needs the user's own track, so updates are requested
-        // whenever any location permission is held. Requiring the "allow all
-        // the time" grant here is what used to leave the whole boarding state
-        // machine inert: a location-type foreground service started while the
-        // app was visible keeps while-in-use access after it goes to the
-        // background, so the stricter grant is not needed to keep tracking.
+        // While-in-use access is enough for a location FGS started while visible.
         if (!hasLocationPermission()) {
+            stopLocationUpdates()
             return
         }
-        if (!::fusedLocationClient.isInitialized) {
-            fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            LOCATION_UPDATE_INTERVAL_MS,
-        ).setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
-            // No distance filter: a phone waiting at the stop must keep
-            // reporting, both so the app can tell the user is still there and
-            // so a fix is ready the moment they board.
+        val target = cadence
+        // Screen refreshes must not bypass a pending request or the retry budget.
+        if (pendingCadence == target || (pendingCadence == null && registeredCadence == target) ||
+            locationRetry != null || normalRetriesExhausted
+        ) return
+        // Keep accuracy and unbatched delivery. The ride detector rejects
+        // coarse fixes; reducing frequency must not lose its route evidence.
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, target.locationMs)
+            .setMinUpdateIntervalMillis(target.minLocationMs)
             .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(false)
             .build()
-
-        runCatching {
-            fusedLocationClient.requestLocationUpdates(
-                request,
-                locationCallback,
-                Looper.getMainLooper(),
-            )
+        val first = locationCallback == null
+        val callback = locationCallback ?: newLocationCallback().also { locationCallback = it }
+        val generation = ++locationGeneration
+        pendingCadence = target
+        fun registrationFinished(success: Boolean) {
+            if (generation != locationGeneration || session == null) return
+            pendingCadence = null
+            registeredCadence = target.takeIf { success }
+            if (success) {
+                normalFailures = 0
+                return
+            }
+            if (target == TripMonitorCadence.CRUISE) {
+                // The previous subscription may or may not have survived. Rearm
+                // NORMAL explicitly, then stay there for the rest of this trip.
+                cruiseUnavailable = true
+                updateCadence(currentRideSnapshot())
+                return
+            }
+            // Do not rely on a future GPS fix to repair a lost subscription.
+            // Keep the same callback so a surviving old request can still report.
+            normalFailures++
+            val delay = NORMAL_RETRY_DELAYS_MS.getOrNull(normalFailures - 1) ?: return
+            val retry = Runnable {
+                if (generation != locationGeneration || session == null || !foregroundStarted) return@Runnable
+                locationRetry = null
+                requestLocationUpdates()
+            }
+            locationRetry = retry
+            mainHandler.postDelayed(retry, delay)
         }
+        // Reusing the callback replaces, rather than stacks, the previous request.
+        runCatching {
+            if (!::fusedLocationClient.isInitialized) {
+                fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+            }
+            fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnCompleteListener { registrationFinished(it.isSuccessful) }
+        }.onFailure { registrationFinished(false) }
+
+        if (!first) return
         runCatching {
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                if (location != null) {
+                if (location != null && generation == locationGeneration && session != null) {
                     latestLocation = location
                     onUserLocation(location)
                     refreshNotification()
@@ -851,7 +941,7 @@ class RouteTripMonitorService : Service() {
         if (!foregroundStarted) {
             return
         }
-        mainHandler.postDelayed(pollingRunnable, POLL_INTERVAL_MS)
+        mainHandler.postDelayed(pollingRunnable, cadence.pollMs)
     }
 
     private fun stopPolling() {
@@ -961,6 +1051,7 @@ class RouteTripMonitorService : Service() {
         postIfStillTracking(trackedSession, ride) {
             notificationManager.notify(TRACKING_NOTIFICATION_ID, notification)
             maybeSendTripAlerts(trackedSession, trackingSnapshot)
+            updateCadence(ride)
         }
     }
 
@@ -1001,10 +1092,11 @@ class RouteTripMonitorService : Service() {
                 return
             }
             synchronized(refreshLock) {
+                val intervals = cadence
                 val stopsDue = !liveStopFetchInFlight && nowElapsed >= liveStopBackoffUntilMs && (
                     cachedLiveRouteIds != routeIds ||
                         cachedLivePathId != session.pathId ||
-                        nowElapsed - cachedLiveFetchedAtMs >= LIVE_STOP_REFRESH_INTERVAL_MS
+                        nowElapsed - cachedLiveFetchedAtMs >= intervals.stopFeedMs
                     )
                 if (stopsDue) {
                     liveStopFetchInFlight = true
@@ -1013,7 +1105,7 @@ class RouteTripMonitorService : Service() {
                     val state = busFeedRefreshByRoute[routeId]
                     state == null || (state.request == null && nowElapsed >= state.retryAtElapsedMs &&
                         (state.fetchedAtElapsedMs == null ||
-                            nowElapsed - state.fetchedAtElapsedMs >= LIVE_BUS_REFRESH_INTERVAL_MS))
+                            nowElapsed - state.fetchedAtElapsedMs >= intervals.busFeedMs))
                 }.associateWith { Any() }
                 busesDue.forEach { (routeId, request) ->
                     busFeedRefreshByRoute[routeId] =
@@ -1067,6 +1159,9 @@ class RouteTripMonitorService : Service() {
         val submitted = runCatching {
             feedExecutor.execute {
                 try {
+                    // Work submitted just before a stop or trip change can
+                    // still be queued. Do not start another HTTP request for it.
+                    if (synchronized(detectorLock) { detector !== trip.detector }) return@execute
                     if (runCatching(fetch).isFailure) {
                         abandonForTrip()
                     }
@@ -2547,11 +2642,7 @@ class RouteTripMonitorService : Service() {
         cancelBoardingCheckPrompt()
         releaseWakeLock()
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -2839,13 +2930,10 @@ class RouteTripMonitorService : Service() {
         private const val BOARDING_CHECK_NOTIFICATION_ID = 6023
 
         private const val BACKEND_BASE_URL = "https://bus.avianjay.sbs"
-        private const val POLL_INTERVAL_MS = 15_000L
-        private const val LIVE_STOP_REFRESH_INTERVAL_MS = 20_000L
-        private const val LIVE_BUS_REFRESH_INTERVAL_MS = 15_000L
         private const val LIVE_FETCH_BACKOFF_MS = 60_000L
         private const val MIN_REFRESH_INTERVAL_MS = 2_000L
-        private const val LOCATION_UPDATE_INTERVAL_MS = 12_000L
-        private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 6_000L
+        // Two retries within one normal location interval, not one per poll or fix.
+        private val NORMAL_RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L)
         private const val BACKGROUND_AUTO_PAUSE_GRACE_MS = 90_000L
 
         /**

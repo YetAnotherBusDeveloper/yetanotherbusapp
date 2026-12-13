@@ -11,6 +11,14 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Looper
 import android.os.SystemClock
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import java.lang.reflect.Proxy
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.CountDownLatch
@@ -412,6 +420,364 @@ class RouteTripMonitorServiceTest {
         service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 2)
 
         assertNull("a stopped trip must not keep the CPU awake", lockOf())
+    }
+
+    private inner class RideLocations {
+        val requests = mutableListOf<Long>()
+        val removed = mutableListOf<LocationCallback>()
+        lateinit var callback: LocationCallback
+        var respond: (Long) -> Task<Void> = { Tasks.forResult<Void>(null) }
+        val trip = sessionPayload() + mapOf(
+            "appInForeground" to false,
+            "boardingStopId" to 1,
+            "destinationStopId" to 10,
+            "stops" to (1..10).map { id ->
+                mapOf(
+                    "stopId" to id, "stopName" to "Stop $id", "sequence" to id,
+                    "lat" to 24.1 + (id - 1) * 0.0045, "lon" to 120.6,
+                )
+            },
+        )
+        val closer = trip + ("destinationStopId" to 2)
+        val desired: TripMonitorCadence get() = ReflectionHelpers.getField(service, "cadence")
+        val registered: TripMonitorCadence? get() = ReflectionHelpers.getField(service, "registeredCadence")
+
+        init {
+            shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+            val fused = Proxy.newProxyInstance(
+                FusedLocationProviderClient::class.java.classLoader,
+                arrayOf(FusedLocationProviderClient::class.java),
+            ) { _, method, args ->
+                when (method.name) {
+                    "requestLocationUpdates" -> {
+                        val interval = (args!![0] as LocationRequest).intervalMillis
+                        requests += interval
+                        callback = args[1] as LocationCallback
+                        respond(interval)
+                    }
+                    "getLastLocation" -> Tasks.forResult<Location?>(null)
+                    "removeLocationUpdates" -> {
+                        removed += args!![0] as LocationCallback
+                        Tasks.forResult<Void>(null)
+                    }
+                    else -> error("unexpected fused call: " + method.name)
+                }
+            }
+            ReflectionHelpers.setField(service, "fusedLocationClient", fused)
+        }
+
+        fun awake() = ReflectionHelpers.getField<android.os.PowerManager.WakeLock?>(service, "wakeLock")
+            ?.isHeld == true
+
+        fun board() {
+            service.onStartCommand(startIntent(trip), 0, 1)
+            awaitQueuedRefreshes()
+            val firstFix = Location("fused").apply {
+                latitude = 24.1
+                longitude = 120.6
+                accuracy = 10f
+                speed = 8f
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                time = System.currentTimeMillis()
+            }
+            callback.onLocationResult(LocationResult.create(listOf(firstFix)))
+            refreshRide()
+            assertEquals(listOf(12_000L), requests)
+            assertTrue(awake())
+
+            service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+            awaitQueuedRefreshes()
+            assertEquals(listOf(12_000L, 30_000L), requests)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun approach() {
+            service.onStartCommand(startIntent(closer), 0, 3)
+            awaitQueuedRefreshes()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun foreground(visible: Boolean) {
+            RouteTripMonitorService.setAppInForeground(service, visible)
+            val intent = shadowOf(service.application).nextStartedService
+            assertEquals(Service.START_STICKY, service.onStartCommand(intent, 0, 4))
+            awaitQueuedRefreshes()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun exhaustNormal() {
+            respond = { Tasks.forException<Void>(IllegalStateException("provider offline")) }
+            approach()
+            shadowOf(Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS)
+            assertEquals(List(3) { 12_000L }, requests.takeLast(3))
+            assertNull(registered)
+        }
+    }
+
+    @Test
+    fun foregroundReturnRestoresOneSubscriptionAfterAllInitialRequestsFailed() = with(RideLocations()) {
+        exhaustNormal() // No successful request, so no old subscription can provide another fix.
+        val original = callback
+        assertEquals(3, requests.size)
+        val recovery = TaskCompletionSource<Void>()
+        respond = { recovery.task }
+        // An app refresh can race ahead of the actual lifecycle intent. It must
+        // neither spend this opportunity nor hide the subsequent foreground edge.
+        service.onStartCommand(startIntent(closer + ("appInForeground" to true)), 0, 3)
+        assertEquals(3, requests.size)
+        foreground(true)
+        assertEquals(4, requests.size)
+        assertNull(registered)
+        foreground(true)
+        recovery.setResult(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        foreground(true)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+        assertEquals(List(4) { 12_000L }, requests)
+        assertEquals(original, callback)
+        assertTrue(removed.isEmpty())
+        val fix = Location("fused").apply {
+            latitude = 24.1
+            longitude = 120.6
+            accuracy = 10f
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            time = System.currentTimeMillis()
+        }
+        callback.onLocationResult(LocationResult.create(listOf(fix)))
+        assertEquals(fix, ReflectionHelpers.getField<Location>(service, "latestLocation"))
+    }
+
+    @Test
+    fun foregroundReturnNearDestinationAllowsOnlyOneMoreBoundedRound() = with(RideLocations()) {
+        board()
+        exhaustNormal()
+        val main = shadowOf(Looper.getMainLooper())
+        assertEquals(5, requests.size)
+        foreground(true)
+        repeat(3) { foreground(true) }
+        assertEquals(6, requests.size)
+        main.idleFor(7, TimeUnit.SECONDS)
+        assertEquals(8, requests.size)
+        repeat(3) {
+            approach() // A stale background flag in a screen refresh is not a lifecycle event.
+            foreground(true)
+        }
+        main.idleFor(1, TimeUnit.MINUTES)
+        assertEquals(8, requests.size)
+        assertNull(registered)
+        assertEquals(TripMonitorCadence.NORMAL, desired)
+        respond = { Tasks.forResult<Void>(null) }
+        foreground(false)
+        assertEquals(8, requests.size)
+        foreground(true)
+        assertEquals(9, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun foregroundReturnDoesNotShortCircuitBackoffOrResubscribeDuringCruise() = with(RideLocations()) {
+        board()
+        repeat(2) { foreground(false) }
+        assertEquals(TripMonitorCadence.CRUISE, registered)
+        assertEquals(listOf(12_000L, 30_000L), requests)
+        respond = { throw IllegalStateException("provider offline") }
+        foreground(true)
+        foreground(false)
+        foreground(true)
+        assertEquals(3, requests.size)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(5, requests.size)
+        assertNull(registered)
+    }
+
+    @Test
+    fun foregroundReturnFromPreviousTripCannotReviveTheNextTrip() = with(RideLocations()) {
+        exhaustNormal()
+        val previous = callback
+        val late = TaskCompletionSource<Void>()
+        respond = { late.task }
+        foreground(true)
+        assertEquals(4, requests.size)
+        respond = { throw IllegalStateException("provider offline") }
+        val replacement = trip + mapOf("routeKey" to 7, "appInForeground" to true)
+        service.onStartCommand(startIntent(replacement), 0, 5)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(7, TimeUnit.SECONDS)
+        assertEquals(listOf(previous), removed)
+        assertNotEquals(previous, callback)
+        late.setResult(null)
+        main.idle()
+        previous.onLocationResult(LocationResult.create(listOf(Location("old trip"))))
+        foreground(true)
+        assertNull(ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+        assertNull(registered)
+        assertEquals(7, requests.size)
+    }
+
+    @Test
+    fun foregroundReturnCannotRegisterWithRevokedPermission() = with(RideLocations()) {
+        exhaustNormal()
+        val previous = callback
+        shadowOf(service.application).denyPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        foreground(true)
+        assertEquals(3, requests.size)
+        assertEquals(listOf(previous), removed)
+        assertNull(registered)
+        foreground(false)
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        respond = { Tasks.forResult<Void>(null) }
+        foreground(true)
+        assertNotEquals(previous, callback)
+        assertEquals(4, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun normalRegistrationRetriesAfterCruiseEvenWithoutAnotherFix() = with(RideLocations()) {
+        board()
+        val retry = TaskCompletionSource<Void>()
+        respond = {
+            if (requests.size == 3) Tasks.forException<Void>(IllegalStateException("busy")) else retry.task
+        }
+        approach()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(2, TimeUnit.SECONDS)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L), requests)
+        assertEquals(TripMonitorCadence.NORMAL, desired)
+        assertNotEquals(TripMonitorCadence.NORMAL, registered)
+        approach() // A route-screen refresh must not stack a pending registration.
+        retry.setResult(null)
+        main.idleFor(10, TimeUnit.SECONDS)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+        assertEquals(4, requests.size)
+        assertTrue(awake())
+    }
+
+    @Test
+    fun normalRegistrationRetriesAreBoundedEvenWhenTheProviderThrows() = with(RideLocations()) {
+        board()
+        respond = { throw IllegalStateException("provider unavailable") }
+        approach()
+        repeat(3) { approach() }
+        assertEquals(3, requests.size)
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L, 12_000L), requests)
+        repeat(3) { approach() }
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertEquals(5, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, desired)
+        assertTrue(awake())
+    }
+
+    @Test
+    fun stoppingTheTripCancelsAPendingLocationRetry() = with(RideLocations()) {
+        board()
+        respond = { Tasks.forException<Void>(IllegalStateException("temporary")) }
+        approach()
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 4)
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        assertEquals(listOf(callback), removed)
+        assertFalse(awake())
+    }
+
+    @Test
+    fun replacementCannotInheritALateFailedRegistrationOrRetry() = with(RideLocations()) {
+        board()
+        val late = TaskCompletionSource<Void>()
+        respond = {
+            if (requests.size == 3) Tasks.forException<Void>(IllegalStateException("temporary")) else late.task
+        }
+        approach()
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(2, TimeUnit.SECONDS)
+        assertEquals(4, requests.size)
+        val previous = callback
+        respond = { Tasks.forResult<Void>(null) }
+        service.onStartCommand(startIntent(trip + ("routeKey" to 7)), 0, 4)
+        late.setException(IllegalStateException("the old trip ended"))
+        main.idleFor(12, TimeUnit.SECONDS)
+        assertEquals(listOf(previous), removed)
+        assertNotEquals(previous, callback)
+        assertEquals(5, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun deniedLocationCancelsTheRetryUntilPermissionReturns() = with(RideLocations()) {
+        board()
+        respond = { Tasks.forException<Void>(IllegalStateException("temporary")) }
+        approach()
+        val previous = callback
+        shadowOf(service.application).denyPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS)
+        assertEquals(3, requests.size)
+        assertEquals(listOf(previous), removed)
+        respond = { Tasks.forResult<Void>(null) }
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        approach()
+        assertNotEquals(previous, callback)
+        assertEquals(listOf(12_000L, 30_000L, 12_000L, 12_000L), requests)
+    }
+
+    @Test
+    fun failingCruiseExplicitlyRearmsNormalEvenIfTheOldNormalRequestSucceeded() = with(RideLocations()) {
+        val cruise = TaskCompletionSource<Void>()
+        respond = { if (it == 30_000L) cruise.task else Tasks.forResult<Void>(null) }
+        board()
+        cruise.setException(IllegalStateException("cruise unavailable"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        shadowOf(Looper.getMainLooper()).idleFor(12, TimeUnit.SECONDS)
+        assertEquals(3, requests.size)
+        assertEquals(TripMonitorCadence.NORMAL, registered)
+    }
+
+    @Test
+    fun backgroundRideSlowsOnlyAfterBoardingAndRearmsForACloserDestination() = with(RideLocations()) {
+        val registration = TaskCompletionSource<Void>()
+        respond = { if (it == 30_000L) registration.task else Tasks.forResult<Void>(null) }
+        board()
+        assertTrue("never sleep while the new registration is still pending", awake())
+        registration.setResult(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("registration success cannot guarantee a future fix", awake())
+
+        // A screen refresh must not stack a duplicate GPS subscription.
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        assertEquals(listOf(12_000L, 30_000L), requests)
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 2)), 0, 4)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        assertTrue(awake())
+        assertEquals(2, ReflectionHelpers.getField<Int>(service, "destinationAlertStage"))
+
+        val previous = callback
+        service.onStartCommand(startIntent(trip + ("boardingStopId" to 2)), 0, 5)
+        assertNotEquals(previous, callback)
+        assertEquals(listOf(previous), removed)
+        val latest = ReflectionHelpers.getField<Location?>(service, "latestLocation")
+        previous.onLocationResult(LocationResult.create(listOf(Location("late"))))
+        assertEquals(latest, ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 6)
+        assertEquals(listOf(previous, callback), removed)
+        callback.onLocationResult(LocationResult.create(listOf(Location("fused"))))
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertFalse(awake())
+        assertNull(ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+        assertFalse(RouteTripMonitorService.isTracking)
+        assertEquals(0, service.feedFetchesInFlight.get())
     }
 
     @Test
@@ -3055,6 +3421,7 @@ class RouteTripMonitorServiceTest {
         }
         try {
             service.onStartCommand(startIntent(trip), 0, 1)
+            awaitOnMainThread("the initial bus request") { requests.get() > 0 }
             repeat(3) {
                 ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
                 refreshWithoutWaiting()
@@ -3115,6 +3482,7 @@ class RouteTripMonitorServiceTest {
         try {
             service.onStartCommand(startIntent(first), 0, 1)
             refreshWithoutWaiting()
+            awaitOnMainThread("the first trip's request") { requests.get() > 0 }
             assertEquals(1, requests.get())
 
             // Another trip on the same route: its own request goes out.
