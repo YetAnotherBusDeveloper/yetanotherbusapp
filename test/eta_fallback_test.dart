@@ -388,6 +388,36 @@ void main() {
     },
   );
 
+  testWidgets('arrival-only variant preserves the fresh service badge', (
+    tester,
+  ) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final stop = StopInfo(
+      routeKey: 1,
+      pathId: 0,
+      stopId: 33210,
+      stopName: 'Station',
+      sequence: 1,
+      lat: 25,
+      lon: 121,
+      t: now.toString(),
+    );
+    final merged = mergeRouteFamilyStopLiveData(
+      stop.copyWith(msg: '尚未發車'),
+      [
+        stop.copyWith(etas: const [StopEta(isArriving: true)]),
+      ],
+      baseRouteId: _tpe,
+      sharedRouteIds: ['TPE2'],
+    );
+
+    await _show(tester, merged);
+    expect(find.text('尚未\n發車'), findsOneWidget);
+    expect(isLiveActivityBusAtStop(merged), isTrue);
+    expect(merged.etas.single.routeIds, ['TPE2']);
+    expect(merged.routeObservations.last.isArriving, isTrue);
+  });
+
   test(
     'a live arrival-only family member survives a stale selected route',
     () async {

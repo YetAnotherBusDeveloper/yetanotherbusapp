@@ -89,11 +89,13 @@ StopInfo mergeRouteFamilyStopLiveData(
           )!.compareTo(effectiveStopEtaSeconds(right, now: now)!),
         );
   final primaryEtaStop = etaStops.isEmpty ? null : etaStops.first;
-  // Some live buses have only an arrival flag, without a plate, message
-  // or summary ETA. Use that member's clock rather than the stale base.
+  // Keep a fresh service message on the badge even if another member has
+  // only an arrival flag. Its flag survives in the merged entries below.
+  // With neither an ETA nor a message, use the live member's clock.
   final fresh = allStops.where((stop) => !isStopRealtimeStale(stop, now: now));
   final primary =
       primaryEtaStop ??
+      fresh.where((stop) => stop.msg?.trim().isNotEmpty == true).firstOrNull ??
       fresh
           .where(
             (stop) =>
@@ -101,7 +103,6 @@ StopInfo mergeRouteFamilyStopLiveData(
                 stop.buses.any((bus) => bus.carOnStop),
           )
           .firstOrNull ??
-      fresh.where((stop) => stop.msg?.trim().isNotEmpty == true).firstOrNull ??
       fresh
           .where((stop) => stop.buses.isNotEmpty || stop.etas.isNotEmpty)
           .firstOrNull ??
