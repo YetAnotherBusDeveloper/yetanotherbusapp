@@ -2,17 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'build_profile.dart';
+
 class AdService {
   AdService._();
 
   static final AdService instance = AdService._();
 
-  static const String bannerAdUnitId = kReleaseMode
+  static const String bannerAdUnitId = kReleaseMode && !isSuperAlphaBuild
       ? 'ca-app-pub-4517104314307871/7453350731'
       : 'ca-app-pub-3940256099942544/9214589741';
 
   static bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !isSuperAlphaBuild &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   static const String _adToggleLockedKey = 'ad_toggle_locked';
 

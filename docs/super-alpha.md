@@ -17,7 +17,8 @@ the checkout being tested, not from a different branch:
 - **Accounts:** this profile has no authorized test identity provider.
   It ignores saved credentials and blocks sign-in, OAuth callbacks and
   account sync. Discord presence is also disabled even when the desktop app
-  is running. Public transit data is still available; this is not an offline mode.
+  is running. Ads and Firebase startup are disabled. Public transit data is
+  still available; this is not an offline mode.
 - **Updates:** only manual replacement with another verified test build.
   This is not a Nightly, store or iOS release profile. Omitting the switch
   produces a normal build, not an isolated test artifact.

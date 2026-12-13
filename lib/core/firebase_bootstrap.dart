@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'api_http.dart';
 import 'api_config.dart';
 import 'api_user_agent.dart';
+import 'build_profile.dart';
 
 class FirebaseBootstrapState {
   const FirebaseBootstrapState({
@@ -42,9 +43,10 @@ class FirebaseBootstrap {
   }
 
   static Future<FirebaseBootstrapState> _initializeInternal() async {
-    if (!kIsWeb &&
-        defaultTargetPlatform != TargetPlatform.android &&
-        defaultTargetPlatform != TargetPlatform.iOS) {
+    if (isSuperAlphaBuild ||
+        (!kIsWeb &&
+            defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
       return const FirebaseBootstrapState(
         firebaseReady: false,
         messagingReady: false,

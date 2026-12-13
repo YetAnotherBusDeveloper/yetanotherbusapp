@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/ad_service.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
+import 'package:taiwanbus_flutter/core/firebase_bootstrap.dart';
 import 'package:taiwanbus_flutter/widgets/ad_banner_widget.dart';
 
 import 'support/ad_test_controller.dart';
@@ -132,6 +133,27 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+  }
+
+  if (const bool.fromEnvironment('YABUS_SUPER_ALPHA')) {
+    adTestWidgets('Super Alpha never starts ads or Firebase on Android', (
+      tester,
+    ) async {
+      expect(controller.settings.enableAds, isTrue);
+      await pumpBanner(tester);
+      await AdService.instance.initialize();
+      await tester.pump();
+      expect(
+        calls.map((c) => c.method),
+        isNot(contains('MobileAds#initialize')),
+      );
+      expect(loadCount(), 0);
+      expect(AdService.isSupported, isFalse);
+      expect(AdService.instance.isAvailable, isFalse);
+      final bootstrap = await FirebaseBootstrap.initialize();
+      expect(bootstrap.firebaseReady, isFalse);
+      expect(bootstrap.messagingReady, isFalse);
     });
   }
 

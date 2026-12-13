@@ -921,7 +921,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: controller.settings.enableHapticFeedback,
                 onChanged: controller.updateEnableHapticFeedback,
               ),
-            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            if (AdService.isSupported)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.showAdsTitle),
@@ -970,9 +970,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : (value) => _handleAdToggle(context, controller, value),
               ),
             // 廣告濃度只在廣告開啟時才有意義，關閉廣告時整項隱藏。
-            if (!kIsWeb &&
-                defaultTargetPlatform == TargetPlatform.android &&
-                controller.settings.enableAds)
+            if (AdService.isSupported && controller.settings.enableAds)
               const AdDensitySetting(),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

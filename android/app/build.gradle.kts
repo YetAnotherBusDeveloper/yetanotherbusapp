@@ -98,6 +98,7 @@ android {
         manifestPlaceholders["appLinkScheme"] = if (superAlpha) "yabus-superalpha" else "yabus"
         manifestPlaceholders["appLinkHost"] = if (superAlpha) "superalpha.invalid" else "busapp.avianjay.sbs"
         manifestPlaceholders["verifyAppLinks"] = (!superAlpha).toString()
+        manifestPlaceholders["initializeMobileAds"] = (!superAlpha).toString()
 
         val isAabBuild = System.getenv("APP_BUILD_AAB") == "true" || project.hasProperty("APP_BUILD_AAB")
         manifestPlaceholders["installPackagesPermission"] = if (isAabBuild || superAlpha) {

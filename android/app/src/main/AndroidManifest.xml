@@ -45,6 +45,12 @@
         <meta-data
             android:name="com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"
             android:value="true" />
+        <!-- The SDK content provider can run before Dart checks the QA flag. -->
+        <provider
+            android:name="com.google.android.gms.ads.MobileAdsInitProvider"
+            android:authorities="${applicationId}.mobileadsinitprovider"
+            android:enabled="${initializeMobileAds}"
+            tools:node="merge" />
         <!-- Keep other AndroidX initializers; WorkManager starts on first use,
              including worker/widget-only launches without a Flutter activity. -->
         <provider
