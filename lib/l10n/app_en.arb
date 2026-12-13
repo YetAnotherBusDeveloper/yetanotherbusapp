@@ -1305,6 +1305,7 @@
   "@thsrNoStationSeats": {"placeholders": {"station": {"type": "String"}}},
   "thsrSearchServices": "Search trains",
   "thsrNotSearched": "No train search yet",
+  "thsrNoServices": "No trains found for these stations on this date.",
   "thsrServicesSummary": "{upcoming, plural, =1 {1 train left} other {{upcoming} trains left}} ({total, plural, =1 {1 total} other {{total} total}})",
   "@thsrServicesSummary": {"placeholders": {"upcoming": {"type": "int"}, "total": {"type": "int"}}},
   "thsrQueryPrompt": "Choose origin, destination, and date to view HSR trains.",

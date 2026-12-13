@@ -26,19 +26,22 @@ class ThsrScreen extends StatefulWidget {
     required this.isActive,
     this.showAdBanner = true,
     this.adMinimumDensity = 1,
+    this.repository,
     super.key,
   });
 
   final bool isActive;
   final bool showAdBanner;
   final int adMinimumDensity;
+  final TransitRepository? repository;
 
   @override
   State<ThsrScreen> createState() => _ThsrScreenState();
 }
 
 class _ThsrScreenState extends State<ThsrScreen> {
-  final TransitRepository _repo = TransitRepository.shared;
+  late final TransitRepository _repo =
+      widget.repository ?? TransitRepository.shared;
 
   bool _loadingStations = true;
   bool _loadingSeats = false;
@@ -55,7 +58,8 @@ class _ThsrScreenState extends State<ThsrScreen> {
   RailStation? _origin;
   RailStation? _dest;
   DateTime _date = DateTime.now();
-  List<ThsrOdTrain> _results = [];
+  // null means the current selection has not returned a timetable yet.
+  List<ThsrOdTrain>? _results;
   List<ThsrSeatInfo> _seatInfos = [];
   bool _showPastTrains = false;
 
@@ -67,6 +71,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
   Timer? _clockTimer;
   final _initialDataRequest = RequestSequence();
   final _seatsRequest = RequestSequence();
+  final _timetableRequest = RequestSequence();
 
   @override
   void initState() {
@@ -164,8 +169,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
           lines: const [],
         );
         _selectedStation = selectedStation;
-        _origin = origin;
-        _dest = dest;
+        _setTimetableQuery(origin, dest, _date);
       });
       _ensureClockTimer();
       if (selectedStation != null) {
@@ -285,6 +289,24 @@ class _ThsrScreenState extends State<ThsrScreen> {
     unawaited(_loadSeats(station: picked));
   }
 
+  // Called inside setState for every station/date change, including fallback
+  // selections after a station list refresh. Invalidate at edit time, not at
+  // the next search: an earlier response can arrive between those two taps.
+  void _setTimetableQuery(RailStation? origin, RailStation? dest, DateTime date) {
+    if (origin?.stationId != _origin?.stationId ||
+        dest?.stationId != _dest?.stationId ||
+        !_isSameDay(date, _date)) {
+      _timetableRequest.next();
+      _searching = false;
+      _results = null;
+      _queryError = null;
+      _showPastTrains = false;
+    }
+    _origin = origin;
+    _dest = dest;
+    _date = date;
+  }
+
   Future<void> _chooseOrigin() async {
     final l10n = AppLocalizations.of(context);
     final picked = await _pickStationWithWheel(
@@ -293,7 +315,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
       excluded: _dest,
     );
     if (picked == null || !mounted) return;
-    setState(() => _origin = picked);
+    setState(() => _setTimetableQuery(picked, _dest, _date));
   }
 
   Future<void> _chooseDest() async {
@@ -304,7 +326,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
       excluded: _origin,
     );
     if (picked == null || !mounted) return;
-    setState(() => _dest = picked);
+    setState(() => _setTimetableQuery(_origin, picked, _date));
   }
 
   /// True once this timetable row's departure is behind [_now].
@@ -323,7 +345,10 @@ class _ThsrScreenState extends State<ThsrScreen> {
     if (_origin == null || _dest == null) {
       return;
     }
+    final request = _timetableRequest.next();
     setState(() {
+      // Only a changed station pair or day invalidates the last result.
+      // Keep it available if this same-query refresh fails.
       _searching = true;
       _queryError = null;
     });
@@ -335,7 +360,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
         dest: _dest!.stationId,
         date: dateStr,
       );
-      if (!mounted) {
+      if (!mounted || !_timetableRequest.isCurrent(request)) {
         return;
       }
       setState(() {
@@ -345,7 +370,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
         _showPastTrains = !_isSameDay(_date, DateTime.now());
       });
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || !_timetableRequest.isCurrent(request)) {
         return;
       }
       setState(
@@ -355,7 +380,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
         ),
       );
     } finally {
-      if (mounted) {
+      if (mounted && _timetableRequest.isCurrent(request)) {
         setState(() => _searching = false);
       }
     }
@@ -369,10 +394,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
       lastDate: DateTime.now().add(const Duration(days: 30)),
     );
     if (picked != null && mounted) {
-      setState(() {
-        _date = picked;
-        _showPastTrains = !_isSameDay(picked, DateTime.now());
-      });
+      setState(() => _setTimetableQuery(_origin, _dest, picked));
     }
   }
 
@@ -382,11 +404,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
       left.day == right.day;
 
   void _swapStations() {
-    setState(() {
-      final currentOrigin = _origin;
-      _origin = _dest;
-      _dest = currentOrigin;
-    });
+    setState(() => _setTimetableQuery(_dest, _origin, _date));
   }
 
   @override
@@ -577,10 +595,11 @@ class _ThsrScreenState extends State<ThsrScreen> {
 
   Widget _buildTimetablePanel(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
-    final past = _results
+    final results = _results ?? const <ThsrOdTrain>[];
+    final past = results
         .where((train) => _isTrainPast(train.originDeparture))
         .toList(growable: false);
-    final upcoming = _results
+    final upcoming = results
         .where((train) => !_isTrainPast(train.originDeparture))
         .toList(growable: false);
 
@@ -651,26 +670,43 @@ class _ThsrScreenState extends State<ThsrScreen> {
             ),
           ),
         ),
-        if (_queryError != null) ...[
-          const SizedBox(height: 12),
-          Text(_queryError!, style: TextStyle(color: theme.colorScheme.error)),
-        ],
         const SizedBox(height: 16),
-        Text(
-          _results.isEmpty
-              ? l10n.thsrNotSearched
-              : l10n.thsrServicesSummary(upcoming.length, _results.length),
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
+        if (_searching)
+          TransitEmptyPanel(
+            icon: Icons.schedule_rounded,
+            label: l10n.traSearching,
+          )
+        else if (_queryError != null) ...[
+          TransitErrorState(message: _queryError!, onRetry: _search),
+          if (results.isNotEmpty) ...[
+            Text(l10n.favoritesUpdateFailedKeepingData),
+            const SizedBox(height: 10),
+          ],
+        ] else if (_results == null) ...[
+          Text(
+            l10n.thsrNotSearched,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        const SizedBox(height: 10),
-        if (_results.isEmpty)
+          const SizedBox(height: 10),
           TransitEmptyPanel(
             icon: Icons.schedule_rounded,
             label: l10n.thsrQueryPrompt,
-          )
-        else ...[
+          ),
+        ] else if (results.isEmpty)
+          TransitEmptyPanel(
+            icon: Icons.schedule_rounded,
+            label: l10n.thsrNoServices,
+          ),
+        if (!_searching && results.isNotEmpty) ...[
+          Text(
+            l10n.thsrServicesSummary(upcoming.length, results.length),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
           if (past.isNotEmpty) ...[
             PastTrainsDisclosure(
               key: const ValueKey('thsr-past-toggle'),

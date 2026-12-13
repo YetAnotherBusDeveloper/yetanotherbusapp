@@ -1303,6 +1303,7 @@
   "@thsrNoStationSeats": {"placeholders": {"station": {"type": "String"}}},
   "thsrSearchServices": "查詢班次",
   "thsrNotSearched": "尚未查詢班次",
+  "thsrNoServices": "所選日期查不到這兩站之間的高鐵班次。",
   "thsrServicesSummary": "還有 {upcoming} 班可搭（共 {total} 班）",
   "@thsrServicesSummary": {"placeholders": {"upcoming": {"type": "int"}, "total": {"type": "int"}}},
   "thsrQueryPrompt": "選好起訖站與日期後，就能看高鐵班次。",
