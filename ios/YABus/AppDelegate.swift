@@ -52,6 +52,7 @@ import UIKit
   }
   private func configureBridges(messenger: FlutterBinaryMessenger) {
     AppLaunchBridge.shared.configure(messenger: messenger)
+    TraReminderBridge.shared.configure(messenger: messenger)
     WidgetDataBridge.shared.configure(messenger: messenger)
     LiveActivityBridge.shared.configure(messenger: messenger)
   }

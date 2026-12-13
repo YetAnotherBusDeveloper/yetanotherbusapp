@@ -66,6 +66,7 @@ Future<RailFixture> openRail(
   WidgetTester tester, {
   Locale locale = const Locale('en'),
   Size size = const Size(800, 1200),
+  bool active = false,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final controller = await createAdTestController();
@@ -87,7 +88,11 @@ Future<RailFixture> openRail(
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: TraScreen(isActive: false, showAdBanner: false, repository: repo),
+        home: TraScreen(
+          isActive: active,
+          showAdBanner: false,
+          repository: repo,
+        ),
       ),
     ),
   );

@@ -9,6 +9,7 @@ import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
 import '../core/transit_repository.dart';
 import '../core/transit_name.dart';
+import '../core/tra_reminder.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
@@ -18,6 +19,7 @@ import '../widgets/transit_panels.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/transit_station_name.dart';
+import '../widgets/tra_reminder_button.dart';
 
 enum _TraPanel { query, map }
 
@@ -573,6 +575,24 @@ class _TraScreenState extends State<TraScreen> {
         title: Text(l10n.transitTra),
         automaticallyImplyLeading: false,
         actions: [
+          if (TraReminderService.supported && widget.isActive)
+            TraReminderButton(
+              trains: _loadingStations ||
+                      _loadingOd ||
+                      _odError != null ||
+                      _pageError != null ||
+                      _origin == null ||
+                      _dest == null
+                  ? const []
+                  : _odTrains,
+              origin: _origin == null
+                  ? ''
+                  : _railStationName(_origin!).forLocale(l10n.localeName),
+              destination: _dest == null
+                  ? ''
+                  : _railStationName(_dest!).forLocale(l10n.localeName),
+              date: _date,
+            ),
           IconButton(
             tooltip: l10n.commonRefresh,
             onPressed: () => _loadInitialData(refresh: true),

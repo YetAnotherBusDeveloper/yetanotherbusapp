@@ -1,10 +1,40 @@
 import Flutter
 import UIKit
+import UserNotifications
 import XCTest
 
 @testable import YABus
 
 class YABusTests: XCTestCase {
+
+  // Same clock fixture as the Dart OD test: Jan 31 23:40 → 24:15 (Taipei).
+  func testTraReminderUsesTaipeiComponentsAndNeverRepeats() throws {
+    let payload = try XCTUnwrap(TraReminderPayload([
+      "triggerEpochSeconds": NSNumber(value: 1_801_411_500),
+      "title": "TRA",
+      "body": "123"
+    ], now: Date(timeIntervalSince1970: 1_801_411_380)))
+    let trigger = UNCalendarNotificationTrigger(dateMatching: payload.components, repeats: false)
+    let date = trigger.dateComponents
+    XCTAssertEqual(date.timeZone?.secondsFromGMT(for: payload.triggerDate), 8 * 3600)
+    XCTAssertEqual(date.year, 2027)
+    XCTAssertEqual(date.month, 2)
+    XCTAssertEqual(date.day, 1)
+    XCTAssertEqual(date.hour, 0)
+    XCTAssertEqual(date.minute, 5)
+    XCTAssertEqual(date.second, 0)
+    XCTAssertFalse(trigger.repeats)
+  }
+
+  func testTraReminderRejectsExpiredOrMalformedTimes() {
+    let now = Date(timeIntervalSince1970: 1_801_411_500)
+    for timestamp in [1_801_411_499, 1_801_411_500, 1_801_411_500_000] {
+      XCTAssertNil(TraReminderPayload([
+        "triggerEpochSeconds": timestamp, "title": "TRA", "body": "123"
+      ], now: now))
+    }
+    XCTAssertNil(TraReminderPayload(["body": "123"], now: now))
+  }
 
   func testExample() {
     // If you add code to the YABus application, consider adding tests here.

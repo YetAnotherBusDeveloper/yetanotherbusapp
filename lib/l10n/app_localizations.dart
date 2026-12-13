@@ -6104,6 +6104,83 @@ abstract class AppLocalizations {
   /// **'View tomorrow\'s trains'**
   String get traViewTomorrow;
 
+  /// No description provided for @traReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'TRA timetable reminder'**
+  String get traReminder;
+
+  /// No description provided for @traReminderPick.
+  ///
+  /// In en, this message translates to:
+  /// **'Only trains with an unambiguous arrival date and time for a 10-minute reminder are shown. Delays do not change the reminder.'**
+  String get traReminderPick;
+
+  /// No description provided for @traReminderEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose stations and a date first. Only trains with a clear arrival date and at least 10 minutes left are eligible.'**
+  String get traReminderEmpty;
+
+  /// No description provided for @traReminderTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'TRA {number} · {origin} → {destination}\nScheduled arrival: {arrival} (Taiwan time)'**
+  String traReminderTrip(
+    String number,
+    String origin,
+    String destination,
+    String arrival,
+  );
+
+  /// No description provided for @traReminderAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Remind me at {time} (Taiwan time). This is 10 minutes before the scheduled arrival. It does not track the train. iOS may delay notifications.'**
+  String traReminderAt(String time);
+
+  /// No description provided for @traReminderAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Set reminder'**
+  String get traReminderAdd;
+
+  /// No description provided for @traReminderRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this reminder'**
+  String get traReminderRemove;
+
+  /// No description provided for @traReminderActive.
+  ///
+  /// In en, this message translates to:
+  /// **'One reminder at a time. Cancel this one before setting another.'**
+  String get traReminderActive;
+
+  /// No description provided for @traReminderSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled a one-time TRA reminder.'**
+  String get traReminderSet;
+
+  /// No description provided for @traReminderRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'TRA reminder canceled.'**
+  String get traReminderRemoved;
+
+  /// No description provided for @traReminderChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The train, time or reminder has changed. Check again.'**
+  String get traReminderChanged;
+
+  /// No description provided for @traReminderUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify the reminder. Reopen the bell to check.'**
+  String get traReminderUnavailable;
+
   /// No description provided for @traViewServices.
   ///
   /// In en, this message translates to:

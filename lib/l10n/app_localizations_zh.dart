@@ -3448,6 +3448,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get traViewTomorrow => '看明天的班次';
 
   @override
+  String get traReminder => '臺鐵表定提醒';
+
+  @override
+  String get traReminderPick => '只列出能確認到站日期、可提前 10 分鐘提醒的班次。提醒不會隨誤點調整。';
+
+  @override
+  String get traReminderEmpty => '請先選好起訖站與日期。只列出能確認到站日期、車程和剩餘時間都足夠的班次。';
+
+  @override
+  String traReminderTrip(
+    String number,
+    String origin,
+    String destination,
+    String arrival,
+  ) {
+    return '臺鐵 $number 次・$origin → $destination\n表定 $arrival 到站（臺灣時間）';
+  }
+
+  @override
+  String traReminderAt(String time) {
+    return '在臺灣時間 $time 提醒，比表定到站早 10 分鐘。不追蹤列車位置，也不會隨誤點調整。iOS 通知可能延遲。';
+  }
+
+  @override
+  String get traReminderAdd => '設定提醒';
+
+  @override
+  String get traReminderRemove => '取消這筆提醒';
+
+  @override
+  String get traReminderActive => '一次只保留一筆。要改班次，請先取消這筆提醒。';
+
+  @override
+  String get traReminderSet => '已排定一次臺鐵提醒。';
+
+  @override
+  String get traReminderRemoved => '已取消臺鐵提醒。';
+
+  @override
+  String get traReminderChanged => '班次、時間或提醒狀態已改變，請重新確認。';
+
+  @override
+  String get traReminderUnavailable => '無法確認提醒狀態，請再點鈴鐺查看。';
+
+  @override
   String get traViewServices => '看班次';
 
   @override
@@ -7113,6 +7158,51 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get traViewTomorrow => '看明天的班次';
+
+  @override
+  String get traReminder => '臺鐵表定提醒';
+
+  @override
+  String get traReminderPick => '只列出能確認到站日期、可提前 10 分鐘提醒的班次。提醒不會隨誤點調整。';
+
+  @override
+  String get traReminderEmpty => '請先選好起訖站與日期。只列出能確認到站日期、車程和剩餘時間都足夠的班次。';
+
+  @override
+  String traReminderTrip(
+    String number,
+    String origin,
+    String destination,
+    String arrival,
+  ) {
+    return '臺鐵 $number 次・$origin → $destination\n表定 $arrival 到站（臺灣時間）';
+  }
+
+  @override
+  String traReminderAt(String time) {
+    return '在臺灣時間 $time 提醒，比表定到站早 10 分鐘。不追蹤列車位置，也不會隨誤點調整。iOS 通知可能延遲。';
+  }
+
+  @override
+  String get traReminderAdd => '設定提醒';
+
+  @override
+  String get traReminderRemove => '取消這筆提醒';
+
+  @override
+  String get traReminderActive => '一次只保留一筆。要改班次，請先取消這筆提醒。';
+
+  @override
+  String get traReminderSet => '已排定一次臺鐵提醒。';
+
+  @override
+  String get traReminderRemoved => '已取消臺鐵提醒。';
+
+  @override
+  String get traReminderChanged => '班次、時間或提醒狀態已改變，請重新確認。';
+
+  @override
+  String get traReminderUnavailable => '無法確認提醒狀態，請再點鈴鐺查看。';
 
   @override
   String get traViewServices => '看班次';

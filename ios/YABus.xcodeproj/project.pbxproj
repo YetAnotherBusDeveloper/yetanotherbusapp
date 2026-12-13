@@ -18,6 +18,7 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A11111111111111111111111 /* AppLaunchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11111111111111111111112 /* AppLaunchBridge.swift */; };
+		3C52A598D7BA4F84B002F401 /* TraReminderBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C52A598D7BA4F84B002F402 /* TraReminderBridge.swift */; };
 		A22222222222222222222222 /* WidgetDataBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22222222222222222222223 /* WidgetDataBridge.swift */; };
 		A33333333333333333333333 /* YABusWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A44444444444444444444445 /* YABusWidgetsBundle.swift */; };
 		A44444444444444444444444 /* FavoriteGroupWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55555555555555555555556 /* FavoriteGroupWidgets.swift */; };
@@ -98,6 +99,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A094EA2EFA2D94D3EE6BE425 /* Pods-YABus.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-YABus.release.xcconfig"; path = "Target Support Files/Pods-YABus/Pods-YABus.release.xcconfig"; sourceTree = "<group>"; };
 		A11111111111111111111112 /* AppLaunchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunchBridge.swift; sourceTree = "<group>"; };
+		3C52A598D7BA4F84B002F402 /* TraReminderBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraReminderBridge.swift; sourceTree = "<group>"; };
 		A22222222222222222222223 /* WidgetDataBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDataBridge.swift; sourceTree = "<group>"; };
 		A33333333333333333333334 /* YABus.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = YABus.entitlements; sourceTree = "<group>"; };
 		A44444444444444444444445 /* YABusWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YABusWidgetsBundle.swift; sourceTree = "<group>"; };
@@ -205,6 +207,7 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A11111111111111111111112 /* AppLaunchBridge.swift */,
+				3C52A598D7BA4F84B002F402 /* TraReminderBridge.swift */,
 				A22222222222222222222223 /* WidgetDataBridge.swift */,
 				DA6666666666666666666666 /* LiveActivityBridge.swift */,
 				DA1111111111111111111111 /* BusArrivalAttributes.swift */,
@@ -527,6 +530,7 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A11111111111111111111111 /* AppLaunchBridge.swift in Sources */,
+				3C52A598D7BA4F84B002F401 /* TraReminderBridge.swift in Sources */,
 				A22222222222222222222222 /* WidgetDataBridge.swift in Sources */,
 				DA7777777777777777777777 /* LiveActivityBridge.swift in Sources */,
 				DA2222222222222222222222 /* BusArrivalAttributes.swift in Sources */,
