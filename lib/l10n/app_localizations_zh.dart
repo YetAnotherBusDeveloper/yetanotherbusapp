@@ -209,7 +209,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restartOnboardingDescription =>
-      '重新開啟第一次使用 YABus 的設定流程，依序查看功能介紹、定位授權與資料庫選擇。按下後會離開設定頁，回到開始流程；既有的最愛與其他設定不會因此全部重設。';
+      '回到歡迎畫面，重新選擇地區或調整定位設定。既有的最愛與其他偏好會保留。';
 
   @override
   String get languageSystem => '跟隨系統';
@@ -448,7 +448,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String destinationValue(String destination) {
-    return '目的地：$destination';
+    return '下車站：$destination';
   }
 
   @override
@@ -644,11 +644,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String favoriteDestinationSet(String stopName) {
-    return '已將目的地設為 $stopName';
+    return '已將 $stopName 存為這個最愛的下車站。';
   }
 
   @override
-  String get favoriteDestinationCleared => '已清除這個最愛的目的地設定';
+  String get favoriteDestinationCleared => '已清除這個最愛的下車站。';
 
   @override
   String get favoritesFinishSorting => '完成排序';
@@ -679,13 +679,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get favoriteDestinationSettings => '目的地設定';
+  String get favoriteDestinationSettings => '變更下車站';
 
   @override
-  String get favoriteSetDestination => '設定目的地';
+  String get favoriteSetDestination => '選下車站';
 
   @override
-  String get favoriteClearDestination => '清除目的地';
+  String get favoriteClearDestination => '清除下車站';
 
   @override
   String get favoritesEmptyMessage => '還沒有任何已收藏的站牌 :(';
@@ -1184,16 +1184,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingWelcome => '歡迎來到 YABus';
 
   @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
+  String get onboardingSearchDescription => '不用開定位，也能查公車到站時間。';
 
   @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
+  String get onboardingQuickStart => '先查公車';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -1205,7 +1199,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
+  String get onboardingStart => '更多設定';
 
   @override
   String get onboardingLocationTitle => '定位權限';
@@ -1897,15 +1891,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailViewRoutePresence => '查看路線';
 
   @override
-  String get routeDetailBackgroundPromptTitle => '啓用背景乘車提醒？';
+  String get routeDetailBackgroundPromptTitle => '要開啟背景乘車提醒嗎？';
 
   @override
   String get routeDetailBackgroundPromptMessage =>
-      'YABus 可以在你把 app 丟到背景後繼續追蹤這條路線，並在接近目的地下車前提醒你。';
+      '開啟後，YABus 會使用定位追蹤這趟車。選好下車站並允許通知和背景定位後，快到時就能收到提醒。';
 
   @override
   String get routeDetailBackgroundNotificationPermission =>
-      '背景乘車提醒需要通知權限，否則提醒可能不會跳出。';
+      '請在系統設定中允許通知，才能收到背景乘車提醒。';
 
   @override
   String get routeDetailOppoPromptTitle => '提示';
@@ -1974,20 +1968,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailEnableAction => '去開啓';
 
   @override
-  String get routeDetailDestinationPromptTitle => '要設定下車提醒嗎？';
+  String get routeDetailDestinationPromptTitle => '你要在哪一站下車？';
 
   @override
-  String get routeDetailDestinationPromptMessage =>
-      '選一個你要下車的站牌，YABus 會在快到站時提醒你。';
+  String get routeDetailDestinationPromptMessage => '選好下車站，背景乘車提醒就能在快到時提醒你。';
 
   @override
-  String get routeDetailSetBoardingStop => '設定上車站';
+  String get routeDetailSetBoardingStop => '選上車站';
 
   @override
   String get routeDetailChangeBoardingStop => '變更上車站';
 
   @override
-  String get routeDetailSetDestinationAlert => '設定下車提醒';
+  String get routeDetailSetDestinationAlert => '選下車站';
+
+  @override
+  String get routeDetailDestinationOnlyHint => '選好後，路線上會標出你要下車的站牌。';
+
+  @override
+  String get routeDetailEnableTripAlerts => '開啟背景乘車提醒';
+
+  @override
+  String get routeDetailCheckAlertPermissions => '檢查提醒權限';
+
+  @override
+  String get routeDetailEnableAlertAction => '開啟提醒';
 
   @override
   String get routeDetailBlockedDestination => '這個站已設為下車站';
@@ -2005,7 +2010,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String routeDetailDestinationSet(String stopName) {
-    return '已將 $stopName 設為下車提醒。';
+    return '已選擇在 $stopName 下車。';
   }
 
   @override
@@ -2035,12 +2040,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String routeDetailBoardingStopValue(String stopName) {
-    return '上車站 $stopName';
+    return '上車站：$stopName';
   }
 
   @override
   String routeDetailDestinationValue(String stopName) {
-    return '目的地 $stopName';
+    return '下車站：$stopName';
   }
 
   @override
@@ -2117,15 +2122,15 @@ class AppLocalizationsZh extends AppLocalizations {
     String group,
     String destination,
   ) {
-    return '已加入 $group，目的地：$destination';
+    return '已加入 $group，下車站：$destination';
   }
 
   @override
-  String get routeDetailFavoriteDestinationTitle => '設定最愛目的地？';
+  String get routeDetailFavoriteDestinationTitle => '要記住在哪一站下車嗎？';
 
   @override
   String get routeDetailFavoriteDestinationMessage =>
-      '下次從最愛或小工具開啓時，會自動幫你套用下車提醒。';
+      '下次從最愛或小工具開啟時，會帶入這個下車站，不會自動開啟提醒。';
 
   @override
   String get routeDetailNoSelectableStops => '這個方向目前沒有可選擇的站牌。';
@@ -2137,7 +2142,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailRouteShortcutRequested => '已送出路線捷徑要求。';
 
   @override
-  String get routeDetailDestinationCleared => '已清除下車提醒。';
+  String get routeDetailDestinationCleared => '已清除下車站。';
 
   @override
   String get routeDetailGoogleMapsFailed => '無法開啓 Google Maps。';
@@ -2161,7 +2166,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailBackgroundDrawerTitle => '背景乘車提醒';
 
   @override
-  String get routeDetailBackgroundDrawerMessage => '把背景追蹤與下車提醒控制集中在這裡。';
+  String get routeDetailBackgroundDrawerMessage => '確認在哪裡上車、下車，或暫停這趟車的提醒。';
 
   @override
   String get routeDetailPauseBackground => '暫時停止背景乘車提醒';
@@ -2181,10 +2186,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get routeDetailBoardingStopHint => '沒定位時也可以手動選一個站牌當上車站。';
+  String get routeDetailBoardingStopHint => '選你要上車的站牌，不用開定位也能選。';
 
   @override
-  String get routeDetailDestinationHint => '選擇一個站牌作為下車提醒。';
+  String get routeDetailDestinationHint => '開啟背景乘車提醒並允許通知和定位後，快到時提醒你。';
 
   @override
   String get routeDetailClearManualBoarding => '清除手動上車站';
@@ -2199,7 +2204,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routeDetailCurrentLocationHint => '重新跟著目前最近的站牌自動判斷上車站。';
 
   @override
-  String get routeDetailClearDestinationAlert => '清除下車提醒';
+  String get routeDetailClearDestinationAlert => '清除下車站';
 
   @override
   String get routeDetailVehicleBackfill => '回灌補點';
@@ -2454,7 +2459,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relatedRoutesTitle => '站牌經過路線';
 
   @override
-  String get stopActionSetDestination => '設為下車提醒';
+  String get stopActionSetDestination => '設為下車站';
 
   @override
   String get stopActionSchedule => '本站發車/到站時刻';
@@ -2488,6 +2493,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get announcementSound => '提示音';
+
+  @override
+  String get announcementEnableNotifications => '開啟公告通知';
+
+  @override
+  String get announcementNotificationDescription =>
+      '有新公告時，YABus 會傳送通知。不開啟也能在這裡查看公告。';
+
+  @override
+  String get announcementNotificationsEnabled => '已開啟公告通知。';
+
+  @override
+  String get announcementNotificationsDenied => '未開啟通知。如果已封鎖，請到系統或瀏覽器設定中允許通知。';
 
   @override
   String get announcementReaction => '反應';
@@ -4044,7 +4062,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get restartOnboardingDescription =>
-      '重新開啟第一次使用 YABus 的設定流程，依序查看功能介紹、定位授權與資料庫選擇。按下後會離開設定頁，回到開始流程；既有的最愛與其他設定不會因此全部重設。';
+      '回到歡迎畫面，重新選擇地區或調整定位設定。既有的最愛與其他偏好會保留。';
 
   @override
   String get languageSystem => '跟隨系統';
@@ -4283,7 +4301,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String destinationValue(String destination) {
-    return '目的地：$destination';
+    return '下車站：$destination';
   }
 
   @override
@@ -4479,11 +4497,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String favoriteDestinationSet(String stopName) {
-    return '已將目的地設為 $stopName';
+    return '已將 $stopName 存為這個最愛的下車站。';
   }
 
   @override
-  String get favoriteDestinationCleared => '已清除這個最愛的目的地設定';
+  String get favoriteDestinationCleared => '已清除這個最愛的下車站。';
 
   @override
   String get favoritesFinishSorting => '完成排序';
@@ -4514,13 +4532,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get favoriteDestinationSettings => '目的地設定';
+  String get favoriteDestinationSettings => '變更下車站';
 
   @override
-  String get favoriteSetDestination => '設定目的地';
+  String get favoriteSetDestination => '選下車站';
 
   @override
-  String get favoriteClearDestination => '清除目的地';
+  String get favoriteClearDestination => '清除下車站';
 
   @override
   String get favoritesEmptyMessage => '還沒有任何已收藏的站牌 :(';
@@ -5019,16 +5037,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingWelcome => '歡迎來到 YABus';
 
   @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
+  String get onboardingSearchDescription => '不用開定位，也能查公車到站時間。';
 
   @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
+  String get onboardingQuickStart => '先查公車';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -5040,7 +5052,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
+  String get onboardingStart => '更多設定';
 
   @override
   String get onboardingLocationTitle => '定位權限';
@@ -5732,15 +5744,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailViewRoutePresence => '查看路線';
 
   @override
-  String get routeDetailBackgroundPromptTitle => '啓用背景乘車提醒？';
+  String get routeDetailBackgroundPromptTitle => '要開啟背景乘車提醒嗎？';
 
   @override
   String get routeDetailBackgroundPromptMessage =>
-      'YABus 可以在你把 app 丟到背景後繼續追蹤這條路線，並在接近目的地下車前提醒你。';
+      '開啟後，YABus 會使用定位追蹤這趟車。選好下車站並允許通知和背景定位後，快到時就能收到提醒。';
 
   @override
   String get routeDetailBackgroundNotificationPermission =>
-      '背景乘車提醒需要通知權限，否則提醒可能不會跳出。';
+      '請在系統設定中允許通知，才能收到背景乘車提醒。';
 
   @override
   String get routeDetailOppoPromptTitle => '提示';
@@ -5809,20 +5821,31 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailEnableAction => '去開啓';
 
   @override
-  String get routeDetailDestinationPromptTitle => '要設定下車提醒嗎？';
+  String get routeDetailDestinationPromptTitle => '你要在哪一站下車？';
 
   @override
-  String get routeDetailDestinationPromptMessage =>
-      '選一個你要下車的站牌，YABus 會在快到站時提醒你。';
+  String get routeDetailDestinationPromptMessage => '選好下車站，背景乘車提醒就能在快到時提醒你。';
 
   @override
-  String get routeDetailSetBoardingStop => '設定上車站';
+  String get routeDetailSetBoardingStop => '選上車站';
 
   @override
   String get routeDetailChangeBoardingStop => '變更上車站';
 
   @override
-  String get routeDetailSetDestinationAlert => '設定下車提醒';
+  String get routeDetailSetDestinationAlert => '選下車站';
+
+  @override
+  String get routeDetailDestinationOnlyHint => '選好後，路線上會標出你要下車的站牌。';
+
+  @override
+  String get routeDetailEnableTripAlerts => '開啟背景乘車提醒';
+
+  @override
+  String get routeDetailCheckAlertPermissions => '檢查提醒權限';
+
+  @override
+  String get routeDetailEnableAlertAction => '開啟提醒';
 
   @override
   String get routeDetailBlockedDestination => '這個站已設為下車站';
@@ -5840,7 +5863,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String routeDetailDestinationSet(String stopName) {
-    return '已將 $stopName 設為下車提醒。';
+    return '已選擇在 $stopName 下車。';
   }
 
   @override
@@ -5870,12 +5893,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String routeDetailBoardingStopValue(String stopName) {
-    return '上車站 $stopName';
+    return '上車站：$stopName';
   }
 
   @override
   String routeDetailDestinationValue(String stopName) {
-    return '目的地 $stopName';
+    return '下車站：$stopName';
   }
 
   @override
@@ -5952,15 +5975,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
     String group,
     String destination,
   ) {
-    return '已加入 $group，目的地：$destination';
+    return '已加入 $group，下車站：$destination';
   }
 
   @override
-  String get routeDetailFavoriteDestinationTitle => '設定最愛目的地？';
+  String get routeDetailFavoriteDestinationTitle => '要記住在哪一站下車嗎？';
 
   @override
   String get routeDetailFavoriteDestinationMessage =>
-      '下次從最愛或小工具開啓時，會自動幫你套用下車提醒。';
+      '下次從最愛或小工具開啟時，會帶入這個下車站，不會自動開啟提醒。';
 
   @override
   String get routeDetailNoSelectableStops => '這個方向目前沒有可選擇的站牌。';
@@ -5972,7 +5995,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailRouteShortcutRequested => '已送出路線捷徑要求。';
 
   @override
-  String get routeDetailDestinationCleared => '已清除下車提醒。';
+  String get routeDetailDestinationCleared => '已清除下車站。';
 
   @override
   String get routeDetailGoogleMapsFailed => '無法開啓 Google Maps。';
@@ -5996,7 +6019,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailBackgroundDrawerTitle => '背景乘車提醒';
 
   @override
-  String get routeDetailBackgroundDrawerMessage => '把背景追蹤與下車提醒控制集中在這裡。';
+  String get routeDetailBackgroundDrawerMessage => '確認在哪裡上車、下車，或暫停這趟車的提醒。';
 
   @override
   String get routeDetailPauseBackground => '暫時停止背景乘車提醒';
@@ -6016,10 +6039,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get routeDetailBoardingStopHint => '沒定位時也可以手動選一個站牌當上車站。';
+  String get routeDetailBoardingStopHint => '選你要上車的站牌，不用開定位也能選。';
 
   @override
-  String get routeDetailDestinationHint => '選擇一個站牌作為下車提醒。';
+  String get routeDetailDestinationHint => '開啟背景乘車提醒並允許通知和定位後，快到時提醒你。';
 
   @override
   String get routeDetailClearManualBoarding => '清除手動上車站';
@@ -6034,7 +6057,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get routeDetailCurrentLocationHint => '重新跟著目前最近的站牌自動判斷上車站。';
 
   @override
-  String get routeDetailClearDestinationAlert => '清除下車提醒';
+  String get routeDetailClearDestinationAlert => '清除下車站';
 
   @override
   String get routeDetailVehicleBackfill => '回灌補點';
@@ -6289,7 +6312,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get relatedRoutesTitle => '站牌經過路線';
 
   @override
-  String get stopActionSetDestination => '設為下車提醒';
+  String get stopActionSetDestination => '設為下車站';
 
   @override
   String get stopActionSchedule => '本站發車/到站時刻';
@@ -6323,6 +6346,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get announcementSound => '提示音';
+
+  @override
+  String get announcementEnableNotifications => '開啟公告通知';
+
+  @override
+  String get announcementNotificationDescription =>
+      '有新公告時，YABus 會傳送通知。不開啟也能在這裡查看公告。';
+
+  @override
+  String get announcementNotificationsEnabled => '已開啟公告通知。';
+
+  @override
+  String get announcementNotificationsDenied => '未開啟通知。如果已封鎖，請到系統或瀏覽器設定中允許通知。';
 
   @override
   String get announcementReaction => '反應';

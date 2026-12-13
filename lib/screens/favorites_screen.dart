@@ -18,6 +18,7 @@ import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/route_name_badge.dart';
+import '../widgets/trip_stop_picker.dart';
 import 'favorite_groups_screen.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
@@ -823,7 +824,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                TextSpan(text: stopName),
+                TextSpan(text: l10n.routeDetailBoardingStopValue(stopName)),
               ],
             ),
           ),
@@ -840,10 +841,10 @@ class _FavoritesScreenState extends State<_FavoritesView>
                   '${favorite.provider.label} · '
                   '${l10n.favoriteFetchingRealtime}',
                 ),
+                _favoriteStopControls(controller, groupName, favorite),
               ],
             ),
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => openRouteDetailPage(
             context,
             routeKey: favorite.routeKey,
@@ -860,103 +861,121 @@ class _FavoritesScreenState extends State<_FavoritesView>
     );
   }
 
-  Future<void> _handleFavoriteDestinationAction(
+  Widget _favoriteStopControls(
     AppController controller,
     String groupName,
-    FavoriteResolvedItem item,
-    _FavoriteDestinationAction action,
-  ) async {
+    FavoriteStop favorite, {
+    String? routeName,
+  }) {
     final l10n = AppLocalizations.of(context);
-    if (action == _FavoriteDestinationAction.setDestination) {
-      final detail = await controller.getRouteDetail(
-        item.reference.routeKey,
-        provider: item.reference.provider,
-        routeIdHint: item.reference.routeId,
-        routeNameHint: item.route.routeName,
-      );
-      if (!mounted) {
-        return;
-      }
-      final pathStops =
-          detail.stopsByPath[item.reference.pathId] ?? const <StopInfo>[];
-      if (pathStops.isEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.favoriteNoSelectableStops)));
-        return;
-      }
-
-      final destination = await showModalBottomSheet<StopInfo>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (context) {
-          return SafeArea(
-            child: SizedBox(
-              height: MediaQuery.of(context).size.height * 0.72,
-              child: ListView.separated(
-                itemCount: pathStops.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final stop = pathStops[index];
-                  return ListTile(
-                    title: Text(stop.stopName),
-                    subtitle: Text(l10n.stopSequence(index + 1)),
-                    trailing: stop.stopId == item.reference.destinationStopId
-                        ? const Icon(Icons.flag_rounded)
-                        : null,
-                    onTap: () => Navigator.of(context).pop(stop),
-                  );
-                },
+    final id = favorite.destinationStopId;
+    final name = favorite.destinationStopName?.trim();
+    final label = id == null
+        ? l10n.favoriteSetDestination
+        : l10n.destinationValue(
+            name == null || name.isEmpty ? l10n.stopIdFallback(id) : name,
+          );
+    return Row(
+      children: [
+        Flexible(
+          child: TextButton(
+            onPressed: () => unawaited(
+              _pickFavoriteDestination(
+                controller,
+                groupName,
+                favorite,
+                routeName: routeName,
               ),
             ),
-          );
-        },
-      );
-
-      if (!mounted || destination == null) {
-        return;
-      }
-
-      final didChange = await controller.updateFavoriteDestination(
-        groupName,
-        item.reference,
-        destinationPathId: destination.pathId,
-        destinationStopId: destination.stopId,
-        destinationStopName: destination.stopName,
-      );
-      if (!mounted) {
-        return;
-      }
-      if (didChange) {
-        unawaited(AppHaptics.lightImpact());
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.favoriteDestinationSet(destination.stopName)),
+            child: Text(label, textAlign: TextAlign.start),
           ),
-        );
-        _scheduleRefresh(forceResolveStatic: true);
-      }
-      return;
-    }
-
-    final didChange = await controller.updateFavoriteDestination(
-      groupName,
-      item.reference,
-      destinationPathId: null,
-      destinationStopId: null,
-      destinationStopName: null,
+        ),
+        // Clearing a saved stop is local and must also work while offline.
+        if (id != null)
+          IconButton(
+            tooltip: l10n.favoriteClearDestination,
+            onPressed: () => unawaited(
+              _saveFavoriteDestination(controller, groupName, favorite, null),
+            ),
+            icon: const Icon(Icons.clear_rounded),
+          ),
+      ],
     );
-    if (!mounted) {
+  }
+
+  Future<void> _pickFavoriteDestination(
+    AppController controller,
+    String groupName,
+    FavoriteStop favorite, {
+    String? routeName,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final RouteDetailData detail;
+    try {
+      detail = await controller.getRouteDetail(
+        favorite.routeKey,
+        provider: favorite.provider,
+        routeIdHint: favorite.routeId,
+        routeNameHint: routeName ?? favorite.routeName,
+      );
+    } catch (error) {
+      if (!mounted || !_isRouteVisible) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(localizedFriendlyError(l10n, error))),
+      );
       return;
     }
-    if (didChange) {
-      unawaited(AppHaptics.selectionClick());
+    if (!mounted || !_isRouteVisible) return;
+    final stops = detail.stopsByPath[favorite.pathId] ?? const <StopInfo>[];
+    if (stops.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(l10n.favoriteDestinationCleared)));
-      _scheduleRefresh(forceResolveStatic: true);
+      ).showSnackBar(SnackBar(content: Text(l10n.favoriteNoSelectableStops)));
+      return;
     }
+    final choice = await showTripStopPicker(
+      context,
+      stops: stops,
+      purpose: TripStopPurpose.favorite,
+      boardingStopId: favorite.stopId,
+      destinationStopId: favorite.destinationStopId,
+    );
+    final destination = choice?.stop;
+    if (!mounted || destination == null) return;
+    await _saveFavoriteDestination(
+      controller,
+      groupName,
+      favorite,
+      destination,
+    );
+  }
+
+  Future<void> _saveFavoriteDestination(
+    AppController controller,
+    String groupName,
+    FavoriteStop favorite,
+    StopInfo? destination,
+  ) async {
+    final didChange = await controller.updateFavoriteDestination(
+      groupName,
+      favorite,
+      destinationPathId: destination?.pathId,
+      destinationStopId: destination?.stopId,
+      destinationStopName: destination?.stopName,
+    );
+    if (!mounted || !didChange) return;
+    final l10n = AppLocalizations.of(context);
+    unawaited(AppHaptics.selectionClick());
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          destination == null
+              ? l10n.favoriteDestinationCleared
+              : l10n.favoriteDestinationSet(destination.stopName),
+        ),
+      ),
+    );
+    _scheduleRefresh(forceResolveStatic: true);
   }
 
   @override
@@ -1237,12 +1256,6 @@ class _FavoritesScreenState extends State<_FavoritesView>
         reference,
       );
     }
-    final destinationSummary =
-        item.reference.destinationStopName?.trim().isNotEmpty == true
-        ? item.reference.destinationStopName!.trim()
-        : (item.reference.destinationStopId == null
-              ? null
-              : l10n.stopIdFallback(item.reference.destinationStopId!));
     return _buildDismissibleFavorite(
       context: context,
       favorite: item.reference,
@@ -1273,7 +1286,9 @@ class _FavoritesScreenState extends State<_FavoritesView>
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                TextSpan(text: item.stop.stopName),
+                TextSpan(
+                  text: l10n.routeDetailBoardingStopValue(item.stop.stopName),
+                ),
               ],
             ),
           ),
@@ -1302,45 +1317,17 @@ class _FavoritesScreenState extends State<_FavoritesView>
                 ],
                 Text(
                   '${item.reference.provider.label} · '
-                  '${item.route.description.isEmpty ? l10n.routeKeyFallback(item.route.routeKey) : item.route.description}'
-                  '${destinationSummary == null ? "" : "\n${l10n.destinationValue(destinationSummary)}"}',
+                  '${item.route.description.isEmpty ? l10n.routeKeyFallback(item.route.routeKey) : item.route.description}',
+                ),
+                _favoriteStopControls(
+                  controller,
+                  currentGroupName,
+                  reference,
+                  routeName: item.route.routeName,
                 ),
               ],
             ),
           ),
-          trailing: controller.settings.enableRouteBackgroundMonitor
-              ? PopupMenuButton<_FavoriteDestinationAction>(
-                  tooltip: l10n.favoriteDestinationSettings,
-                  icon: Icon(
-                    item.reference.destinationStopId == null
-                        ? Icons.flag_outlined
-                        : Icons.flag_rounded,
-                  ),
-                  onSelected: (action) {
-                    unawaited(
-                      _handleFavoriteDestinationAction(
-                        controller,
-                        currentGroupName,
-                        item,
-                        action,
-                      ),
-                    );
-                  },
-                  itemBuilder: (context) {
-                    return [
-                      PopupMenuItem(
-                        value: _FavoriteDestinationAction.setDestination,
-                        child: Text(l10n.favoriteSetDestination),
-                      ),
-                      if (item.reference.destinationStopId != null)
-                        PopupMenuItem(
-                          value: _FavoriteDestinationAction.clearDestination,
-                          child: Text(l10n.favoriteClearDestination),
-                        ),
-                    ];
-                  },
-                )
-              : null,
           onTap: () async {
             unawaited(AppHaptics.selectionClick());
             unawaited(() async {
@@ -1366,8 +1353,8 @@ class _FavoritesScreenState extends State<_FavoritesView>
               routeNameHint: item.route.routeName,
               initialPathId: item.reference.pathId,
               initialStopId: item.reference.stopId,
-              initialDestinationPathId: item.reference.destinationPathId,
-              initialDestinationStopId: item.reference.destinationStopId,
+              initialDestinationPathId: reference.destinationPathId,
+              initialDestinationStopId: reference.destinationStopId,
             );
           },
         ),
@@ -1375,8 +1362,6 @@ class _FavoritesScreenState extends State<_FavoritesView>
     );
   }
 }
-
-enum _FavoriteDestinationAction { setDestination, clearDestination }
 
 class _EmptyFavoritesState extends StatelessWidget {
   const _EmptyFavoritesState({this.message});

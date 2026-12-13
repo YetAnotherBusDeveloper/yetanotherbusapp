@@ -11,25 +11,46 @@ class TripMonitorNotifications {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
-  static bool _initializationAttempted = false;
+  static Future<void>? _initialization;
 
-  static Future<void> initialize() async {
-    if (_initialized || _initializationAttempted || kIsWeb) {
-      return;
+  static Future<void> initialize() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return Future.value();
     }
-    _initializationAttempted = true;
+    return _initialization ??= _initializeIOS();
+  }
 
+  static Future<void> _initializeIOS() async {
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-      iOS: DarwinInitializationSettings(),
+      // Even dismissing a route can initialize the plugin to cancel an alert.
+      // Only an explicit requestPermission() may show the system prompt.
+      iOS: DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
     );
     try {
-      await _plugin.initialize(settings);
-      _initialized = true;
+      _initialized = await _plugin.initialize(settings) ?? false;
     } on MissingPluginException {
       _initialized = false;
     } on PlatformException {
       _initialized = false;
+    }
+  }
+
+  /// The synced reminder preference says nothing about this device's grant.
+  /// Checking access must not initialize callbacks or display a system prompt.
+  /// A detached channel is unknown, not evidence of a revoked grant.
+  static Future<bool?> androidNotificationsEnabled() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      return await AndroidFlutterLocalNotificationsPlugin()
+          .areNotificationsEnabled();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 
@@ -38,24 +59,28 @@ class TripMonitorNotifications {
       return platformNotifications.requestPermission();
     }
 
-    await initialize();
-    if (!_initialized) {
-      return false;
-    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return AndroidTripMonitor.requestNotificationPermission();
       case TargetPlatform.iOS:
+        await initialize();
+        if (!_initialized) return false;
         final implementation = _plugin
             .resolvePlatformSpecificImplementation<
               IOSFlutterLocalNotificationsPlugin
             >();
-        return await implementation?.requestPermissions(
-              alert: true,
-              badge: true,
-              sound: true,
-            ) ??
-            false;
+        try {
+          return await implementation?.requestPermissions(
+                alert: true,
+                badge: true,
+                sound: true,
+              ) ??
+              false;
+        } on MissingPluginException {
+          return false;
+        } on PlatformException {
+          return false;
+        }
       default:
         return platformNotifications.requestPermission();
     }
@@ -132,6 +157,9 @@ class TripMonitorNotifications {
       return;
     }
 
+    // Android's native trip service owns its alerts. It does not show a
+    // Flutter boarding notification, so it has nothing to cancel here.
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
     await initialize();
     if (!_initialized) {
       return;

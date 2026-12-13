@@ -492,6 +492,47 @@ void main() {
     }
   }
 
+  _settingsTest('background alerts only ask on enable and respect denial', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var requests = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'requestNotificationPermission') return ++requests > 1;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final controller = await _pumpHost(tester);
+    final l10n = lookupAppLocalizations(const Locale('zh', 'TW'));
+    await _openCategory(tester, l10n.usageAndUpdatesTitle);
+    final toggle = find.widgetWithText(
+      SwitchListTile,
+      l10n.backgroundTripTitle,
+    );
+    await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
+    await tester.pumpAndSettle();
+    expect(requests, 0);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+    expect(
+      find.text(l10n.routeDetailBackgroundNotificationPermission),
+      findsOneWidget,
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+  });
+
   _settingsTest('ad toggle confirmation and count survive category changes', (
     tester,
   ) async {

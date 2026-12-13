@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,9 @@ import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/home_screen.dart';
+import 'package:taiwanbus_flutter/screens/nearby_screen.dart';
+import 'package:taiwanbus_flutter/screens/search_screen.dart';
+import 'package:taiwanbus_flutter/widgets/weather_app_bar_title.dart';
 
 import 'support/ad_test_controller.dart';
 
@@ -16,15 +20,26 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late GeolocatorPlatform originalGeolocator;
   late _Location location;
+  const channel = MethodChannel(
+    'tw.avianjay.taiwanbus.flutter/passive_location',
+  );
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     originalGeolocator = GeolocatorPlatform.instance;
     location = _Location();
     GeolocatorPlatform.instance = location;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'checkAccess') throw MissingPluginException();
+      return location.permission == LocationPermission.whileInUse ||
+          location.permission == LocationPermission.always;
+    });
   });
 
   tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
     GeolocatorPlatform.instance = originalGeolocator;
     debugDefaultTargetPlatformOverride = null;
   });
@@ -90,6 +105,103 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  _homeTest(
+    'desktop waits for an explicit Nearby tap and refreshes on return',
+    (tester) async {
+      location.enabled = true;
+      final repository = _Repository()..hasDatabase = true;
+      await _pumpHome(tester, repository, width: 1400);
+      final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+      // On Windows the plugin's check itself prompts.
+      expect(location.checks, 0);
+      expect(location.requests, 0);
+      expect(location.reads, 0);
+      expect(repository.nearbyRequests, 0);
+      expect(find.text(l10n.nearbyNoStopsToDisplay), findsNothing);
+      expect(find.text(l10n.commonRetry), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, l10n.nearbyTitle));
+      await tester.pumpAndSettle();
+      expect(find.byType(NearbyScreen), findsOneWidget);
+      expect(location.requests, 1);
+      Navigator.of(tester.element(find.byType(NearbyScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.nearbyNoStopsToDisplay), findsOneWidget);
+      expect(location.requests, 1);
+      expect(repository.nearbyRequests, greaterThanOrEqualTo(2));
+    },
+  );
+
+  _homeTest('missing Windows permission channel still leaves search usable', (
+    tester,
+  ) async {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => throw MissingPluginException(),
+    );
+    location.enabled = true;
+    location.permission = LocationPermission.always;
+    await _pumpHome(tester, _Repository(), width: 1400);
+    final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+    expect(await resolvePassivePosition(), isNull);
+    await tester.tap(find.widgetWithText(OutlinedButton, l10n.searchTitle));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsOneWidget);
+    expect(location.checks, 0);
+    expect(location.requests, 0);
+    expect(location.reads, 0);
+  });
+
+  _homeTest('a granted desktop permission is rechecked after revocation', (
+    tester,
+  ) async {
+    location.enabled = true;
+    location.permission = LocationPermission.always;
+    final repository = _Repository()..hasDatabase = true;
+    await _pumpHome(tester, repository, width: 1400);
+    final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+    expect(find.text(l10n.nearbyNoStopsToDisplay), findsOneWidget);
+    expect(repository.nearbyRequests, greaterThan(0));
+    final reads = location.reads;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(location.reads, reads);
+    location.permission = LocationPermission.deniedForever;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.nearbyNoStopsToDisplay), findsNothing);
+    expect(find.widgetWithText(FilledButton, l10n.nearbyTitle), findsOneWidget);
+    expect(location.checks, 0);
+    expect(location.requests, 0);
+    expect(location.reads, reads);
+    location.enabled = false;
+    await tester.tap(find.byTooltip(l10n.refreshNearbyStops));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.locationServicesDisabled), findsOneWidget);
+    expect(location.reads, reads);
+  });
+
+  for (final permission in [
+    LocationPermission.denied,
+    LocationPermission.deniedForever,
+    LocationPermission.unableToDetermine,
+  ]) {
+    _homeTest(
+      'passive features skip cached and current fixes for $permission',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        location.enabled = true;
+        location.permission = permission;
+        await _pumpHome(tester, _Repository(), width: 1400);
+        expect(await resolvePassivePosition(), isNull);
+        expect(location.checks, greaterThan(0));
+        expect(location.requests, 0);
+        expect(location.reads, 0);
+      },
+    );
+  }
+
   _homeTest('turning recommendations off hides the card', (tester) async {
     final controller = await _pumpHome(tester, _Repository());
     final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
@@ -149,33 +261,51 @@ Future<AppController> _pumpHome(
 class _Location extends GeolocatorPlatform {
   bool enabled = false;
   LocationPermission permission = LocationPermission.denied;
+  int checks = 0;
+  int requests = 0;
+  int reads = 0;
 
   @override
   Future<bool> isLocationServiceEnabled() async => enabled;
 
   @override
-  Future<LocationPermission> checkPermission() async => permission;
+  Future<LocationPermission> checkPermission() async {
+    checks++;
+    return permission;
+  }
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    requests++;
+    return permission = LocationPermission.whileInUse;
+  }
 
   @override
   Future<Position?> getLastKnownPosition({
     bool forceLocationManager = false,
-  }) async => null;
+  }) async {
+    reads++;
+    return null;
+  }
 
   @override
   Future<Position> getCurrentPosition({
     LocationSettings? locationSettings,
-  }) async => Position(
-    latitude: 25.033,
-    longitude: 121.5654,
-    timestamp: DateTime.now(),
-    accuracy: 1,
-    altitude: 0,
-    altitudeAccuracy: 0,
-    heading: 0,
-    headingAccuracy: 0,
-    speed: 0,
-    speedAccuracy: 0,
-  );
+  }) async {
+    reads++;
+    return Position(
+      latitude: 25.033,
+      longitude: 121.5654,
+      timestamp: DateTime.now(),
+      accuracy: 1,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+  }
 }
 
 class _Repository extends BusRepository {

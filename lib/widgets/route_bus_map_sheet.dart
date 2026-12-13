@@ -12,7 +12,9 @@ import 'package:latlong2/latlong.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/models.dart';
+import '../core/passive_location.dart';
 import '../core/transit_name.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'app_dropdown.dart';
@@ -620,43 +622,41 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     });
   }
 
-  Future<void> _loadUserLocation() async {
+  Future<void> _loadUserLocation({bool userRequested = false}) async {
     if (!mounted || !_isAppActive) {
       return;
     }
     final requestId = ++_userLocationRequestSerial;
     try {
-      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled ||
-          !mounted ||
-          !_isAppActive ||
-          requestId != _userLocationRequestSerial) {
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
+      // Mounting the map (including an automatically opened desktop pane)
+      // must never be taken as permission to request the rider's location.
+      if (!userRequested && !await hasPassiveLocationAccess()) return;
       if (!mounted ||
           !_isAppActive ||
           requestId != _userLocationRequestSerial) {
         return;
       }
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+      final Position resolved;
+      if (userRequested) {
+        resolved = await resolveUserPosition(
+          timeLimit: const Duration(seconds: 4),
+        );
+      } else {
+        if (!await Geolocator.isLocationServiceEnabled()) return;
+        final lastKnown = kIsWeb
+            ? null
+            : await Geolocator.getLastKnownPosition();
+        if (!mounted ||
+            !_isAppActive ||
+            requestId != _userLocationRequestSerial) {
+          return;
+        }
+        resolved =
+            lastKnown ??
+            await Geolocator.getCurrentPosition().timeout(
+              const Duration(seconds: 4),
+            );
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-
-      final lastKnown = await Geolocator.getLastKnownPosition();
-      if (!mounted ||
-          !_isAppActive ||
-          requestId != _userLocationRequestSerial) {
-        return;
-      }
-      Position? resolved = lastKnown;
-      resolved ??= await Geolocator.getCurrentPosition().timeout(
-        const Duration(seconds: 4),
-      );
       if (!mounted ||
           !_isAppActive ||
           requestId != _userLocationRequestSerial) {
@@ -842,7 +842,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
 
   void _handleRecenterToUser() {
     if (_userLocation == null) {
-      unawaited(_loadUserLocation());
+      unawaited(_loadUserLocation(userRequested: true));
       return;
     }
     if (_followSelectedBus) {

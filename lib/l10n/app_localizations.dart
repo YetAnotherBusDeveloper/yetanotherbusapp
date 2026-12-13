@@ -474,7 +474,7 @@ abstract class AppLocalizations {
   /// No description provided for @restartOnboardingDescription.
   ///
   /// In en, this message translates to:
-  /// **'Run the first-time setup again to review features, location permissions and database selection. This closes Settings and returns to setup. It does not reset all your existing favorites and preferences.'**
+  /// **'Return to the welcome screen to adjust your region or location settings. Favorites and other preferences are kept.'**
   String get restartOnboardingDescription;
 
   /// No description provided for @languageSystem.
@@ -918,7 +918,7 @@ abstract class AppLocalizations {
   /// No description provided for @destinationValue.
   ///
   /// In en, this message translates to:
-  /// **'Destination: {destination}'**
+  /// **'Get off at: {destination}'**
   String destinationValue(String destination);
 
   /// No description provided for @approximateDistance.
@@ -1266,13 +1266,13 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteDestinationSet.
   ///
   /// In en, this message translates to:
-  /// **'Destination set to {stopName}'**
+  /// **'Saved {stopName} as the stop to get off at for this favorite.'**
   String favoriteDestinationSet(String stopName);
 
   /// No description provided for @favoriteDestinationCleared.
   ///
   /// In en, this message translates to:
-  /// **'The destination was cleared for this favorite.'**
+  /// **'Removed the saved drop-off stop from this favorite.'**
   String get favoriteDestinationCleared;
 
   /// No description provided for @favoritesFinishSorting.
@@ -1326,19 +1326,19 @@ abstract class AppLocalizations {
   /// No description provided for @favoriteDestinationSettings.
   ///
   /// In en, this message translates to:
-  /// **'Destination settings'**
+  /// **'Change where to get off'**
   String get favoriteDestinationSettings;
 
   /// No description provided for @favoriteSetDestination.
   ///
   /// In en, this message translates to:
-  /// **'Set destination'**
+  /// **'Get off at…'**
   String get favoriteSetDestination;
 
   /// No description provided for @favoriteClearDestination.
   ///
   /// In en, this message translates to:
-  /// **'Clear destination'**
+  /// **'Clear drop-off stop'**
   String get favoriteClearDestination;
 
   /// No description provided for @favoritesEmptyMessage.
@@ -2190,26 +2190,14 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingSearchDescription.
   ///
   /// In en, this message translates to:
-  /// **'Enter a bus name or number to open live stop information.'**
+  /// **'See when your bus arrives, even without location access.'**
   String get onboardingSearchDescription;
 
-  /// No description provided for @onboardingFavoritesTitle.
+  /// No description provided for @onboardingQuickStart.
   ///
   /// In en, this message translates to:
-  /// **'Save stops'**
-  String get onboardingFavoritesTitle;
-
-  /// No description provided for @onboardingFavoritesDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Organize regular stops into groups and return with one tap.'**
-  String get onboardingFavoritesDescription;
-
-  /// No description provided for @onboardingNearbyDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Use location access to quickly find nearby stops.'**
-  String get onboardingNearbyDescription;
+  /// **'Search buses'**
+  String get onboardingQuickStart;
 
   /// No description provided for @onboardingLegalPrefix.
   ///
@@ -2232,7 +2220,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingStart.
   ///
   /// In en, this message translates to:
-  /// **'Start setup'**
+  /// **'More options'**
   String get onboardingStart;
 
   /// No description provided for @onboardingLocationTitle.
@@ -3370,19 +3358,19 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBackgroundPromptTitle.
   ///
   /// In en, this message translates to:
-  /// **'Enable background trip alerts?'**
+  /// **'Turn on background trip alerts?'**
   String get routeDetailBackgroundPromptTitle;
 
   /// No description provided for @routeDetailBackgroundPromptMessage.
   ///
   /// In en, this message translates to:
-  /// **'YABus can keep tracking this route in the background and alert you as you approach your destination.'**
+  /// **'YABus uses your location to follow this trip. Choose where to get off and allow notifications and background location for an alert as you approach.'**
   String get routeDetailBackgroundPromptMessage;
 
   /// No description provided for @routeDetailBackgroundNotificationPermission.
   ///
   /// In en, this message translates to:
-  /// **'Background trip alerts need notification permission to appear.'**
+  /// **'Allow notifications in system settings to receive background trip alerts.'**
   String get routeDetailBackgroundNotificationPermission;
 
   /// No description provided for @routeDetailOppoPromptTitle.
@@ -3502,19 +3490,19 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationPromptTitle.
   ///
   /// In en, this message translates to:
-  /// **'Set a destination alert?'**
+  /// **'Where are you getting off?'**
   String get routeDetailDestinationPromptTitle;
 
   /// No description provided for @routeDetailDestinationPromptMessage.
   ///
   /// In en, this message translates to:
-  /// **'Choose where you plan to get off and YABus will alert you as you approach.'**
+  /// **'With background trip alerts on, you can get a reminder as you approach your stop.'**
   String get routeDetailDestinationPromptMessage;
 
   /// No description provided for @routeDetailSetBoardingStop.
   ///
   /// In en, this message translates to:
-  /// **'Board here'**
+  /// **'Get on at…'**
   String get routeDetailSetBoardingStop;
 
   /// No description provided for @routeDetailChangeBoardingStop.
@@ -3526,8 +3514,32 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailSetDestinationAlert.
   ///
   /// In en, this message translates to:
-  /// **'Set destination'**
+  /// **'Get off at…'**
   String get routeDetailSetDestinationAlert;
+
+  /// No description provided for @routeDetailDestinationOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your stop will be marked on this route.'**
+  String get routeDetailDestinationOnlyHint;
+
+  /// No description provided for @routeDetailEnableTripAlerts.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on background trip alerts'**
+  String get routeDetailEnableTripAlerts;
+
+  /// No description provided for @routeDetailCheckAlertPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Check alert permissions'**
+  String get routeDetailCheckAlertPermissions;
+
+  /// No description provided for @routeDetailEnableAlertAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable alerts'**
+  String get routeDetailEnableAlertAction;
 
   /// No description provided for @routeDetailBlockedDestination.
   ///
@@ -3556,7 +3568,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationSet.
   ///
   /// In en, this message translates to:
-  /// **'Destination alert set to {stopName}.'**
+  /// **'Get off at {stopName}.'**
   String routeDetailDestinationSet(String stopName);
 
   /// No description provided for @routeDetailManualBoardingCleared.
@@ -3604,13 +3616,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBoardingStopValue.
   ///
   /// In en, this message translates to:
-  /// **'Boarding stop: {stopName}'**
+  /// **'Get on at: {stopName}'**
   String routeDetailBoardingStopValue(String stopName);
 
   /// No description provided for @routeDetailDestinationValue.
   ///
   /// In en, this message translates to:
-  /// **'Destination: {stopName}'**
+  /// **'Get off at: {stopName}'**
   String routeDetailDestinationValue(String stopName);
 
   /// No description provided for @routeDetailWaitingForLocation.
@@ -3730,7 +3742,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailFavoriteAddedWithDestination.
   ///
   /// In en, this message translates to:
-  /// **'Added to {group}; destination: {destination}'**
+  /// **'Added to {group}. Get off at: {destination}'**
   String routeDetailFavoriteAddedWithDestination(
     String group,
     String destination,
@@ -3739,13 +3751,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailFavoriteDestinationTitle.
   ///
   /// In en, this message translates to:
-  /// **'Set a destination for this favorite?'**
+  /// **'Save where to get off?'**
   String get routeDetailFavoriteDestinationTitle;
 
   /// No description provided for @routeDetailFavoriteDestinationMessage.
   ///
   /// In en, this message translates to:
-  /// **'When you open it from Favorites or a widget, its destination alert will be applied automatically.'**
+  /// **'This stop will be selected next time you open the favorite or widget. Saving it does not turn on alerts.'**
   String get routeDetailFavoriteDestinationMessage;
 
   /// No description provided for @routeDetailNoSelectableStops.
@@ -3769,7 +3781,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailDestinationCleared.
   ///
   /// In en, this message translates to:
-  /// **'Destination alert cleared.'**
+  /// **'Drop-off stop cleared.'**
   String get routeDetailDestinationCleared;
 
   /// No description provided for @routeDetailGoogleMapsFailed.
@@ -3817,7 +3829,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBackgroundDrawerMessage.
   ///
   /// In en, this message translates to:
-  /// **'Manage background tracking and destination alerts here.'**
+  /// **'Check where to get on and off, or pause alerts for this trip.'**
   String get routeDetailBackgroundDrawerMessage;
 
   /// No description provided for @routeDetailPauseBackground.
@@ -3853,13 +3865,13 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailBoardingStopHint.
   ///
   /// In en, this message translates to:
-  /// **'If location is unavailable, you can choose a boarding stop manually.'**
+  /// **'Choose where you will board. No location permission needed.'**
   String get routeDetailBoardingStopHint;
 
   /// No description provided for @routeDetailDestinationHint.
   ///
   /// In en, this message translates to:
-  /// **'Choose a stop for the destination alert.'**
+  /// **'With background alerts, notifications and location enabled, you can get a reminder as you approach your stop.'**
   String get routeDetailDestinationHint;
 
   /// No description provided for @routeDetailClearManualBoarding.
@@ -3889,7 +3901,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeDetailClearDestinationAlert.
   ///
   /// In en, this message translates to:
-  /// **'Clear destination alert'**
+  /// **'Clear drop-off stop'**
   String get routeDetailClearDestinationAlert;
 
   /// No description provided for @routeDetailVehicleBackfill.
@@ -4351,7 +4363,7 @@ abstract class AppLocalizations {
   /// No description provided for @stopActionSetDestination.
   ///
   /// In en, this message translates to:
-  /// **'Set as destination alert'**
+  /// **'Get off here'**
   String get stopActionSetDestination;
 
   /// No description provided for @stopActionSchedule.
@@ -4419,6 +4431,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Notification sound'**
   String get announcementSound;
+
+  /// No description provided for @announcementEnableNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable announcement notifications'**
+  String get announcementEnableNotifications;
+
+  /// No description provided for @announcementNotificationDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Get notified when YABus posts an announcement. You can still read announcements here without notifications.'**
+  String get announcementNotificationDescription;
+
+  /// No description provided for @announcementNotificationsEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Announcement notifications are on.'**
+  String get announcementNotificationsEnabled;
+
+  /// No description provided for @announcementNotificationsDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are off. If blocked, allow them in your device or browser settings.'**
+  String get announcementNotificationsDenied;
 
   /// No description provided for @announcementReaction.
   ///
