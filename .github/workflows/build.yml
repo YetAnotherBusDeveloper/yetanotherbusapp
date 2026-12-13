@@ -165,13 +165,41 @@ jobs:
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --tests '*YabusAppFunctionsTest' --console=plain
 
+      # Robolectric 4.16 fetches this SDK outside Gradle. The Wear fallback
+      # cache doesn't populate it. Pin the Maven Central .sha512 values and
+      # install the JAR last: the runtime considers a present JAR a cache hit.
+      - name: Warm Robolectric SDK 34 for trip tests
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          version=14-robolectric-10818077-i7
+          path="org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$HOME/.m2/repository/$path"
+          cd "$HOME/.m2/repository/$path"
+          tmp=$(mktemp .robolectric.XXXXXX)
+          trap 'rm -f -- "$tmp"' EXIT
+          warm() {
+            local file="android-all-instrumented-$version.$1" sha="$2"
+            if ! printf '%s  %s\n' "$sha" "$file" | sha512sum --check --status 2>/dev/null; then
+              curl --disable -fsS --proto '=https' --connect-timeout 10 --max-time 180 \
+                --retry 3 --retry-delay 30 --retry-max-time 180 --output "$tmp" \
+                "https://repo.maven.apache.org/maven2/$path/$file"
+              printf '%s  %s\n' "$sha" "$tmp" | sha512sum --check
+              mv -f -- "$tmp" "$file"
+            fi
+            printf '%s' "$sha" > "$file.sha512"
+          }
+          warm pom fb97a3028bb1eb4c4b3d1ab9c23c8b6b245842139f76194afc16afe002a212c2f93baff400a83cb6f35e525d0753e5b13aeda172fbdf0f628b25d21aa4a065d6
+          warm jar 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+
       - name: Test Android trip notification updates
         working-directory: android
         run: >
           ./gradlew :app:testDebugUnitTest
           --tests '*TripNotificationTextTest'
-          --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
-          --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
+          --tests '*RouteTripMonitorServiceTest'
+          --tests '*TripMonitorCadenceTest'
           --console=plain
 
       - name: Verify packaged AppFunctions
