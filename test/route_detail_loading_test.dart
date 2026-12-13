@@ -95,6 +95,37 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('selected-route watch skips family requests and updates', () async {
+    final unexpected = <Uri>[];
+    final repository = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/TXG500/stops')) {
+          return jsonResponse(stopsPayload('TXG500'));
+        }
+        if (request.url.path.endsWith('/TXG500/realtime')) {
+          return jsonResponse(livePayload('TXG500', 420));
+        }
+        unexpected.add(request.url);
+        return http.Response('', 404);
+      }),
+    );
+    final updates = await repository
+        .watchRouteDetail(
+          500,
+          provider: BusProvider.txg,
+          routeIdHint: 'TXG500',
+          includeFamily: false,
+        )
+        .toList();
+
+    expect(updates.map((value) => value.phase), [
+      RouteDetailPhase.stops,
+      RouteDetailPhase.realtime,
+    ]);
+    expect(updates.last.detail.stopsByPath[0]!.first.sec, 420);
+    expect(unexpected, isEmpty);
+  });
+
   test(
     'recent ETA remains available after the network cache expires',
     () async {

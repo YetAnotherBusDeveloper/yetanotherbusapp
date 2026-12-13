@@ -188,14 +188,15 @@ BusPkWinner determineBusPkWinner(BusPkSideEta etaA, BusPkSideEta etaB) {
 }
 
 /// Finds common stops between two directed stop lists using tiered matching:
-/// 1. Exact `rawStopId`
-/// 2. Exact normalized name (+ coordinate proximity when available)
+/// 1. Exact `rawStopId` within the same provider
+/// 2. Exact normalized name (+ coordinate proximity across providers, or when available)
 /// 3. Base name without parentheticals + coordinate proximity
 /// 4. Close coordinate proximity (co-located stops with different names)
 List<BusPkCommonStop> matchCommonStops(
   List<StopInfo> stopsA,
   List<StopInfo> stopsB, {
   DateTime? now,
+  bool sameStopIdNamespace = true,
   double sameNameMaxDistanceMeters = kBusPkSameNameMaxDistanceMeters,
   double nearbyDifferentNameMaxDistanceMeters =
       kBusPkNearbyDifferentNameMaxDistanceMeters,
@@ -221,7 +222,7 @@ List<BusPkCommonStop> matchCommonStops(
           ? busPkDistanceMeters(a.lat, a.lon, b.lat, b.lon)
           : null;
 
-      if (rawIdA.isNotEmpty && rawIdB.isNotEmpty && rawIdA == rawIdB) {
+      if (sameStopIdNamespace && rawIdA.isNotEmpty && rawIdA == rawIdB) {
         candidates.add(
           _StopPairCandidate(
             indexA: i,
@@ -235,7 +236,9 @@ List<BusPkCommonStop> matchCommonStops(
 
       final normB = normalizeBusPkStopName(b.stopName);
       if (normA.isNotEmpty && normA == normB) {
-        if (distance == null || distance <= sameNameMaxDistanceMeters) {
+        if (distance == null
+            ? sameStopIdNamespace
+            : distance <= sameNameMaxDistanceMeters) {
           candidates.add(
             _StopPairCandidate(
               indexA: i,
@@ -341,6 +344,7 @@ int? bestMatchingPathIdForRouteB({
   required RouteDetailData detailA,
   required int pathIdA,
   required RouteDetailData detailB,
+  bool sameStopIdNamespace = true,
 }) {
   if (detailB.paths.isEmpty) {
     return null;
@@ -351,7 +355,11 @@ int? bestMatchingPathIdForRouteB({
 
   for (final pathB in detailB.paths) {
     final stopsB = detailB.stopsByPath[pathB.pathId] ?? const <StopInfo>[];
-    final count = matchCommonStops(stopsA, stopsB).length;
+    final count = matchCommonStops(
+      stopsA,
+      stopsB,
+      sameStopIdNamespace: sameStopIdNamespace,
+    ).length;
     if (count > bestCount) {
       bestCount = count;
       bestPathId = pathB.pathId;
@@ -364,14 +372,19 @@ int? bestMatchingPathIdForRouteB({
 /// routes that yields the most common stops.
 BusPkDirectionPair? findBestCommonDirectionPair(
   RouteDetailData detailA,
-  RouteDetailData detailB,
-) {
+  RouteDetailData detailB, {
+  bool sameStopIdNamespace = true,
+}) {
   BusPkDirectionPair? best;
   for (final pathA in detailA.paths) {
     final stopsA = detailA.stopsByPath[pathA.pathId] ?? const <StopInfo>[];
     for (final pathB in detailB.paths) {
       final stopsB = detailB.stopsByPath[pathB.pathId] ?? const <StopInfo>[];
-      final count = matchCommonStops(stopsA, stopsB).length;
+      final count = matchCommonStops(
+        stopsA,
+        stopsB,
+        sameStopIdNamespace: sameStopIdNamespace,
+      ).length;
       if (count > 0 && (best == null || count > best.commonStopCount)) {
         best = BusPkDirectionPair(
           pathIdA: pathA.pathId,

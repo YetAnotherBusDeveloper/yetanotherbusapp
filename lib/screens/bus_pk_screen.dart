@@ -61,7 +61,14 @@ class _BusPkScreenState extends State<BusPkScreen> {
     super.initState();
     _routeA = widget.initialRouteA;
     _routeB = widget.initialRouteB;
-    _detailA = widget.initialDetailA;
+    final initialDetail = widget.initialDetailA;
+    // A family snapshot's top-level ETA can belong to a different route.
+    // Wait for this route's own topology and realtime instead of displaying it.
+    _detailA =
+        initialDetail != null &&
+            initialDetail.familyRouteIds.every((id) => id == _routeA.routeId)
+        ? initialDetail
+        : null;
     _pathIdA =
         widget.initialPathIdA ??
         (_detailA?.paths.isNotEmpty == true
@@ -151,6 +158,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
           provider: _routeA.provider,
           routeIdHint: _routeA.routeId,
           routeNameHint: _routeA.routeName,
+          includeFamily: false,
         )
         .listen(
           (update) {
@@ -217,6 +225,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
           provider: _routeB.provider,
           routeIdHint: _routeB.routeId,
           routeNameHint: _routeB.routeName,
+          includeFamily: false,
         )
         .listen(
           (update) {
@@ -282,6 +291,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
       detailA: detailA,
       pathIdA: pathIdA,
       detailB: detailB,
+      sameStopIdNamespace: _routeA.provider == _routeB.provider,
     );
     if (bestB != null) {
       _pathIdB = bestB;
@@ -289,6 +299,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
   }
 
   void _swapRoutes() {
+    final hasPendingComparison = _loadingA || _loadingB;
     setState(() {
       final tmpRoute = _routeA;
       _routeA = _routeB;
@@ -301,11 +312,15 @@ class _BusPkScreenState extends State<BusPkScreen> {
       final tmpPath = _pathIdA;
       _pathIdA = _pathIdB;
       _pathIdB = tmpPath;
+      _hasUserSelectedPathB = tmpPath != null;
 
       final tmpError = _errorA;
       _errorA = _errorB;
       _errorB = tmpError;
     });
+    // Pending requests were bound to the pre-swap columns. Restart them
+    // before they can overwrite the swapped data; an idle swap needs no I/O.
+    if (hasPendingComparison) _startRefreshCycle();
   }
 
   Future<void> _changeRoute({required bool isRouteA}) async {
@@ -414,7 +429,11 @@ class _BusPkScreenState extends State<BusPkScreen> {
         : const <StopInfo>[];
 
     final commonStops = (detailA != null && detailB != null)
-        ? matchCommonStops(stopsA, stopsB)
+        ? matchCommonStops(
+            stopsA,
+            stopsB,
+            sameStopIdNamespace: _routeA.provider == _routeB.provider,
+          )
         : const <BusPkCommonStop>[];
 
     final routeAName = _routeDisplayName(detailA, _routeA, locale);
@@ -648,7 +667,11 @@ class _BusPkScreenState extends State<BusPkScreen> {
     }
 
     if (commonStops.isEmpty) {
-      final bestPair = findBestCommonDirectionPair(detailA, detailB);
+      final bestPair = findBestCommonDirectionPair(
+        detailA,
+        detailB,
+        sameStopIdNamespace: _routeA.provider == _routeB.provider,
+      );
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

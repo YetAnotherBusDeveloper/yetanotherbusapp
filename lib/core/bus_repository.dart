@@ -1588,12 +1588,14 @@ class BusRepository {
     }
   }
 
-  /// Emits route topology, selected-route realtime, then family realtime.
+  /// Emits route topology, then selected-route realtime. When [includeFamily]
+  /// is true, emits a final combined route family snapshot.
   Stream<RouteDetailUpdate> watchRouteDetail(
     int routeKey, {
     required BusProvider provider,
     String? routeIdHint,
     String? routeNameHint,
+    bool includeFamily = true,
   }) async* {
     final generation = _routeDataGeneration;
     final routeId =
@@ -1612,7 +1614,9 @@ class BusRepository {
     final topology = await topologyFuture;
     if (generation != _routeDataGeneration) return;
 
-    final familyFuture = _loadFamilyTopologies(topology.route, provider);
+    final familyFuture = includeFamily
+        ? _loadFamilyTopologies(topology.route, provider)
+        : null;
     yield RouteDetailUpdate(detail: topology, phase: RouteDetailPhase.stops);
 
     final liveResult = await liveFuture;
@@ -1624,6 +1628,7 @@ class BusRepository {
     );
     yield RouteDetailUpdate(detail: selected, phase: RouteDetailPhase.realtime);
 
+    if (familyFuture == null) return;
     final variants = await familyFuture;
     if (generation != _routeDataGeneration) return;
     if (variants == null) {

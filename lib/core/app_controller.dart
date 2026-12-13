@@ -2931,11 +2931,13 @@ class AppController extends ChangeNotifier {
     BusProvider? provider,
     String? routeIdHint,
     String? routeNameHint,
+    bool includeFamily = true,
   }) => repository.watchRouteDetail(
     routeKey,
     provider: provider ?? _settings.provider,
     routeIdHint: routeIdHint,
     routeNameHint: routeNameHint,
+    includeFamily: includeFamily,
   );
 
   Future<RouteDetailData> getRouteDetail(

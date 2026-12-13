@@ -112,6 +112,107 @@ void main() {
       expect(common[1].winner, BusPkWinner.routeB);
     });
 
+    test(
+      'a reused cross-provider stop ID cannot drive direction selection',
+      () {
+        final taichung = _stop(
+          stopId: 1,
+          rawStopId: '1268',
+          name: '頂何厝(專用道)',
+          sequence: 1,
+          lat: 24.161,
+          lon: 120.651,
+        );
+        final taoyuan = _stop(
+          stopId: 2,
+          rawStopId: '1268',
+          name: '桃園公車站',
+          sequence: 1,
+          lat: 24.990,
+          lon: 121.313,
+        );
+        final nearby = _stop(
+          stopId: 3,
+          rawStopId: '3012',
+          name: '頂何厝(專用道)',
+          sequence: 1,
+          lat: 24.1611,
+          lon: 120.651,
+        );
+        expect(
+          matchCommonStops([taichung], [taoyuan], sameStopIdNamespace: false),
+          isEmpty,
+        );
+        expect(
+          matchCommonStops(
+            [taichung],
+            [nearby],
+            sameStopIdNamespace: false,
+          ).single.matchKind,
+          BusPkStopMatchKind.exactName,
+        );
+
+        final unknownLocation = _stop(
+          stopId: 4,
+          rawStopId: '1268',
+          name: taichung.stopName,
+          sequence: 1,
+          lat: 0,
+          lon: 0,
+        );
+        expect(
+          matchCommonStops(
+            [taichung],
+            [unknownLocation],
+            sameStopIdNamespace: false,
+          ),
+          isEmpty,
+        );
+        expect(
+          matchCommonStops([taichung], [unknownLocation]).single.matchKind,
+          BusPkStopMatchKind.exactStopId,
+        );
+
+        final a = RouteDetailData(
+          route: _summary(1, '307'),
+          paths: const [PathInfo(routeKey: 1, pathId: 0, name: '甲')],
+          stopsByPath: {
+            0: [taichung],
+          },
+          hasLiveData: false,
+        );
+        final b = RouteDetailData(
+          route: _summary(2, '1'),
+          paths: const [
+            PathInfo(routeKey: 2, pathId: 0, name: '乙'),
+            PathInfo(routeKey: 2, pathId: 1, name: '丙'),
+          ],
+          stopsByPath: {
+            0: [taoyuan],
+            1: [nearby],
+          },
+          hasLiveData: false,
+        );
+        expect(
+          bestMatchingPathIdForRouteB(
+            detailA: a,
+            pathIdA: 0,
+            detailB: b,
+            sameStopIdNamespace: false,
+          ),
+          1,
+        );
+        expect(
+          findBestCommonDirectionPair(
+            a,
+            b,
+            sameStopIdNamespace: false,
+          )?.pathIdB,
+          1,
+        );
+      },
+    );
+
     test('rejects same-name stops that are far apart (#50)', () {
       final stopsA = [
         _stop(
