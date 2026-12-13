@@ -3925,6 +3925,70 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get traBusAction => 'Bus transfers';
+
+  @override
+  String traBusTitle(String train, String station) {
+    return 'Train $train · buses near $station';
+  }
+
+  @override
+  String traBusScheduled(String time) {
+    return 'If the train arrives as scheduled at $time. No delay confirmed. Check that your train is running.';
+  }
+
+  @override
+  String traBusDelayed(int minutes, String time) {
+    return 'The arrival board reports a $minutes min delay. Estimated arrival: $time. Confirm service before transferring.';
+  }
+
+  @override
+  String traBusInfo(String city) {
+    return 'Up to 25 stop and route pairs within 500 m in the $city bus network. Allow 3 min to exit, then 1 m/s in a straight line. Exits and crossings may take longer.';
+  }
+
+  @override
+  String get traBusMismatch =>
+      'Unable to verify this train and arrival time. Check the timetable again.';
+
+  @override
+  String get traBusEmpty =>
+      'No usable bus estimates near this station. Try again closer to arrival.';
+
+  @override
+  String get traBusUnavailable => 'Unable to load nearby buses right now.';
+
+  @override
+  String get traBusExpired =>
+      'These estimates have expired. Refresh to compare again.';
+
+  @override
+  String traBusWalk(int meters, int minutes) {
+    return '$meters m · exit and walk about $minutes min';
+  }
+
+  @override
+  String traBusArrival(String time) {
+    return 'Bus due around $time';
+  }
+
+  @override
+  String traBusLater(String time) {
+    return 'Later bus due around $time';
+  }
+
+  @override
+  String traBusMargin(int minutes) {
+    return 'About $minutes min to spare';
+  }
+
+  @override
+  String get traBusTight => 'Tight connection (under 2 min)';
+
+  @override
+  String get traBusMiss => 'Likely to miss this bus';
+
+  @override
   String get traViewTomorrow => 'View tomorrow\'s trains';
 
   @override
