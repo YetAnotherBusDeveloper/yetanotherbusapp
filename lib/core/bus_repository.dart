@@ -2947,12 +2947,13 @@ class BusRepository {
           continue;
         }
         final stopId = _parseStopId(rawStop['stopid']);
+        final reference = _etaReference(rawStop);
         result[_stopCompositeKey(pathId, stopId)] = LiveStopPayload(
           sec: _nullableInt(rawStop['eta']),
           msg: rawStop['message']?.toString(),
           t: rawStop['updated_at']?.toString(),
-          etaReferenceAt: _etaReferenceAt(rawStop),
-          etaReferenceIsReceipt: rawStop['eta_reference_at'] == null,
+          etaReferenceAt: reference.at,
+          etaReferenceIsReceipt: reference.isReceipt,
           buses: (rawStop['buses'] as List<dynamic>? ?? const [])
               .whereType<Map>()
               .map(_parseBusVehicle)
@@ -3123,6 +3124,7 @@ class BusRepository {
           pathName: rawRoute['path_name']?.toString() ?? '',
           pathNameEn: rawRoute['path_name_en']?.toString() ?? '',
         );
+        final reference = _etaReference(rawRoute);
         final matchedStop = StopInfo(
           routeKey: _routeKeyForRouteId(routeId),
           pathId: pathId,
@@ -3136,8 +3138,8 @@ class BusRepository {
           sec: _nullableInt(rawRoute['eta']),
           msg: rawRoute['message']?.toString(),
           t: rawRoute['updated_at']?.toString(),
-          etaReferenceAt: _etaReferenceAt(rawRoute),
-          etaReferenceIsReceipt: rawRoute['eta_reference_at'] == null,
+          etaReferenceAt: reference.at,
+          etaReferenceIsReceipt: reference.isReceipt,
           buses: (rawRoute['buses'] as List? ?? const [])
               .whereType<Map>()
               .map(_parseBusVehicle)
@@ -3251,6 +3253,7 @@ class BusRepository {
         pathNameEn: rawRoute['path_name_en']?.toString() ?? '',
       );
 
+      final reference = _etaReference(rawRoute);
       final matchedStop = StopInfo(
         routeKey: _routeKeyForRouteId(routeId),
         pathId: pathId,
@@ -3264,8 +3267,8 @@ class BusRepository {
         sec: _nullableInt(rawRoute['eta']),
         msg: rawRoute['message']?.toString(),
         t: rawRoute['updated_at']?.toString(),
-        etaReferenceAt: _etaReferenceAt(rawRoute),
-        etaReferenceIsReceipt: rawRoute['eta_reference_at'] == null,
+        etaReferenceAt: reference.at,
+        etaReferenceIsReceipt: reference.isReceipt,
         buses: (rawRoute['buses'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map(_parseBusVehicle)
@@ -3444,12 +3447,13 @@ class BusRepository {
             continue;
           }
           final stopId = _parseStopId(rawStop['stopid']);
+          final reference = _etaReference(rawStop);
           liveMap[_stopCompositeKey(pathId, stopId)] = LiveStopPayload(
             sec: _nullableInt(rawStop['eta']),
             msg: rawStop['message']?.toString(),
             t: rawStop['updated_at']?.toString(),
-            etaReferenceAt: _etaReferenceAt(rawStop),
-            etaReferenceIsReceipt: rawStop['eta_reference_at'] == null,
+            etaReferenceAt: reference.at,
+            etaReferenceIsReceipt: reference.isReceipt,
             buses: (rawStop['buses'] as List<dynamic>? ?? const [])
                 .whereType<Map>()
                 .map(_parseBusVehicle)
@@ -3847,18 +3851,21 @@ class BusRepository {
   // A legacy server may already have subtracted the source age. Anchor
   // its adjusted ETA on receipt only when the source can establish freshness.
   // Never turn an untimed response into a live observation.
-  String? _etaReferenceAt(Map raw) {
+  ({String? at, bool isReceipt}) _etaReference(Map raw) {
     final reference = raw['eta_reference_at']?.toString();
     final receivedAt = DateTime.now();
     if (realtimeSourceTime(etaReferenceAt: reference, now: receivedAt) !=
         null) {
-      return reference;
+      return (at: reference, isReceipt: false);
     }
     final source = realtimeSourceTime(
       updatedAt: raw['updated_at']?.toString(),
       now: receivedAt,
     );
-    return source == null ? null : receivedAt.toIso8601String();
+    // A malformed or future reference is no more trustworthy than a missing
+    // one. Only use a local anchor when there is an independent source time.
+    if (source == null) return (at: null, isReceipt: false);
+    return (at: receivedAt.toIso8601String(), isReceipt: true);
   }
 
   List<StopEta> _parseStopEtas(Object? rawEtas) {
@@ -5751,6 +5758,7 @@ class LiveStopPayload {
       msg: msg,
       t: t,
       etaReferenceAt: etaReferenceAt,
+      etaReferenceIsReceipt: etaReferenceIsReceipt,
       buses: buses,
       etas: etas,
       routeObservations: stop.routeObservations,

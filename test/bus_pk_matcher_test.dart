@@ -48,6 +48,28 @@ RouteSummary _summary(int routeKey, String name) {
 }
 
 void main() {
+  test('PK never treats out-of-range feed timestamps as a countdown', () {
+    final now = DateTime.utc(2026, 12, 13);
+    final stop = _stop(
+      stopId: 1,
+      name: 'City Hall',
+      sequence: 1,
+      t: '8640000000000001',
+      etas: [
+        const StopEta(sec: 50, vehicleId: 'A'),
+        StopEta(
+          sec: 40,
+          vehicleId: 'B',
+          etaReferenceAt: '99999999999999999',
+          updatedAt: now
+              .subtract(const Duration(seconds: 10))
+              .toIso8601String(),
+        ),
+      ],
+    );
+    expect(extractBusPkSideEta(stop, now: now).etaSeconds, [30, 50]);
+  });
+
   group('matchCommonStops', () {
     test('matches exact rawStopId first and extracts multi-bus ETAs', () {
       final now = DateTime(2026, 12, 11, 10, 0, 0);

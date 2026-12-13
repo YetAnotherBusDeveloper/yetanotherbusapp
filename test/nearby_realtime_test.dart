@@ -154,6 +154,50 @@ void main() {
     },
   );
 
+  for (final batch in [false, true]) {
+    test(
+      'receipt provenance survives ETA normalization (batch: $batch)',
+      () async {
+        final source = DateTime.now().toUtc().subtract(
+          const Duration(seconds: 45),
+        );
+        for (final reference in ['bad', null, '8640000000000001']) {
+          final route = await parseRoute({
+            'eta': 50,
+            'updated_at': source.toIso8601String(),
+            if (reference != null) 'eta_reference_at': reference,
+          }, batch: batch);
+          final shown = route.replaceRealtimeFor(station);
+          final received = DateTime.parse(shown.etaReferenceAt!);
+          expect(route.etaReferenceIsReceipt, isTrue);
+          expect(shown.etaReferenceIsReceipt, isTrue);
+          expect(
+            stopRealtimeObservedAt(
+              shown,
+              now: received,
+              requireSource: true,
+            )?.toUtc(),
+            source,
+          );
+          expect(effectiveStopEtaSeconds(shown, now: received), 50);
+        }
+        final dated = await parseRoute({
+          'eta': 50,
+          'updated_at': source.toIso8601String(),
+          'eta_reference_at': source.toIso8601String(),
+        }, batch: batch);
+        expect(dated.etaReferenceIsReceipt, isFalse);
+        expect(
+          effectiveStopEtaSeconds(
+            dated.replaceRealtimeFor(station),
+            now: source.add(const Duration(seconds: 45)),
+          ),
+          5,
+        );
+      },
+    );
+  }
+
   test('a real server ETA reference is usable without a source time', () async {
     final now = DateTime.now().toUtc();
     final route = await parseRoute({
@@ -183,6 +227,7 @@ void main() {
       });
       final shown = route.replaceRealtimeFor(station);
       final receipt = DateTime.parse(shown.etaReferenceAt!);
+      expect(shown.etaReferenceIsReceipt, isTrue);
       expect(effectiveStopEtaSeconds(shown, now: receipt), 50);
       expect(
         estimateStopCatchability(

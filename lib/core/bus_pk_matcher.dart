@@ -459,8 +459,8 @@ int? _effectiveSingleEtaSeconds(
     return seconds;
   }
   final updatedAt =
-      _parseTimestamp(referenceAtText, now) ??
-      _parseTimestamp(updatedAtText, now);
+      realtimeSourceTime(etaReferenceAt: referenceAtText, now: now) ??
+      realtimeSourceTime(updatedAt: updatedAtText, now: now);
   if (updatedAt == null) {
     return seconds;
   }
@@ -473,31 +473,4 @@ int? _effectiveSingleEtaSeconds(
     maxRealtimeStopAge.inSeconds,
   );
   return math.max(0, seconds - effectiveElapsed);
-}
-
-DateTime? _parseTimestamp(String? value, DateTime now) {
-  final text = value?.trim();
-  if (text == null || text.isEmpty) {
-    return null;
-  }
-  final numericValue = int.tryParse(text);
-  DateTime? parsed;
-  if (numericValue != null) {
-    if (numericValue > 1000000000000) {
-      parsed = DateTime.fromMillisecondsSinceEpoch(
-        numericValue,
-        isUtc: true,
-      ).toLocal();
-    } else if (numericValue > 1000000000) {
-      parsed = DateTime.fromMillisecondsSinceEpoch(
-        numericValue * 1000,
-        isUtc: true,
-      ).toLocal();
-    }
-  }
-  parsed ??= DateTime.tryParse(text)?.toLocal();
-  if (parsed == null || parsed.isAfter(now.add(const Duration(seconds: 15)))) {
-    return null;
-  }
-  return parsed;
 }
