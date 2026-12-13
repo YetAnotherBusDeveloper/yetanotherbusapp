@@ -3151,7 +3151,9 @@ class AppController extends ChangeNotifier {
     );
     _history = _history.take(_settings.maxHistory).toList();
     await storage.saveHistory(_history);
-    await _recordSyncedHistoryEntry(_history.first);
+    if (_history.isNotEmpty) {
+      await _recordSyncedHistoryEntry(_history.first);
+    }
     notifyListeners();
   }
 

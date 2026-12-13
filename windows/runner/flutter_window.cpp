@@ -1,8 +1,28 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
+
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// Unlike Geolocator::RequestAccessAsync, CheckAccess never prompts the user.
+bool HasLocationAccess() {
+  using namespace winrt::Windows::Security::Authorization::AppCapabilityAccess;
+  try {
+    return AppCapability::Create(L"location").CheckAccess() ==
+           AppCapabilityAccessStatus::Allowed;
+  } catch (const winrt::hresult_error&) {
+    // Older systems may not provide AppCapability.
+    return false;
+  }
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +48,17 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   app_launch_bridge_.Configure(flutter_controller_->engine()->messenger());
+  flutter::MethodChannel<> location_channel(
+      flutter_controller_->engine()->messenger(),
+      "tw.avianjay.taiwanbus.flutter/passive_location",
+      &flutter::StandardMethodCodec::GetInstance());
+  location_channel.SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() == "checkAccess") {
+      result->Success(flutter::EncodableValue(HasLocationAccess()));
+    } else {
+      result->NotImplemented();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

@@ -13,6 +13,76 @@ import 'app_routes.dart';
 import 'firebase_bootstrap.dart';
 import 'foreground_web_notification.dart';
 
+enum AnnouncementPushStatus { unavailable, needsPermission, enabled, retry }
+
+/// Entering the app and refreshing a token must never open a permission
+/// dialog. On Web even getToken() can prompt, so check authorization first.
+class AnnouncementPushRegistration
+    extends ValueNotifier<AnnouncementPushStatus> {
+  AnnouncementPushRegistration({
+    required this.checkPermission,
+    required this.requestPermission,
+    required this.getToken,
+    required this.registerToken,
+  }) : super(AnnouncementPushStatus.unavailable);
+
+  final Future<AuthorizationStatus> Function() checkPermission;
+  final Future<void> Function() requestPermission;
+  final Future<String?> Function() getToken;
+  final Future<bool> Function(String) registerToken;
+  Future<void> _sync = Future.value();
+  String? _registeredToken;
+  bool _requesting = false;
+
+  // Serialize startup, resume and token refresh so a late startup result
+  // cannot overwrite a token that was refreshed while it was in flight.
+  Future<void> reconcile({String? refreshedToken}) {
+    return _sync = _sync.then((_) async {
+      try {
+        final status = await checkPermission();
+        if (status != AuthorizationStatus.authorized &&
+            status != AuthorizationStatus.provisional) {
+          _registeredToken = null;
+          value = AnnouncementPushStatus.needsPermission;
+          return;
+        }
+        final token = (refreshedToken ?? await getToken())?.trim();
+        if (token == null ||
+            token.isEmpty ||
+            (token != _registeredToken && !await registerToken(token))) {
+          value = AnnouncementPushStatus.retry;
+          return;
+        }
+        _registeredToken = token;
+        value = AnnouncementPushStatus.enabled;
+      } catch (_) {
+        value = AnnouncementPushStatus.retry;
+      }
+    });
+  }
+
+  /// Called only from the announcement bell's confirmation button.
+  Future<void> enable() async {
+    if (_requesting ||
+        value == AnnouncementPushStatus.unavailable ||
+        value == AnnouncementPushStatus.enabled) {
+      return;
+    }
+    _requesting = true;
+    try {
+      if (value == AnnouncementPushStatus.needsPermission) {
+        // Keep the request in the user gesture, before any network work.
+        await requestPermission();
+      }
+      await reconcile();
+    } catch (_) {
+      value = AnnouncementPushStatus.retry;
+    } finally {
+      _requesting = false;
+    }
+  }
+}
+
 class AnnouncementPushService {
   AnnouncementPushService._();
 
@@ -30,7 +100,25 @@ class AnnouncementPushService {
 
   bool _localNotificationsReady = false;
   String? _pendingInitialAnnouncementId;
+  late final registration = AnnouncementPushRegistration(
+    checkPermission: () async {
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      return settings.authorizationStatus;
+    },
+    requestPermission: () async {
+      await FirebaseMessaging.instance.requestPermission();
+    },
+    getToken: () => FirebaseMessaging.instance.getToken(vapidKey: _webVapidKey),
+    registerToken: _registerToken,
+  );
   String? _webVapidKey;
+
+  void refreshAuthorization() {
+    if (registration.value != AnnouncementPushStatus.unavailable) {
+      unawaited(registration.reconcile());
+    }
+  }
 
   Stream<String> get announcementOpens => _announcementOpens.stream;
 
@@ -56,14 +144,16 @@ class AnnouncementPushService {
     }
 
     if (kIsWeb) {
+      if (_webVapidKey == null || _webVapidKey!.trim().isEmpty) return;
       final supported = await FirebaseMessaging.instance.isSupported();
       if (!supported) {
         return;
       }
     }
 
+    // Processing a notification tap must not wait for a registration POST.
+    unawaited(registration.reconcile());
     await _initializeLocalNotifications();
-    await _requestPermissionAndSyncToken();
 
     FirebaseMessaging.onMessage.listen((message) {
       unawaited(_handleForegroundMessage(message));
@@ -72,7 +162,7 @@ class AnnouncementPushService {
       _queueAnnouncementOpen(_announcementIdFromMessage(message));
     });
     FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-      unawaited(_registerToken(token));
+      unawaited(registration.reconcile(refreshedToken: token));
     });
 
     final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
@@ -116,50 +206,18 @@ class AnnouncementPushService {
     _localNotificationsReady = true;
   }
 
-  Future<void> _requestPermissionAndSyncToken() async {
-    final settings = await FirebaseMessaging.instance.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-    if (settings.authorizationStatus == AuthorizationStatus.denied) {
-      return;
-    }
-    if (kIsWeb && (_webVapidKey == null || _webVapidKey!.trim().isEmpty)) {
-      return;
-    }
-
-    final token = await FirebaseMessaging.instance.getToken(
-      vapidKey: kIsWeb ? _webVapidKey : null,
-    );
-    if (token == null || token.trim().isEmpty) {
-      return;
-    }
-    await _registerToken(token);
-  }
-
-  Future<void> _registerToken(String token) async {
-    final normalizedToken = token.trim();
-    if (normalizedToken.isEmpty) {
-      return;
-    }
-
-    try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/v1/push/fcm-token'),
-        headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
-        body: jsonEncode({
-          'token': normalizedToken,
-          'platform': kIsWeb ? 'web' : 'android',
-        }),
-      );
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return;
-      }
-    } catch (_) {
-      return;
-    }
+  Future<bool> _registerToken(String token) async {
+    final response = await http
+        .post(
+          Uri.parse('${ApiConfig.baseUrl}/api/v1/push/fcm-token'),
+          headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
+          body: jsonEncode({
+            'token': token,
+            'platform': kIsWeb ? 'web' : 'android',
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    return response.statusCode >= 200 && response.statusCode < 300;
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {

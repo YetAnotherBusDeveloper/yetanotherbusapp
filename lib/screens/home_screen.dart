@@ -11,6 +11,7 @@ import '../core/app_routes.dart';
 import '../core/app_controller.dart';
 import '../core/last_bus_message.dart';
 import '../core/models.dart';
+import '../core/passive_location.dart';
 import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
@@ -29,6 +30,15 @@ import 'route_detail_navigation.dart';
 import 'search_screen.dart';
 import 'weather_screen.dart';
 import '../widgets/ad_banner_widget.dart';
+
+void _openSearchScreen(BuildContext context) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: AppRoutes.search),
+      builder: (_) => const SearchScreen(),
+    ),
+  );
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -194,14 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
       subtitle: l10n.homeSearchDescription,
       bigIcon: bigIcon,
       compact: compactMode,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.search),
-            builder: (_) => const SearchScreen(),
-          ),
-        );
-      },
+      onTap: () => _openSearchScreen(context),
     );
   }
 
@@ -711,7 +714,9 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         return null;
       }
 
-      final permission = await Geolocator.checkPermission();
+      if (!await hasPassiveLocationAccess()) {
+        return null;
+      }
       Position? lastKnown;
       try {
         lastKnown = await Geolocator.getLastKnownPosition();
@@ -722,11 +727,6 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         }
       } catch (_) {
         lastKnown = null;
-      }
-
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return lastKnown;
       }
 
       if (lastKnown != null) {
@@ -1424,8 +1424,12 @@ class _DesktopNearbyMapPanel extends StatefulWidget {
   State<_DesktopNearbyMapPanel> createState() => _DesktopNearbyMapPanelState();
 }
 
-class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
+class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel>
+    with WidgetsBindingObserver {
+  bool _visible = false;
   bool _loading = true;
+  bool _needsLocation = false;
+  int _generation = 0;
   String? _error;
   List<NearbyStopResult> _results = const [];
   String? _selectedPointId;
@@ -1433,9 +1437,36 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_loadNearby());
-    });
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A user may have granted access from either Nearby button.
+    final visible = ModalRoute.isCurrentOf(context) ?? true;
+    if (_visible == visible) return;
+    _visible = visible;
+    if (visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visible) {
+          unawaited(_loadNearby(checkOnly: true));
+        }
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_visible && state == AppLifecycleState.resumed) {
+      unawaited(_loadNearby(checkOnly: true));
+    }
   }
 
   String _pointIdForResult(NearbyStopResult result) {
@@ -1483,39 +1514,44 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
       })
       .toList(growable: false);
 
-  Future<void> _loadNearby() async {
+  Future<void> _loadNearby({bool checkOnly = false}) async {
+    final generation = ++_generation;
     final l10n = AppLocalizations.of(context);
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
 
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        throw StateError(l10n.locationServicesDisabled);
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      final allowed = enabled && await hasPassiveLocationAccess();
+      if (!mounted || generation != _generation) return;
+      if (!allowed) {
+        setState(() {
+          _results = const [];
+          _selectedPointId = null;
+          _needsLocation = true;
+          _error = enabled ? null : l10n.locationServicesDisabled;
+        });
+        return;
       }
 
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        throw StateError(l10n.locationPermissionDenied);
-      }
-
+      // Regaining window focus must not keep refetching unchanged data.
+      if (checkOnly && !_loading && !_needsLocation) return;
+      setState(() {
+        _loading = true;
+        _needsLocation = false;
+        _error = null;
+      });
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.medium,
           timeLimit: Duration(seconds: 5),
         ),
       );
+      if (!mounted || generation != _generation) return;
       final results = await widget.controller.getNearbyStops(
         latitude: position.latitude,
         longitude: position.longitude,
         limit: 12,
       );
-      if (!mounted) {
+      if (!mounted || generation != _generation) {
         return;
       }
 
@@ -1534,16 +1570,19 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
         _selectedPointId = nextSelectedPointId;
       });
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || generation != _generation) {
         return;
       }
       setState(() {
         _results = const [];
         _selectedPointId = null;
-        _error = localizedFriendlyError(l10n, error);
+        _needsLocation = error is PermissionDeniedException;
+        _error = _needsLocation
+            ? l10n.locationPermissionDenied
+            : localizedFriendlyError(l10n, error);
       });
     } finally {
-      if (mounted) {
+      if (mounted && generation == _generation && _loading) {
         setState(() {
           _loading = false;
         });
@@ -1647,6 +1686,14 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
               const SizedBox(
                 height: 320,
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_needsLocation)
+              _DesktopNearbyMessage(
+                message: _error ?? l10n.homeNearbyDescription,
+                primaryLabel: l10n.nearbyTitle,
+                onPrimaryPressed: _openNearbyScreen,
+                secondaryLabel: l10n.searchTitle,
+                onSecondaryPressed: () => _openSearchScreen(context),
               )
             else if (_error != null)
               _DesktopNearbyMessage(

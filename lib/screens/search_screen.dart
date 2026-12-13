@@ -11,6 +11,7 @@ import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
+import '../core/passive_location.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
@@ -434,26 +435,22 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<Position?> _resolveSearchPosition() async {
+  Future<Position?> _resolveSearchPosition({bool useCached = false}) async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
+      if (!await Geolocator.isLocationServiceEnabled() ||
+          !await hasPassiveLocationAccess()) {
+        _lastResolvedSearchPosition = null;
         return null;
       }
+      if (useCached && _lastResolvedSearchPosition != null) {
+        return _lastResolvedSearchPosition;
+      }
 
-      final permission = await Geolocator.checkPermission();
       Position? lastKnown;
       try {
         lastKnown = await Geolocator.getLastKnownPosition();
       } catch (_) {
         lastKnown = null;
-      }
-
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (lastKnown != null) {
-          _lastResolvedSearchPosition = lastKnown;
-        }
-        return lastKnown;
       }
 
       try {
@@ -465,13 +462,15 @@ class _SearchScreenState extends State<SearchScreen> {
         );
         _lastResolvedSearchPosition = currentPosition;
         return currentPosition;
+      } on PermissionDeniedException {
+        _lastResolvedSearchPosition = null;
+        return null;
       } catch (_) {
-        if (lastKnown != null) {
-          _lastResolvedSearchPosition = lastKnown;
-        }
+        _lastResolvedSearchPosition = lastKnown;
         return lastKnown;
       }
     } catch (_) {
+      _lastResolvedSearchPosition = null;
       return null;
     }
   }
@@ -993,8 +992,7 @@ class _SearchScreenState extends State<SearchScreen> {
       suppressAutoDestinationSelection: fallbackSuppressAutoDestination,
     );
 
-    final position =
-        _lastResolvedSearchPosition ?? await _resolveSearchPosition();
+    final position = await _resolveSearchPosition(useCached: true);
     if (position == null) {
       return fallback;
     }

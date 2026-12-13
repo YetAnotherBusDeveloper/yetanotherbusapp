@@ -153,6 +153,34 @@ class _NoLocation extends GeolocatorPlatform {
       LocationPermission.denied;
 }
 
+class _LocationProbe extends _NoLocation {
+  _LocationProbe(this.permission);
+
+  final LocationPermission permission;
+  int requests = 0;
+  int reads = 0;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    requests++;
+    return LocationPermission.denied;
+  }
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async {
+    reads++;
+    return null;
+  }
+}
+
 class _BackgroundLocation extends _NoLocation {
   @override
   Future<LocationPermission> checkPermission() async =>
@@ -305,7 +333,7 @@ Future<AppController> _controller(_Repository repository) async {
     accountSyncService: AccountSyncService(client: client),
   );
   await controller.updateDesktopDiscordPresenceEnabled(false);
-  await controller.updateEnableRouteBackgroundMonitor(false);
+  // Start with the real first-run defaults: alerts off and no prompt seen.
   await controller.updateKeepScreenAwakeOnRouteDetail(false);
   await controller.updateEnableAds(false);
   return controller;
@@ -633,6 +661,8 @@ void main() {
       expect(find.text('返程站1'), findsOneWidget);
       expect(find.text('Inbound Stop 1'), findsOneWidget);
       expect(find.byTooltip('Bus map'), findsOneWidget);
+      expect(find.text('Get off at…'), findsOneWidget);
+      expect(find.text('Get on at…'), findsOneWidget);
       final appBarTitle = tester.widget<Text>(
         find.text('Test Route With A Long English Name / 測試路線'),
       );
@@ -989,6 +1019,215 @@ void main() {
     expect(live['buses'], isEmpty);
   });
 
+  _screenTest('choosing a stop does not start alerts or ask for location', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final location = _LocationProbe(LocationPermission.denied);
+    GeolocatorPlatform.instance = location;
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(location.requests, 0);
+
+    await tester.tap(find.text('選下車站'));
+    await _frames(tester);
+    expect(find.textContaining('快到時提醒你'), findsOneWidget);
+    Finder row(String name) => find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.widgetWithText(ListTile, name),
+    );
+    expect(tester.widget<ListTile>(row('返程站3')).enabled, isFalse);
+    await tester.tap(row('返程站4'));
+    await _frames(tester, 8);
+    expect(find.text('上車站：返程站3'), findsOneWidget);
+    expect(find.text('下車站：返程站4'), findsOneWidget);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+    expect(location.requests, 0);
+    expect(location.reads, 0);
+
+    await tester.tap(find.byTooltip('開啟背景乘車提醒'));
+    await _frames(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(location.requests, 0);
+    await tester.tap(
+      find.text(
+        AppLocalizations.of(
+          tester.element(find.byType(AlertDialog)),
+        ).commonNotNow,
+      ),
+    );
+    await _frames(tester);
+    expect(controller.settings.enableRouteBackgroundMonitor, isFalse);
+    expect(find.text('下車站：返程站4'), findsOneWidget);
+    expect(location.requests, 0);
+  }, initialStopId: 3);
+
+  _screenTest(
+    'Windows riders can inspect, change and clear stops on a narrow screen',
+    (tester, repository) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      expect(find.byTooltip('開啟背景乘車提醒'), findsNothing);
+      expect(find.text('上車站：返程站1'), findsOneWidget);
+      await tester.tap(find.text('下車站：返程站3'));
+      await _frames(tester);
+      Finder row(String name) => find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.widgetWithText(ListTile, name),
+      );
+      expect(
+        tester.getSemantics(row('返程站3')),
+        isSemantics(isSelected: true, hasTapAction: true),
+      );
+      expect(
+        tester.getSemantics(row('返程站1')),
+        isSemantics(isEnabled: false, hasTapAction: false),
+      );
+      expect(find.textContaining('快到時提醒你'), findsNothing);
+      await tester.tap(row('返程站2'));
+      await _frames(tester, 8);
+      await tester.tap(find.text('上車站：返程站1'));
+      await _frames(tester);
+      expect(tester.widget<ListTile>(row('返程站2')).enabled, isFalse);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await _frames(tester);
+      expect(find.text('下車站：返程站2'), findsOneWidget);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _frames(tester);
+      expect(
+        tester.getSemantics(find.text('下車站：返程站2')),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+      await tester.tap(find.text('下車站：返程站2'));
+      await _frames(tester);
+      await tester.tap(find.byTooltip('清除下車站'));
+      await _frames(tester);
+      expect(find.text('選下車站'), findsOneWidget);
+      expect(find.text('上車站：返程站1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    initialStopId: 1,
+    initialDestinationStopId: 3,
+  );
+
+  for (final (notify, locate) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    _screenTest(
+      'trip opt-in asks once: notifications $notify, location $locate',
+      (tester, repository) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final location = _LocationProbe(LocationPermission.denied);
+        GeolocatorPlatform.instance = locate ? _BackgroundLocation() : location;
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        const channel = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/trip_monitor',
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var notifications = 0;
+        final sessions = <Map<Object?, Object?>>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'requestNotificationPermission') {
+            notifications++;
+            return notify;
+          }
+          if (call.method == 'startOrUpdateTripMonitor') {
+            sessions.add((call.arguments as Map)['session'] as Map);
+          }
+          if (call.method == 'isTripMonitorPaused') return false;
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(_detail(eta: 300));
+        await _frames(tester, 8);
+        expect(notifications, 0);
+        expect(sessions, isEmpty);
+        await tester.tap(find.byTooltip('開啟背景乘車提醒'));
+        await _frames(tester);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(AlertDialog)),
+        );
+        await tester.tap(find.text(l10n.commonEnable));
+        await _frames(tester, 8);
+        expect(notifications, 1);
+        expect(location.requests, notify && !locate ? 1 : 0);
+        expect(
+          controller.settings.enableRouteBackgroundMonitor,
+          notify && locate,
+        );
+        expect(find.byType(AlertDialog), findsNothing);
+        if (notify && locate) {
+          expect(sessions.last['pathId'], 1);
+          expect(sessions.last['boardingStopId'], 3);
+          expect(sessions.last['destinationStopId'], 8);
+        } else {
+          expect(sessions, isEmpty);
+          expect(
+            find.text(
+              notify
+                  ? l10n.routeDetailLocationPermissionRequired
+                  : l10n.routeDetailBackgroundNotificationPermission,
+            ),
+            findsOneWidget,
+          );
+        }
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
+
+  _screenTest('the map waits for a recenter tap before asking for location', (
+    tester,
+    repository,
+  ) async {
+    final location = _LocationProbe(LocationPermission.denied);
+    GeolocatorPlatform.instance = location;
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 120));
+    await _frames(tester, 8);
+    await tester.tap(find.byTooltip('公車地圖'));
+    await _frames(tester, 8);
+    expect(location.requests, 0);
+    await tester.tap(find.byTooltip('回到你的位置'));
+    await _frames(tester, 8);
+    expect(location.requests, 1);
+    expect(location.reads, 0);
+  });
+
+  _screenTest('an unknown permission never triggers a passive position read', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final location = _LocationProbe(LocationPermission.unableToDetermine);
+    GeolocatorPlatform.instance = location;
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 120));
+    await _frames(tester, 8);
+    await tester.tap(find.byTooltip('公車地圖'));
+    await _frames(tester, 8);
+    expect(location.requests, 0);
+    expect(location.reads, 0);
+  });
+
   _screenTest('choosing a destination restarts a monitor paused without one', (
     tester,
     repository,
@@ -1031,7 +1270,9 @@ void main() {
 
     await tester.tap(find.byTooltip('背景乘車提醒'));
     await _frames(tester);
-    await tester.tap(find.text('設定下車提醒'));
+    await tester.tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('選下車站')),
+    );
     await _frames(tester);
     await tester.tap(
       find.descendant(
