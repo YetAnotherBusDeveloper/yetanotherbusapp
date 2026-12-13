@@ -3825,6 +3825,56 @@ class AppLocalizationsEn extends AppLocalizations {
   String get traViewTomorrow => 'View tomorrow\'s trains';
 
   @override
+  String get traReminder => 'TRA timetable reminder';
+
+  @override
+  String get traReminderPick =>
+      'Only trains with an unambiguous arrival date and time for a 10-minute reminder are shown. Delays do not change the reminder.';
+
+  @override
+  String get traReminderEmpty =>
+      'Choose stations and a date first. Only trains with a clear arrival date and at least 10 minutes left are eligible.';
+
+  @override
+  String traReminderTrip(
+    String number,
+    String origin,
+    String destination,
+    String arrival,
+  ) {
+    return 'TRA $number · $origin → $destination\nScheduled arrival: $arrival (Taiwan time)';
+  }
+
+  @override
+  String traReminderAt(String time) {
+    return 'Remind me at $time (Taiwan time). This is 10 minutes before the scheduled arrival. It does not track the train. iOS may delay notifications.';
+  }
+
+  @override
+  String get traReminderAdd => 'Set reminder';
+
+  @override
+  String get traReminderRemove => 'Cancel this reminder';
+
+  @override
+  String get traReminderActive =>
+      'One reminder at a time. Cancel this one before setting another.';
+
+  @override
+  String get traReminderSet => 'Scheduled a one-time TRA reminder.';
+
+  @override
+  String get traReminderRemoved => 'TRA reminder canceled.';
+
+  @override
+  String get traReminderChanged =>
+      'The train, time or reminder has changed. Check again.';
+
+  @override
+  String get traReminderUnavailable =>
+      'Could not verify the reminder. Reopen the bell to check.';
+
+  @override
   String get traViewServices => 'View trains';
 
   @override
