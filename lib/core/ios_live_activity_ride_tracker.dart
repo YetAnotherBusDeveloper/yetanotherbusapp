@@ -175,6 +175,7 @@ class IosLiveActivityRideTracker {
   static const double _maxPlausibleBusSpeedMetersPerSecond = 45.0;
   static const double _minFallbackMovementMeters = 30.0;
   static const double _maxFallbackHorizontalAccuracyMeters = 50.0;
+  static const double _maxQuietAnchorSeconds = 12.0;
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
@@ -313,10 +314,13 @@ class IosLiveActivityRideTracker {
         effectiveSpeed >= _vehiclePaceSpeedMetersPerSecond;
 
     // A known bus can remain one stop behind in the feed while the phone
-    // moves ahead. Use this fallback only when the phone has no speed reading.
+    // moves ahead. Use this only when no GPS fix was supplied; a fix with
+    // rejected or insufficient movement is not evidence that the rider boarded.
     final candidateVehicleId = boardingWindowCandidateVehicleId;
     final reportsDelayedBus =
         effectiveSpeed == null &&
+        userLatitude == null &&
+        userLongitude == null &&
         busRightNearUser &&
         candidateVehicleId != null &&
         candidateVehicleId == normalizedBusVehicleId;
@@ -386,20 +390,25 @@ class IosLiveActivityRideTracker {
               _minFallbackMovementMeters,
               uncertaintyMeters,
             );
-            if (dist >= requiredDistance) {
-              final derived = dist / dtSec;
-              if (derived <= _maxPlausibleBusSpeedMetersPerSecond) {
-                fallbackSpeed = derived;
-              }
+            final observedSpeed = dist / dtSec;
+            final implausible =
+                observedSpeed > _maxPlausibleBusSpeedMetersPerSecond;
+            if (dist >= requiredDistance && !implausible) {
+              fallbackSpeed = math.max(0.0, dist - uncertaintyMeters) / dtSec;
+            }
+            // Refresh quiet anchors so time spent waiting does not dilute a
+            // departure. If observed motion is at bus pace but the accuracy
+            // margin still dominates, let more fixes accumulate first.
+            if ((fallbackSpeed ?? 0) >= _vehiclePaceSpeedMetersPerSecond ||
+                (dist >= requiredDistance && implausible) ||
+                (dtSec >= _maxQuietAnchorSeconds &&
+                    observedSpeed < _vehiclePaceSpeedMetersPerSecond)) {
               _lastLatitude = latitude;
               _lastLongitude = longitude;
               _lastLocationAccuracyMeters = horizontalAccuracyMeters;
               _lastLocationAt = sampleAt;
             }
           }
-          // When dtSec < 2.0 or dist < requiredDistance, keep the existing
-          // baseline anchor so frequent short fixes (e.g. 10m background
-          // updates) accumulate across samples instead of resetting.
         }
       }
     }

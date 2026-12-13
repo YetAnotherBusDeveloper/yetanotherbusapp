@@ -30,6 +30,9 @@ struct BusArrivalAttributes: ActivityAttributes {
 
 extension BusArrivalAttributes.ContentState {
   var progressRemainingStops: Int? {
+    // Without a destination the bar tracks the whole route, not the rider’s
+    // journey. Neither compact nor expanded views should count down to its end.
+    guard !isBoardedPhase || alertStopName != nil else { return nil }
     // A nil or zero value means the live bus position was unavailable. The line
     // indices can both point at the boarding or first stop as placeholders.
     guard let value = progressValue, value > 0 else {
@@ -47,6 +50,7 @@ extension BusArrivalAttributes.ContentState {
   }
 
   var progressIsArriving: Bool {
+    guard !isBoardedPhase || alertStopName != nil else { return false }
     if let message = etaMessage,
       message.contains("進站") || message.contains("即將") || message.contains("到站")
     {

@@ -230,6 +230,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
   bool _isMapSheetOpen = false;
+  ModalRoute<dynamic>? _busMapModalRoute;
   bool _keepPendingRefreshWhileCovered = false;
   int? _liveActivityStopId;
   int? _liveActivityPathId;
@@ -678,6 +679,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         unawaited(_maybePromptForBackgroundTripMonitor());
         unawaited(_maybePromptForSamsungLiveNotifications());
         unawaited(_configureBackgroundTripMonitorIfNeeded());
+      } else {
+        _refreshOwnedLiveActivityUnderBusMap();
       }
     } catch (error) {
       if (!mounted || requestId != _refreshRequestId) {
@@ -742,6 +745,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _recalculateNearestStops();
       if (_isRouteVisible) {
         unawaited(_configureBackgroundTripMonitorIfNeeded());
+      } else {
+        _refreshOwnedLiveActivityUnderBusMap();
       }
     } catch (_) {
       if (!mounted || requestId != _refreshRequestId) {
@@ -2163,6 +2168,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         isDismissible: true,
         backgroundColor: Colors.transparent,
         builder: (context) {
+          _busMapModalRoute = ModalRoute.of(context);
           return DraggableScrollableSheet(
             expand: false,
             initialChildSize: 0.82,
@@ -2197,6 +2203,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     } finally {
       _isMapSheetOpen = false;
+      _busMapModalRoute = null;
       _keepPendingRefreshWhileCovered = false;
     }
   }
@@ -3199,7 +3206,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _manualDestinationClearInSession = true;
       _requestedDestinationPathId = null;
       _requestedDestinationStopId = null;
-      _resetLiveActivityDestinationState();
+      _resetLiveActivityDestinationState(keepDismissal: true);
       if (_isIOS) {
         _backgroundTripMonitorPaused = false;
       }
@@ -3651,8 +3658,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _iosBackgroundRefreshTimer = null;
   }
 
-  void _resetLiveActivityDestinationState() {
-    _liveActivityDismissedByUser = false;
+  void _resetLiveActivityDestinationState({bool keepDismissal = false}) {
+    if (!keepDismissal) {
+      _liveActivityDismissedByUser = false;
+    }
     _liveActivityDestinationSetupAlertSent = false;
     _liveActivityDestinationAlertStage = 0;
   }
@@ -4171,14 +4180,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         lineHighlightedStopIndex: stopLine.highlightedStopIndex,
         modeLabel: AppLocalizations.of(context).routeDetailBoarded,
         statusText: AppLocalizations.of(context).routeDetailDestinationNotSet,
-        etaSeconds: effectiveStopEtaSecondsForVehicle(
-          nearestStop,
-          ridingVehicleId,
-        ),
-        etaMessage: effectiveStopEtaMessageForVehicle(
-          nearestStop,
-          ridingVehicleId,
-        ),
         vehicleId: ridingVehicleId,
         progressValue: displayIndex + 1,
         progressTotal: pathStops.length,
@@ -4233,25 +4234,24 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  // The route's own map keeps the foreground ETA polling. It may refresh
+  // an existing activity for the same trip, but never create or take one
+  // over while the route is covered.
+  void _refreshOwnedLiveActivityUnderBusMap() {
+    if (!mounted || !_isIOS || _busMapModalRoute?.isCurrent != true) {
+      return;
+    }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail != null && pathInfo != null) {
+      unawaited(_syncLiveActivityForBackgroundMonitor(detail, pathInfo));
+    }
+  }
+
   Future<void> _syncLiveActivityForBackgroundMonitor(
     RouteDetailData detail,
     PathInfo pathInfo,
   ) async {
-    // Only the route screen the user is actually looking at (top of the
-    // navigation stack) may drive the Live Activity. Without this guard a
-    // screen lower in the stack could keep pushing its own route data into
-    // an activity started by another screen, making the Dynamic Island show
-    // the wrong bus/route.
-    if (!_isRouteVisible) {
-      return;
-    }
-
-    final displayState = _buildLiveActivityDisplayState(detail, pathInfo);
-    if (displayState == null) {
-      await _stopLiveActivity();
-      return;
-    }
-
     final routeTargetChanged = shouldResetLiveActivityDismissal(
       activePathId: _liveActivityPathId,
       activeRouteKey: _liveActivityRouteKey,
@@ -4262,6 +4262,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       providerName: widget.provider.name,
       tripSessionId: _tripSessionId,
     );
+    if (!_isRouteVisible &&
+        (_busMapModalRoute?.isCurrent != true ||
+            !_liveActivityActive ||
+            !LiveActivityService.ownsActivity(_liveActivityId) ||
+            routeTargetChanged)) {
+      return;
+    }
+
+    final displayState = _buildLiveActivityDisplayState(detail, pathInfo);
+    if (displayState == null) {
+      await _stopLiveActivity();
+      return;
+    }
+
     if (routeTargetChanged) {
       _liveActivityDismissedByUser = false;
     }

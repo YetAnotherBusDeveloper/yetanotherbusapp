@@ -474,6 +474,31 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(noEtaFallsBackToStops.compactEtaLabel, "12站")
   }
 
+  func testBoardedWithoutDestinationDoesNotShowStopsToTerminus() {
+    let state = BusArrivalAttributes.ContentState(
+      displayStopId: 47,
+      displayStopName: "臺中市議會",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: [],
+      lineCurrentStopIndex: nil,
+      lineHighlightedStopIndex: nil,
+      modeLabel: "已上車",
+      statusText: nil,
+      etaSeconds: nil,
+      etaMessage: nil,
+      vehicleId: "EAL-5959",
+      progressValue: 5,
+      progressTotal: 13,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    XCTAssertNil(state.progressRemainingStops)
+    XCTAssertEqual(state.progressFraction, 4.0 / 12.0, accuracy: 0.001)
+    XCTAssertFalse(state.progressIsArriving)
+    XCTAssertEqual(state.compactEtaLabel, "已上車")
+  }
+
   func testLiveActivityBridgeSerializesOverlappingOperations() async {
     let bridge = LiveActivityBridge.shared
     let lock = NSLock()

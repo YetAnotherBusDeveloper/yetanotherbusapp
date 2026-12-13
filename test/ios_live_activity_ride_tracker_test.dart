@@ -729,6 +729,105 @@ void main() {
         expect(tracker.rideConfirmed, isFalse);
       },
     );
+    test(
+      'uses recent departure after a quiet wait, even without nearby bus',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 4, 22, 10);
+        bool observe(
+          int seconds,
+          double metres,
+          int nearestStop, {
+          bool boardingBus = false,
+        }) {
+          final time = t0.add(Duration(seconds: seconds));
+          return tracker.update(
+            nearestIndex: nearestStop,
+            boardingIndex: 4,
+            busStopsUntilBoarding: boardingBus ? 0 : null,
+            isBoardingEtaImmediate: boardingBus,
+            boardingDistanceMeters: 15 + metres,
+            busIndexNearUser: boardingBus ? 4 : null,
+            busVehicleIdNearUser: boardingBus ? 'EAL-6059' : null,
+            userSpeedMetersPerSecond: -1,
+            userLatitude: 25.0418 + metres / 111195,
+            userLongitude: 121.5081,
+            userHorizontalAccuracyMeters: 4,
+            userLocationTimestamp: time,
+            now: time,
+          );
+        }
+
+        expect(observe(0, 0, 4, boardingBus: true), isFalse);
+        expect(observe(30, 12, 4), isFalse);
+        expect(observe(35, 52, 5), isTrue);
+      },
+    );
+
+    test('accumulates bus-pace movement through the accuracy margin', () {
+      final tracker = IosLiveActivityRideTracker();
+      final start = DateTime(2026, 12, 4, 22, 10);
+      // At 6 m/s, the first 36 m passes the distance threshold but after
+      // subtracting two 10 m radii only 16 m remains. Restarting the anchor
+      // every 6 s would mask the entire ride.
+      for (var seconds = 0; seconds <= 12; seconds += 2) {
+        final at = start.add(Duration(seconds: seconds));
+        final boarded = tracker.update(
+          nearestIndex: seconds < 6 ? 4 : 5,
+          boardingIndex: 4,
+          busStopsUntilBoarding: seconds == 0 ? 0 : null,
+          isBoardingEtaImmediate: seconds == 0,
+          boardingDistanceMeters: 15.0 + 6 * seconds,
+          busIndexNearUser: seconds == 0 ? 4 : null,
+          busVehicleIdNearUser: seconds == 0 ? 'EAL-6059' : null,
+          userSpeedMetersPerSecond: -1,
+          userLatitude: 25.0418 + 6 * seconds / 111195,
+          userLongitude: 121.5081,
+          userHorizontalAccuracyMeters: 10,
+          userLocationTimestamp: at,
+          now: at,
+        );
+        if (seconds == 6) expect(boarded, isFalse);
+      }
+      expect(tracker.rideConfirmed, isTrue);
+    });
+
+    test('does not treat rejected movement as delayed-bus confirmation', () {
+      final tracker = IosLiveActivityRideTracker();
+      final t0 = DateTime(2026, 12, 4, 22, 10);
+      bool observe(
+        int seconds,
+        double metres,
+        int nearestStop, {
+        required double accuracy,
+        required bool candidateNear,
+      }) {
+        final time = t0.add(Duration(seconds: seconds));
+        return tracker.update(
+          nearestIndex: nearestStop,
+          boardingIndex: 4,
+          busStopsUntilBoarding: candidateNear ? 0 : null,
+          isBoardingEtaImmediate: seconds == 0,
+          boardingDistanceMeters: 15 + metres,
+          busIndexNearUser: candidateNear ? 4 : null,
+          busVehicleIdNearUser: candidateNear ? 'EAL-6059' : null,
+          userSpeedMetersPerSecond: -1,
+          userLatitude: 25.0418 + metres / 111195,
+          userLongitude: 121.5081,
+          userHorizontalAccuracyMeters: accuracy,
+          userLocationTimestamp: time,
+          now: time,
+        );
+      }
+
+      expect(observe(0, 0, 4, accuracy: 25, candidateNear: true), isFalse);
+      // The raw separation exceeds combined accuracy, but the conservative
+      // displacement is only ~5 m in 10s. No bus evidence is supplied.
+      expect(observe(10, 55, 5, accuracy: 25, candidateNear: false), isFalse);
+      // The inaccurate next fix cannot turn that same, stationary candidate
+      // into evidence of boarding.
+      expect(observe(15, 58, 5, accuracy: 80, candidateNear: true), isFalse);
+    });
   });
 
   group('shouldResetLiveActivityDismissal', () {

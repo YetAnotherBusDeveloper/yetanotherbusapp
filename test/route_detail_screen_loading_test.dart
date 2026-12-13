@@ -159,6 +159,36 @@ class _BackgroundLocation extends _NoLocation {
       LocationPermission.always;
 }
 
+class _IOSLocation extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => Position(
+    latitude: 25,
+    longitude: 121,
+    timestamp: DateTime.now(),
+    accuracy: 5,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      const Stream.empty();
+}
+
 RouteDetailData _detail({
   int? eta,
   String name = '測試路線',
@@ -756,6 +786,61 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(repository.primaryRequests, hasLength(2));
+  });
+
+  _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    GeolocatorPlatform.instance = _IOSLocation();
+    const channel = MethodChannel(
+      'tw.avianjay.taiwanbus.flutter/live_activity',
+    );
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'startLiveActivity') return 'route-500-activity';
+      if (call.method == 'updateLiveActivity') return true;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    repository.partialRealtime = true;
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 120));
+    await _frames(tester, 8);
+    repository.familyRequests.single.completer.complete(
+      repository.familyRequests.single.selected,
+    );
+    await _frames(tester);
+    final startCount = calls
+        .where((call) => call.method == 'startLiveActivity')
+        .length;
+    expect(startCount, greaterThan(0));
+
+    await tester.tap(find.byTooltip('公車地圖'));
+    await _frames(tester, 8);
+    expect(find.byType(RouteBusMapSheet), findsOneWidget);
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(repository.primaryRequests, hasLength(2));
+    repository.primaryRequests.last.complete(_detail(eta: 60));
+    await _frames(tester, 8);
+    expect(
+      calls.where((call) => call.method == 'updateLiveActivity').last.arguments,
+      containsPair('etaSeconds', 60),
+    );
+    expect(
+      calls.where((call) => call.method == 'startLiveActivity'),
+      hasLength(startCount),
+    );
   });
 
   _screenTest('map sheet keeps route and family ETA refreshing while open', (
