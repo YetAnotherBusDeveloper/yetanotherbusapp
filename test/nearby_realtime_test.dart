@@ -165,7 +165,7 @@ void main() {
           final route = await parseRoute({
             'eta': 50,
             'updated_at': source.toIso8601String(),
-            if (reference != null) 'eta_reference_at': reference,
+            'eta_reference_at': ?reference,
           }, batch: batch);
           final shown = route.replaceRealtimeFor(station);
           final received = DateTime.parse(shown.etaReferenceAt!);
