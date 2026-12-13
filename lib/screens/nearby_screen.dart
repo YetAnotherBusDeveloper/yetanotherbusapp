@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -746,6 +747,22 @@ class _NearbyScreenState extends State<NearbyScreen> {
       pageKey: 'nearby',
     );
     final groups = _buildGroups(locale);
+    // Windows reports an ordinary denial even when it will not prompt again.
+    // A route or database failure still belongs in YABus settings.
+    final failure = _locationFailure;
+    final denied =
+        !kIsWeb &&
+        failure != null &&
+        failure.permissionDenied &&
+        !failure.deniedForever;
+    final useLocationSettings =
+        failure?.serviceDisabled == true ||
+        (denied && defaultTargetPlatform == TargetPlatform.windows);
+    final useAppSettings =
+        failure?.deniedForever == true ||
+        (denied &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS));
 
     return BackgroundImageWrapper(
       pageKey: 'nearby',
@@ -790,19 +807,18 @@ class _NearbyScreenState extends State<NearbyScreen> {
                               child: Text(l10n.commonRetry),
                             ),
                             OutlinedButton(
-                              onPressed:
-                                  _locationFailure?.serviceDisabled == true
+                              onPressed: useLocationSettings
                                   ? () => unawaited(
                                       Geolocator.openLocationSettings(),
                                     )
-                                  : _locationFailure?.deniedForever == true
+                                  : useAppSettings
                                   ? () =>
                                         unawaited(Geolocator.openAppSettings())
                                   : () => openAdaptiveSettingsScreen(context),
                               child: Text(
-                                _locationFailure?.serviceDisabled == true
+                                useLocationSettings
                                     ? l10n.nearbyLocationSettings
-                                    : _locationFailure?.deniedForever == true
+                                    : useAppSettings
                                     ? l10n.nearbyPermissionSettings
                                     : l10n.commonOpenSettings,
                               ),

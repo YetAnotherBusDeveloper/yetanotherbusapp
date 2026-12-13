@@ -11,6 +11,7 @@ import 'package:taiwanbus_flutter/core/app_routes.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/nearby_screen.dart';
 import 'package:taiwanbus_flutter/screens/onboarding_screen.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/widgets/app_dropdown.dart';
@@ -122,6 +123,74 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final scenario in [
+    (TargetPlatform.windows, LocationPermission.denied, true, 'location'),
+    (TargetPlatform.windows, LocationPermission.deniedForever, true, 'app'),
+    (TargetPlatform.windows, LocationPermission.denied, false, 'location'),
+    (TargetPlatform.android, LocationPermission.denied, true, 'app'),
+    (TargetPlatform.iOS, LocationPermission.denied, true, 'app'),
+  ]) {
+    final (platform, permission, enabled, expectedSettings) = scenario;
+    testWidgets(
+      'Nearby opens OS settings after quick search: $platform $permission enabled=$enabled',
+      (tester) async {
+        location.enabled = enabled;
+        location.permission = permission;
+        const passive = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/passive_location',
+        );
+        messenger.setMockMethodCallHandler(passive, (_) async => false);
+        addTearDown(() => messenger.setMockMethodCallHandler(passive, null));
+        final desktop = platform == TargetPlatform.windows;
+        tester.view.physicalSize = desktop
+            ? const Size(1400, 900)
+            : const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await openApp(tester);
+        final l10n = labels(tester);
+        await chooseRegion(tester, BusProvider.txg);
+        await tester.tap(find.text(l10n.onboardingQuickStart));
+        await tester.pumpAndSettle();
+        expect(find.byType(SearchScreen), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(location.requests, 0);
+        expect(location.positions, 0);
+        await tester.tap(find.text(l10n.homeNearbyTitle).hitTestable().first);
+        await tester.pumpAndSettle();
+        expect(find.byType(NearbyScreen), findsOneWidget);
+        final asks = enabled && permission == LocationPermission.denied;
+        expect(location.requests, asks ? 1 : 0);
+        expect(location.settingsOpened, isEmpty);
+        expect(find.text(l10n.commonRetry), findsOneWidget);
+        final button = find.descendant(
+          of: find.byType(NearbyScreen),
+          matching: find.byType(OutlinedButton),
+        );
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(location.settingsOpened, [expectedSettings]);
+        expect(
+          find.text(
+            expectedSettings == 'location'
+                ? l10n.nearbyLocationSettings
+                : l10n.nearbyPermissionSettings,
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(l10n.commonRetry));
+        await tester.pumpAndSettle();
+        expect(location.requests, asks ? 2 : 0);
+        expect(location.settingsOpened, [expectedSettings]);
+        expect(location.positions, 0);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
 
   testWidgets('replaying setup preserves saved regions and other preferences', (
     tester,
@@ -414,6 +483,19 @@ class _Location extends GeolocatorPlatform {
   LocationPermission permission = LocationPermission.denied;
   int requests = 0;
   int positions = 0;
+  final settingsOpened = <String>[];
+
+  @override
+  Future<bool> openLocationSettings() async {
+    settingsOpened.add('location');
+    return true;
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    settingsOpened.add('app');
+    return true;
+  }
 
   @override
   Future<bool> isLocationServiceEnabled() async => enabled;
