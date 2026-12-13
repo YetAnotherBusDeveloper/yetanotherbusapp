@@ -1,0 +1,149 @@
+name: Super Alpha Android test APK
+
+# Only called from Build. No signing secrets, production service configuration,
+# deployment, shared Nightly outputs or write permissions.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'YetAnotherBusDeveloper/yetanotherbusapp' &&
+      github.ref == 'refs/heads/super-alpha' &&
+      github.event.repository.default_branch != 'super-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_GIT_SHA: 899a9bc9fcfa45c4ab15c3e2f43304ad0014c0c9
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out reviewed app without production client files
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.APP_GIT_SHA }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/android/app/google-services.json
+            !/ios/YABus/GoogleService-Info.plist
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Restore public Android dependencies (read-only on dispatch)
+        uses: ./.github/actions/android-dependencies
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: false
+
+      - name: Verify source and isolate the disposable Android build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APP_GIT_SHA"
+          test ! -e android/app/google-services.json
+          test ! -e android/key.properties
+          test ! -e android/wearos/key.properties
+          test -z "${DISCORD_SDK_AAR:-}"
+          # Pin new downloads to the official Gradle 9.3.1 complete ZIP.
+          wrapper=android/gradle/wrapper/gradle-wrapper.properties
+          grep -Fx 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-all.zip' "$wrapper"
+          printf '\ndistributionSha256Sum=17f277867f6914d61b1aa02efab1ba7bb439ad652ca485cd8ca6842fccec6e43\n' >> "$wrapper"
+          # Higher-priority overlay in this checkout only; never edit the app manifest.
+          mkdir android/app/src/release
+          cat > android/app/src/release/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                    xmlns:tools="http://schemas.android.com/tools">
+            <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove"/>
+            <application>
+              <meta-data android:name="com.google.android.geo.API_KEY" tools:node="remove"/>
+              <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" tools:node="remove"/>
+              <provider android:name="com.google.android.gms.ads.MobileAdsInitProvider" tools:node="remove"/>
+              <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:node="remove"/>
+              <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true"/>
+              <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+            </application>
+          </manifest>
+          XML
+
+      - name: Build an arm64 release-mode APK with a disposable debug signature
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/alpha-android
+        run: |
+          set -euo pipefail
+          mkdir "$ANDROID_USER_HOME"
+          flutter pub get --enforce-lockfile
+          flags=(--dart-define=YABUS_SUPER_ALPHA=true --dart-define=APP_UPDATE_CHANNEL=developer
+                 --dart-define=APP_GIT_SHA="$APP_GIT_SHA")
+          flutter test --no-pub "${flags[@]}" test/super_alpha_profile_test.dart
+          flutter build apk --release --no-pub --target-platform android-arm64 --split-per-abi "${flags[@]}"
+
+      - name: Check signed APK identity, launcher, runtime flags and architecture
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/signature.txt"
+          grep -qx 'Number of signers: 1' "$RUNNER_TEMP/signature.txt"
+          grep -Eq '^Signer #1 certificate DN: .*CN=Android Debug(,|$)' "$RUNNER_TEMP/signature.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/manifest.xml"
+          python3 - "$apk" "$RUNNER_TEMP/manifest.xml" <<'PY'
+          import os, sys, xml.etree.ElementTree as ET, zipfile
+          root = ET.parse(sys.argv[2]).getroot()
+          app = root.find("application")
+          a = "{http://schemas.android.com/apk/res/android}"
+          def check(condition, what):
+              if not condition:
+                  raise SystemExit("Unexpected Super Alpha APK: " + what)
+          check(root.get("package") == "tw.avianjay.taiwanbus.flutter.superalpha", "package")
+          check(app.get(a+"label") == "YABus Super Alpha" and app.get(a+"debuggable", "false") == "false", "label or mode")
+          check(any(n.get(a+"name") == "android.intent.category.LAUNCHER" for n in app.iter("category")), "launcher")
+          names = {n.get(a+"name") for n in root.iter()}
+          check(not names.intersection({
+              "android.permission.REQUEST_INSTALL_PACKAGES", "com.google.android.gms.permission.AD_ID",
+              "com.google.android.geo.API_KEY", "com.google.android.gms.ads.APPLICATION_ID",
+              "com.google.android.gms.ads.MobileAdsInitProvider", "com.google.firebase.provider.FirebaseInitProvider",
+          }), "production metadata, providers or permissions")
+          metadata = {n.get(a+"name"): n.get(a+"value") for n in app.findall("meta-data")}
+          check(metadata.get("firebase_messaging_auto_init_enabled") == "false" and
+                metadata.get("firebase_analytics_collection_deactivated") == "true", "push or analytics")
+          hosts = {n.get(a+"host") for n in root.iter("data")}
+          schemes = {n.get(a+"scheme") for n in root.iter("data")}
+          check("superalpha.invalid" in hosts and "busapp.avianjay.sbs" not in hosts
+                and "yabus-superalpha" in schemes and "yabus" not in schemes, "app links")
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              libs = [p for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")]
+              check({p.split("/")[1] for p in libs} == {"arm64-v8a"} and
+                    "lib/arm64-v8a/libflutter.so" in libs, "ABI or engine")
+              check(not any("discord" in p.lower() for p in libs), "Discord SDK")
+              dart = apk.read("lib/arm64-v8a/libapp.so")
+              check(os.environ["APP_GIT_SHA"].encode() in dart and b"YABus Super Alpha" in dart, "Dart revision or profile")
+          PY
+          cp "$apk" "$RUNNER_TEMP/YABus-Super-Alpha-arm64-v8a-test.apk"
+          cd "$RUNNER_TEMP"
+          {
+            echo "Separate arm64-v8a test APK from $APP_GIT_SHA. Not a Nightly."
+            echo "The temporary debug key may differ from previous test builds."
+            sha256sum YABus-Super-Alpha-arm64-v8a-test.apk
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the verified test APK only
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: yabus-super-alpha-android-arm64-test-${{ env.APP_GIT_SHA }}
+          path: ${{ runner.temp }}/YABus-Super-Alpha-arm64-v8a-test.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
