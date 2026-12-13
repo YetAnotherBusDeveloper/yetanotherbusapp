@@ -107,6 +107,9 @@ internal data class RideSnapshot(
     val evidence: BoardingEvidence = BoardingEvidence.NONE,
     val trackedVehicleId: String? = null,
     val hasUsableLocation: Boolean = false,
+    // Use the same accepted sample as progress, never a newer rejected/cached fix.
+    val onRouteFixAtMs: Long? = null,
+    val onRouteSpeedMps: Float? = null,
     val boardingStopIndex: Int = -1,
     val boardingStopDistanceMeters: Double? = null,
     /** Last stop reached by the rider (their own fix, else the tracked vehicle); -1 when unknown. */
@@ -874,6 +877,8 @@ internal class TripRideDetector(
             evidence = evidence,
             trackedVehicleId = trackedVehicleId,
             hasUsableLocation = usableUser != null,
+            onRouteFixAtMs = usableUser?.takeIf { it.onRoute }?.timestampMs,
+            onRouteSpeedMps = usableUser?.speedMetersPerSecond,
             boardingStopIndex = boardingStop,
             boardingStopDistanceMeters = if (usableUser != null && boardingStop >= 0) {
                 line.metersToStop(usableUser.latitude, usableUser.longitude, boardingStop)

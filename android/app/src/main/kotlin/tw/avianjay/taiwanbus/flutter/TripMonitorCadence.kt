@@ -1,0 +1,40 @@
+package tw.avianjay.taiwanbus.flutter
+
+/**
+ * Only an established background ride can coast. Use both geography and stop
+ * sequence: a loop can pass close to the destination, and an express can be
+ * only one stop away from a distant one. Unknown progress never means far.
+ */
+internal enum class TripMonitorCadence(
+    val pollMs: Long,
+    val locationMs: Long,
+    val minLocationMs: Long,
+    val stopFeedMs: Long,
+    val busFeedMs: Long,
+) {
+    NORMAL(15_000, 12_000, 6_000, 20_000, 15_000),
+    CRUISE(30_000, 30_000, 24_000, 45_000, 30_000);
+
+    fun next(ride: RideSnapshot, appInForeground: Boolean, nowMs: Long): TripMonitorCadence {
+        if (appInForeground || !ride.hasBoarded || !ride.hasUsableLocation ||
+            ride.alightingEvidence != null || ride.carriedPastDestination ||
+            ride.ridingOnPastDestination || ride.passedDestinationByStops != null
+        ) return NORMAL
+
+        val fixAt = ride.onRouteFixAtMs ?: return NORMAL
+        val distance = ride.destinationDistanceMeters ?: return NORMAL
+        val stops = ride.remainingStops ?: return NORMAL
+        if (nowMs - fixAt !in 0L..40_000L || !distance.isFinite()) return NORMAL
+        // At 20 m/s the bus travels 600 m per slower sample. Keep several
+        // samples in reserve, and resume normal polling early on fast roads.
+        val speed = ride.onRouteSpeedMps
+        if (speed != null && (!speed.isFinite() || speed >= 20f)) return NORMAL
+
+        // Hysteresis prevents toggling the location subscription around a boundary.
+        return when {
+            stops >= 7 && distance >= 2_500 -> CRUISE
+            this == CRUISE && stops >= 5 && distance >= 1_800 -> CRUISE
+            else -> NORMAL
+        }
+    }
+}

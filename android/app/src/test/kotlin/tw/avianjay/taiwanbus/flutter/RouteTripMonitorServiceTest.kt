@@ -11,6 +11,13 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Looper
 import android.os.SystemClock
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.Tasks
+import java.lang.reflect.Proxy
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.CountDownLatch
@@ -412,6 +419,76 @@ class RouteTripMonitorServiceTest {
         service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 2)
 
         assertNull("a stopped trip must not keep the CPU awake", lockOf())
+    }
+
+    @Test
+    fun backgroundRideSlowsOnlyAfterBoardingAndRearmsForACloserDestination() {
+        shadowOf(service.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val requests = mutableListOf<Long>()
+        val registration = TaskCompletionSource<Void>()
+        lateinit var callback: LocationCallback
+        val fused = Proxy.newProxyInstance(
+            FusedLocationProviderClient::class.java.classLoader,
+            arrayOf(FusedLocationProviderClient::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "requestLocationUpdates" -> {
+                    val interval = (args!![0] as LocationRequest).intervalMillis
+                    requests += interval
+                    callback = args[1] as LocationCallback
+                    if (interval == 30_000L) registration.task else Tasks.forResult<Void>(null)
+                }
+                "getLastLocation" -> Tasks.forResult<Location?>(null)
+                "removeLocationUpdates" -> Tasks.forResult<Void>(null)
+                else -> error("unexpected fused call: " + method.name)
+            }
+        }
+        ReflectionHelpers.setField(service, "fusedLocationClient", fused)
+        fun awake() = ReflectionHelpers.getField<android.os.PowerManager.WakeLock?>(service, "wakeLock")
+            ?.isHeld == true
+
+        val trip = sessionPayload() + mapOf(
+            "appInForeground" to false,
+            "boardingStopId" to 1,
+            "destinationStopId" to 10,
+            "stops" to (1..10).map { id ->
+                mapOf(
+                    "stopId" to id, "stopName" to "Stop $id", "sequence" to id,
+                    "lat" to 24.1 + (id - 1) * 0.0045, "lon" to 120.6,
+                )
+            },
+        )
+        service.onStartCommand(startIntent(trip), 0, 1)
+        awaitQueuedRefreshes()
+        feedFix(stopIndex = 0, ageMinutes = 0)
+        assertEquals(listOf(12_000L), requests)
+        assertTrue(awake())
+
+        service.onStartCommand(command("MARK_BOARDED"), 0, 2)
+        awaitQueuedRefreshes()
+        assertEquals(listOf(12_000L, 30_000L), requests)
+        assertTrue("never sleep while the new registration is still pending", awake())
+        registration.setResult(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(awake())
+
+        // A screen refresh must not stack a duplicate GPS subscription.
+        service.onStartCommand(startIntent(trip), 0, 3)
+        awaitQueuedRefreshes()
+        assertEquals(listOf(12_000L, 30_000L), requests)
+        service.onStartCommand(startIntent(trip + ("destinationStopId" to 2)), 0, 4)
+        refreshAndDeliverAlerts()
+        assertEquals(listOf(12_000L, 30_000L, 12_000L), requests)
+        assertTrue(awake())
+        assertEquals(2, ReflectionHelpers.getField<Int>(service, "destinationAlertStage"))
+
+        service.onStartCommand(command("STOP_TRIP_MONITOR"), 0, 5)
+        callback.onLocationResult(LocationResult.create(listOf(Location("fused"))))
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES)
+        assertFalse(awake())
+        assertNull(ReflectionHelpers.getField<Location?>(service, "latestLocation"))
+        assertFalse(RouteTripMonitorService.isTracking)
+        assertEquals(0, service.feedFetchesInFlight.get())
     }
 
     @Test
