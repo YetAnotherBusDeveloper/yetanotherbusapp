@@ -442,22 +442,29 @@ private struct BusCountdownText: View {
   let font: Font
 
   var body: some View {
-    if style == .compact {
-      Text(state.compactEtaLabel)
-        .font(font)
-    } else if let text = fallbackText {
-      Text(text)
-        .font(font)
-    } else if let timerInterval = state.etaTimerInterval {
-      Text(
+    if let timerInterval = state.etaTimerInterval {
+      let timer = Text(
         timerInterval: timerInterval,
         pauseTime: nil,
         countsDown: true,
         showsHours: state.etaShowsHours
       )
       .font(font)
+
+      if style == .compact {
+        // The system ticks even without another ActivityKit update. Bound the
+        // timer's otherwise flexible width so it cannot stretch the island.
+        timer
+          .multilineTextAlignment(.trailing)
+          .frame(width: state.etaShowsHours ? 50 : 40, alignment: .trailing)
+      } else {
+        timer
+      }
+    } else if style == .compact {
+      Text(state.compactEtaLabel)
+        .font(font)
     } else {
-      Text(defaultText)
+      Text(fallbackText ?? defaultText)
         .font(font)
     }
   }

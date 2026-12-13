@@ -165,6 +165,13 @@ String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
   return null;
 }
 
+typedef _LocationFix = ({
+  double latitude,
+  double longitude,
+  double? accuracy,
+  DateTime at,
+});
+
 /// Stateful boarding & ride tracker for iOS Live Activities.
 ///
 /// Kept free of Flutter/Geolocator widget types so boarding transitions,
@@ -176,6 +183,7 @@ class IosLiveActivityRideTracker {
   static const double _minFallbackMovementMeters = 30.0;
   static const double _maxFallbackHorizontalAccuracyMeters = 50.0;
   static const double _maxQuietAnchorSeconds = 12.0;
+  static const Duration _maxFixGap = Duration(seconds: 60);
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
@@ -193,10 +201,8 @@ class IosLiveActivityRideTracker {
   int? lastBusIndexNearUser;
   String? _lastBusVehicleIdNearUser;
   DateTime? _lastObservationAt;
-  double? _lastLatitude;
-  double? _lastLongitude;
-  double? _lastLocationAccuracyMeters;
-  DateTime? _lastLocationAt;
+  _LocationFix? _lastFix;
+  _LocationFix? _movementAnchor;
 
   void reset() {
     _closeBoardingWindow();
@@ -207,10 +213,8 @@ class IosLiveActivityRideTracker {
     lastBusIndexNearUser = null;
     _lastBusVehicleIdNearUser = null;
     _lastObservationAt = null;
-    _lastLatitude = null;
-    _lastLongitude = null;
-    _lastLocationAccuracyMeters = null;
-    _lastLocationAt = null;
+    _lastFix = null;
+    _movementAnchor = null;
   }
 
   void _closeBoardingWindow() {
@@ -358,56 +362,78 @@ class IosLiveActivityRideTracker {
 
     if (latitude != null && longitude != null && accuracyAcceptable) {
       final sampleAt = locationTimestamp ?? clock;
-      final prevLat = _lastLatitude;
-      final prevLon = _lastLongitude;
-      final prevAt = _lastLocationAt;
-      final isRepeatedFix =
-          prevAt != null &&
-          ((locationTimestamp != null && !sampleAt.isAfter(prevAt)) ||
+      final last = _lastFix;
+      if (last != null &&
+          (!sampleAt.isAfter(last.at) ||
               (locationTimestamp == null &&
-                  prevLat == latitude &&
-                  prevLon == longitude));
+                  last.latitude == latitude &&
+                  last.longitude == longitude))) {
+        // Replaying cached coordinates must not replay their reported speed.
+        return null;
+      }
 
-      if (!isRepeatedFix) {
-        if (prevLat == null || prevLon == null || prevAt == null) {
-          _lastLatitude = latitude;
-          _lastLongitude = longitude;
-          _lastLocationAccuracyMeters = horizontalAccuracyMeters;
-          _lastLocationAt = sampleAt;
-        } else {
-          final dtSec = sampleAt.difference(prevAt).inMilliseconds / 1000.0;
-          if (dtSec > 60.0) {
-            _lastLatitude = latitude;
-            _lastLongitude = longitude;
-            _lastLocationAccuracyMeters = horizontalAccuracyMeters;
-            _lastLocationAt = sampleAt;
-          } else if (dtSec >= 2.0) {
-            final dist = _haversineMeters(prevLat, prevLon, latitude, longitude);
-            final uncertaintyMeters =
-                (horizontalAccuracyMeters ?? 0.0) +
-                (_lastLocationAccuracyMeters ?? 0.0);
-            final requiredDistance = math.max(
-              _minFallbackMovementMeters,
-              uncertaintyMeters,
-            );
-            final observedSpeed = dist / dtSec;
-            final implausible =
-                observedSpeed > _maxPlausibleBusSpeedMetersPerSecond;
-            if (dist >= requiredDistance && !implausible) {
-              fallbackSpeed = math.max(0.0, dist - uncertaintyMeters) / dtSec;
-            }
-            // Refresh quiet anchors so time spent waiting does not dilute a
-            // departure. If observed motion is at bus pace but the accuracy
-            // margin still dominates, let more fixes accumulate first.
-            if ((fallbackSpeed ?? 0) >= _vehiclePaceSpeedMetersPerSecond ||
-                (dist >= requiredDistance && implausible) ||
-                (dtSec >= _maxQuietAnchorSeconds &&
-                    observedSpeed < _vehiclePaceSpeedMetersPerSecond)) {
-              _lastLatitude = latitude;
-              _lastLongitude = longitude;
-              _lastLocationAccuracyMeters = horizontalAccuracyMeters;
-              _lastLocationAt = sampleAt;
-            }
+      // A single jump can look plausible when averaged over a long track.
+      // Ignore it without replacing either of the last trustworthy samples.
+      final gap = last == null ? null : sampleAt.difference(last.at);
+      if (last != null && gap != null && gap <= _maxFixGap) {
+        final segment = _haversineMeters(
+          last.latitude,
+          last.longitude,
+          latitude,
+          longitude,
+        );
+        final uncertainty =
+            (last.accuracy ?? 0.0) + (horizontalAccuracyMeters ?? 0.0);
+        final maxTravel =
+            _maxPlausibleBusSpeedMetersPerSecond * gap.inMilliseconds / 1000;
+        if (segment > maxTravel + uncertainty &&
+            segment >= _minFallbackMovementMeters) {
+          return null;
+        }
+      }
+
+      final fix = (
+        latitude: latitude,
+        longitude: longitude,
+        accuracy: horizontalAccuracyMeters,
+        at: sampleAt,
+      );
+      _lastFix = fix;
+      final anchor = _movementAnchor;
+      // Expire a gap between fresh fixes, not the entire continuous track:
+      // at 4 m/s with two 20 m accuracy radii we need at least 80 seconds.
+      if (anchor == null ||
+          gap == null ||
+          gap > _maxFixGap ||
+          sampleAt.difference(anchor.at) >= _boardingWindowDuration) {
+        _movementAnchor = fix;
+      } else {
+        final dtSec = sampleAt.difference(anchor.at).inMilliseconds / 1000.0;
+        if (dtSec >= 2.0) {
+          final dist = _haversineMeters(
+            anchor.latitude,
+            anchor.longitude,
+            latitude,
+            longitude,
+          );
+          final uncertaintyMeters =
+              (horizontalAccuracyMeters ?? 0.0) + (anchor.accuracy ?? 0.0);
+          final requiredDistance = math.max(
+            _minFallbackMovementMeters,
+            uncertaintyMeters,
+          );
+          final observedSpeed = dist / dtSec;
+          final implausible =
+              observedSpeed > _maxPlausibleBusSpeedMetersPerSecond;
+          if (dist >= requiredDistance && !implausible) {
+            fallbackSpeed = math.max(0.0, dist - uncertaintyMeters) / dtSec;
+          }
+          // Refresh quiet anchors so waiting does not dilute a departure.
+          if ((fallbackSpeed ?? 0) >= _vehiclePaceSpeedMetersPerSecond ||
+              (dist >= requiredDistance && implausible) ||
+              (dtSec >= _maxQuietAnchorSeconds &&
+                  observedSpeed < _vehiclePaceSpeedMetersPerSecond)) {
+            _movementAnchor = fix;
           }
         }
       }

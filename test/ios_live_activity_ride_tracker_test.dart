@@ -792,6 +792,91 @@ void main() {
       expect(tracker.rideConfirmed, isTrue);
     });
 
+    group('continuous fallback movement', () {
+      late IosLiveActivityRideTracker tracker;
+      final start = DateTime(2026, 12, 4, 22, 10);
+
+      bool observe(
+        int seconds,
+        double metres, {
+        int? fixSeconds,
+        int? nearestIndex,
+        double accuracy = 20,
+        double speed = -1,
+      }) {
+        return tracker.update(
+          nearestIndex: nearestIndex ?? (metres < 150 ? 4 : 5),
+          boardingIndex: 4,
+          busStopsUntilBoarding: 0,
+          isBoardingEtaImmediate: seconds == 0,
+          boardingDistanceMeters: metres,
+          // A delayed feed keeps reporting the boarding stop.
+          busIndexNearUser: 4,
+          busVehicleIdNearUser: 'EAL-6059',
+          userSpeedMetersPerSecond: speed,
+          userLatitude: 25.0418 + metres / 111195,
+          userLongitude: 121.5081,
+          userHorizontalAccuracyMeters: accuracy,
+          userLocationTimestamp: start.add(
+            Duration(seconds: fixSeconds ?? seconds),
+          ),
+          now: start.add(Duration(seconds: seconds)),
+        );
+      }
+
+      setUp(() {
+        tracker = IosLiveActivityRideTracker();
+        expect(observe(0, 0), isFalse);
+      });
+
+      test('steady 4 m/s ride can clear two 20 m accuracy radii', () {
+        // At 60 s (240 - 40) / 60 is still below 3.5 m/s; at 90 s it clears it.
+        for (var t = 10; t <= 70; t += 10) {
+          expect(observe(t, 4.0 * t), isFalse);
+        }
+        expect(observe(90, 360), isTrue);
+        expect(tracker.ridingVehicleId, 'EAL-6059');
+        expect(tracker.boardedStopIndex, 4);
+      });
+
+      test('replayed and rejected fixes cannot bridge a real GPS gap', () {
+        expect(observe(20, 80), isFalse);
+        expect(observe(60, 80, fixSeconds: 20), isFalse);
+        expect(observe(70, 280, accuracy: 80), isFalse);
+        // 70 s without a fresh fix: the new sample must become the baseline.
+        expect(observe(90, 360), isFalse);
+        expect(observe(100, 450), isTrue);
+      });
+
+      test('a cached fix cannot replay its old reported speed', () {
+        expect(observe(10, 40, speed: 5), isFalse);
+        // A changed nearest stop in the refreshed feed is not a new GPS fix.
+        expect(
+          observe(20, 40, fixSeconds: 10, nearestIndex: 5, speed: 5),
+          isFalse,
+        );
+      });
+
+      test('walking past the next stop never counts as boarding', () {
+        for (var t = 10; t <= 110; t += 10) {
+          expect(observe(t, 1.8 * t), isFalse);
+        }
+      });
+
+      test('a long baseline cannot hide an implausible GPS jump', () {
+        expect(observe(60, 240), isFalse);
+        // Even discounting both accuracy radii this is 70 m in one second.
+        expect(observe(61, 350), isFalse);
+        expect(observe(90, 360), isTrue);
+      });
+
+      test('an out-of-order fix newer than the anchor is still stale', () {
+        expect(observe(60, 240), isFalse);
+        expect(observe(70, 300, fixSeconds: 30), isFalse);
+        expect(observe(90, 360), isTrue);
+      });
+    });
+
     test('does not treat rejected movement as delayed-bus confirmation', () {
       final tracker = IosLiveActivityRideTracker();
       final t0 = DateTime(2026, 12, 4, 22, 10);

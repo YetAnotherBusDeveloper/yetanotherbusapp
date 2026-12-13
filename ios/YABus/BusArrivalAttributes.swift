@@ -114,9 +114,8 @@ extension BusArrivalAttributes.ContentState {
     return nil
   }
 
-  /// Compact deterministic text for Dynamic Island `compactTrailing`.
-  /// Avoids `Text(timerInterval:)` in compact slots, where SwiftUI's unbounded
-  /// timer width causes the compact trailing pill to stretch and clip blank.
+  /// Static fallback for the compact island. Live numeric ETAs use the
+  /// bounded system timer instead of leaving a snapshot on screen.
   var compactEtaLabel: String {
     if let message = etaMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
       !message.isEmpty

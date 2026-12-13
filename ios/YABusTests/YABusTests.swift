@@ -228,6 +228,21 @@ class YABusTests: XCTestCase {
     XCTAssertFalse(state.etaShowsHours)
   }
 
+  func testCompactCountdownKeepsItsDeadlineWithoutAnotherUpdate() throws {
+    let state = boardingProgress(value: 1, etaSeconds: 20)
+    let interval = try XCTUnwrap(state.etaTimerInterval)
+    XCTAssertEqual(interval.lowerBound, state.updatedAt)
+    XCTAssertEqual(interval.upperBound, state.updatedAt.addingTimeInterval(20))
+    XCTAssertFalse(state.etaShowsHours)
+
+    let arriving = boardingProgress(value: 1, etaSeconds: 0)
+    XCTAssertNil(arriving.etaTimerInterval)
+    XCTAssertEqual(arriving.compactEtaLabel, "進站")
+    let message = boardingProgress(value: 1, etaSeconds: 20, etaMessage: "即將進站")
+    XCTAssertNil(message.etaTimerInterval)
+    XCTAssertEqual(message.compactEtaLabel, "進站")
+  }
+
   func testEtaTimerIntervalIsDisabledWhenMessageIsPresent() {
     let state = BusArrivalAttributes.ContentState(
       displayStopId: 101,
