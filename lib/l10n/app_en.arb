@@ -289,6 +289,8 @@
   "keepScreenAwakeTitle": "Keep screen on for bus routes",
   "keepScreenAwakeDescription": "Prevent the screen from turning off due to inactivity while viewing route details, so you can watch the countdown while waiting. Normal screen behavior resumes when you leave the page. Keeping the screen on uses more battery.",
   "backgroundTripTitle": "Background trip alerts",
+  "foregroundTripPromptsTitle": "Ask about remote trips when opening YABus",
+  "foregroundTripPromptsDescription": "With background trip alerts on, show requests from linked services such as Discord on this device. You confirm each trip.",
   "backgroundTripDescription": "Keep receiving trip status reminders during tracking when you switch apps or lock the screen. Notification and location permissions are required, and battery settings may limit background execution. Turning this off stops current background tracking.",
   "backgroundTripIosDescription": "Keep displaying trip status during tracking when you switch apps or lock the screen. Notification and background location permissions are required; iOS controls background update timing. Turning this off ends the current background trip status.",
   "favoriteWidgetRefreshLabel": "Favorite widget background refresh",

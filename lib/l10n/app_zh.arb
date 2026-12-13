@@ -293,6 +293,8 @@
   "keepScreenAwakeTitle": "進入公車頁保持亮屏",
   "keepScreenAwakeDescription": "查看路線詳細頁時，避免螢幕因閒置自動熄滅，方便候車時持續看倒數。離開路線頁後恢復一般螢幕行為；長時間保持亮屏會增加耗電。",
   "backgroundTripTitle": "背景乘車提醒",
+  "foregroundTripPromptsTitle": "開啟 App 時詢問遠端乘車要求",
+  "foregroundTripPromptsDescription": "啟用背景乘車提醒後，在這台裝置顯示來自 Discord 等已連結服務的要求。每趟都要由你確認。",
   "backgroundTripDescription": "開啟後可在乘車追蹤期間，切到其他 App 或鎖定螢幕時繼續接收搭車狀態提醒。需要通知與定位權限，背景執行也可能受系統省電設定限制；關閉會停止目前的背景追蹤。",
   "backgroundTripIosDescription": "開啟後可在乘車追蹤期間，切到其他 App 或鎖定螢幕時繼續顯示乘車狀態。需要通知與背景定位權限，更新時機由 iOS 的背景執行機制決定；關閉會結束目前的背景乘車狀態。",
   "favoriteWidgetRefreshLabel": "最愛小工具背景更新",

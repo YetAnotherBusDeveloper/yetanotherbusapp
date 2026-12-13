@@ -1031,6 +1031,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller.updateEnableRouteBackgroundMonitor(value);
                 },
               ),
+            if (supportsRouteBackgroundMonitor && controller.isAuthenticated)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.foregroundTripPromptsTitle),
+                subtitle: Text(l10n.foregroundTripPromptsDescription),
+                value: controller.foregroundTripPromptsEnabled,
+                onChanged: controller.setForegroundTripPromptsEnabled,
+              ),
             if (isAndroid) ...[
               const SizedBox(height: 12),
               AppDropdownFormField<int>(

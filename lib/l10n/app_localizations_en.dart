@@ -955,6 +955,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundTripTitle => 'Background trip alerts';
 
   @override
+  String get foregroundTripPromptsTitle =>
+      'Ask about remote trips when opening YABus';
+
+  @override
+  String get foregroundTripPromptsDescription =>
+      'With background trip alerts on, show requests from linked services such as Discord on this device. You confirm each trip.';
+
+  @override
   String get backgroundTripDescription =>
       'Keep receiving trip status reminders during tracking when you switch apps or lock the screen. Notification and location permissions are required, and battery settings may limit background execution. Turning this off stops current background tracking.';
 

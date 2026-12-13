@@ -285,6 +285,8 @@ class AppController extends ChangeNotifier {
   String? get announcementsError => _announcementsError;
   String? get accountSyncError => _accountSyncError;
   bool get accountSyncEnabled => _accountSyncLocalState.syncEnabled == true;
+  bool get foregroundTripPromptsEnabled =>
+      isAuthenticated && _accountSyncLocalState.foregroundTripPromptsEnabled;
   bool get routeHistorySyncEnabled =>
       _accountSyncLocalState.routeHistorySyncEnabled;
   bool get routeHistoryDeletionPending =>
@@ -835,7 +837,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _loadAccountSyncLocalState() async {
-    final accountId = _authSession?.accountId.trim() ?? '';
+    final session = _authSession;
+    final accountId = session?.accountId.trim() ?? '';
     if (accountId.isEmpty) {
       _accountSyncLocalState = AccountSyncLocalState.empty();
       _selectionHistoryClearedAtMs = null;
@@ -843,7 +846,9 @@ class AppController extends ChangeNotifier {
       _accountSyncError = null;
       return;
     }
-    _accountSyncLocalState = await storage.loadAccountSyncLocalState(accountId);
+    final local = await storage.loadAccountSyncLocalState(accountId);
+    if (_authSession != session) return;
+    _accountSyncLocalState = local;
     _selectionHistoryClearedAtMs =
         _accountSyncLocalState.routeHistorySelectionHistoryClearedAtMs;
     _accountSyncSummary = null;
@@ -931,6 +936,18 @@ class AppController extends ChangeNotifier {
     // The plan was made from the merged history, other devices' routes and
     // all. Those are not this device's to be reminded of any more.
     await _refreshSmartRoutePlan();
+  }
+
+  Future<void> setForegroundTripPromptsEnabled(bool enabled) async {
+    final session = _authSession;
+    if (session == null || !session.isAuthenticated) return;
+    await ensureAccountReady();
+    if (_disposed || _authSession != session) return;
+    _accountSyncLocalState = _accountSyncLocalState.copyWith(
+      foregroundTripPromptsEnabled: enabled,
+    );
+    await _saveAccountSyncLocalState();
+    if (!_disposed && _authSession == session) notifyListeners();
   }
 
   Future<void> setAccountSyncEnabled(

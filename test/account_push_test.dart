@@ -92,11 +92,14 @@ void main() {
     );
     addTearDown(controller.dispose);
 
+    // The native Google login itself is on Android, not the desktop.
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     await controller.startAuthLogin('google');
     await pumpEventQueue();
 
     expect(pushRegistrations, hasLength(1));
     expect(pushRegistrations.single['token'], 'fcm-token');
+    expect(pushRegistrations.single['platform'], 'android');
   });
 
   test('PR #136 change request: a trip request notification that launched '

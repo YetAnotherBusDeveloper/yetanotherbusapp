@@ -134,9 +134,59 @@ void main() {
     tearDown(() {
       AuthTokenStore.token = null;
       RemoteTripService.instance.clientOverride = null;
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    test('native foreground confirmation never fabricates a push', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final service = RemoteTripService.instance;
+      expect(await service.registerPush('fcm-1'), isFalse);
+      await service.syncForegroundTrips(enabled: true);
+      final request = requests.single;
+      expect(request.method, 'PUT');
+      expect(
+        request.url.path,
+        '/api/v1/account/devices/current/foreground-trip',
+      );
+      expect(request.headers['Authorization'], 'Bearer device-token');
+      expect(jsonDecode(request.body), {'platform': 'ios', 'enabled': true});
+      await service.syncForegroundTrips(enabled: false);
+      expect(jsonDecode(requests.last.body), {
+        'platform': 'ios',
+        'enabled': false,
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await service.syncForegroundTrips(enabled: true);
+      expect(jsonDecode(requests.last.body), {
+        'platform': 'android',
+        'enabled': true,
+      });
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      await service.syncForegroundTrips(enabled: true);
+      expect(requests, hasLength(3));
+    });
+
+    test('older servers still support pending pulls', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final service = RemoteTripService.instance;
+      statusCode = 404;
+      await service.syncForegroundTrips(enabled: true);
+      statusCode = 200;
+      responseBody = {
+        'requests': [
+          {
+            'request_id': 'tr_1',
+            'status': 'delivered',
+            'app_link': '/route/tpe/1?routeId=TPE307',
+          },
+        ],
+      };
+      expect((await service.fetchPending()).single.requestId, 'tr_1');
+      expect(requests.map((request) => request.method), ['PUT', 'GET']);
     });
 
     test('registers the push token on the signed-in device', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       expect(await RemoteTripService.instance.registerPush(' fcm-1 '), isTrue);
       final request = requests.single;
       expect(request.method, 'PUT');
@@ -149,6 +199,7 @@ void main() {
 
     test('does nothing while signed out', () async {
       AuthTokenStore.token = null;
+      await RemoteTripService.instance.syncForegroundTrips(enabled: true);
       expect(await RemoteTripService.instance.registerPush('fcm-1'), isFalse);
       expect(await RemoteTripService.instance.fetchPending(), isEmpty);
       expect(requests, isEmpty);

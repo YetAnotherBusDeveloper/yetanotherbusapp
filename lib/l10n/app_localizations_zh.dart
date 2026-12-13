@@ -861,6 +861,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundTripTitle => '背景乘車提醒';
 
   @override
+  String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';
+
+  @override
+  String get foregroundTripPromptsDescription =>
+      '啟用背景乘車提醒後，在這台裝置顯示來自 Discord 等已連結服務的要求。每趟都要由你確認。';
+
+  @override
   String get backgroundTripDescription =>
       '開啟後可在乘車追蹤期間，切到其他 App 或鎖定螢幕時繼續接收搭車狀態提醒。需要通知與定位權限，背景執行也可能受系統省電設定限制；關閉會停止目前的背景追蹤。';
 
@@ -4583,6 +4590,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get backgroundTripTitle => '背景乘車提醒';
+
+  @override
+  String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';
+
+  @override
+  String get foregroundTripPromptsDescription =>
+      '啟用背景乘車提醒後，在這台裝置顯示來自 Discord 等已連結服務的要求。每趟都要由你確認。';
 
   @override
   String get backgroundTripDescription =>

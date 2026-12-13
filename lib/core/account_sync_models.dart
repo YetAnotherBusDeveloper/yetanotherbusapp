@@ -319,6 +319,7 @@ class AccountSyncNamespaceLocalState {
 class AccountSyncLocalState {
   const AccountSyncLocalState({
     required this.syncEnabled,
+    this.foregroundTripPromptsEnabled = false,
     required this.favorites,
     required this.preferences,
     this.routeHistorySyncEnabled = false,
@@ -329,6 +330,8 @@ class AccountSyncLocalState {
   });
 
   final bool? syncEnabled;
+  // Per-account on this installation only. Never part of cloud preferences.
+  final bool foregroundTripPromptsEnabled;
   final AccountSyncNamespaceLocalState favorites;
   final AccountSyncNamespaceLocalState preferences;
   final bool routeHistorySyncEnabled;
@@ -351,6 +354,8 @@ class AccountSyncLocalState {
     final rawFavorites = json['favorites'];
     final rawPreferences = json['preferences'];
     return AccountSyncLocalState(
+      foregroundTripPromptsEnabled:
+          json['foreground_trip_prompts_enabled'] == true,
       syncEnabled: json['sync_enabled'] is bool
           ? json['sync_enabled'] as bool
           : null,
@@ -397,6 +402,7 @@ class AccountSyncLocalState {
     return switch (namespace) {
       AccountSyncNamespace.favorites => AccountSyncLocalState(
         syncEnabled: syncEnabled,
+        foregroundTripPromptsEnabled: foregroundTripPromptsEnabled,
         favorites: state,
         preferences: preferences,
         routeHistorySyncEnabled: routeHistorySyncEnabled,
@@ -408,6 +414,7 @@ class AccountSyncLocalState {
       ),
       AccountSyncNamespace.preferences => AccountSyncLocalState(
         syncEnabled: syncEnabled,
+        foregroundTripPromptsEnabled: foregroundTripPromptsEnabled,
         favorites: favorites,
         preferences: state,
         routeHistorySyncEnabled: routeHistorySyncEnabled,
@@ -422,6 +429,7 @@ class AccountSyncLocalState {
 
   AccountSyncLocalState copyWith({
     Object? syncEnabled = _missingAccountSyncValue,
+    bool? foregroundTripPromptsEnabled,
     AccountSyncNamespaceLocalState? favorites,
     AccountSyncNamespaceLocalState? preferences,
     bool? routeHistorySyncEnabled,
@@ -433,6 +441,8 @@ class AccountSyncLocalState {
     bool clearRouteHistoryDevicePayload = false,
   }) {
     return AccountSyncLocalState(
+      foregroundTripPromptsEnabled:
+          foregroundTripPromptsEnabled ?? this.foregroundTripPromptsEnabled,
       syncEnabled: identical(syncEnabled, _missingAccountSyncValue)
           ? this.syncEnabled
           : syncEnabled as bool?,
@@ -457,6 +467,7 @@ class AccountSyncLocalState {
   Map<String, dynamic> toJson() {
     return {
       if (syncEnabled != null) 'sync_enabled': syncEnabled,
+      if (foregroundTripPromptsEnabled) 'foreground_trip_prompts_enabled': true,
       'favorites': favorites.toJson(),
       'preferences': preferences.toJson(),
       'route_history_sync_enabled': routeHistorySyncEnabled,

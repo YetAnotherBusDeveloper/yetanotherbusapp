@@ -1653,6 +1653,18 @@ abstract class AppLocalizations {
   /// **'Background trip alerts'**
   String get backgroundTripTitle;
 
+  /// No description provided for @foregroundTripPromptsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask about remote trips when opening YABus'**
+  String get foregroundTripPromptsTitle;
+
+  /// No description provided for @foregroundTripPromptsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'With background trip alerts on, show requests from linked services such as Discord on this device. You confirm each trip.'**
+  String get foregroundTripPromptsDescription;
+
   /// No description provided for @backgroundTripDescription.
   ///
   /// In en, this message translates to:

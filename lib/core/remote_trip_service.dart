@@ -379,6 +379,38 @@ class RemoteTripService {
 
   bool get _signedIn => AuthTokenStore.token != null;
 
+  static bool get supportsForegroundTrips =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
+  Future<void> _foregroundWrites = Future<void>.value();
+
+  /// A foreground trip prompt is not a push registration or consent to
+  /// start a trip. Serialize changes so an older enable can't undo opt-out.
+  Future<void> syncForegroundTrips({required bool enabled}) {
+    final token = AuthTokenStore.token;
+    if (token == null || !supportsForegroundTrips) {
+      return Future<void>.value();
+    }
+    final platform = defaultTargetPlatform == TargetPlatform.iOS
+        ? 'ios'
+        : 'android';
+    return _foregroundWrites = _foregroundWrites.then((_) async {
+      if (AuthTokenStore.token != token) return;
+      try {
+        await apiPut(
+          _client,
+          _uri('/api/v1/account/devices/current/foreground-trip'),
+          headers: _headers(json: true),
+          body: jsonEncode({'platform': platform, 'enabled': enabled}),
+        );
+      } catch (_) {
+        // Older servers and transient failures must not block pending pulls.
+      }
+    });
+  }
+
   /// Whether this platform can start background trip tracking from a
   /// notification tap. Only the Android app receives account pushes today.
   static String tripTrackingCapability({
@@ -400,7 +432,9 @@ class RemoteTripService {
   /// remote trip requests can reach it.
   Future<bool> registerPush(String fcmToken, {String? appVersion}) async {
     final token = fcmToken.trim();
-    if (!_signedIn || token.isEmpty) {
+    if (!_signedIn ||
+        token.isEmpty ||
+        (!kIsWeb && defaultTargetPlatform != TargetPlatform.android)) {
       return false;
     }
     final platform = kIsWeb ? 'web' : 'android';

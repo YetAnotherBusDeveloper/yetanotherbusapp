@@ -12,6 +12,7 @@ import '../core/announcement_push_service.dart';
 import '../core/app_controller.dart';
 import '../core/app_motion.dart';
 import '../core/auth_service.dart';
+import '../core/auth_token_store.dart';
 import '../core/app_analytics.dart';
 import '../core/app_routes.dart';
 import '../core/app_launch_service.dart';
@@ -563,6 +564,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   RemotePushAction? _pendingRemoteAction;
   final RemoteTripOpener _remoteTrips = RemoteTripOpener();
   DateTime? _lastRemoteTripPullAt;
+  (AuthSession, bool)? _foregroundTripState;
   bool _showingRemoteTripPrompt = false;
   Timer? _remoteTripPullTimer;
   StreamSubscription<web_update.WebUpdateCheckResult>? _webUpdateSubscription;
@@ -661,6 +663,13 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       AppLifecycleState.detached => false,
     };
     unawaited(AndroidHomeIntegration.setApplicationInForeground(isForeground));
+    if (!isForeground) {
+      // A quick switch to Discord and back can create a new request well
+      // inside the same-foreground debounce window.
+      _remoteTripPullTimer?.cancel();
+      _lastRemoteTripPullAt = null;
+      _foregroundTripState = null;
+    }
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
@@ -696,6 +705,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _handleControllerChanged() {
+    _observeForegroundTrips();
     _maybeScheduleAccountSyncPrompt();
     _maybeScheduleLaunchAction();
     _maybeScheduleAnnouncementOpen();
@@ -920,10 +930,47 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     }
   }
 
+  (AuthSession, bool)? get _currentForegroundTrips {
+    final controller = widget.controller;
+    final session = controller.authSession;
+    if (!RemoteTripService.supportsForegroundTrips ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden ||
+        controller.needsOnboarding ||
+        session == null ||
+        session.token.trim() != AuthTokenStore.token) {
+      return null;
+    }
+    // The general background setting can arrive via account sync. Only
+    // a separate local opt-in makes this phone eligible to offer a prompt.
+    return (
+      session,
+      controller.settings.enableRouteBackgroundMonitor &&
+          controller.foregroundTripPromptsEnabled,
+    );
+  }
+
+  void _observeForegroundTrips({bool schedulePull = true}) {
+    final current = _currentForegroundTrips;
+    if (current == _foregroundTripState) return;
+    _foregroundTripState = current;
+    _lastRemoteTripPullAt = null;
+    _remoteTripPullTimer?.cancel();
+    if (current == null) return;
+    // Publish the preference before the rider can switch to Discord.
+    // The delay is for pending requests racing a notification tap only.
+    unawaited(
+      RemoteTripService.instance.syncForegroundTrips(enabled: current.$2),
+    );
+    if (schedulePull && current.$2) _scheduleRemoteTripPull();
+  }
+
   /// Fallback for devices that did not get (or dismissed) the push, e.g. iOS:
   /// ask about requests waiting for this device when the app comes forward.
   void _scheduleRemoteTripPull() {
-    if (kIsWeb) {
+    if (!RemoteTripService.supportsForegroundTrips ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden) {
       return;
     }
     // Give a notification tap (onMessageOpenedApp) the chance to arrive first.
@@ -936,26 +983,31 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   Future<void> _pullPendingRemoteTrips() async {
-    if (_showingRemoteTripPrompt ||
-        _pendingRemoteAction != null ||
-        widget.controller.needsOnboarding) {
+    if (widget.controller.needsOnboarding) {
       return;
     }
     await widget.controller.ensureAccountReady();
-    if (!mounted || !widget.controller.isAuthenticated) {
-      return;
-    }
+    if (!mounted) return;
+    _observeForegroundTrips(schedulePull: false);
+    final state = _foregroundTripState;
+    if (state == null) return;
     final now = DateTime.now();
     final last = _lastRemoteTripPullAt;
     if (last != null && now.difference(last) < const Duration(seconds: 30)) {
       return;
     }
     _lastRemoteTripPullAt = now;
+    if (!state.$2 || _showingRemoteTripPrompt || _pendingRemoteAction != null) {
+      return;
+    }
     final pending = await RemoteTripService.instance.fetchPending();
     final request = pending
         .where((item) => !_remoteTrips.isSettledOrOpening(item.requestId))
         .firstOrNull;
-    if (!mounted || request == null || _showingRemoteTripPrompt) {
+    if (!mounted ||
+        request == null ||
+        _showingRemoteTripPrompt ||
+        state != _currentForegroundTrips) {
       return;
     }
     _showingRemoteTripPrompt = true;
@@ -984,7 +1036,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       ),
     );
     _showingRemoteTripPrompt = false;
-    if (!mounted) {
+    if (!mounted || state != _currentForegroundTrips) {
       return;
     }
     if (accepted == true) {
