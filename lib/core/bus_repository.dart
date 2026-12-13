@@ -73,6 +73,7 @@ class BusRepository {
   int _routeDataGeneration = 0;
   final Map<String, _TimedValue<RouteDetailData>> _routeTopologyCache =
       <String, _TimedValue<RouteDetailData>>{};
+  final Map<String, Future<String?>> _routeIdInFlight = {};
   final Map<String, Future<RouteDetailData>> _routeTopologyInFlight =
       <String, Future<RouteDetailData>>{};
   final Map<String, _TimedValue<List<RouteSummary>>> _routeFamilyCache =
@@ -4124,6 +4125,7 @@ class BusRepository {
         (_staticRouteCacheGeneration[provider] ?? 0) + 1;
     final prefix = '${provider.name}:';
     _routeTopologyCache.removeWhere((key, _) => key.startsWith(prefix));
+    _routeIdInFlight.removeWhere((key, _) => key.startsWith(prefix));
     _routeTopologyInFlight.removeWhere((key, _) => key.startsWith(prefix));
     _routeFamilyCache.removeWhere((key, _) => key.startsWith(prefix));
     _routeFamilyInFlight.removeWhere((key, _) => key.startsWith(prefix));
@@ -4135,6 +4137,7 @@ class BusRepository {
           (_staticRouteCacheGeneration[provider] ?? 0) + 1;
     }
     _routeTopologyCache.clear();
+    _routeIdInFlight.clear();
     _routeTopologyInFlight.clear();
     _routeFamilyCache.clear();
     _routeFamilyInFlight.clear();
@@ -5074,14 +5077,23 @@ class BusRepository {
     BusProvider provider,
     int routeKey,
   ) async {
-    final rows = await _loadMetadataPathRows(provider: provider);
-    for (final row in rows) {
-      if (row.routeId.isNotEmpty &&
-          _routeKeyForRouteId(row.routeId) == routeKey) {
-        return row.routeId;
+    // A link without a route ID starts topology and realtime in parallel.
+    // Share the metadata scan before either can use the route-ID caches.
+    final key = '${provider.name}:$routeKey';
+    final pending = _routeIdInFlight[key];
+    if (pending != null) return pending;
+
+    final future = routeIdsForRouteKeys(provider, {
+      routeKey,
+    }).then((ids) => ids[routeKey]);
+    _routeIdInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_routeIdInFlight[key], future)) {
+        _routeIdInFlight.remove(key);
       }
     }
-    return null;
   }
 
   /// The routeids behind [routeKeys], for those of them the local database
@@ -5103,6 +5115,7 @@ class BusRepository {
       final routeKey = _routeKeyForRouteId(row.routeId);
       if (routeKeys.contains(routeKey)) {
         routeIds.putIfAbsent(routeKey, () => row.routeId);
+        if (routeIds.length == routeKeys.length) break;
       }
     }
     return routeIds;
