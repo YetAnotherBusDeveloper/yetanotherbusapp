@@ -27,6 +27,7 @@ import '../core/models.dart';
 import '../core/pinned_bus_service.dart';
 import '../core/refresh_backoff.dart';
 import '../core/route_detail_launch_bridge.dart';
+import '../core/route_load_timing.dart';
 import '../core/samsung_live_notification_prompt_service.dart';
 import '../core/smart_route_service.dart';
 import '../core/stop_route_merge.dart';
@@ -170,6 +171,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final _refreshBackoff = RefreshBackoff();
+  late final RouteLoadTiming _loadTiming;
   late final RouteDetailLaunchHandler _launchHandler;
   late final ValueNotifier<int?> _selectedMapPathId;
   String? _focusedMapVehicleId;
@@ -293,6 +295,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void initState() {
     super.initState();
+    _loadTiming = RouteLoadTiming(
+      widget.routeIdHint ?? '${widget.provider.name}:${widget.routeKey}',
+    );
     WidgetsBinding.instance.addObserver(this);
     _launchHandler = _handleLaunchAction;
     RouteDetailLaunchBridge.instance.attach(_launchHandler);
@@ -522,6 +527,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _hasCompletedInitialRealtime = true;
       _status = _RouteDetailStatus.loadingRealtime;
       _scheduleInitialStopsReveal();
+      _markLoadPhaseWhenVisible(
+        RouteLoadPhase.cachedEta,
+        requestId,
+        realtime: previousDetail.realtimeFetch,
+        requiredDetail: previousDetail,
+      );
     }
 
     final primaryDetailFuture = controller
@@ -560,6 +571,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             _status = _RouteDetailStatus.loadingRealtime;
           });
           _scheduleInitialStopsReveal();
+          _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
+          if (hasFreshRouteEta(topology)) {
+            _markLoadPhaseWhenVisible(
+              RouteLoadPhase.prefetchedEta,
+              requestId,
+              realtime: topology.realtimeFetch,
+              requiredDetail: topology,
+            );
+          }
           _updateDesktopPresence();
           _loadEtaAccuracy(topology);
           if (_isRouteVisible) {
@@ -625,6 +645,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             : _RouteDetailStatus.realtimeUnavailable;
       });
       _scheduleInitialStopsReveal();
+      _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
+      if (fetchedDetail.hasLiveData) {
+        _markLoadPhaseWhenVisible(
+          RouteLoadPhase.eta,
+          requestId,
+          realtime: fetchedDetail.realtimeFetch,
+        );
+      } else if (_loadTiming[RouteLoadPhase.eta] == null) {
+        _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
+      }
       _updateDesktopPresence();
       if (!_didRecordRouteVisit) {
         _didRecordRouteVisit = true;
@@ -690,6 +720,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? _RouteDetailStatus.loadFailed
             : _RouteDetailStatus.realtimeUnavailable;
       });
+      if (_loadTiming[RouteLoadPhase.eta] == null) {
+        _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
+      }
       _updateDesktopPresence();
       if (_detail case final detail?) {
         // The stops already shown can have their accuracy without this
@@ -779,6 +812,45 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       } else {
         unawaited(_initialStopsRevealController.forward());
       }
+    });
+  }
+
+  /// Records [phase] once the frame showing it is drawn and, when the stops
+  /// are fading in, once they are fully visible, unless [requestId] was
+  /// superseded or the page closed first. For a provisional snapshot, skip
+  /// the milestone if fresh data replaced [requiredDetail] before the reveal.
+  void _markLoadPhaseWhenVisible(
+    RouteLoadPhase phase,
+    int requestId, {
+    RealtimeFetch? realtime,
+    RouteDetailData? requiredDetail,
+  }) {
+    if (kReleaseMode || _loadTiming[phase] != null) return;
+    bool isCurrent() {
+      if (!mounted || requestId != _refreshRequestId) return false;
+      final detail = _detail;
+      if (requiredDetail == null || identical(detail, requiredDetail)) {
+        return true;
+      }
+      // A failed refresh can copy the previous ETA into a new topology.
+      return detail != null && !detail.hasLiveData && hasFreshRouteEta(detail);
+    }
+
+    void mark() => _loadTiming.mark(phase, realtime: realtime);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isCurrent()) return;
+      final reveal = _initialStopsRevealController;
+      if (_detail == null || reveal.isCompleted) {
+        mark();
+        return;
+      }
+      void onStatus(AnimationStatus status) {
+        if (status != AnimationStatus.completed) return;
+        reveal.removeStatusListener(onStatus);
+        if (isCurrent()) mark();
+      }
+
+      reveal.addStatusListener(onStatus);
     });
   }
 
