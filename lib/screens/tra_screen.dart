@@ -494,32 +494,30 @@ class _TraScreenState extends State<TraScreen> {
     return null;
   }
 
-  /// Live entry for a timetable row, or `null` when the board has not heard of
-  /// this train.
-  ///
-  /// A board entry whose scheduled departure disagrees with the timetable is
-  /// dropped: that means a different service day slipped through the 10s cache.
+  /// The OD feed gives HH:mm, the station board HH:mm:ss. Match the
+  /// scheduled service minute, including its date (24:01 is not 00:01).
+  /// Never drop seconds in the shared parser used for transfer margins.
   TraLiveBoardEntry? _liveFor(TraOdTrain train) {
     final live = _liveByTrainNo[train.trainNo];
-    if (live == null) {
+    if (live == null ||
+        live.stationId != _origin?.stationId ||
+        live.direction != train.direction) {
       return null;
     }
-    if (live.scheduledDeparture.isEmpty || train.originDeparture.isEmpty) {
-      return live;
-    }
-    final boardMinutes = parseTraWallClock(live.scheduledDeparture, _date);
-    final odMinutes = parseTraWallClock(train.originDeparture, _date);
-    if (boardMinutes == null || odMinutes == null) {
-      return live;
-    }
-    return boardMinutes == odMinutes ? live : null;
+    final board = parseTraWallClock(live.scheduledDeparture, _date);
+    final scheduled = parseTraWallClock(train.originDeparture, _date);
+    if (board == null || scheduled == null) return null;
+    return board.copyWith(second: 0) == scheduled.copyWith(second: 0)
+        ? live
+        : null;
   }
 
   List<_TraOdRow> _buildRows() {
     final now = traWallClock(_now);
+    final today = _isSameDay(_date, now);
     return _odTrains
         .map((train) {
-          final live = _liveFor(train);
+          final live = today ? _liveFor(train) : null;
           final delay = live?.delayMinutes ?? 0;
           final departure = parseTraWallClock(train.originDeparture, _date);
           final effective = delay > 0
