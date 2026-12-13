@@ -1397,9 +1397,9 @@ void main() {
     initialDestinationStopId: 8,
   );
 
-  _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
-    tester,
-    repository,
+  Future<List<MethodCall>> startIosMapTrip(
+    WidgetTester tester,
+    _Repository repository,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     GeolocatorPlatform.instance = _IOSLocation();
@@ -1408,6 +1408,13 @@ void main() {
     );
     final calls = <MethodCall>[];
     final messenger = tester.binding.defaultBinaryMessenger;
+    IOSFlutterLocalNotificationsPlugin.registerWith();
+    messenger.setMockMethodCallHandler(_alerts, (call) async {
+      if (call.method == 'checkPermissions') {
+        return {'isEnabled': false, 'isAlertEnabled': false};
+      }
+      return call.method == 'initialize' ? true : null;
+    });
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       if (call.method == 'startLiveActivity') return 'route-500-activity';
@@ -1428,6 +1435,14 @@ void main() {
       repository.familyRequests.single.selected,
     );
     await _frames(tester);
+    return calls;
+  }
+
+  _screenTest('own topmost bus map keeps its Live Activity ETA updating', (
+    tester,
+    repository,
+  ) async {
+    final calls = await startIosMapTrip(tester, repository);
     final startCount = calls
         .where((call) => call.method == 'startLiveActivity')
         .length;
@@ -1451,6 +1466,59 @@ void main() {
       hasLength(startCount),
     );
   });
+
+  for (final surface in ['route', 'own map', 'covered map']) {
+    _screenTest('iOS fallback without a GPS fix: $surface', (
+      tester,
+      repository,
+    ) async {
+      final calls = await startIosMapTrip(tester, repository);
+      if (surface != 'route') {
+        await tester.tap(find.byTooltip('公車地圖'));
+        await _frames(tester, 8);
+        expect(find.byType(RouteBusMapSheet), findsOneWidget);
+      }
+      if (surface == 'covered map') {
+        final context = tester.element(find.byType(RouteBusMapSheet));
+        unawaited(
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+          ),
+        );
+        await _frames(tester, 8);
+      }
+
+      expect(repository.primaryRequests, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      try {
+        // _IOSLocation has an empty position stream. The fallback is the
+        // only way to refresh, and only the topmost owner may run it.
+        await tester.pump(const Duration(seconds: 14));
+        expect(repository.primaryRequests, hasLength(1));
+        await tester.pump(const Duration(seconds: 2));
+        final mayPoll = surface != 'covered map';
+        expect(repository.primaryRequests, hasLength(mayPoll ? 2 : 1));
+        await tester.pump(const Duration(seconds: 31));
+        expect(repository.primaryRequests, hasLength(mayPoll ? 2 : 1));
+        if (mayPoll) {
+          repository.primaryRequests.last.complete(_detail(eta: 60));
+          await tester.pump();
+          final family = repository.familyRequests.last;
+          family.completer.complete(family.selected);
+          await tester.pump();
+          final updates = calls.where((c) => c.method == 'updateLiveActivity');
+          expect(updates.last.arguments, containsPair('etaSeconds', 60));
+        }
+        expect(
+          calls.where((c) => c.method == 'startLiveActivity'),
+          hasLength(1),
+        );
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+      }
+    });
+  }
 
   _screenTest('map sheet keeps route and family ETA refreshing while open', (
     tester,

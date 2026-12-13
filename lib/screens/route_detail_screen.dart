@@ -3817,7 +3817,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       AppControllerScope.read(context).settings.enableRouteBackgroundMonitor;
 
   bool get _canRefreshIOSBackgroundTrip =>
-      _isRouteVisible && _ownsIOSBackgroundTrip;
+      _ownsIOSBackgroundTrip &&
+      (_isRouteVisible || _busMapModalRoute?.isCurrent == true);
 
   IosTripRefresh _iosTripRefresh({Position? previousFix}) {
     final controller = AppControllerScope.read(context);
