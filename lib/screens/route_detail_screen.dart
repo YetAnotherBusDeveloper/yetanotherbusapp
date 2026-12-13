@@ -247,6 +247,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _liveActivityBoardingArrivalAlertSent = false;
   bool _liveActivityDestinationSetupAlertSent = false;
   int _liveActivityDestinationAlertStage = 0;
+  // Location/Live Activity can be ready even when iOS local alerts are off.
+  bool? _iosLocalAlertsEnabled;
+  int _iosAlertCheck = 0;
   bool _iosBoardingCheckPromptSent = false;
   bool _locationTrackingConfiguredForBackground = false;
   bool _backgroundLocationAlwaysGranted = false;
@@ -485,6 +488,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     }
     if (state == AppLifecycleState.resumed && _isIOS) {
+      if (AppControllerScope.read(
+        context,
+      ).settings.enableRouteBackgroundMonitor) {
+        unawaited(_checkIOSLocalAlerts());
+      }
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
 
@@ -2624,6 +2632,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  Future<void> _checkIOSLocalAlerts() async {
+    final request = ++_iosAlertCheck;
+    final enabled = await TripMonitorNotifications.iosNotificationsEnabled();
+    if (!mounted || request != _iosAlertCheck) return;
+    if (_iosLocalAlertsEnabled != enabled) {
+      setState(() => _iosLocalAlertsEnabled = enabled);
+    }
+  }
+
   Future<LocationPermission?> _readAndroidTripAccess() async {
     final covered = !_isRouteVisible;
     // Once uncovered, didPopNext owns the new check. Ignore the older result.
@@ -2692,6 +2709,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (!controller.settings.enableRouteBackgroundMonitor) {
       _androidAccessRecheckPending = false;
       _backgroundTripMonitorReady = false;
+      if (_isIOS) {
+        _iosAlertCheck++;
+        _iosLocalAlertsEnabled = null;
+      }
       if (_isAndroid) {
         await AndroidTripMonitor.stop();
       }
@@ -2717,6 +2738,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     if (_isIOS) {
+      if (interactive || _iosLocalAlertsEnabled == null) {
+        unawaited(_checkIOSLocalAlerts());
+      }
       if (!_backgroundTripMonitorReady || forcePermissionCheck) {
         final serviceEnabled = await Geolocator.isLocationServiceEnabled();
         if (!serviceEnabled) {
@@ -2771,7 +2795,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           await Geolocator.openAppSettings();
           return;
         }
-        _backgroundTripMonitorReady = true;
+        if (!mounted || !_isRouteVisible) return;
+        if (!_backgroundTripMonitorReady) {
+          setState(() => _backgroundTripMonitorReady = true);
+        }
       }
 
       await _ensureLocationTracking();
@@ -4327,12 +4354,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (boardingStopName == null || boardingStopName.trim().isEmpty) {
         return;
       }
-      await TripMonitorNotifications.showBoardingCheckPrompt(
-        routeName: _detail?.route.routeName ?? widget.routeNameHint ?? 'YABus',
-        boardingStopName: boardingStopName,
-        destinationStopName: _destinationStopName,
-      );
-      _iosBoardingCheckPromptSent = true;
+      _iosBoardingCheckPromptSent =
+          await TripMonitorNotifications.showBoardingCheckPrompt(
+            routeName:
+                _detail?.route.routeName ?? widget.routeNameHint ?? 'YABus',
+            boardingStopName: boardingStopName,
+            destinationStopName: _destinationStopName,
+          );
       return;
     }
 
@@ -4344,7 +4372,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       await TripMonitorNotifications.cancelBoardingCheckPrompt();
       return;
     }
-    if (!_liveActivityRideTracker.boardingWindowOpen ||
+    if (_iosLocalAlertsEnabled != true ||
+        !_liveActivityRideTracker.boardingWindowOpen ||
         _iosBoardingCheckPromptSent) {
       return;
     }
@@ -4358,12 +4387,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (boardingStopName == null || boardingStopName.trim().isEmpty) {
       return;
     }
-    await TripMonitorNotifications.showBoardingCheckPrompt(
-      routeName: _detail?.route.routeName ?? widget.routeNameHint ?? 'YABus',
-      boardingStopName: boardingStopName,
-      destinationStopName: _destinationStopName,
-    );
-    _iosBoardingCheckPromptSent = true;
+    _iosBoardingCheckPromptSent =
+        await TripMonitorNotifications.showBoardingCheckPrompt(
+          routeName:
+              _detail?.route.routeName ?? widget.routeNameHint ?? 'YABus',
+          boardingStopName: boardingStopName,
+          destinationStopName: _destinationStopName,
+        );
   }
 
   Future<void> _maybeRefreshBackgroundTripMonitor() async {
@@ -5484,7 +5514,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             ),
             const Divider(height: 1),
-            if ((_isIOS || _isAndroid) && !_backgroundTripMonitorReady)
+            if (((_isIOS || _isAndroid) && !_backgroundTripMonitorReady) ||
+                (_isIOS && _iosLocalAlertsEnabled != true))
               ListTile(
                 leading: const Icon(Icons.notifications_outlined),
                 title: Text(l10n.routeDetailCheckAlertPermissions),

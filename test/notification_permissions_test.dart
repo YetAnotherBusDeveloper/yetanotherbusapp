@@ -175,6 +175,40 @@ void main() {
     expect(await TripMonitorNotifications.requestPermission(), isTrue);
     expect(calls.last.method, 'requestPermissions');
   });
+
+  test('iOS only counts an authorized, accepted boarding prompt', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    IOSFlutterLocalNotificationsPlugin.registerWith();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    var allowed = false;
+    var fail = false;
+    messenger.setMockMethodCallHandler(_notifications, (call) async {
+      calls.add(call.method);
+      if (call.method == 'checkPermissions') return {'isEnabled': allowed};
+      if (call.method == 'show' && fail) {
+        throw PlatformException(code: 'failed');
+      }
+      return call.method == 'initialize' ? true : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_notifications, null));
+    Future<bool> send() => TripMonitorNotifications.showBoardingCheckPrompt(
+      routeName: '500',
+      boardingStopName: 'City Hall',
+    );
+
+    expect(await send(), isFalse);
+    expect(calls, ['checkPermissions']);
+    allowed = true;
+    fail = true;
+    expect(await send(), isFalse);
+    fail = false;
+    expect(await send(), isTrue);
+    expect(calls.where((name) => name == 'show'), hasLength(2));
+    expect(calls, isNot(contains('requestPermissions')));
+  });
 }
 
 const _notifications = MethodChannel(

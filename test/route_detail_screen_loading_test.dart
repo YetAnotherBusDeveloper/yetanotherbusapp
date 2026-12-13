@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show IOSFlutterLocalNotificationsPlugin;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -1325,6 +1327,64 @@ void main() {
     expect(location.requests, 0);
     expect(location.reads, 0);
   });
+
+  _screenTest(
+    'iOS always location keeps Live Activity separate from disabled local alerts',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      GeolocatorPlatform.instance = _AtFirstStop();
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var enabled = false;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(_alerts, (call) async {
+        calls.add(call.method);
+        if (call.method == 'checkPermissions') {
+          return {'isEnabled': enabled, 'isAlertEnabled': enabled};
+        }
+        return call.method == 'initialize' ? true : null;
+      });
+      const activity = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final activities = <String>[];
+      messenger.setMockMethodCallHandler(activity, (call) async {
+        activities.add(call.method);
+        return call.method == 'startLiveActivity' ? 'test-activity' : true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        repository.familyRequests.single.selected,
+      );
+      await _frames(tester);
+      expect(activities, contains('startLiveActivity'));
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      final repair = find.text('檢查提醒權限');
+      expect(repair, findsOneWidget);
+      expect(calls, contains('checkPermissions'));
+
+      enabled = true;
+      await _resumeRoute(tester);
+      expect(repair, findsNothing);
+      enabled = false;
+      await _resumeRoute(tester);
+      expect(repair, findsOneWidget);
+      expect(calls, isNot(contains('requestPermissions')));
+      expect(calls, isNot(contains('show')));
+      expect(activities, isNot(contains('endLiveActivity')));
+      expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
 
   _screenTest(
     'synced alerts check local notification access on open and resume without prompting',
