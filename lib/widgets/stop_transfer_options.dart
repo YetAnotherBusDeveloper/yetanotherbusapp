@@ -52,31 +52,39 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
   }
 
   Future<void> _loadBusTransfers(StopInfo stop) async {
-    try {
-      final nearby = await widget.controller.getNearbyStops(
-        provider: widget.provider,
-        latitude: stop.lat,
-        longitude: stop.lon,
-        radiusMeters: 250,
-        limit: 80,
-      );
+    final providers = transferProviders(widget.provider);
+    final currentRouteId = widget.currentRouteId;
+    final matches = <NearbyStopResult>[];
+    var pending = providers.length;
+    Object? failure;
+    Future<void> load(BusProvider provider) async {
+      try {
+        final nearby = await widget.controller.getNearbyStops(
+          provider: provider,
+          latitude: stop.lat,
+          longitude: stop.lon,
+          radiusMeters: 250,
+          limit: 80,
+        );
+        matches.addAll(
+          nearby.where((result) => result.route.routeId != currentRouteId),
+        );
+      } catch (error) {
+        failure ??= error;
+      }
       if (!mounted) return;
-      final groups = groupNearbyTransferStops(
-        nearby
-            .where((result) => result.route.routeId != widget.currentRouteId)
-            .toList(growable: false),
-      );
+      // Do not block a ready local list on a second city's network request.
+      // Only show "no transfers" if every lookup actually succeeded.
+      pending--;
+      if (pending > 0 && matches.isEmpty) return;
       setState(() {
-        _busGroups = groups;
-        _busLoading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busError = error;
-        _busLoading = false;
+        _busGroups = groupNearbyTransferStops(matches);
+        _busError = matches.isEmpty ? failure : null;
+        _busLoading = pending > 0;
       });
     }
+
+    await Future.wait(providers.map(load));
   }
 
   void _retryBusTransfers() {
@@ -157,6 +165,7 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
             const SizedBox(height: 6),
             for (final group in _busGroups)
               Card(
+                key: ValueKey(group.platformKey),
                 child: ExpansionTile(
                   initiallyExpanded:
                       identical(group, _busGroups.first) &&

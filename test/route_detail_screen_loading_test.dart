@@ -69,6 +69,7 @@ class _Repository extends BusRepository {
   bool partialRealtime = false;
   RouteEtaAccuracy? etaAccuracy;
   List<NearbyStopResult> nearbyStops = const [];
+  Completer<List<NearbyStopResult>>? pendingNewTaipei;
   Object? nearbyError;
   final nearbyRequests = <(BusProvider, double, double)>[];
 
@@ -82,7 +83,14 @@ class _Repository extends BusRepository {
   }) async {
     nearbyRequests.add((provider, latitude, longitude));
     if (nearbyError case final error?) throw error;
-    return nearbyStops;
+    if (provider == BusProvider.nwt && pendingNewTaipei != null) {
+      return pendingNewTaipei!.future;
+    }
+    return nearbyStops
+        .where(
+          (row) => busProviderFromString(row.route.sourceProvider) == provider,
+        )
+        .toList();
   }
 
   /// False while the accuracy request fails, as it does offline.
@@ -2403,6 +2411,79 @@ void main() {
   );
 
   _screenTest(
+    'Taipei 652 transfers to the colocated New Taipei Blue 1 direction',
+    (tester, repository) async {
+      final detail = _detail(routeId: 'TPE108440', name: '652', pathName: '新莊');
+      const stop = StopInfo(
+        routeKey: 500,
+        pathId: 1,
+        stopId: 23155,
+        rawStopId: '23155',
+        stopName: '臺北車站(忠孝)',
+        sequence: 29,
+        lat: 25.0474098159326,
+        lon: 121.513985270577,
+      );
+      detail.stopsByPath[1]![0] = stop;
+      NearbyStopResult blueOne({required bool opposite}) {
+        final path = opposite ? 0 : 1;
+        final id = opposite ? 171624 : 171626;
+        return NearbyStopResult(
+          route: RouteSummary.fromMap({
+            'provider': 'nwt',
+            'route_id': 'NWT158507',
+            'route_key': 158507,
+            'route_name': '藍1',
+            'description': opposite ? '臺北車站' : '蘆洲',
+          }),
+          stop: StopInfo(
+            routeKey: 158507,
+            pathId: path,
+            stopId: id,
+            rawStopId: id.toString(),
+            stopName: stop.stopName,
+            sequence: opposite ? 34 : 2,
+            lat: opposite ? 25.0465635496954 : stop.lat,
+            lon: opposite ? 121.515689438859 : stop.lon,
+          ),
+          distanceMeters: opposite ? 195.99 : 0,
+        );
+      }
+
+      repository.nearbyStops = [
+        NearbyStopResult(route: detail.route, stop: stop, distanceMeters: 0),
+        blueOne(opposite: true),
+        blueOne(opposite: false),
+      ];
+      repository.topologyRequests.single.complete(detail);
+      await _frames(tester, 10);
+      repository.primaryRequests.single.complete(detail);
+      await _frames(tester);
+      expect(repository.nearbyRequests, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-23155')));
+      await _frames(tester);
+      expect(find.text('往 蘆洲'), findsOneWidget);
+      expect(find.text('往 臺北車站'), findsNothing);
+      expect(repository.nearbyRequests, [
+        (BusProvider.tpe, stop.lat, stop.lon),
+        (BusProvider.nwt, stop.lat, stop.lon),
+      ]);
+      final target = find.text('藍1');
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await _frames(tester);
+      final route = tester.widget<RouteDetailScreen>(
+        find.byType(RouteDetailScreen),
+      );
+      expect(route.provider, BusProvider.nwt);
+      expect(route.routeIdHint, 'NWT158507');
+      expect(route.initialPathId, 1);
+      expect(route.initialStopId, 171626);
+      expect(route.suppressAutoDestinationSelection, isTrue);
+    },
+  );
+
+  _screenTest(
     'stop dialog can retry failed bus transfers instead of showing no routes',
     (tester, repository) async {
       final detail = _detail();
@@ -2419,7 +2500,10 @@ void main() {
       expect(retry, findsOneWidget);
       expect(find.text(l10n.errorTimeout), findsOneWidget);
       expect(find.text(l10n.transferEmpty), findsNothing);
-      expect(repository.nearbyRequests, hasLength(1));
+      expect(repository.nearbyRequests.map((r) => r.$1), [
+        BusProvider.tpe,
+        BusProvider.nwt,
+      ]);
 
       repository.nearbyError = null;
       await tester.ensureVisible(retry);
@@ -2427,13 +2511,19 @@ void main() {
       await _frames(tester);
       expect(retry, findsNothing);
       expect(find.text(l10n.errorTimeout), findsNothing);
-      expect(repository.nearbyRequests, hasLength(2));
+      expect(repository.nearbyRequests.map((r) => r.$1), [
+        BusProvider.tpe,
+        BusProvider.nwt,
+        BusProvider.tpe,
+        BusProvider.nwt,
+      ]);
     },
   );
 
   _screenTest(
     'shows transfers in the stop dialog and opens the selected route and stop',
     (tester, repository) async {
+      repository.pendingNewTaipei = Completer<List<NearbyStopResult>>();
       final detail = _detail();
       final stop = detail.stopsByPath[1]!.first;
       repository.nearbyStops = [
@@ -2477,6 +2567,7 @@ void main() {
           find.descendant(of: dialog, matching: child);
       expect(repository.nearbyRequests, [
         (BusProvider.tpe, stop.lat, stop.lon),
+        (BusProvider.nwt, stop.lat, stop.lon),
       ]);
       expect(inDialog(find.text('附近轉乘方式')), findsOneWidget);
       expect(inDialog(find.text('附近站牌')), findsOneWidget);
@@ -2485,6 +2576,16 @@ void main() {
       expect(inDialog(find.text(detail.route.routeName)), findsNothing);
 
       final transfer = inDialog(find.text('617'));
+      expect(transfer, findsOneWidget);
+      repository.pendingNewTaipei!.completeError(
+        TimeoutException('New Taipei'),
+      );
+      await _frames(tester);
+      expect(transfer, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('retry-nearby-bus-transfers')),
+        findsNothing,
+      );
       await tester.ensureVisible(transfer);
       await tester.tap(transfer);
       await _frames(tester);
