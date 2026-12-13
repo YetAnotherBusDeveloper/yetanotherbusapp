@@ -2948,8 +2948,13 @@ class RouteTripMonitorServiceTest {
         val trip = threeStopSession() + mapOf(
             "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
         )
-        fun progress() = service.getSystemService(NotificationManager::class.java)
-            .activeNotifications.single { it.id == 6021 }.notification.extras.getInt(Notification.EXTRA_PROGRESS)
+        fun progress(): Int {
+            val extras = service.getSystemService(NotificationManager::class.java)
+                .activeNotifications.single { it.id == 6021 }.notification.extras
+            // Three stops span two legs. A missing progress bar must not count as zero.
+            assertEquals(200, extras.getInt(Notification.EXTRA_PROGRESS_MAX, -1))
+            return extras.getInt(Notification.EXTRA_PROGRESS, -1)
+        }
         // The feed names the tracked bus at each stop still ahead of it, with
         // its estimate there. [reached] is the stop it is flagged arriving at.
         fun stopFeedNamingTheBus(reached: Int?) = (2..3).joinToString(
@@ -2984,7 +2989,7 @@ class RouteTripMonitorServiceTest {
         assertEquals(-1, ride(service).progressStopIndex)
         assertEquals(
             "an estimate of 450 s for the second stop is not the bus being there",
-            100,
+            0,
             progress(),
         )
 
@@ -2992,7 +2997,7 @@ class RouteTripMonitorServiceTest {
         stopFeed = stopFeedNamingTheBus(reached = 2)
         ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
         refreshAndDeliverAlerts()
-        assertEquals(200, progress())
+        assertEquals("arriving at the second stop completes one of two legs", 100, progress())
     }
 
     @Test
