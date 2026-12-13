@@ -4587,58 +4587,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  Future<String?> _selectFavoriteGroup(FavoriteItemType itemType) async {
-    final controller = AppControllerScope.read(context);
-    await controller.ensureFavoritesReady();
-    if (!mounted) return null;
-    final compatible = controller.compatibleFavoriteGroupNames(itemType);
-    String? selected;
-    if (compatible.isEmpty) {
-      selected = '__new__';
-    } else if (compatible.length == 1) {
-      selected = compatible.single;
-    } else {
-      selected = await _showGroupPicker(compatible);
-    }
-    if (!mounted || selected == null) {
-      return null;
-    }
-    if (selected != '__new__') {
-      return selected;
-    }
-
-    final draft = await showFavoriteGroupDialog(
-      context,
-      initialKind: switch (itemType) {
-        FavoriteItemType.route => FavoriteGroupKind.route,
-        FavoriteItemType.station => FavoriteGroupKind.station,
-        FavoriteItemType.boarding => FavoriteGroupKind.boarding,
-      },
-      compatibleItemType: itemType,
-    );
-    if (!mounted || draft == null) {
-      return null;
-    }
-    if (controller.favoriteGroups.containsKey(draft.name)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context).routeDetailFavoriteGroupDuplicate,
-          ),
-        ),
-      );
-      return null;
-    }
-    await controller.addFavoriteGroup(draft.name, kind: draft.kind);
-    return draft.name;
-  }
-
   Future<void> _handleRouteFavorite() async {
     final route = _detail?.route;
     if (route == null || route.routeId.trim().isEmpty) {
       return;
     }
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.route);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.route,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -4727,7 +4684,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
       return;
     }
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.station);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.station,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -4768,7 +4728,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _handleFavorite(StopInfo stop) async {
     final controller = AppControllerScope.read(context);
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.boarding);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.boarding,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -5672,31 +5635,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           ],
         ),
       ),
-    );
-  }
-
-  Future<String?> _showGroupPicker(List<String> groups) {
-    return showDialog<String>(
-      context: context,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context);
-        return SimpleDialog(
-          title: Text(l10n.routeDetailSelectFavoriteGroup),
-          children: [
-            ...groups.map(
-              (group) => SimpleDialogOption(
-                onPressed: () => Navigator.of(context).pop(group),
-                child: Text(group),
-              ),
-            ),
-            const Divider(height: 1),
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop('__new__'),
-              child: Text(l10n.routeDetailNewGroup),
-            ),
-          ],
-        );
-      },
     );
   }
 

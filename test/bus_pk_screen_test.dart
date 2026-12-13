@@ -16,6 +16,7 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/bus_pk_screen.dart';
+import 'package:taiwanbus_flutter/screens/favorites_screen.dart';
 import 'package:taiwanbus_flutter/widgets/bus_pk_route_picker_sheet.dart';
 
 class _FakePkRepository extends BusRepository {
@@ -24,6 +25,24 @@ class _FakePkRepository extends BusRepository {
 
   final Map<int, RouteDetailData> detailsByKey;
   final calls = <(int, bool)>[];
+
+  @override
+  Future<List<FavoriteResolvedItem>> resolveFavoriteGroup(
+    List<FavoriteStop> references,
+  ) async => [
+    for (final ref in references)
+      FavoriteResolvedItem(
+        reference: ref,
+        route: detailsByKey[ref.routeKey]!.route,
+        stop: detailsByKey[ref.routeKey]!.stopsByPath[ref.pathId]!.singleWhere(
+          (stop) => stop.stopId == ref.stopId,
+        ),
+      ),
+  ];
+
+  @override
+  Future<BatchLiveStopMap> getBatchLiveStopMaps(List<String> routeIds) async =>
+      {};
 
   @override
   Stream<RouteDetailUpdate> watchRouteDetail(
@@ -46,12 +65,12 @@ class _FakePkRepository extends BusRepository {
   }
 }
 
-RouteSummary _route(int key, String name) {
+RouteSummary _route(int key, String name, {String provider = 'TPE'}) {
   return RouteSummary(
-    sourceProvider: 'tpe',
+    sourceProvider: provider.toLowerCase(),
     hashMd5: '',
     routeKey: key,
-    routeId: 'TPE$key',
+    routeId: '$provider$key',
     routeName: name,
     officialRouteName: name,
     description: '',
@@ -69,6 +88,7 @@ StopInfo _stop({
   required int sequence,
   required double lat,
   required double lon,
+  String? rawStopId,
   int? sec,
   List<StopEta> etas = const [],
 }) {
@@ -76,6 +96,7 @@ StopInfo _stop({
     routeKey: routeKey,
     pathId: pathId,
     stopId: stopId,
+    rawStopId: rawStopId,
     stopName: name,
     sequence: sequence,
     lat: lat,
@@ -123,11 +144,8 @@ Future<void> _pumpPk(
             routeId: 'TPE101',
             routeName: '307',
           ),
-          initialRouteB: const BusPkRouteTarget(
-            provider: BusProvider.tpe,
-            routeKey: 202,
-            routeId: 'TPE202',
-            routeName: '265',
+          initialRouteB: BusPkRouteTarget.fromSummary(
+            repository.detailsByKey[202]!.route,
           ),
           initialPathIdA: 0,
           initialDetailA: initialDetailA,
@@ -447,6 +465,265 @@ void main() {
     expect(find.text('第二站'), findsNothing);
     return repository;
   }
+
+  final star = find.byIcon(Icons.star_border_rounded);
+  Finder option(String key) => find.byKey(ValueKey('bus-pk-option-$key'));
+
+  testWidgets('PK adds exactly the displayed nearby pole, survives reload '
+      'and can be removed independently in Favorites', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+    addTearDown(() {
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetPhysicalSize();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    RouteDetailData detail(int key, int path, String provider, String stop) =>
+        RouteDetailData(
+          route: _route(key, '307', provider: provider),
+          paths: [PathInfo(routeKey: key, pathId: path, name: '方向$key')],
+          stopsByPath: {
+            path: [
+              _stop(
+                routeKey: key,
+                pathId: path,
+                stopId: 42,
+                rawStopId: '$provider-00042',
+                name: stop,
+                sequence: 1,
+                lat: 25.0462 + path * 0.0001,
+                lon: 121.5175,
+                sec: key == 101 ? 60 : 300,
+              ),
+            ],
+          },
+          hasLiveData: true,
+        );
+    final left = detail(101, 0, 'TPE', '轉運站');
+    final right = detail(202, 1, 'NWT', '捷運站');
+    final repository = _FakePkRepository({101: left, 202: right});
+    await _pumpPk(tester, repository, left);
+    await tester.pump(const Duration(milliseconds: 200));
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    final storage = StorageService();
+    expect(await storage.loadFavoriteGroupsLastModifiedAtMs(), isNull);
+    await controller.addFavoriteGroup('上學');
+    expect(find.text('1分'), findsOneWidget);
+    expect(find.text('5分'), findsOneWidget);
+    expect(find.text('較快'), findsOneWidget);
+    expect(star, findsOneWidget);
+    expect(
+      tester
+          .getSize(find.widgetWithIcon(IconButton, Icons.star_border_rounded))
+          .height,
+      greaterThanOrEqualTo(48),
+    );
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    const a = 'tpe:101:0:42';
+    const b = 'nwt:202:1:42';
+    expect(
+      find.descendant(of: option(b), matching: find.textContaining('往 方向202')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: option(b), matching: find.textContaining('新北市')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: option(b), matching: find.textContaining('捷運站')),
+      findsOneWidget,
+    );
+    await tester.tap(option(b));
+    await tester.pumpAndSettle();
+    final saved =
+        (await storage.loadFavoriteGroups())['上學']!.single as FavoriteStop;
+    expect(saved.stableKey, b);
+    expect(saved.routeId, 'NWT202');
+    expect(saved.routeName, '307');
+    expect(saved.stopName, '捷運站');
+    expect(saved.rawStopId, 'NWT-00042');
+    expect(saved.destinationStopId, isNull);
+    expect(find.byIcon(Icons.star_half_rounded), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bus-pk-swap-routes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.star_half_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(option(b)).enabled, isFalse);
+    expect(
+      tester.getTopLeft(option(b)).dy,
+      lessThan(tester.getTopLeft(option(a)).dy),
+    );
+    await tester.tap(option(a));
+    await tester.pumpAndSettle();
+    expect(controller.favoritesInGroup('上學').map((item) => item.stableKey), [
+      b,
+      a,
+    ]);
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Reopen from storage through the real Favorites list and swipe only B.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpPk(tester, repository, left);
+    final reloaded = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    expect(reloaded, isNot(same(controller)));
+    await tester.pumpWidget(
+      AppControllerScope(
+        controller: reloaded,
+        child: const MaterialApp(
+          locale: Locale('zh', 'TW'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: FavoritesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('favorite-$a')), findsOneWidget);
+    final favoriteB = find.byKey(const ValueKey('favorite-$b'));
+    expect(favoriteB, findsOneWidget);
+    await tester.drag(favoriteB, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect((await storage.loadFavoriteGroups())['上學']!.single.stableKey, a);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('PK group chooser cancels cleanly, filters group types, and '
+      'undo only rolls back the new direction', (tester) async {
+    await pumpSwapFixture(tester);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    await controller.addFavoriteGroup('路線組', kind: FavoriteGroupKind.route);
+    await controller.addFavoriteGroup('上班');
+    await controller.addFavoriteGroup('回家', kind: FavoriteGroupKind.mixed);
+    const opposite = FavoriteStop(
+      provider: BusProvider.tpe,
+      routeKey: 101,
+      pathId: 1,
+      stopId: 1,
+      destinationStopId: 2,
+    );
+    await controller.addFavoriteStop(opposite, groupName: '回家');
+    await tester.pumpAndSettle();
+    Future<void> chooseA() async {
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      await tester.tap(option('tpe:101:0:1'));
+      await tester.pumpAndSettle();
+    }
+
+    await chooseA();
+    expect(find.text('選擇最愛群組'), findsOneWidget);
+    expect(find.text('路線組'), findsNothing);
+    expect(find.text('新增群組'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(controller.favoritesInGroup('回家'), [opposite]);
+    await chooseA();
+    await tester.tap(find.text('回家'));
+    await tester.pumpAndSettle();
+    expect(controller.favoritesInGroup('回家').last.stableKey, 'tpe:101:0:1');
+    expect(controller.favoritesInGroup('上班'), isEmpty);
+    await tester.tap(find.text('復原'));
+    await tester.pumpAndSettle();
+    expect(controller.favoritesInGroup('回家'), [opposite]);
+    expect(
+      (await StorageService().loadFavoriteGroups())['回家']!.single.toJson(),
+      opposite.toJson(),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'first PK favorite creates a compatible group only after confirmation',
+    (tester) async {
+      await pumpSwapFixture(tester);
+      final storage = StorageService();
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      await tester.tap(option('tpe:202:1:1'));
+      await tester.pumpAndSettle();
+      expect(await storage.loadFavoriteGroups(), isEmpty);
+      expect(find.text('新增群組'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '放學');
+      await tester.tap(find.widgetWithText(FilledButton, '新增'));
+      await tester.pumpAndSettle();
+      expect(
+        (await storage.loadFavoriteGroups())['放學']!.single.stableKey,
+        'tpe:202:1:1',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('a PK sheet keeps its displayed stop when the next refresh '
+      'changes the matching direction', (tester) async {
+    final repository = await pumpSwapFixture(tester);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(BusPkScreen)),
+    );
+    await controller.addFavoriteGroup('回家');
+    await tester.tap(star);
+    await tester.pumpAndSettle();
+    final detail = repository.detailsByKey[202]!;
+    repository.detailsByKey[202] = RouteDetailData(
+      route: detail.route,
+      paths: [detail.paths.first],
+      stopsByPath: {0: detail.stopsByPath[0]!},
+      hasLiveData: true,
+    );
+    final seconds = controller.settings.busUpdateTime.clamp(3, 120);
+    await tester.pump(Duration(seconds: seconds));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(repository.calls.length, greaterThanOrEqualTo(4));
+    await tester.tap(option('tpe:202:1:1'));
+    await tester.pumpAndSettle();
+    expect(controller.favoritesInGroup('回家').single.stableKey, 'tpe:202:1:1');
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'PK respects the shared favorite limit without replacing any item',
+    (tester) async {
+      await pumpSwapFixture(tester);
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(BusPkScreen)),
+      );
+      for (var i = 1; i <= 25; i++) {
+        await controller.addFavoriteStop(
+          FavoriteStop(
+            provider: BusProvider.nwt,
+            routeKey: 101,
+            pathId: 0,
+            stopId: i,
+          ),
+          groupName: '回家',
+        );
+      }
+      await tester.pumpAndSettle();
+      final before = controller.favoritesInGroup('回家');
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+      await tester.tap(option('tpe:101:0:1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已達上限 25 項'), findsOneWidget);
+      expect(controller.favoritesInGroup('回家'), before);
+      expect(find.text('復原'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 
   testWidgets('swap during refresh preserves directions and column data', (
     tester,
