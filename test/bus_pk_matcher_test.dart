@@ -416,6 +416,56 @@ void main() {
       expect(bestPair.commonStopCount, 2);
     });
 
+    test('equal overlap prefers the direction sharing physical stop IDs', () {
+      // TXG 300 / 301 at 第二市場: same name on both sides, only 19 m apart.
+      StopInfo market(int id, int sequence) => _stop(
+        stopId: id,
+        rawStopId: '$id',
+        name: '第二市場(臺灣大道)',
+        sequence: sequence,
+        lat: id == 1754 ? 24.141998 : 24.141863,
+        lon: id == 1754 ? 120.680134 : 120.680019,
+      );
+      final a = RouteDetailData(
+        route: _summary(300, '300'),
+        paths: const [PathInfo(routeKey: 300, pathId: 1, name: '靜宜大學')],
+        stopsByPath: {
+          1: [market(1754, 2)],
+        },
+        hasLiveData: false,
+      );
+      final b = RouteDetailData(
+        route: _summary(301, '301'),
+        paths: const [
+          PathInfo(routeKey: 301, pathId: 0, name: '新光里(新福路)'),
+          PathInfo(routeKey: 301, pathId: 1, name: '靜宜大學'),
+        ],
+        stopsByPath: {
+          0: [market(13530, 23)],
+          1: [market(1754, 12)],
+        },
+        hasLiveData: false,
+      );
+      expect(
+        bestMatchingPathIdForRouteB(detailA: a, pathIdA: 1, detailB: b),
+        1,
+      );
+      final pair = findBestCommonDirectionPair(a, b);
+      expect(pair?.pathIdA, 1);
+      expect(pair?.pathIdB, 1);
+      expect(pair?.commonStopCount, 1);
+      // Matching numbers across providers must not override stable order.
+      expect(
+        bestMatchingPathIdForRouteB(
+          detailA: a,
+          pathIdA: 1,
+          detailB: b,
+          sameStopIdNamespace: false,
+        ),
+        0,
+      );
+    });
+
     test('a status alone does not mean the other bus is out of service', () {
       const known = BusPkSideEta(etaSeconds: [300]);
       for (final message in [

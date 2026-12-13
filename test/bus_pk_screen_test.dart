@@ -276,6 +276,66 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('equal overlap follows the same pole until a manual choice', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    RouteDetailData side(int key, String name) => RouteDetailData(
+      route: _route(key, name),
+      paths: [
+        PathInfo(routeKey: key, pathId: 0, name: '$name 去程'),
+        PathInfo(routeKey: key, pathId: 1, name: '$name 返程'),
+      ],
+      stopsByPath: {
+        for (final path in [0, 1])
+          path: [
+            StopInfo(
+              routeKey: key,
+              pathId: path,
+              stopId: path + 1,
+              rawStopId: 'pole-$path',
+              stopName: '共同站',
+              sequence: 1,
+              lat: 25.0462 + path * 0.0002,
+              lon: 121.5175,
+              sec: key == 101
+                  ? 240
+                  : path == 0
+                  ? 120
+                  : 420,
+            ),
+          ],
+      },
+      hasLiveData: true,
+    );
+    final left = side(101, '307');
+    final repository = _FakePkRepository({101: left, 202: side(202, '265')});
+    await _pumpPk(tester, repository, left);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('2分'), findsOneWidget);
+
+    Future<void> choose(String column, int index) async {
+      final chips = find.descendant(
+        of: find.byKey(ValueKey<String>('bus-pk-header-$column')),
+        matching: find.byType(ChoiceChip),
+      );
+      await tester.tap(chips.at(index));
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    await choose('a', 1);
+    expect(find.text('共 1 個共同站點'), findsOneWidget);
+    expect(find.text('7分'), findsOneWidget);
+    expect(find.text('2分'), findsNothing);
+    await choose('b', 0);
+    await tester.tap(find.byKey(const ValueKey<String>('bus-pk-refresh')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('2分'), findsOneWidget);
+    expect(find.text('7分'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('family handover is never displayed as selected-route ETA', (
     tester,
   ) async {

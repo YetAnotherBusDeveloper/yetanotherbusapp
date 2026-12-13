@@ -358,6 +358,22 @@ List<BusPkCommonStop> matchCommonStops(
   return List.unmodifiable(matched);
 }
 
+// Opposite directions can overlap by name and distance all along the same
+// road. On equal counts, prefer shared poles over nearby ones; the matcher
+// only awards exact IDs inside the same provider. Keep input order on a tie.
+bool _hasBetterOverlap(
+  List<BusPkCommonStop> candidate,
+  List<BusPkCommonStop> current,
+) {
+  if (candidate.length != current.length) {
+    return candidate.length > current.length;
+  }
+  int samePoles(List<BusPkCommonStop> matches) => matches
+      .where((stop) => stop.matchKind == BusPkStopMatchKind.exactStopId)
+      .length;
+  return samePoles(candidate) > samePoles(current);
+}
+
 /// Finds the direction of [detailB] with the highest number of common stops
 /// against [pathIdA] in [detailA]. Returns null if [detailB] has no paths.
 int? bestMatchingPathIdForRouteB({
@@ -371,17 +387,17 @@ int? bestMatchingPathIdForRouteB({
   }
   final stopsA = detailA.stopsByPath[pathIdA] ?? const <StopInfo>[];
   var bestPathId = detailB.paths.first.pathId;
-  var bestCount = -1;
+  var bestStops = const <BusPkCommonStop>[];
 
   for (final pathB in detailB.paths) {
     final stopsB = detailB.stopsByPath[pathB.pathId] ?? const <StopInfo>[];
-    final count = matchCommonStops(
+    final matches = matchCommonStops(
       stopsA,
       stopsB,
       sameStopIdNamespace: sameStopIdNamespace,
-    ).length;
-    if (count > bestCount) {
-      bestCount = count;
+    );
+    if (_hasBetterOverlap(matches, bestStops)) {
+      bestStops = matches;
       bestPathId = pathB.pathId;
     }
   }
@@ -396,20 +412,22 @@ BusPkDirectionPair? findBestCommonDirectionPair(
   bool sameStopIdNamespace = true,
 }) {
   BusPkDirectionPair? best;
+  var bestStops = const <BusPkCommonStop>[];
   for (final pathA in detailA.paths) {
     final stopsA = detailA.stopsByPath[pathA.pathId] ?? const <StopInfo>[];
     for (final pathB in detailB.paths) {
       final stopsB = detailB.stopsByPath[pathB.pathId] ?? const <StopInfo>[];
-      final count = matchCommonStops(
+      final matches = matchCommonStops(
         stopsA,
         stopsB,
         sameStopIdNamespace: sameStopIdNamespace,
-      ).length;
-      if (count > 0 && (best == null || count > best.commonStopCount)) {
+      );
+      if (_hasBetterOverlap(matches, bestStops)) {
+        bestStops = matches;
         best = BusPkDirectionPair(
           pathIdA: pathA.pathId,
           pathIdB: pathB.pathId,
-          commonStopCount: count,
+          commonStopCount: matches.length,
         );
       }
     }
