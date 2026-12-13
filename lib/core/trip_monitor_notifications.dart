@@ -39,6 +39,21 @@ class TripMonitorNotifications {
     }
   }
 
+  /// The synced reminder preference says nothing about this device's grant.
+  /// Checking access must not initialize callbacks or display a system prompt.
+  static Future<bool> androidNotificationsEnabled() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await AndroidFlutterLocalNotificationsPlugin()
+              .areNotificationsEnabled() ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<bool> requestPermission() async {
     if (kIsWeb) {
       return platformNotifications.requestPermission();

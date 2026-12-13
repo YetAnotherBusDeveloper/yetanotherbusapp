@@ -466,6 +466,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
         );
       }
+    } else if (state == AppLifecycleState.resumed &&
+        _isAndroid &&
+        !_backgroundTripMonitorPromptInProgress &&
+        AppControllerScope.read(
+          context,
+        ).settings.enableRouteBackgroundMonitor) {
+      // A grant can be changed in system settings independently of the app.
+      unawaited(
+        _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
+      );
     }
     if (state == AppLifecycleState.resumed && _isIOS) {
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
@@ -1796,10 +1806,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final requestedBoardingStop = _findStopById(pathStops, _requestedStopId);
-    final boardingStop =
+    final candidate =
         requestedBoardingStop ??
         _findStopById(pathStops, _boardingStopId) ??
         _findStopById(pathStops, _nearestStopByPath[resolvedPathId]);
+    final boardingStop = candidate?.stopId == destinationStop.stopId
+        ? null
+        : candidate;
 
     if (!mounted) {
       return;
@@ -2747,9 +2760,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     if (!_backgroundTripMonitorReady || forcePermissionCheck) {
+      final notificationsEnabled =
+          await TripMonitorNotifications.androidNotificationsEnabled();
+      if (!mounted || !_isRouteVisible) return;
+      if (!notificationsEnabled) {
+        if (_backgroundTripMonitorReady) {
+          setState(() => _backgroundTripMonitorReady = false);
+        }
+        return;
+      }
       var permission = await Geolocator.checkPermission();
+      if (!mounted || !_isRouteVisible) return;
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
+        if (_backgroundTripMonitorReady) {
+          setState(() => _backgroundTripMonitorReady = false);
+        }
         if (!interactive) {
           return;
         }
@@ -2803,9 +2829,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           );
         }
       }
-      // Notification permission was requested by the explicit opt-in, not
-      // by the periodic refresh or a change to the chosen stops.
-      _backgroundTripMonitorReady = true;
+      if (!mounted ||
+          !_isRouteVisible ||
+          !controller.settings.enableRouteBackgroundMonitor) {
+        return;
+      }
+      if (!_backgroundTripMonitorReady) {
+        setState(() => _backgroundTripMonitorReady = true);
+      }
     }
 
     await _ensureLocationTracking();
@@ -2921,7 +2952,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ),
       );
     }
-    await _configureBackgroundTripMonitorIfNeeded();
+    await _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true);
   }
 
   Future<void> _maybePromptForDestinationSelection() async {
@@ -2998,7 +3029,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     final stop = _findStopById(_currentPathStops, choice.stop!.stopId);
-    if (stop == null || _isDestinationStop(stop)) return;
+    // Re-selecting a paused trip's stop deliberately starts a new session.
+    if (stop == null) return;
     await _setDestinationStop(stop);
   }
 
@@ -3449,7 +3481,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return null;
     }
     final nearestStopId = _nearestStopByPath[pathId];
-    if (nearestStopId == null) {
+    if (nearestStopId == null || nearestStopId == _destinationStopId) {
       return null;
     }
     for (final stop in _currentPathStops) {

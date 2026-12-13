@@ -187,6 +187,47 @@ class _BackgroundLocation extends _NoLocation {
       LocationPermission.always;
 }
 
+class _AtFirstStop extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => Position(
+    latitude: 25,
+    longitude: 121,
+    timestamp: DateTime.now(),
+    accuracy: 3,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => (await getLastKnownPosition())!;
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      const Stream.empty();
+}
+
+const _alerts = MethodChannel('dexterous.com/flutter/local_notifications');
+
+void _notificationAccess(WidgetTester tester, bool Function() allowed) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_alerts, (call) async {
+    expect(call.method, 'areNotificationsEnabled');
+    return allowed();
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(_alerts, null));
+}
+
 RouteDetailData _detail({
   int? eta,
   String name = '測試路線',
@@ -343,10 +384,15 @@ Future<AppController> _controller(_Repository repository) async {
 /// screen sends it, the trip on screen already among them.
 Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
   WidgetTester tester,
-  _Repository repository,
-) async {
+  _Repository repository, {
+  GeolocatorPlatform? location,
+  bool Function(Map<Object?, Object?>)? paused,
+  void Function()? onPermissionRequest,
+  bool expectSession = true,
+  int destination = 8,
+}) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.android;
-  GeolocatorPlatform.instance = _BackgroundLocation();
+  GeolocatorPlatform.instance = location ?? _BackgroundLocation();
   const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
   final sessions = <Map<Object?, Object?>>[];
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -355,7 +401,13 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     if (call.method == 'startOrUpdateTripMonitor') {
       sessions.add((call.arguments as Map)['session'] as Map);
     }
-    if (call.method == 'isTripMonitorPaused') return false;
+    if (call.method == 'isTripMonitorPaused') {
+      return paused?.call((call.arguments as Map)['session'] as Map) ?? false;
+    }
+    if (call.method == 'requestNotificationPermission') {
+      onPermissionRequest?.call();
+      return false;
+    }
     return null;
   });
   addTearDown(() {
@@ -375,8 +427,10 @@ Future<List<Map<Object?, Object?>>> _watchTheTripOnScreen(
     repository.familyRequests.single.selected,
   );
   await _frames(tester);
-  expect(sessions.last['boardingStopId'], 3);
-  expect(sessions.last['destinationStopId'], 8);
+  if (expectSession) {
+    expect(sessions.last['boardingStopId'], 3);
+    expect(sessions.last['destinationStopId'], destination);
+  }
   return sessions;
 }
 
@@ -406,6 +460,7 @@ void _screenTest(
 }) {
   testWidgets(name, (tester) async {
     SharedPreferences.setMockInitialValues({});
+    _notificationAccess(tester, () => true);
     final previousLocation = GeolocatorPlatform.instance;
     GeolocatorPlatform.instance = _NoLocation();
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
@@ -1227,6 +1282,114 @@ void main() {
     expect(location.requests, 0);
     expect(location.reads, 0);
   });
+
+  _screenTest(
+    'synced alerts check local notification access on open and resume without prompting',
+    (tester, repository) async {
+      var allowed = false;
+      var prompts = 0;
+      _notificationAccess(tester, () => allowed);
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+        onPermissionRequest: () => prompts++,
+      );
+      expect(sessions, isEmpty);
+      Future<void> checkDrawer({required bool needsPermission}) async {
+        await tester.tap(find.byTooltip('背景乘車提醒'));
+        await _frames(tester);
+        expect(
+          find.text('檢查提醒權限'),
+          needsPermission ? findsOneWidget : findsNothing,
+        );
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await _frames(tester);
+      }
+
+      await checkDrawer(needsPermission: true);
+      allowed = true;
+      await _resumeRoute(tester);
+      expect(sessions, isNotEmpty);
+      await checkDrawer(needsPermission: false);
+      allowed = false;
+      final sent = sessions.length;
+      await _resumeRoute(tester);
+      expect(sessions, hasLength(sent));
+      await checkDrawer(needsPermission: true);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'reselecting the same drop-off starts a fresh trip after a pause',
+    (tester, repository) async {
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        destination: 4,
+        paused: (session) => session['tripSessionId'] == null,
+      );
+      final sent = sessions.length;
+      await tester.tap(find.text('下車站：返程站4'));
+      await _frames(tester);
+      final row = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.widgetWithText(ListTile, '返程站4'),
+      );
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await _frames(tester, 8);
+      expect(sessions.length, greaterThan(sent));
+      expect(sessions.last['tripSessionId'], isNotNull);
+      expect(sessions.last['destinationStopId'], 4);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 4,
+  );
+
+  _screenTest(
+    'clearing manual boarding never reuses the nearest drop-off as boarding',
+    (tester, repository) async {
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        location: _AtFirstStop(),
+        destination: 1,
+      );
+      expect(sessions.last['initialLatitude'], 25);
+      await tester.tap(find.text('上車站：返程站3'));
+      await _frames(tester);
+      await tester.tap(find.byTooltip('清除手動上車站'));
+      await _frames(tester, 8);
+      expect(find.text('上車站：返程站1'), findsNothing);
+      expect(find.text('選上車站'), findsOneWidget);
+      expect(find.text('下車站：返程站1'), findsOneWidget);
+      expect(sessions.last['boardingStopId'], isNull);
+      expect(sessions.last['destinationStopId'], 1);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 1,
+  );
+
+  _screenTest(
+    'a launch with identical stops preserves only the requested drop-off',
+    (tester, repository) async {
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        expectSession: false,
+      );
+      expect(find.text('選上車站'), findsOneWidget);
+      expect(find.text('下車站：返程站3'), findsOneWidget);
+      expect(sessions.last['boardingStopId'], isNull);
+      expect(sessions.last['destinationStopId'], 3);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 3,
+  );
 
   _screenTest('choosing a destination restarts a monitor paused without one', (
     tester,
