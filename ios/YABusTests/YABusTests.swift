@@ -11,6 +11,31 @@ class YABusTests: XCTestCase {
     // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
   }
 
+  func testBusMapHeadingAndZoomStayMapRelative() {
+    let world = Double(1 << 28)
+    for zoom in [4.0, 7.2, 13.5, 15, 16.4, 20] {
+      let unit = BusMapProjection.unitsPerPoint(zoom: zoom, world: world)
+      for width in [320.0, 393, 768] {
+        let span = width / 2
+        for angle in stride(from: 0, to: 360, by: 15) {
+          let bearing = Double(angle)
+          let radians = bearing * .pi / 180
+          let measured = BusMapProjection.zoom(
+            dx: cos(radians) * unit * span, dy: sin(radians) * unit * span,
+            span: span, world: world
+          )
+          XCTAssertEqual(measured, zoom, accuracy: 1e-8)
+          let arrow = BusMapProjection.pointerAngle(heading: 90, bearing: bearing)
+          XCTAssertEqual(arrow + radians, .pi / 2, accuracy: 1e-8)
+        }
+      }
+    }
+    XCTAssertEqual(
+      BusMapProjection.zoom(dx: world - 100, dy: 0, span: 50, world: world),
+      BusMapProjection.zoom(dx: 100, dy: 0, span: 50, world: world)
+    )
+  }
+
   func testBusArrivalAttributesEncoding() throws {
     let attributes = BusArrivalAttributes(
       routeName: "307",

@@ -10,6 +10,7 @@ import UIKit
   ) -> Bool {
     GMSServices.provideAPIKey("AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8")
     if let registrar = registrar(forPlugin: "YABusHostBridges") {
+      AppleBusMapFactory.register(in: self)
       configureBridges(messenger: registrar.messenger())
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -17,6 +18,7 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    AppleBusMapFactory.register(in: engineBridge.pluginRegistry)
     configureBridges(messenger: engineBridge.applicationRegistrar.messenger())
   }
 

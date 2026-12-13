@@ -18,6 +18,7 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'app_dropdown.dart';
+import 'apple_bus_map.dart';
 import 'bus_map_geometry.dart';
 import 'bus_map_markers.dart';
 import 'bus_map_motion.dart';
@@ -82,6 +83,14 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
 
   final MapController _mapController = MapController();
   gmaps.GoogleMapController? _googleMapController;
+  AppleBusMapController? _appleMapController;
+  bool _appleUnavailable = false;
+  bool get _useAppleMap =>
+      !_appleUnavailable &&
+      useAppleBusMapFor(
+        AppControllerScope.read(context).settings.mobileMapProvider,
+      );
+  bool get _useNativeMap => _useGoogleMapsRouteProvider || _useAppleMap;
   late final AnimationController _refreshProgressController;
   late final MapBearing _mapBearing;
 
@@ -422,6 +431,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     }
     _mapWidgetGeneration += 1;
     _osmMapReady = false;
+    _appleMapController = null;
     _googleCameraPosition = null;
     _isMovingGoogleCameraProgrammatically = false;
     final controller = _googleMapController;
@@ -746,8 +756,12 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         if (fitPoints.isEmpty) {
           return;
         }
-        final didFit = _useGoogleMapsRouteProvider
-            ? _fitGoogleCameraToPoints(fitPoints)
+        if (_useAppleMap && _followSelectedBus) {
+          _syncSelectedBusCamera(force: true);
+          return;
+        }
+        final didFit = _useNativeMap
+            ? _fitNativeCameraToPoints(fitPoints)
             : _fitOsmCameraToPoints(fitPoints);
         if (didFit) {
           _didFitCurrentPathWithUserLocation = _userLocation != null;
@@ -791,7 +805,17 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     }
   }
 
-  bool _fitGoogleCameraToPoints(List<LatLng> fitPoints) {
+  bool _fitNativeCameraToPoints(List<LatLng> fitPoints) {
+    if (_useAppleMap) {
+      final apple = _appleMapController;
+      if (apple == null) return false;
+      if (fitPoints.length == 1) {
+        apple.move(toGoogleLatLng(fitPoints.first), zoom: 16);
+      } else {
+        apple.fit(googleBoundsFromLatLngs(fitPoints), mapBoundsDefaultPadding);
+      }
+      return true;
+    }
     final controller = _googleMapController;
     if (controller == null) {
       return false;
@@ -815,7 +839,11 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
       return false;
     }
 
-    if (_useGoogleMapsRouteProvider) {
+    if (_useAppleMap) {
+      final apple = _appleMapController;
+      if (apple == null) return false;
+      apple.move(toGoogleLatLng(userLocation), zoom: _userLocationFocusZoom);
+    } else if (_useGoogleMapsRouteProvider) {
       if (_googleMapController == null) {
         return false;
       }
@@ -898,6 +926,10 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
   }
 
   void _turnMapNorth() {
+    if (_useAppleMap) {
+      _appleMapController?.turnNorth();
+      return;
+    }
     if (!_useGoogleMapsRouteProvider) {
       _mapBearing.turnFlutterMapNorth(
         _mapController,
@@ -932,14 +964,20 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
 
     try {
       final point = selectedBus.positionAt(DateTime.now(), geometry: geometry);
-      if (_useGoogleMapsRouteProvider) {
+      if (_useNativeMap) {
         final currentCenter = _googleCameraCenter;
         if (!force &&
             currentCenter != null &&
             distanceMetersBetween(currentCenter, point) < 8) {
           return;
         }
-        _moveGoogleCamera(gmaps.CameraUpdate.newLatLng(toGoogleLatLng(point)));
+        if (_useAppleMap) {
+          _appleMapController?.move(toGoogleLatLng(point));
+        } else {
+          _moveGoogleCamera(
+            gmaps.CameraUpdate.newLatLng(toGoogleLatLng(point)),
+          );
+        }
         return;
       }
       if (!_osmMapReady) {
@@ -1234,28 +1272,35 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         }
       }
     }
-    if (_useGoogleMapsRouteProvider) {
+    if (_useNativeMap) {
       _ensureGoogleStopIcons(theme, displayStops);
       _ensureGoogleBusIcons(displayBuses);
       _ensureGoogleUserLocationIcon();
     }
     final mapGeneration = _mapWidgetGeneration;
     final mapKey = ValueKey<String>(
-      '${_useGoogleMapsRouteProvider ? 'google' : 'osm'}:'
+      '${_useAppleMap
+          ? 'apple'
+          : _useGoogleMapsRouteProvider
+          ? 'google'
+          : 'osm'}:'
       '${widget.provider.name}:${widget.routeId}:$_activePathId:'
       '${widget.embedded ? 'embedded' : 'sheet'}',
     );
 
-    final hasGoogleBottomOverlay =
-        _useGoogleMapsRouteProvider &&
+    final legalInset = _useAppleMap
+        ? 44 + MediaQuery.paddingOf(context).bottom
+        : 0.0;
+    final hasNativeBottomOverlay =
+        _useNativeMap &&
         ((_showBuses && selectedDisplayBus != null) ||
             (_showStops && selectedDisplayStop != null));
 
     return Stack(
       children: [
         Positioned.fill(
-          child: _useGoogleMapsRouteProvider
-              ? _buildGoogleRouteMap(
+          child: _useNativeMap
+              ? _buildNativeRouteMap(
                   key: mapKey,
                   mapGeneration: mapGeneration,
                   theme: theme,
@@ -1472,13 +1517,11 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
           right: 16,
           child: MapCompass(bearing: _mapBearing, onPressed: _turnMapNorth),
         ),
-        if (_useGoogleMapsRouteProvider &&
-            _showBuses &&
-            selectedDisplayBus != null)
+        if (_useNativeMap && _showBuses && selectedDisplayBus != null)
           Positioned(
             left: 16,
             right: 16,
-            bottom: 16,
+            bottom: 16 + legalInset,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
@@ -1487,13 +1530,11 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
               ),
             ),
           ),
-        if (_useGoogleMapsRouteProvider &&
-            _showStops &&
-            selectedDisplayStop != null)
+        if (_useNativeMap && _showStops && selectedDisplayStop != null)
           Positioned(
             left: 16,
             right: 16,
-            bottom: 16,
+            bottom: 16 + legalInset,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
@@ -1507,7 +1548,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
           ),
         Positioned(
           right: 16,
-          bottom: hasGoogleBottomOverlay ? 136 : 20,
+          bottom: (hasNativeBottomOverlay ? 136 : 20) + legalInset,
           child: FloatingActionButton.small(
             heroTag: widget.embedded
                 ? 'route-map-recenter-inline'
@@ -1779,7 +1820,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     }
   }
 
-  Widget _buildGoogleRouteMap({
+  Widget _buildNativeRouteMap({
     required Key key,
     required int mapGeneration,
     required ThemeData theme,
@@ -1787,12 +1828,63 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     required List<_DisplayedStop> displayStops,
     required List<_DisplayedBus> displayBuses,
   }) {
+    final initial = gmaps.CameraPosition(
+      target: toGoogleLatLng(geometry.points.first),
+      zoom: 13.5,
+    );
+    final polylines = _buildGoogleRoutePolylines(theme, geometry);
+    final markers = _buildGoogleRouteMarkers(
+      theme: theme,
+      displayStops: displayStops,
+      displayBuses: displayBuses,
+    );
+    void clearSelection() {
+      if (_selectedBusId == null && _selectedStopId == null) return;
+      setState(() {
+        _selectedBusId = null;
+        _selectedStopId = null;
+        _followSelectedBus = false;
+      });
+    }
+
+    void cameraMoved(gmaps.CameraPosition position) {
+      _googleCameraPosition = position;
+      _mapBearing.followGoogleMap(position);
+    }
+
+    if (_useAppleMap) {
+      bool current() => mounted && mapGeneration == _mapWidgetGeneration;
+      return AppleBusMap(
+        key: key,
+        initialPosition: initial,
+        markers: markers,
+        polylines: polylines,
+        onCreated: (controller) {
+          if (!current()) return;
+          _appleMapController = controller;
+          _googleCameraPosition = initial;
+          _mapBearing.resetForNewMap();
+          _applyViewportAfterMapReady(geometry, mapGeneration: mapGeneration);
+        },
+        onUnavailable: () {
+          if (!current()) return;
+          setState(() {
+            _appleUnavailable = true;
+            _invalidateMapLifecycle(invalidateRequests: false);
+          });
+        },
+        onTap: clearSelection,
+        onCameraMove: cameraMoved,
+        onGesture: () {
+          if (current() && _followSelectedBus) {
+            setState(() => _followSelectedBus = false);
+          }
+        },
+      );
+    }
     return gmaps.GoogleMap(
       key: key,
-      initialCameraPosition: gmaps.CameraPosition(
-        target: toGoogleLatLng(geometry.points.first),
-        zoom: 13.5,
-      ),
+      initialCameraPosition: initial,
       mapType: gmaps.MapType.normal,
       style: googleMapStyleForBrightness(theme.brightness),
       gestureRecognizers: buildGoogleMapGestureRecognizers(),
@@ -1803,12 +1895,8 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
       myLocationButtonEnabled: false,
       mapToolbarEnabled: false,
       zoomControlsEnabled: false,
-      polylines: _buildGoogleRoutePolylines(theme, geometry),
-      markers: _buildGoogleRouteMarkers(
-        theme: theme,
-        displayStops: displayStops,
-        displayBuses: displayBuses,
-      ),
+      polylines: polylines,
+      markers: markers,
       onMapCreated: (controller) {
         if (!mounted || mapGeneration != _mapWidgetGeneration) {
           controller.dispose();
@@ -1816,10 +1904,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         }
         final previousController = _googleMapController;
         _googleMapController = controller;
-        _googleCameraPosition = gmaps.CameraPosition(
-          target: toGoogleLatLng(geometry.points.first),
-          zoom: 13.5,
-        );
+        _googleCameraPosition = initial;
         _mapBearing.resetForNewMap();
         if (previousController != null &&
             !identical(previousController, controller)) {
@@ -1831,16 +1916,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         }
         _applyViewportAfterMapReady(geometry, mapGeneration: mapGeneration);
       },
-      onTap: (_) {
-        if (_selectedBusId == null && _selectedStopId == null) {
-          return;
-        }
-        setState(() {
-          _selectedBusId = null;
-          _selectedStopId = null;
-          _followSelectedBus = false;
-        });
-      },
+      onTap: (_) => clearSelection(),
       onCameraMoveStarted: () {
         if (_isMovingGoogleCameraProgrammatically || !_followSelectedBus) {
           return;
@@ -1849,10 +1925,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
           _followSelectedBus = false;
         });
       },
-      onCameraMove: (position) {
-        _googleCameraPosition = position;
-        _mapBearing.followGoogleMap(position);
-      },
+      onCameraMove: cameraMoved,
     );
   }
 
@@ -1965,6 +2038,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         final selected = _selectedBusId == bus.stateId;
         final color = bus.state.status.color;
         final position = toGoogleLatLng(bus.point);
+        final pinKey = _useAppleMap ? bus.stateId : bus.state.bus.id;
         void onTap() {
           final nextSelectedBusId = _selectedBusId == bus.stateId
               ? null
@@ -1987,7 +2061,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
             )];
         markers.add(
           gmaps.Marker(
-            markerId: gmaps.MarkerId('bus:${bus.state.bus.id}'),
+            markerId: gmaps.MarkerId('bus:$pinKey'),
             consumeTapEvents: true,
             position: position,
             anchor: icon == null
@@ -2020,7 +2094,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         if (icon != null && pointer != null) {
           markers.add(
             gmaps.Marker(
-              markerId: gmaps.MarkerId('bus-heading:${bus.state.bus.id}'),
+              markerId: gmaps.MarkerId('bus-heading:$pinKey'),
               consumeTapEvents: true,
               position: position,
               // Flat, so the map keeps it pointing along the street however

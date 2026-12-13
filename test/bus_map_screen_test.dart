@@ -19,12 +19,15 @@ import 'package:taiwanbus_flutter/core/app_route_observer.dart';
 import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
+import 'package:taiwanbus_flutter/core/build_profile.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/bus_map_screen.dart';
 import 'package:taiwanbus_flutter/widgets/bus_map_markers.dart';
+
+import 'mapkit_host.dart';
 
 /// The map is mostly about restraint: showing buses it can explain, hiding the
 /// ones a filter excludes, and above all not polling while nobody is looking.
@@ -129,6 +132,7 @@ MockClient _failingClient(_RequestLog log, int status) {
 
 /// Counts what the screen actually asks the network for.
 class _RequestLog {
+  bool withRouteGeometry = false;
   final List<String> paths = [];
 
   int count(String needle) =>
@@ -148,7 +152,16 @@ MockClient _mockClient(_RequestLog log, {int ttl = 15}) {
     }
     if (path.contains('/paths/0/points')) {
       return http.Response(
-        jsonEncode({'routeid': 'TPE101320', 'pathid': 0, 'polyline': ''}),
+        jsonEncode({
+          'routeid': 'TPE101320',
+          'pathid': 0,
+          'polyline': '',
+          if (log.withRouteGeometry)
+            'points': [
+              {'lat': 25.033, 'lon': 121.5654},
+              {'lat': 25.033, 'lon': 121.5664},
+            ],
+        }),
         200,
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
@@ -535,6 +548,79 @@ void main() {
       );
     },
   );
+
+  if (isSuperAlphaBuild) {
+    _mapTest('iPhone city MapKit taps, camera, heading and OSM recovery', (
+      tester,
+      log,
+      controller,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final host = MapKitHost(tester);
+      log.withRouteGeometry = true;
+      await _pumpMap(tester, controller);
+      const id = 'bus:TPE101320|KKA-1234';
+      await _pumpUntil(tester, () => host.markers[id]?['heading'] != null);
+      expect(find.byType(UiKitView), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(host.markers[id]!['heading'], 90);
+      expect(host.markers[id]!['lat'], 25.033);
+      expect(host.markers[id]!['lon'], 121.5654);
+      await host.event('marker', id);
+      await _pumpUntil(
+        tester,
+        () =>
+            host.lines.isNotEmpty &&
+            host.markers.keys.any((key) => key.startsWith('stop:')),
+      );
+      expect(find.text('234'), findsWidgets);
+      expect(host.markers[id]!['z'], 3);
+      await host.event('camera', {
+        'lat': 25.033,
+        'lon': 121.5654,
+        'heading': 70.0,
+        'zoom': 15.5,
+        'south': 25.0,
+        'west': 121.5,
+        'north': 25.09,
+        'east': 121.6,
+      });
+      await _pumpFrames(tester, frames: 8);
+      await tester.tap(find.byKey(const ValueKey('map-compass')));
+      await tester.pump();
+      expect(host.commands.any((call) => call.method == 'north'), isTrue);
+      expect(host.markers[id]!['heading'], 90);
+      await host.event('tap');
+      await _pumpFrames(tester);
+      expect(host.lines, isEmpty);
+      expect(
+        host.markers.keys.where((key) => key.startsWith('stop:')),
+        isEmpty,
+      );
+      await host.event('unavailable');
+      await _pumpFrames(tester, frames: 10);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+      expect(find.byType(BusMapBusMarker), findsNWidgets(2));
+      expect(log.count('/cities/TPE/buses'), 1);
+    });
+
+    _mapTest('older iOS runner falls back before creating a platform view', (
+      tester,
+      log,
+      controller,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final host = MapKitHost(tester, available: false);
+      await _pumpMap(tester, controller);
+      await _pumpUntil(
+        tester,
+        () => find.byType(BusMapBusMarker).evaluate().length == 2,
+      );
+      expect(host.channels, isEmpty);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+    });
+  }
 
   _mapTest('draws every bus the city feed returned', (
     tester,

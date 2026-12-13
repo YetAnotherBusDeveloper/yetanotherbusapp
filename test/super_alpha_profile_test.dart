@@ -45,6 +45,11 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       final saved = AppSettings.fromJson({'mobileMapProvider': 'googleMaps'});
       expect(saved.mobileMapProvider, MobileMapProvider.googleMaps);
+      expect(
+        useAppleBusMapFor(saved.mobileMapProvider),
+        alpha && platform == TargetPlatform.iOS,
+      );
+      expect(useAppleBusMapFor(MobileMapProvider.osm), isFalse);
       expect(supportsGoogleMapsProvider, !alpha);
       expect(useGoogleMapsProviderFor(saved.mobileMapProvider), !alpha);
     });

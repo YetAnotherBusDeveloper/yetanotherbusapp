@@ -20,6 +20,7 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
+import '../widgets/apple_bus_map.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/bus_map_geometry.dart';
 import '../widgets/bus_map_markers.dart';
@@ -78,6 +79,14 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   final MapController _mapController = MapController();
   gmaps.GoogleMapController? _googleMapController;
+  AppleBusMapController? _appleMapController;
+  bool _appleUnavailable = false;
+  ({LatLng point, double zoom})? _pendingAppleMove;
+  bool get _useAppleMap =>
+      !_appleUnavailable &&
+      useAppleBusMapFor(
+        AppControllerScope.read(context).settings.mobileMapProvider,
+      );
   final TextEditingController _filterController = TextEditingController();
   late final AnimationController _refreshProgressController;
 
@@ -658,6 +667,15 @@ class _BusMapScreenState extends State<BusMapScreen>
   /// Returns whether a map took the move; false means none was attached yet.
   bool _moveCamera(LatLng target, double zoom) {
     _zoom = zoom;
+    if (_useAppleMap) {
+      final apple = _appleMapController;
+      if (apple == null) {
+        _pendingAppleMove = (point: target, zoom: zoom);
+        return false;
+      }
+      apple.move(toGoogleLatLng(target), zoom: zoom);
+      return true;
+    }
     final googleController = _googleMapController;
     if (googleController != null) {
       _isMovingCameraProgrammatically = true;
@@ -688,6 +706,12 @@ class _BusMapScreenState extends State<BusMapScreen>
     _clearSelection();
     setState(() {
       _provider = provider;
+      if (_useAppleMap) {
+        _visibleBounds = null;
+        _appleMapController = null;
+        _pendingFocus = null;
+        _pendingAppleMove = null;
+      }
       _snapshot = null;
       _busStates = const {};
       _busByKey = const {};
@@ -952,6 +976,10 @@ class _BusMapScreenState extends State<BusMapScreen>
           ),
         if (!useSplitLayout)
           Positioned.fill(
+            // Leave the Apple Maps logo and Legal control tappable.
+            bottom: _useAppleMap
+                ? 44 + MediaQuery.paddingOf(context).bottom
+                : 0,
             child: IgnorePointer(
               ignoring: selectedBus == null,
               child: AnimatedSwitcher(
@@ -1281,6 +1309,13 @@ class _BusMapScreenState extends State<BusMapScreen>
     if (geometry == null || geometry.points.isEmpty) {
       return;
     }
+    if (_useAppleMap) {
+      _appleMapController?.fit(
+        googleBoundsFromLatLngs(geometry.points),
+        mapBoundsDefaultPadding,
+      );
+      return;
+    }
     final googleController = _googleMapController;
     if (googleController != null) {
       _isMovingCameraProgrammatically = true;
@@ -1307,6 +1342,10 @@ class _BusMapScreenState extends State<BusMapScreen>
   }
 
   void _turnMapNorth() {
+    if (_useAppleMap) {
+      _appleMapController?.turnNorth();
+      return;
+    }
     if (!useGoogleMapsProviderFor(
       AppControllerScope.read(context).settings.mobileMapProvider,
     )) {
@@ -1330,13 +1369,13 @@ class _BusMapScreenState extends State<BusMapScreen>
     _BusMapDrawSet drawSet,
     MobileMapProvider mapProvider,
   ) {
-    if (useGoogleMapsProviderFor(mapProvider)) {
-      // google_maps_flutter updates markers through widget configuration, so
+    if (_useAppleMap || useGoogleMapsProviderFor(mapProvider)) {
+      // The native maps update markers through widget configuration, so
       // its map still needs the animation tick. The FlutterMap backend below
       // can isolate ticks to one marker layer instead of rebuilding the map.
       return ValueListenableBuilder<int>(
         valueListenable: _animationTick,
-        builder: (context, _, _) => _buildGoogleMap(theme, drawSet),
+        builder: (context, _, _) => _buildNativeMap(theme, drawSet),
       );
     }
     return _buildFlutterMap(theme, drawSet);
@@ -1564,17 +1603,77 @@ class _BusMapScreenState extends State<BusMapScreen>
     }
   }
 
-  Widget _buildGoogleMap(ThemeData theme, _BusMapDrawSet drawSet) {
+  Widget _buildNativeMap(ThemeData theme, _BusMapDrawSet drawSet) {
     final now = DateTime.now();
     _ensureGoogleIcons(theme, drawSet);
     final geometry = _selectedGeometry;
     final center = _providerCenter(_provider);
 
+    final initial = gmaps.CameraPosition(
+      target: toGoogleLatLng(center),
+      zoom: _openingZoom,
+    );
+    final lines = {
+      if (geometry != null && geometry.points.length >= 2)
+        gmaps.Polyline(
+          polylineId: const gmaps.PolylineId('selected-route'),
+          points: geometry.points.map(toGoogleLatLng).toList(growable: false),
+          color: theme.colorScheme.primary.withValues(alpha: 0.88),
+          width: 5,
+        ),
+    };
+    final markers = _buildGoogleMarkers(theme, drawSet, now);
+    void cameraMoved(gmaps.CameraPosition position) {
+      _zoom = position.zoom;
+      _mapBearing.followGoogleMap(position);
+    }
+
+    void clearSelection() {
+      if (_selectedBusKey != null) _clearSelection();
+    }
+
+    if (_useAppleMap) {
+      final provider = _provider;
+      return AppleBusMap(
+        key: ValueKey('apple:${provider.name}'),
+        initialPosition: initial,
+        markers: markers,
+        polylines: lines,
+        onCreated: (controller) {
+          if (!mounted || _provider != provider) return;
+          _appleMapController = controller;
+          _mapBearing.resetForNewMap();
+          final pending = _pendingAppleMove;
+          _pendingAppleMove = null;
+          if (pending != null && _pendingFocus == null) {
+            controller.move(toGoogleLatLng(pending.point), zoom: pending.zoom);
+          }
+          _applyPendingFocus();
+        },
+        onTap: clearSelection,
+        onCameraMove: cameraMoved,
+        onCameraIdle: (region) {
+          if (!mounted || _provider != provider) return;
+          setState(() {
+            _visibleBounds = LatLngBounds(
+              fromGoogleLatLng(region.southwest),
+              fromGoogleLatLng(region.northeast),
+            );
+          });
+        },
+        onUnavailable: () {
+          if (!mounted || _provider != provider) return;
+          setState(() {
+            _appleUnavailable = true;
+            _pendingAppleMove = null;
+            _appleMapController = null;
+            _visibleBounds = null;
+          });
+        },
+      );
+    }
     return gmaps.GoogleMap(
-      initialCameraPosition: gmaps.CameraPosition(
-        target: toGoogleLatLng(center),
-        zoom: _openingZoom,
-      ),
+      initialCameraPosition: initial,
       mapType: gmaps.MapType.normal,
       style: googleMapStyleForBrightness(theme.brightness),
       gestureRecognizers: buildGoogleMapGestureRecognizers(),
@@ -1583,31 +1682,16 @@ class _BusMapScreenState extends State<BusMapScreen>
       myLocationButtonEnabled: false,
       mapToolbarEnabled: false,
       zoomControlsEnabled: false,
-      polylines: {
-        if (geometry != null && geometry.points.length >= 2)
-          gmaps.Polyline(
-            polylineId: const gmaps.PolylineId('selected-route'),
-            points: geometry.points.map(toGoogleLatLng).toList(growable: false),
-            color: theme.colorScheme.primary.withValues(alpha: 0.88),
-            width: 5,
-          ),
-      },
-      markers: _buildGoogleMarkers(theme, drawSet, now),
+      polylines: lines,
+      markers: markers,
       onMapCreated: (controller) {
         _googleMapController = controller;
         _mapBearing.resetForNewMap();
         unawaited(_syncGoogleViewport());
         _applyPendingFocus();
       },
-      onTap: (_) {
-        if (_selectedBusKey != null) {
-          _clearSelection();
-        }
-      },
-      onCameraMove: (position) {
-        _zoom = position.zoom;
-        _mapBearing.followGoogleMap(position);
-      },
+      onTap: (_) => clearSelection(),
+      onCameraMove: cameraMoved,
       onCameraIdle: () {
         if (_isMovingCameraProgrammatically) {
           return;

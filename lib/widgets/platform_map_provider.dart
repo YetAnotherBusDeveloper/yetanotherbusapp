@@ -16,6 +16,14 @@ import '../core/models.dart';
 
 const double mapBoundsDefaultPadding = 28;
 
+/// Only the two bus views opt in. Leave explicit OpenStreetMap choices,
+/// ordinary installs, Android and non-bus surfaces untouched.
+bool useAppleBusMapFor(MobileMapProvider provider) =>
+    isSuperAlphaBuild &&
+    !kIsWeb &&
+    defaultTargetPlatform == TargetPlatform.iOS &&
+    provider != MobileMapProvider.osm;
+
 bool get supportsGoogleMapsProvider {
   // The isolated application IDs are not authorized for production Maps keys.
   if (isSuperAlphaBuild || kIsWeb) {
