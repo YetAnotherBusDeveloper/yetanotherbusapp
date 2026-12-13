@@ -1188,7 +1188,8 @@ void main() {
 
       repository.primaryRequests.single.complete(_detail());
       await _frames(tester, 8);
-      expect(find.text('2分'), findsWidgets);
+      expect(find.text('資料已過期'), findsWidgets);
+      expect(find.text('2分'), findsNothing);
     },
     recentDetail: () => _detail(eta: 120, updatedAt: DateTime.now()),
   );
@@ -2888,6 +2889,9 @@ void main() {
       var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
       expect(stop.sec, 120);
       expect(stop.t, recent.toIso8601String());
+      // A refresh failure is not a new observation, even under 90 seconds.
+      expect(isStopRealtimeStale(stop), isTrue);
+      expect(find.text('資料已過期'), findsWidgets);
 
       final stale = DateTime.now().subtract(const Duration(seconds: 91));
       await _resumeRoute(tester);

@@ -51,6 +51,7 @@ class _EtaBadgeState extends State<EtaBadge> {
 
   void _scheduleExpiry() {
     _expiryTimer?.cancel();
+    if (widget.stop.etaSnapshot.state != EtaSnapshotState.normal) return;
     final now = widget.now();
     final updatedAt = stopRealtimeUpdatedAt(widget.stop, now: now);
     if (updatedAt == null) return;
@@ -90,6 +91,8 @@ class _EtaBadgeState extends State<EtaBadge> {
     final eta = buildEtaPresentation(
       stop,
       now: now,
+      staleText: l10n.etaStale,
+      untimedText: l10n.etaTimeUnknown,
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
@@ -101,12 +104,40 @@ class _EtaBadgeState extends State<EtaBadge> {
     final fontSize = size * 0.24;
 
     final updatedAt = stopRealtimeUpdatedAt(stop, now: now);
+    final report = isLoading ? null : stop.etaSnapshot.report;
+    // The badge names the source of this ETA, not a diagnosis of why the
+    // server used it. eBus can also fill ordinary gaps in the TDX feed.
+    final (label, credit) = switch (report?.source) {
+      'taipei_opendata' => (
+        l10n.etaTaipeiShort,
+        report?.attribution ?? l10n.etaTaipeiSource,
+      ),
+      'taichung_ebus' => (l10n.etaTaichungShort, l10n.etaTaichungSource),
+      _ => (null, null),
+    };
+    final text = isLoading ? l10n.etaLoading : eta.text;
+    final style = TextStyle(
+      color: isLoading
+          ? theme.colorScheme.onSurfaceVariant
+          : eta.foregroundColor,
+      fontWeight: FontWeight.w700,
+      fontSize: fontSize,
+      height: 1.1,
+    );
+    final untimed = stop.etaSnapshot.state == EtaSnapshotState.untimed;
+    // Keep a positive legacy value as a static, explicitly undated reading.
+    // Never format an untimed zero as an arrival.
+    final caption =
+        label ??
+        (!isLoading && untimed && (stop.sec ?? 0) > 0
+            ? l10n.etaSeconds(stop.sec!)
+            : null);
     return Tooltip(
-      message: updatedAt == null
-          ? ''
-          : l10n.etaLastUpdated(
-              updatedAt.toLocal().toString().split('.').first,
-            ),
+      message: [
+        ?credit,
+        if (updatedAt != null)
+          l10n.etaLastUpdated(updatedAt.toLocal().toString().split('.').first),
+      ].join('\n'),
       child: AnimatedContainer(
         duration: AppMotion.duration(context),
         curve: AppMotion.curve,
@@ -123,19 +154,21 @@ class _EtaBadgeState extends State<EtaBadge> {
           duration: AppMotion.duration(context),
           switchInCurve: AppMotion.curve,
           switchOutCurve: AppMotion.curve,
-          child: Text(
-            key: ValueKey((isLoading, isLoading ? l10n.etaLoading : eta.text)),
-            isLoading ? l10n.etaLoading : eta.text,
-            textAlign: TextAlign.center,
-            softWrap: true,
-            maxLines: 2,
-            style: TextStyle(
-              color: isLoading
-                  ? theme.colorScheme.onSurfaceVariant
-                  : eta.foregroundColor,
-              fontWeight: FontWeight.w700,
-              fontSize: fontSize,
-              height: 1.1,
+          child: FittedBox(
+            key: ValueKey((isLoading, text, caption)),
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: style,
+                ),
+                if (caption != null)
+                  Text(caption, style: style.copyWith(fontSize: size * .17)),
+              ],
             ),
           ),
         ),

@@ -399,12 +399,28 @@ class _FavoritesScreenState extends State<_FavoritesView>
           }
           return current;
         }
+        if (liveMap != null) {
+          // A successful empty response clears the previous arrival.
+          return _applyLivePayload(
+            item,
+            payload ??
+                const LiveStopPayload(
+                  sec: null,
+                  msg: null,
+                  t: null,
+                  buses: [],
+                  etas: [],
+                ),
+          );
+        }
 
         if (previousItem != null && hasRealtimeStopData(previousItem.stop)) {
           return FavoriteResolvedItem(
             reference: item.reference,
             route: item.route,
-            stop: previousItem.stop,
+            stop: previousItem.stop.copyWith(
+              etaSnapshot: previousItem.stop.etaSnapshot.asStale(),
+            ),
           );
         }
 
@@ -561,6 +577,8 @@ class _FavoritesScreenState extends State<_FavoritesView>
         msg: payload.msg,
         t: payload.t,
         etaReferenceAt: payload.etaReferenceAt,
+        etaReferenceIsReceipt: payload.etaReferenceIsReceipt,
+        etaSnapshot: payload.etaSnapshot,
         buses: payload.buses,
         etas: payload.etas,
       ),

@@ -49,9 +49,11 @@ Map<String, Object?> _stationPayload() => {
           'stopid': 'STOP-A',
           'eta': 120,
           'message': '',
-          'updated_at': 1000,
+          'updated_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
           'buses': <Object?>[],
-          'etas': <Object?>[],
+          'etas': [
+            {'eta': 120, 'source': 'taipei_opendata'},
+          ],
         },
       ],
     },
@@ -75,7 +77,7 @@ Map<String, Object?> _stationPayload() => {
           'stopid': 'ROUTE-STOP-B',
           'eta': 60,
           'message': '',
-          'updated_at': 1000,
+          'updated_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
           'buses': <Object?>[],
           'etas': <Object?>[],
         },
@@ -252,11 +254,13 @@ void main() {
       expect(find.text('A · 往台北車站'), findsOneWidget);
       expect(find.text('B · 往信義區'), findsOneWidget);
       expect(find.text('307'), findsOneWidget);
+      expect(find.text('北市公運處'), findsOneWidget);
 
       await tester.tap(find.text('B · 往信義區'));
       await tester.pumpAndSettle();
 
       expect(find.text('藍1'), findsOneWidget);
+      expect(find.text('北市公運處'), findsNothing);
       expect(find.text('往南港'), findsOneWidget);
 
       await tester.pumpWidget(

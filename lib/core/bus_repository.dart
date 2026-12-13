@@ -1416,8 +1416,10 @@ class BusRepository {
       final detail = await future;
       if (generation == _routeDataGeneration) {
         _routeDetailCache[cacheKey] = _TimedValue<RouteDetailData>(detail);
+        // A successful empty or explicitly stale response supersedes the
+        // previous preview. A transport failure says nothing about its age.
+        if (detail.hasLiveData) _recentRouteDetails.remove(cacheKey);
         if (hasFreshRouteEta(detail)) {
-          _recentRouteDetails.remove(cacheKey);
           while (_recentRouteDetails.length >= _recentRouteDetailCapacity) {
             _recentRouteDetails.remove(_recentRouteDetails.keys.first);
           }
@@ -2109,6 +2111,7 @@ class BusRepository {
             t: stationStop.t,
             etaReferenceAt: stationStop.etaReferenceAt,
             etaReferenceIsReceipt: stationStop.etaReferenceIsReceipt,
+            etaSnapshot: stationStop.etaSnapshot,
             buses: stationStop.buses,
             etas: stationStop.etas,
           );
@@ -2309,6 +2312,7 @@ class BusRepository {
         t: livePayload?.t,
         etaReferenceAt: livePayload?.etaReferenceAt,
         etaReferenceIsReceipt: livePayload?.etaReferenceIsReceipt ?? false,
+        etaSnapshot: livePayload?.etaSnapshot ?? const EtaSnapshot(),
         buses: livePayload?.buses ?? const [],
         etas: livePayload?.etas ?? const [],
       );
@@ -2427,6 +2431,7 @@ class BusRepository {
         t: livePayload?.t,
         etaReferenceAt: livePayload?.etaReferenceAt,
         etaReferenceIsReceipt: livePayload?.etaReferenceIsReceipt ?? false,
+        etaSnapshot: livePayload?.etaSnapshot ?? const EtaSnapshot(),
         buses: livePayload?.buses ?? const [],
         etas: livePayload?.etas ?? const [],
       );
@@ -2536,15 +2541,7 @@ class BusRepository {
             .map((stop) {
               final payload =
                   liveMap[_stopCompositeKey(stop.pathId, stop.stopId)];
-              return stop.copyWith(
-                sec: payload?.sec,
-                msg: payload?.msg,
-                t: payload?.t,
-                etaReferenceAt: payload?.etaReferenceAt,
-                etaReferenceIsReceipt: payload?.etaReferenceIsReceipt,
-                buses: payload?.buses ?? const [],
-                etas: payload?.etas ?? const [],
-              );
+              return payload?.replaceRealtimeFor(stop) ?? stop;
             })
             .toList(growable: false),
       );
@@ -2928,6 +2925,9 @@ class BusRepository {
     final decoded =
         await apiDecodeJsonResponseAsync(response) as Map<String, dynamic>;
     final duration = clock.elapsed;
+    if (!_matchesRoute(decoded, routeId)) {
+      throw const FormatException('Mismatched realtime route.');
+    }
     if (generation == _routeDataGeneration) {
       if (decoded['partial'] == true) {
         _partiallyLoadedRealtimeRoutes.add(routeId);
@@ -2935,40 +2935,37 @@ class BusRepository {
         _partiallyLoadedRealtimeRoutes.remove(routeId);
       }
     }
-    final result = <String, LiveStopPayload>{};
-
-    for (final rawPath in decoded['paths'] as List<dynamic>? ?? const []) {
-      if (rawPath is! Map) {
-        continue;
-      }
-      final pathId = _toInt(rawPath['pathid']);
-      for (final rawStop in rawPath['stops'] as List<dynamic>? ?? const []) {
-        if (rawStop is! Map) {
-          continue;
-        }
-        final stopId = _parseStopId(rawStop['stopid']);
-        final reference = _etaReference(rawStop);
-        result[_stopCompositeKey(pathId, stopId)] = LiveStopPayload(
-          sec: _nullableInt(rawStop['eta']),
-          msg: rawStop['message']?.toString(),
-          t: rawStop['updated_at']?.toString(),
-          etaReferenceAt: reference.at,
-          etaReferenceIsReceipt: reference.isReceipt,
-          buses: (rawStop['buses'] as List<dynamic>? ?? const [])
-              .whereType<Map>()
-              .map(_parseBusVehicle)
-              .toList(),
-          etas: _parseStopEtas(rawStop['etas']),
-        );
-      }
-    }
-
+    final result = _parseLiveStopMap(decoded);
     _realtimeFetches[result] = RealtimeFetch(
       source: RealtimeFetchSource.route,
       delivery: RealtimeFetchDelivery.network,
       startedAt: startedAt,
       duration: duration,
     );
+    return result;
+  }
+
+  bool _matchesRoute(Map snapshot, String routeId) {
+    final id = _nonEmptyString(snapshot['routeid']);
+    return id == null || id == routeId;
+  }
+
+  LiveStopMap _parseLiveStopMap(Map snapshot) {
+    final result = <String, LiveStopPayload>{};
+    for (final rawPath
+        in (snapshot['paths'] as List? ?? const []).whereType<Map>()) {
+      final pathId = _nullableInt(rawPath['pathid']);
+      if (pathId == null) continue;
+      for (final rawStop
+          in (rawPath['stops'] as List? ?? const []).whereType<Map>()) {
+        final id = _rawStopIdString(rawStop['stopid']);
+        if (id == null) continue;
+        result[_stopCompositeKey(pathId, _parseStopId(id))] = _parseLiveStop(
+          rawStop,
+          stale: snapshot['stale'] == true,
+        );
+      }
+    }
     return result;
   }
 
@@ -3048,11 +3045,13 @@ class BusRepository {
       return inFlight;
     }
 
+    final generation = _routeDataGeneration;
     final future = _loadStationPassby(uri, expectedProvider: expectedProvider);
     _stationPassbyInFlight[cacheKey] = future;
     try {
       final station = await future;
-      if (station != null &&
+      if (generation == _routeDataGeneration &&
+          station != null &&
           (expectedStationId == null ||
               station.stationId == expectedStationId)) {
         _stationPassbyCache[cacheKey] = _TimedValue(station);
@@ -3124,27 +3123,18 @@ class BusRepository {
           pathName: rawRoute['path_name']?.toString() ?? '',
           pathNameEn: rawRoute['path_name_en']?.toString() ?? '',
         );
-        final reference = _etaReference(rawRoute);
-        final matchedStop = StopInfo(
-          routeKey: _routeKeyForRouteId(routeId),
-          pathId: pathId,
-          stopId: _parseStopId(routeRawStopId),
-          rawStopId: routeRawStopId,
-          stopName: stationName,
-          stopNameEn: stationNameEn,
-          sequence: _toInt(rawRoute['seq']),
-          lon: _toDouble(side['lon']),
-          lat: _toDouble(side['lat']),
-          sec: _nullableInt(rawRoute['eta']),
-          msg: rawRoute['message']?.toString(),
-          t: rawRoute['updated_at']?.toString(),
-          etaReferenceAt: reference.at,
-          etaReferenceIsReceipt: reference.isReceipt,
-          buses: (rawRoute['buses'] as List? ?? const [])
-              .whereType<Map>()
-              .map(_parseBusVehicle)
-              .toList(growable: false),
-          etas: _parseStopEtas(rawRoute['etas']),
+        final matchedStop = _parseLiveStop(rawRoute).replaceRealtimeFor(
+          StopInfo(
+            routeKey: _routeKeyForRouteId(routeId),
+            pathId: pathId,
+            stopId: _parseStopId(routeRawStopId),
+            rawStopId: routeRawStopId,
+            stopName: stationName,
+            stopNameEn: stationNameEn,
+            sequence: _toInt(rawRoute['seq']),
+            lon: _toDouble(side['lon']),
+            lat: _toDouble(side['lat']),
+          ),
         );
         arrivals.add(
           StationRouteArrival(
@@ -3253,27 +3243,18 @@ class BusRepository {
         pathNameEn: rawRoute['path_name_en']?.toString() ?? '',
       );
 
-      final reference = _etaReference(rawRoute);
-      final matchedStop = StopInfo(
-        routeKey: _routeKeyForRouteId(routeId),
-        pathId: pathId,
-        stopId: _parseStopId(entryStopId),
-        rawStopId: entryStopId,
-        stopName: decoded['stop_name']?.toString() ?? '',
-        stopNameEn: stopNameEn,
-        sequence: _toInt(rawRoute['seq']),
-        lon: 0,
-        lat: 0,
-        sec: _nullableInt(rawRoute['eta']),
-        msg: rawRoute['message']?.toString(),
-        t: rawRoute['updated_at']?.toString(),
-        etaReferenceAt: reference.at,
-        etaReferenceIsReceipt: reference.isReceipt,
-        buses: (rawRoute['buses'] as List<dynamic>? ?? const [])
-            .whereType<Map>()
-            .map(_parseBusVehicle)
-            .toList(),
-        etas: _parseStopEtas(rawRoute['etas']),
+      final matchedStop = _parseLiveStop(rawRoute).replaceRealtimeFor(
+        StopInfo(
+          routeKey: _routeKeyForRouteId(routeId),
+          pathId: pathId,
+          stopId: _parseStopId(entryStopId),
+          rawStopId: entryStopId,
+          stopName: decoded['stop_name']?.toString() ?? '',
+          stopNameEn: stopNameEn,
+          sequence: _toInt(rawRoute['seq']),
+          lon: 0,
+          lat: 0,
+        ),
       );
 
       results.add(
@@ -3432,36 +3413,10 @@ class BusRepository {
     for (final routeEntry in routesRaw.entries) {
       final routeId = routeEntry.key;
       final routePayload = routeEntry.value;
-      if (routePayload is! Map<String, dynamic>) {
+      if (routePayload is! Map || !_matchesRoute(routePayload, routeId)) {
         continue;
       }
-      final liveMap = <String, LiveStopPayload>{};
-      for (final rawPath
-          in routePayload['paths'] as List<dynamic>? ?? const []) {
-        if (rawPath is! Map) {
-          continue;
-        }
-        final pathId = _toInt(rawPath['pathid']);
-        for (final rawStop in rawPath['stops'] as List<dynamic>? ?? const []) {
-          if (rawStop is! Map) {
-            continue;
-          }
-          final stopId = _parseStopId(rawStop['stopid']);
-          final reference = _etaReference(rawStop);
-          liveMap[_stopCompositeKey(pathId, stopId)] = LiveStopPayload(
-            sec: _nullableInt(rawStop['eta']),
-            msg: rawStop['message']?.toString(),
-            t: rawStop['updated_at']?.toString(),
-            etaReferenceAt: reference.at,
-            etaReferenceIsReceipt: reference.isReceipt,
-            buses: (rawStop['buses'] as List<dynamic>? ?? const [])
-                .whereType<Map>()
-                .map(_parseBusVehicle)
-                .toList(),
-            etas: _parseStopEtas(rawStop['etas']),
-          );
-        }
-      }
+      final liveMap = _parseLiveStopMap(routePayload);
       result[routeId] = liveMap;
       _realtimeFetches[liveMap] = fetch;
       if (generation == _routeDataGeneration) {
@@ -3848,24 +3803,51 @@ class BusRepository {
     );
   }
 
-  // A legacy server may already have subtracted the source age. Anchor
-  // its adjusted ETA on receipt only when the source can establish freshness.
-  // Never turn an untimed response into a live observation.
-  ({String? at, bool isReceipt}) _etaReference(Map raw) {
+  // /realtime and /batchroutes share a snapshot. Stop/station pass-by
+  // flatten its stop fields and do not forward the route-level stale flag.
+  LiveStopPayload _parseLiveStop(Map raw, {bool stale = false}) {
+    final seconds = _nullableInt(raw['eta']);
+    final etas = _parseStopEtas(raw['etas']);
+    final source = raw['updated_at']?.toString();
     final reference = raw['eta_reference_at']?.toString();
     final receivedAt = DateTime.now();
-    if (realtimeSourceTime(etaReferenceAt: reference, now: receivedAt) !=
-        null) {
-      return (at: reference, isReceipt: false);
-    }
-    final source = realtimeSourceTime(
-      updatedAt: raw['updated_at']?.toString(),
-      now: receivedAt,
+    final hasReference =
+        realtimeSourceTime(etaReferenceAt: reference, now: receivedAt) != null;
+    final hasSource =
+        realtimeSourceTime(updatedAt: source, now: receivedAt) != null;
+    final report = seconds == null
+        ? null
+        : etas.where((eta) => eta.sec == seconds).firstOrNull;
+    final untimed =
+        !hasSource &&
+        !hasReference &&
+        (seconds != null || etas.any((e) => e.sec != null || e.isArriving));
+    // Legacy servers already adjusted the ETA. Use receipt as a countdown
+    // anchor only when the source independently establishes freshness.
+    return LiveStopPayload(
+      sec: seconds,
+      msg: raw['message']?.toString(),
+      t: source,
+      etaReferenceAt: hasReference
+          ? reference
+          : hasSource
+          ? receivedAt.toIso8601String()
+          : null,
+      etaReferenceIsReceipt: !hasReference && hasSource,
+      etaSnapshot: EtaSnapshot(
+        report: report,
+        state: stale
+            ? EtaSnapshotState.stale
+            : untimed
+            ? EtaSnapshotState.untimed
+            : EtaSnapshotState.normal,
+      ),
+      buses: (raw['buses'] as List? ?? const [])
+          .whereType<Map>()
+          .map(_parseBusVehicle)
+          .toList(growable: false),
+      etas: etas,
     );
-    // A malformed or future reference is no more trustworthy than a missing
-    // one. Only use a local anchor when there is an independent source time.
-    if (source == null) return (at: null, isReceipt: false);
-    return (at: receivedAt.toIso8601String(), isReceipt: true);
   }
 
   List<StopEta> _parseStopEtas(Object? rawEtas) {
@@ -3888,6 +3870,7 @@ class BusRepository {
         msg: message,
         vehicleId: vehicleId,
         source: _nonEmptyString(rawEta['source']) ?? 'tdx',
+        attribution: _nonEmptyString(rawEta['attribution']),
         estimated: _truthyPayloadValue(rawEta['estimated']),
         isArriving: _truthyPayloadValue(rawEta['is_arriving']),
       );
@@ -5713,6 +5696,7 @@ class LiveStopPayload {
     required this.t,
     this.etaReferenceAt,
     this.etaReferenceIsReceipt = false,
+    this.etaSnapshot = const EtaSnapshot(),
     required this.buses,
     required this.etas,
   });
@@ -5722,11 +5706,12 @@ class LiveStopPayload {
   final String? t;
   final String? etaReferenceAt;
   final bool etaReferenceIsReceipt;
+  final EtaSnapshot etaSnapshot;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
 
-  /// Nearby fetches station and route data independently. Compare their
-  /// source times, not the order in which the two requests completed.
+  /// A station and a route can arrive out of order. Keep newer observations,
+  /// but never let an equal-timestamp cache hit conceal an explicit outage.
   StopInfo replaceRealtimeFor(StopInfo stop) {
     final now = DateTime.now();
     final stationAt = stopRealtimeUpdatedAt(stop, now: now);
@@ -5739,11 +5724,13 @@ class LiveStopPayload {
       if (routeAt == null ||
           routeAt.isBefore(stationAt) ||
           (routeAt.isAtSameMomentAs(stationAt) &&
+              etaSnapshot.state == EtaSnapshotState.normal &&
+              stop.etaSnapshot.state == EtaSnapshotState.normal &&
               (stop.sec != null || (stop.msg?.trim().isNotEmpty ?? false)))) {
         return stop;
       }
     }
-    // A newer observation must also be able to clear missing fields.
+    // Replace, don't copyWith: a new observation can clear a previous value.
     return StopInfo(
       routeKey: stop.routeKey,
       pathId: stop.pathId,
@@ -5759,9 +5746,12 @@ class LiveStopPayload {
       t: t,
       etaReferenceAt: etaReferenceAt,
       etaReferenceIsReceipt: etaReferenceIsReceipt,
+      etaSnapshot: etaSnapshot,
       buses: buses,
       etas: etas,
-      routeObservations: stop.routeObservations,
+      routeObservations: etaSnapshot.state == EtaSnapshotState.normal
+          ? stop.routeObservations
+          : const [],
     );
   }
 }

@@ -1459,9 +1459,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           t: previousStop.t,
           etaReferenceAt: previousStop.etaReferenceAt,
           etaReferenceIsReceipt: previousStop.etaReferenceIsReceipt,
-          buses: previousStop.buses,
+          etaSnapshot: previousStop.etaSnapshot.asStale(),
           etas: previousStop.etas,
-          routeObservations: previousStop.routeObservations,
         );
       }).toList();
     }
@@ -3736,7 +3735,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final stop = _currentBoardingCandidateStop();
-    if (stop == null) {
+    if (stop == null || isStopRealtimeStale(stop)) {
       return null;
     }
 
@@ -5274,10 +5273,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     BatchLiveStopMap liveMaps,
   ) {
     final items = routes.map((result) {
-      // A passby entry's matchedStop already holds this stop's ETA. Don't let a
-      // live-map hit keyed on the *requested* stop ID overwrite it: copyWith
-      // replaces sec/msg/t/buses but not etas, which would leave the two out of
-      // sync.
+      // A passby entry already holds the exact stop's ETA and attribution.
       if (_relatedStopPassbyRouteKeys.contains(stopRouteMergeKey(result))) {
         return _RelatedStopRouteEta(
           result: result,
@@ -5286,16 +5282,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       final liveMap = liveMaps[result.route.routeId.trim()];
       final livePayload = liveMap?[_relatedStopRealtimeKey(result.matchedStop)];
-      final liveStop = livePayload == null
-          ? result.matchedStop
-          : result.matchedStop.copyWith(
-              sec: livePayload.sec,
-              msg: livePayload.msg,
-              t: livePayload.t,
-              etaReferenceAt: livePayload.etaReferenceAt,
-              etaReferenceIsReceipt: livePayload.etaReferenceIsReceipt,
-              buses: livePayload.buses,
-            );
+      final liveStop =
+          livePayload?.replaceRealtimeFor(result.matchedStop) ??
+          result.matchedStop;
       return _RelatedStopRouteEta(result: result, liveStop: liveStop);
     }).toList();
 
@@ -5352,6 +5341,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   int _relatedStopEtaSortBucket(StopInfo stop) {
+    if (isStopRealtimeStale(stop)) return 3;
     if (stop.sec != null) {
       return 0;
     }
@@ -5386,12 +5376,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   String _relatedStopStatusText(StopInfo stop, {bool isLoadingEta = false}) {
     final l10n = AppLocalizations.of(context);
+    if (isStopRealtimeStale(stop)) {
+      return stop.etaSnapshot.state == EtaSnapshotState.untimed
+          ? l10n.etaTimeUnknown
+          : l10n.etaStale;
+    }
     final message = stop.msg?.trim() ?? '';
     if (message.isNotEmpty) {
       return message;
     }
 
-    final seconds = stop.sec;
+    final seconds = effectiveStopEtaSeconds(stop);
     if (seconds == null) {
       return isLoadingEta
           ? l10n.routeDetailRealtimeLoading
@@ -6749,7 +6744,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     StopInfo stop, {
     required bool isNearest,
   }) {
-    if (stop.buses.isNotEmpty) {
+    if (stop.buses.isNotEmpty && !isStopRealtimeStale(stop)) {
       final statusStyle = _vehicleStatusStyle(
         theme,
         stop,

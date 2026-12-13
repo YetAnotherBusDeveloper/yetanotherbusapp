@@ -53,7 +53,7 @@ class TripMonitorStop {
       // said (`observedEta`), once per observation (`observedAtMs`).
       liveData: {
         'eta': effectiveStopEtaSeconds(stop, now: now),
-        'observedEta': stop.sec,
+        'observedEta': fresh ? stop.sec : null,
         'observedAtMs': stopRealtimeObservedAt(
           stop,
           now: now,
@@ -75,7 +75,7 @@ class TripMonitorStop {
                 'message': observation.msg,
               },
           ],
-        'message': stop.msg,
+        'message': fresh ? stop.msg : null,
         'buses': [
           if (fresh)
             for (final bus in stop.buses) {'id': bus.id},
