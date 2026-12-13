@@ -626,6 +626,7 @@
   "transferTitle": "Nearby transfers",
   "transferWalkingRanges": "{stopName}\nBuses within a 250 m walk and YouBike stations within 300 m",
   "@transferWalkingRanges": {"placeholders": {"stopName": {"type": "String"}}},
+  "transferAtSameStop": "Same stop",
   "transferRouteCount": "{distance} · {count, plural, =1 {1 route} other {{count} routes}}",
   "@transferRouteCount": {"placeholders": {"distance": {"type": "String"}, "count": {"type": "int"}}},
   "transferBikeAvailability": "Rent {rent} · Return {returns}",

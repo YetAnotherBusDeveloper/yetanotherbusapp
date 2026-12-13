@@ -19,17 +19,22 @@ class NearbyTransferStopGroup {
   final double distanceMeters;
   final List<NearbyStopResult> routes;
 
+  String get nameKey => _nameKey(stopName);
+
+  bool isAtStop(StopInfo stop) =>
+      distanceMeters.round() == 0 && platformKey == _platformKey(stop);
+
   // Keep expansion state on the right platform when a second city responds.
   String get platformKey => _platformKey(routes.first.stop);
 }
 
+String _nameKey(String name) =>
+    name.toLowerCase().replaceAll('臺', '台').replaceAll(RegExp(r'\s+'), '');
+
 String _platformKey(StopInfo stop) {
   // Fold the same spelling variants as the related-routes lookup, but
   // retain the coordinates: opposite platforms can have the very same name.
-  final name = stop.stopName
-      .toLowerCase()
-      .replaceAll('臺', '台')
-      .replaceAll(RegExp(r'\s+'), '');
+  final name = _nameKey(stop.stopName);
   return '$name:${stop.lat.toStringAsFixed(4)}:${stop.lon.toStringAsFixed(4)}';
 }
 

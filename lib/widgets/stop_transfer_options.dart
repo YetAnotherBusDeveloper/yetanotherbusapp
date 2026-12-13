@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'directional_bus_icon.dart';
-
 import '../core/app_controller.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
@@ -160,49 +158,9 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
             ),
           ],
           if (_busGroups.isNotEmpty) ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
             Text(l10n.transitBus, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 6),
-            for (final group in _busGroups)
-              Card(
-                key: ValueKey(group.platformKey),
-                child: ExpansionTile(
-                  initiallyExpanded:
-                      identical(group, _busGroups.first) &&
-                      (_busGroups.length == 1 || group.routes.length <= 3),
-                  title: TransitStationName(
-                    name: group.routes.first.stop.transitName,
-                  ),
-                  subtitle: Text(
-                    l10n.transferRouteCount(
-                      localizedDistance(l10n, group.distanceMeters),
-                      group.routes.length,
-                    ),
-                  ),
-                  children: [
-                    for (final row in labelNearbyRouteDirections(
-                      group.routes,
-                      locale: locale,
-                    ))
-                      ListTile(
-                        leading: DirectionalBusIcon(
-                          pathId: row.result.stop.pathId,
-                        ),
-                        title: Text(
-                          row.result.route.transitName.displayForLocale(locale),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: TransitDirectionLabel(
-                          label: row.directionLabel,
-                          textAlign: TextAlign.start,
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => widget.onRouteSelected(row.result),
-                      ),
-                  ],
-                ),
-              ),
+            ..._busPlatforms(context, locale),
           ],
           if (_bikeStations.isNotEmpty) ...[
             const SizedBox(height: 18),
@@ -241,6 +199,199 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
           ],
         ],
       ],
+    );
+  }
+
+  Iterable<Widget> _busPlatforms(BuildContext context, String locale) sync* {
+    // Opposite platforms can have exactly the same route numbers. Pick a
+    // distinguishing destination without inferring the street side from pathId.
+    final rows = {
+      for (final group in _busGroups)
+        group: labelNearbyRouteDirections(group.routes, locale: locale),
+    };
+    String label(NearbyRouteRow row) =>
+        '${row.result.route.transitName.forLocale(locale)} ${row.directionLabel.replaceAll('\n', ' / ')}';
+    final platforms = <String, int>{};
+    final counts = <(String, String), int>{};
+    for (final entry in rows.entries) {
+      final key = entry.key.nameKey;
+      platforms[key] = (platforms[key] ?? 0) + 1;
+      for (final text in entry.value.map(label).toSet()) {
+        counts[(key, text)] = (counts[(key, text)] ?? 0) + 1;
+      }
+    }
+    for (final entry in rows.entries) {
+      final group = entry.key;
+      final key = group.nameKey;
+      if (!identical(group, _busGroups.first)) yield const Divider(height: 1);
+      yield _busPlatform(
+        context,
+        group,
+        entry.value,
+        locale,
+        preview: platforms[key] == 1
+            ? null
+            : entry.value
+                  .map(label)
+                  .firstWhere(
+                    (text) => counts[(key, text)] == 1,
+                    orElse: () => label(entry.value.first),
+                  ),
+      );
+    }
+  }
+
+  Widget _busPlatform(
+    BuildContext context,
+    NearbyTransferStopGroup group,
+    List<NearbyRouteRow> rows,
+    String locale, {
+    required String? preview,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = AppLocalizations.of(context);
+    final here = group.isAtStop(widget.stop);
+    final distance = here
+        ? l10n.transferAtSameStop
+        : localizedDistance(l10n, group.distanceMeters);
+    return ExpansionTile(
+      key: ValueKey(group.platformKey),
+      initiallyExpanded:
+          identical(group, _busGroups.first) &&
+          (_busGroups.length == 1 || rows.length <= 3),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: EdgeInsets.zero,
+      minTileHeight: 48,
+      dense: true,
+      textColor: colors.onSurface,
+      collapsedTextColor: colors.onSurface,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TransitStationName(
+            name: group.routes.first.stop.transitName,
+            primaryStyle: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+            primaryMaxLines: 3,
+            secondaryMaxLines: 2,
+          ),
+          Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                l10n.transferRouteCount(distance, rows.length),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: here ? colors.primary : colors.onSurfaceVariant,
+                ),
+              ),
+              if (preview != null)
+                Builder(
+                  builder: (context) {
+                    final controller = ExpansibleController.of(context);
+                    return ListenableBuilder(
+                      listenable: controller,
+                      builder: (_, child) => controller.isExpanded
+                          ? const SizedBox.shrink()
+                          : child!,
+                      child: Text(
+                        preview,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.primary,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+      children: [
+        for (final row in rows)
+          _TransferRoute(
+            name: row.result.route.transitName.displayForLocale(locale),
+            direction: row.directionLabel,
+            onTap: () => widget.onRouteSelected(row.result),
+          ),
+      ],
+    );
+  }
+}
+
+class _TransferRoute extends StatelessWidget {
+  const _TransferRoute({
+    required this.name,
+    required this.direction,
+    required this.onTap,
+  });
+
+  final String name;
+  final String direction;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(14) > 20 ||
+        name.characters.length > 5;
+    final badge = Container(
+      constraints: BoxConstraints(
+        minWidth: 52,
+        maxWidth: stacked ? double.infinity : 76,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        name,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: colors.onPrimaryContainer,
+        ),
+      ),
+    );
+    final destination = Text(direction, style: theme.textTheme.bodyMedium);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(
+            children: [
+              if (stacked)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [badge, const SizedBox(height: 4), destination],
+                  ),
+                )
+              else ...[
+                badge,
+                const SizedBox(width: 10),
+                Expanded(child: destination),
+              ],
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colors.onSurfaceVariant,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

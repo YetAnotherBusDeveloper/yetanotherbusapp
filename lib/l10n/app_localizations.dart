@@ -3207,6 +3207,12 @@ abstract class AppLocalizations {
   /// **'{stopName}\nBuses within a 250 m walk and YouBike stations within 300 m'**
   String transferWalkingRanges(String stopName);
 
+  /// No description provided for @transferAtSameStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Same stop'**
+  String get transferAtSameStop;
+
   /// No description provided for @transferRouteCount.
   ///
   /// In en, this message translates to:

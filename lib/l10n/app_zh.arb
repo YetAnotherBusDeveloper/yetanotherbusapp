@@ -630,6 +630,7 @@
   "transferTitle": "附近轉乘",
   "transferWalkingRanges": "{stopName}\n步行 250 公尺內的公車與 300 公尺內的 YouBike",
   "@transferWalkingRanges": {"placeholders": {"stopName": {"type": "String"}}},
+  "transferAtSameStop": "同站轉乘",
   "transferRouteCount": "{distance}・{count} 條路線",
   "@transferRouteCount": {"placeholders": {"distance": {"type": "String"}, "count": {"type": "int"}}},
   "transferBikeAvailability": "可借 {rent}・可還 {returns}",
