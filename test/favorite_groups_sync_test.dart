@@ -232,7 +232,7 @@ void main() {
       );
       expect(controller.routeHistorySyncEnabled, isFalse);
 
-      await controller.addHistoryEntry(
+      final openedSearch = await controller.addHistoryEntry(
         const RouteSummary(
           sourceProvider: 'nwt',
           hashMd5: '',
@@ -298,6 +298,27 @@ void main() {
         controller.history.map((entry) => entry.routeKey),
         containsAll([12, 99]),
       );
+
+      // The intervening sync recreated the entry from its persisted fields.
+      // Changing its direction must move, not duplicate, our device's visit.
+      await controller.updateLatestHistoryDestination(
+        provider: BusProvider.nwt,
+        routeKey: 12,
+        openedEntry: openedSearch,
+        departurePathId: 1,
+        departurePathName: '往郊區',
+        boardingStopId: 30,
+        boardingStopName: '起點',
+        destinationPathId: 1,
+        destinationStopId: 40,
+        destinationStopName: '終點',
+      );
+      final moved = await storage.loadAccountSyncLocalState('test-account');
+      final ownHistory = moved.routeHistoryDevicePayload!['history'] as List;
+      expect(ownHistory, hasLength(1));
+      expect((ownHistory.single as Map)['departurePathId'], 1);
+      expect((ownHistory.single as Map)['destinationStopId'], 40);
+      expect(controller.history.map((entry) => entry.routeKey), contains(99));
 
       await controller.setRouteHistorySyncEnabled(false);
 

@@ -122,6 +122,7 @@ class RouteDetailScreen extends StatefulWidget {
     this.initialCancelledDeparturesFuture,
     this.suppressAutoDestinationSelection = false,
     this.updateSearchHistoryOnDestinationChange = false,
+    this.searchHistoryEntry,
     super.key,
   });
 
@@ -138,6 +139,7 @@ class RouteDetailScreen extends StatefulWidget {
   final Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture;
   final bool suppressAutoDestinationSelection;
   final bool updateSearchHistoryOnDestinationChange;
+  final Future<SearchHistoryEntry?>? searchHistoryEntry;
 
   @override
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
@@ -276,6 +278,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _hasExplicitDestinationRequest = false;
   bool _manualDestinationClearInSession = false;
   bool _learnedDestinationPendingConfirmation = false;
+  late Future<SearchHistoryEntry?>? _searchHistoryEntry =
+      widget.searchHistoryEntry;
   List<RouteAlert> _alerts = const <RouteAlert>[];
   List<CancelledDeparture> _initialCancelledDepartures =
       const <CancelledDeparture>[];
@@ -3122,6 +3126,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Future<void> _setDestinationStop(StopInfo stop) async {
     final boardingStop = _resolvedBoardingStop();
     final pathId = _currentPathId;
+    final pathName = _currentPathInfo?.name;
     // The stop dialog is another entry point, and GPS or the active direction
     // may have changed while the picker was open.
     if (stop.pathId != pathId ||
@@ -3185,16 +3190,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         );
       }
       if (widget.updateSearchHistoryOnDestinationChange) {
-        await controller.updateLatestHistoryDestination(
+        _searchHistoryEntry = controller.updateLatestHistoryDestination(
           provider: widget.provider,
           routeKey: widget.routeKey,
+          openedEntry: _searchHistoryEntry,
           departurePathId: pathId,
+          departurePathName: pathName,
           boardingStopId: boardingStop.stopId,
           boardingStopName: boardingStop.stopName,
           destinationPathId: pathId,
           destinationStopId: stop.stopId,
           destinationStopName: stop.stopName,
         );
+        await _searchHistoryEntry;
       }
     }
     if (keepActiveTrip) return;

@@ -1193,6 +1193,7 @@ class _SearchScreenState extends State<SearchScreen> {
     bool suppressAutoDestinationSelection = false,
     RouteSummary? route,
     bool saveHistory = false,
+    SearchHistoryEntry? reopenedEntry,
     String source = 'search_result',
   }) async {
     unawaited(AppHaptics.selectionClick());
@@ -1221,7 +1222,9 @@ class _SearchScreenState extends State<SearchScreen> {
                 date: DateTime.now(),
               )
               .catchError((_) => const <CancelledDeparture>[]);
-    unawaited(() async {
+    // Keep navigation independent of the topology and history writes. Only
+    // an explicit stop confirmation needs to await the exact opened entry.
+    final historyEntry = () async {
       if (saveHistory && route != null) {
         String? pathName;
         String? boardingStopName;
@@ -1252,7 +1255,7 @@ class _SearchScreenState extends State<SearchScreen> {
             }
           }
         }
-        await busController.addHistoryEntry(
+        return busController.addHistoryEntry(
           route,
           provider: provider,
           pathId: initialPathId,
@@ -1264,6 +1267,10 @@ class _SearchScreenState extends State<SearchScreen> {
           destinationStopName: destinationStopName,
         );
       }
+      return reopenedEntry;
+    }();
+    unawaited(() async {
+      await historyEntry;
       final autoFavorited = await busController.recordRouteSelection(
         provider: provider,
         routeKey: routeKey,
@@ -1291,6 +1298,7 @@ class _SearchScreenState extends State<SearchScreen> {
       initialCancelledDeparturesFuture: initialCancelledDeparturesFuture,
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange: true,
+      searchHistoryEntry: historyEntry,
     );
   }
 
@@ -1480,6 +1488,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                         initialDestinationStopId:
                                             entry.destinationStopId,
                                         source: 'search_history',
+                                        reopenedEntry: entry,
                                       ),
                                     );
                                   },

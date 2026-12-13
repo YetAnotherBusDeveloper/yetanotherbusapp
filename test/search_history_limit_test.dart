@@ -50,6 +50,60 @@ void main() {
     },
   );
 
+  test(
+    'a confirmed trip moves only its visit and deduplicates the new tab',
+    () async {
+      final controller = await createAdTestController();
+      addTearDown(controller.dispose);
+      Future<SearchHistoryEntry?> search(int path) => controller
+          .addHistoryEntry(route, provider: BusProvider.tpe, pathId: path);
+      Future<SearchHistoryEntry?> confirm(
+        Future<SearchHistoryEntry?> opened,
+        int path,
+      ) => controller.updateLatestHistoryDestination(
+        provider: BusProvider.tpe,
+        routeKey: 307,
+        openedEntry: opened,
+        departurePathId: path,
+        boardingStopId: 1,
+        boardingStopName: 'First',
+        destinationPathId: path,
+        destinationStopId: 2,
+        destinationStopName: 'Last',
+      );
+
+      await search(1);
+      final opened = search(0);
+      final first = confirm(opened, 1);
+      final second = confirm(first, 2);
+      await second;
+      expect(controller.history.single.pathId, 2);
+      expect(
+        controller.history.single.timestampMs,
+        (await opened)!.timestampMs,
+      );
+      expect((await controller.storage.loadHistory()).single.pathId, 2);
+
+      await controller.clearHistory();
+      await search(2);
+      expect(await confirm(second, 1), isNull);
+      expect(controller.history.single.pathId, 2);
+      expect(controller.history.single.destinationStopId, isNull);
+
+      final older = search(0);
+      await older;
+      await search(1);
+      expect(await confirm(older, 1), isNull);
+      expect(controller.history.first.pathId, 1);
+      expect(controller.history.first.destinationStopId, isNull);
+
+      await controller.updateMaxHistory(0);
+      final disabled = search(0);
+      expect(await confirm(disabled, 1), isNull);
+      expect(controller.history, isEmpty);
+    },
+  );
+
   test('a returning user can still open 307 with zero history', () async {
     final first = await createAdTestController();
     addTearDown(first.dispose);

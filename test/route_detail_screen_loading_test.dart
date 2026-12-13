@@ -26,6 +26,7 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
+import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 import 'package:taiwanbus_flutter/widgets/route_bus_map_sheet.dart';
@@ -40,6 +41,22 @@ class _FamilyRequest {
 class _Repository extends BusRepository {
   _Repository()
     : super(client: MockClient((_) async => http.Response('{}', 404)));
+
+  @override
+  Future<bool> databaseExists(BusProvider provider) async => false;
+
+  @override
+  Future<List<RouteSummary>> searchRoutesFromApi(
+    String query, {
+    required BusProvider provider,
+    int limit = 80,
+  }) async => provider == BusProvider.tpe ? [_detail(name: '500').route] : [];
+
+  @override
+  Future<List<RouteSummary>> searchRoutesAcrossApi(
+    String query, {
+    int limit = 120,
+  }) async => [_detail(name: '500').route];
 
   final topologyRequests = <Completer<RouteDetailData>>[];
   final primaryRequests = <Completer<RouteDetailData>>[];
@@ -462,6 +479,7 @@ void _screenTest(
   int? initialStopId,
   int? initialDestinationStopId,
   bool fromSearch = false,
+  Widget? home,
   RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
@@ -483,23 +501,25 @@ void _screenTest(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             navigatorObservers: [appRouteObserver],
-            home: RouteDetailScreen(
-              routeKey: 500,
-              provider: BusProvider.tpe,
-              routeIdHint: 'TPE500',
-              routeNameHint: '標題提示',
-              initialPathId: 1,
-              initialStopId: initialStopId,
-              initialDestinationPathId: initialDestinationStopId == null
-                  ? null
-                  : 1,
-              initialDestinationStopId: initialDestinationStopId,
-              initialTopologyFuture: initialTopology == null
-                  ? null
-                  : Future<RouteDetailData?>.value(initialTopology()),
-              suppressAutoDestinationSelection: !fromSearch,
-              updateSearchHistoryOnDestinationChange: fromSearch,
-            ),
+            home:
+                home ??
+                RouteDetailScreen(
+                  routeKey: 500,
+                  provider: BusProvider.tpe,
+                  routeIdHint: 'TPE500',
+                  routeNameHint: '標題提示',
+                  initialPathId: 1,
+                  initialStopId: initialStopId,
+                  initialDestinationPathId: initialDestinationStopId == null
+                      ? null
+                      : 1,
+                  initialDestinationStopId: initialDestinationStopId,
+                  initialTopologyFuture: initialTopology == null
+                      ? null
+                      : Future<RouteDetailData?>.value(initialTopology()),
+                  suppressAutoDestinationSelection: !fromSearch,
+                  updateSearchHistoryOnDestinationChange: fromSearch,
+                ),
           ),
         ),
       );
@@ -1625,6 +1645,84 @@ void main() {
       expect(sessions.last['tripSessionId'], isNull);
     },
     fromSearch: true,
+  );
+
+  _screenTest(
+    'search reopens the confirmed drop-off after switching direction',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(SearchScreen)),
+      );
+      for (var i = 1; i <= 3; i++) {
+        await controller.recordDestinationChoice(
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          departurePathId: 1,
+          boardingStopId: 1,
+          destinationPathId: 1,
+          destinationStopId: 4,
+          destinationStopName: '返程站4',
+          selectedAt: DateTime.now().subtract(Duration(days: i)),
+        );
+      }
+
+      await tester.enterText(find.byType(TextField), '500');
+      await _frames(tester);
+      await tester.tap(find.byType(ListTile));
+      await _frames(tester);
+      repository.topologyRequests.single.complete(_detail(name: '500'));
+      repository.primaryRequests.single.complete(
+        _detail(name: '500', eta: 120),
+      );
+      await _frames(tester, 8);
+      final original = controller.history.single;
+      expect(original.pathId, 0);
+      expect(original.destinationStopId, isNull);
+      await tester.tap(find.text('返程'));
+      await _frames(tester);
+
+      Future<void> pick(String label, String name) async {
+        await tester.tap(find.text(label));
+        await _frames(tester);
+        final row = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.widgetWithText(ListTile, name),
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await _frames(tester, 8);
+      }
+
+      await pick('選上車站', '返程站1');
+      expect(controller.history.single.destinationStopId, isNull);
+      await pick('下車站：返程站4', '返程站4');
+      final confirmed = controller.history.single;
+      expect(confirmed.pathId, 1);
+      expect(confirmed.pathName, '返程');
+      expect(confirmed.boardingStopId, 1);
+      expect(confirmed.destinationPathId, 1);
+      expect(confirmed.destinationStopId, 4);
+      expect(confirmed.timestampMs, original.timestampMs);
+      expect(
+        controller.destinationChoiceProfiles.single.selectionTimestampsMs,
+        hasLength(3),
+      );
+
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+      await tester.enterText(find.byType(TextField), '');
+      await _frames(tester);
+      await tester.tap(find.byIcon(Icons.history_rounded));
+      await _frames(tester);
+      final reopened = tester.widget<RouteDetailScreen>(
+        find.byType(RouteDetailScreen),
+      );
+      expect(reopened.initialPathId, 1);
+      expect(reopened.initialStopId, 1);
+      expect(reopened.initialDestinationPathId, 1);
+      expect(reopened.initialDestinationStopId, 4);
+    },
+    home: const SearchScreen(),
   );
 
   _screenTest(

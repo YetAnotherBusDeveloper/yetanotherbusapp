@@ -3102,7 +3102,7 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> addHistoryEntry(
+  Future<SearchHistoryEntry?> addHistoryEntry(
     RouteSummary route, {
     required BusProvider provider,
     int? pathId,
@@ -3150,42 +3150,59 @@ class AppController extends ChangeNotifier {
       ),
     );
     _history = _history.take(_settings.maxHistory).toList();
+    final entry = _history.firstOrNull;
     await storage.saveHistory(_history);
-    if (_history.isNotEmpty) {
-      await _recordSyncedHistoryEntry(_history.first);
+    if (entry != null && _history.contains(entry)) {
+      await _recordSyncedHistoryEntry(entry);
     }
     notifyListeners();
+    return entry;
   }
 
-  Future<void> updateLatestHistoryDestination({
+  Future<SearchHistoryEntry?> updateLatestHistoryDestination({
     required BusProvider provider,
     required int routeKey,
     required int departurePathId,
+    String? departurePathName,
+    FutureOr<SearchHistoryEntry?>? openedEntry,
     required int boardingStopId,
     required String boardingStopName,
     required int destinationPathId,
     required int destinationStopId,
     required String destinationStopName,
   }) async {
+    final opened = await openedEntry;
+    if (openedEntry != null && opened == null) return null;
     await ensureRouteHistoryReady();
     await ensureAccountReady();
-    var index = _history.indexWhere(
-      (entry) =>
-          entry.provider == provider &&
-          entry.routeKey == routeKey &&
-          entry.departurePathId == departurePathId &&
-          entry.boardingStopId == boardingStopId,
-    );
-    index = index != -1
-        ? index
+    bool sameRoute(SearchHistoryEntry entry) =>
+        entry.provider == provider && entry.routeKey == routeKey;
+    bool sameDirection(SearchHistoryEntry entry) =>
+        sameRoute(entry) && entry.departurePathId == departurePathId;
+
+    // Only the opened visit can move to a different direction. Sync may have
+    // recreated it, but a cleared or replaced visit must never be recreated.
+    var index = opened == null
+        ? _history.indexWhere(
+            (entry) =>
+                sameDirection(entry) && entry.boardingStopId == boardingStopId,
+          )
         : _history.indexWhere(
             (entry) =>
-                entry.provider == provider &&
-                entry.routeKey == routeKey &&
-                entry.departurePathId == departurePathId &&
-                entry.boardingStopId == null,
+                identical(entry, opened) ||
+                (routeHistorySyncEnabled &&
+                    entry.provider == opened.provider &&
+                    entry.routeKey == opened.routeKey &&
+                    entry.pathId == opened.pathId &&
+                    entry.timestampMs == opened.timestampMs),
           );
-    if (index == -1) return;
+    if (opened == null && index == -1) {
+      index = _history.indexWhere(
+        (entry) => sameDirection(entry) && entry.boardingStopId == null,
+      );
+    }
+    if (index == -1 || !sameRoute(_history[index])) return null;
+    if (_history.take(index).any(sameDirection)) return null;
 
     final previous = _history[index];
     final updated = SearchHistoryEntry(
@@ -3193,8 +3210,10 @@ class AppController extends ChangeNotifier {
       routeKey: previous.routeKey,
       routeName: previous.routeName,
       routeId: previous.routeId,
-      departurePathId: previous.departurePathId,
-      departurePathName: previous.departurePathName,
+      departurePathId: departurePathId,
+      departurePathName:
+          departurePathName ??
+          (previous.pathId == departurePathId ? previous.pathName : null),
       boardingStopId: boardingStopId,
       boardingStopName: boardingStopName,
       destinationPathId: destinationPathId,
@@ -3202,10 +3221,19 @@ class AppController extends ChangeNotifier {
       destinationStopName: destinationStopName,
       timestampMs: previous.timestampMs,
     );
-    _history = [..._history]..[index] = updated;
+    _history = [
+      for (final entry in _history)
+        if (identical(entry, previous))
+          updated
+        else if (!sameDirection(entry))
+          entry,
+    ];
     await storage.saveHistory(_history);
-    await _recordSyncedHistoryEntry(updated);
+    if (_history.contains(updated)) {
+      await _recordSyncedHistoryEntry(updated, replacing: previous);
+    }
     notifyListeners();
+    return updated;
   }
 
   Future<void> recordDestinationChoice({
@@ -4359,7 +4387,10 @@ class AppController extends ChangeNotifier {
     return profiles;
   }
 
-  Future<void> _recordSyncedHistoryEntry(SearchHistoryEntry entry) async {
+  Future<void> _recordSyncedHistoryEntry(
+    SearchHistoryEntry entry, {
+    SearchHistoryEntry? replacing,
+  }) async {
     if (!_tracksDeviceRouteHistory) return;
     final history =
         _historyFromRouteHistoryDevice(
@@ -4370,7 +4401,10 @@ class AppController extends ChangeNotifier {
                   item.provider != entry.provider ||
                   item.routeKey != entry.routeKey ||
                   (item.pathId != entry.pathId &&
-                      !(entry.pathId != null && item.pathId == null)),
+                      !(entry.pathId != null && item.pathId == null) &&
+                      !(replacing != null &&
+                          item.pathId == replacing.pathId &&
+                          item.timestampMs == replacing.timestampMs)),
             )
             .toList();
     history.insert(0, entry);
