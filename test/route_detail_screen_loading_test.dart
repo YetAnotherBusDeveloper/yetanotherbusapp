@@ -784,6 +784,50 @@ void main() {
     initialTopology: () => _detail(eta: 120, updatedAt: DateTime.now()),
   );
 
+  for (final cached in [false, true]) {
+    final phase = cached ? 'cachedEta' : 'prefetchedEta';
+    for (final replaced in [false, true]) {
+      _screenTest(
+        'times $phase only if still visible after reveal (replaced: $replaced)',
+        (tester, repository) async {
+          final lines = <String>[];
+          final previousDebugPrint = debugPrint;
+          debugPrint = (message, {wrapWidth}) {
+            if (message?.startsWith('[route-load]') ?? false) {
+              lines.add(message!);
+            }
+          };
+          try {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 110));
+            final fade = find.byKey(const ValueKey('route-stops-fade'));
+            final opacity = tester.widget<FadeTransition>(fade).opacity;
+            expect(opacity.value, lessThan(1));
+            expect(lines, isEmpty);
+
+            repository.primaryRequests.single.complete(
+              _detail(eta: replaced ? 60 : null),
+            );
+            await tester.pump();
+            await _frames(tester, 8);
+            final marks = lines.map((line) => line.split(':').first);
+            expect(marks, unorderedEquals([
+              '[route-load] TPE500 stops',
+              if (!replaced) '[route-load] TPE500 $phase',
+              '[route-load] TPE500 ${replaced ? 'eta' : 'failed'}',
+            ]));
+            expect(find.text(replaced ? '1分' : '2分'), findsWidgets);
+          } finally {
+            debugPrint = previousDebugPrint;
+          }
+        },
+        initialFrameCount: 0,
+        recentDetail: cached ? () => _detail(eta: 120) : null,
+        initialTopology: cached ? null : () => _detail(eta: 120),
+      );
+    }
+  }
+
   _screenTest(
     'reopening a route shows its recent ETA before topology or realtime loads',
     (tester, repository) async {

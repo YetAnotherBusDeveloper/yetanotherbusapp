@@ -531,6 +531,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         RouteLoadPhase.cachedEta,
         requestId,
         realtime: previousDetail.realtimeFetch,
+        requiredDetail: previousDetail,
       );
     }
 
@@ -576,6 +577,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               RouteLoadPhase.prefetchedEta,
               requestId,
               realtime: topology.realtimeFetch,
+              requiredDetail: topology,
             );
           }
           _updateDesktopPresence();
@@ -815,14 +817,25 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   /// Records [phase] once the frame showing it is drawn and, when the stops
   /// are fading in, once they are fully visible, unless [requestId] was
-  /// superseded or the page closed first.
+  /// superseded or the page closed first. For a provisional snapshot, skip
+  /// the milestone if fresh data replaced [requiredDetail] before the reveal.
   void _markLoadPhaseWhenVisible(
     RouteLoadPhase phase,
     int requestId, {
     RealtimeFetch? realtime,
+    RouteDetailData? requiredDetail,
   }) {
-    if (_loadTiming[phase] != null) return;
-    bool isCurrent() => mounted && requestId == _refreshRequestId;
+    if (kReleaseMode || _loadTiming[phase] != null) return;
+    bool isCurrent() {
+      if (!mounted || requestId != _refreshRequestId) return false;
+      final detail = _detail;
+      if (requiredDetail == null || identical(detail, requiredDetail)) {
+        return true;
+      }
+      // A failed refresh can copy the previous ETA into a new topology.
+      return detail != null && !detail.hasLiveData && hasFreshRouteEta(detail);
+    }
+
     void mark() => _loadTiming.mark(phase, realtime: realtime);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!isCurrent()) return;
