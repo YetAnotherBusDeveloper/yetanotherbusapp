@@ -21,6 +21,15 @@ import 'package:taiwanbus_flutter/widgets/bus_pk_route_picker_sheet.dart';
 
 class _FailingFavoriteStorage extends StorageService {
   bool rejectWrites = false;
+  bool rejectKinds = false;
+
+  @override
+  Future<void> saveFavoriteGroupKinds(
+    Map<String, FavoriteGroupKind> groupKinds,
+  ) async {
+    if (rejectKinds) throw StateError('kind write failed');
+    await super.saveFavoriteGroupKinds(groupKinds);
+  }
 
   @override
   Future<void> saveFavoriteGroups(
@@ -785,7 +794,7 @@ void main() {
     final controller = AppControllerScope.read(
       tester.element(find.byType(BusPkScreen)),
     );
-    storage.rejectWrites = true;
+    storage.rejectKinds = true;
     await tester.tap(star);
     await tester.pumpAndSettle();
     await tester.tap(option('tpe:101:0:1'));
@@ -799,8 +808,15 @@ void main() {
     expect(await storage.loadFavoriteGroups(), isEmpty);
     ScaffoldMessenger.of(tester.element(find.byType(BusPkScreen)))
         .removeCurrentSnackBar();
+    storage.rejectKinds = false;
+    storage.rejectWrites = true;
+    await expectLater(controller.addFavoriteGroup('回家'), throwsStateError);
+    expect(controller.favoriteGroupNames, isEmpty);
+    expect(await storage.loadFavoriteGroups(), isEmpty);
     storage.rejectWrites = false;
     await controller.addFavoriteGroup('回家');
+    // Ordinary save/undo must not rewrite the group's type.
+    storage.rejectKinds = true;
 
     Future<void> addStop() async {
       await tester.tap(star);

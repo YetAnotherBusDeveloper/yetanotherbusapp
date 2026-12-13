@@ -808,7 +808,14 @@ class AppController extends ChangeNotifier {
     final previousKinds = _favoriteGroupKinds;
     if (nextGroups != null) _favoriteGroups = nextGroups;
     if (nextKinds != null) _favoriteGroupKinds = nextKinds;
+    final editing = _favoriteGroups;
     try {
+      // A new mixed group must not reopen as a boarding-only group. Write
+      // its type first: loading ignores kinds for groups that don't exist.
+      if (nextKinds != null) {
+        await storage.saveFavoriteGroupKinds(nextKinds);
+        if (!identical(_favoriteGroups, editing)) return;
+      }
       await storage.saveFavoriteGroups(
         _favoriteGroups,
         modifiedAtMs: effectiveModifiedAtMs,
@@ -823,7 +830,12 @@ class AppController extends ChangeNotifier {
       }
       rethrow;
     }
-    await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
+    if (!identical(_favoriteGroups, editing)) return;
+    // Stop-only edits leave the kinds untouched. Other existing callers
+    // (including account sync) still replace both maps.
+    if (nextGroups == null) {
+      await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
+    }
     _favoriteGroupsLastModifiedAtMs = effectiveModifiedAtMs;
     if (scheduleSync) {
       _scheduleChangeDrivenAccountSync();
