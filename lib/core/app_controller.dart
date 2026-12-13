@@ -943,8 +943,14 @@ class AppController extends ChangeNotifier {
     if (session == null || !session.isAuthenticated) return;
     await ensureAccountReady();
     if (_disposed || _authSession != session) return;
+    final installation = enabled
+        ? await AppLaunchService.instance.foregroundTripInstallation(
+            create: true,
+          )
+        : null;
+    if (_disposed || _authSession != session) return;
     _accountSyncLocalState = _accountSyncLocalState.copyWith(
-      foregroundTripPromptsEnabled: enabled,
+      foregroundTripInstallation: installation,
     );
     await _saveAccountSyncLocalState();
     if (!_disposed && _authSession == session) notifyListeners();

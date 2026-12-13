@@ -48,11 +48,48 @@ final class AppLaunchBridge {
       case "takeInitialLaunchAction":
         result(self.pendingAction)
         self.pendingAction = nil
+      case "foregroundTripInstallation":
+        let arguments = call.arguments as? [String: Any]
+        result(Self.foregroundTripInstallation(create: arguments?["create"] as? Bool == true))
       default:
         result(FlutterMethodNotImplemented)
       }
     }
     channel = methodChannel
+  }
+
+  // Exclude only this marker directory. Preferences and unrelated user data
+  // may still be restored; remote trip consent must not migrate with them.
+  static func foregroundTripInstallation(
+    create: Bool,
+    in support: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+  ) -> String? {
+    guard let support else { return nil }
+    do {
+      let files = FileManager.default
+      var directory = support.appendingPathComponent("ForegroundTrips", isDirectory: true)
+      if create {
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+      }
+      let attributes = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+      guard attributes.isExcludedFromBackup == true else { return nil }
+
+      let file = directory.appendingPathComponent("installation-v1")
+      if let saved = try? String(contentsOf: file, encoding: .utf8),
+        let uuid = UUID(uuidString: saved)
+      {
+        return uuid.uuidString.lowercased()
+      }
+      guard create else { return nil }
+      let marker = UUID().uuidString.lowercased()
+      try marker.write(to: file, atomically: true, encoding: .utf8)
+      return marker
+    } catch {
+      return nil
+    }
   }
 
   @discardableResult

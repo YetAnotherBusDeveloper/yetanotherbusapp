@@ -33,6 +33,10 @@ void main() {
   const homeChannel = MethodChannel(
     'tw.avianjay.taiwanbus.flutter/home_integration',
   );
+  const launchChannel = MethodChannel(
+    'tw.avianjay.taiwanbus.flutter/app_launch',
+  );
+  const installation = '27345438-5a96-4b75-8985-ea06ed684be1';
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   setUp(() {
@@ -43,6 +47,7 @@ void main() {
     messenger.setMockMethodCallHandler(homeChannel, (_) async => null);
   });
   tearDown(() => messenger.setMockMethodCallHandler(homeChannel, null));
+  tearDown(() => messenger.setMockMethodCallHandler(launchChannel, null));
 
   test(
     'bootstrap reads appearance only, with no auth, history or file work',
@@ -67,9 +72,72 @@ void main() {
     },
   );
 
+  test(
+    'a restored backup cannot grant foreground consent on another phone',
+    () async {
+      const key = 'account_sync_state:phone';
+      SharedPreferences.setMockInitialValues({
+        key: '{"foreground_trip_prompts_enabled":true,"sync_enabled":false}',
+      });
+      final storage = _ControlledStorage();
+      final auth = _ControlledAuth()..current = _session('phone');
+      final controller = _controller(storage, auth: auth);
+      addTearDown(controller.dispose);
+      var creations = 0;
+      String? localMarker;
+      messenger.setMockMethodCallHandler(launchChannel, (call) async {
+        if (call.method != 'foregroundTripInstallation') return null;
+        if (call.arguments['create'] == true) {
+          creations++;
+          localMarker ??= installation;
+        }
+        return localMarker;
+      });
+      await controller.ensureAccountReady();
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      expect(creations, 0);
+      await controller.setForegroundTripPromptsEnabled(true);
+      expect(controller.foregroundTripPromptsEnabled, isTrue);
+      expect(creations, 1);
+      Future<bool> load() async {
+        final state = await storage.loadAccountSyncLocalState('phone');
+        expect(state.syncEnabled, isFalse);
+        return state.foregroundTripPromptsEnabled;
+      }
+
+      expect(await load(), isTrue);
+      expect(
+        (await storage.loadAccountSyncLocalState(
+          'other',
+        )).foregroundTripPromptsEnabled,
+        isFalse,
+      );
+      // Model a preferences restore without the non-backed-up marker and then
+      // a restore over an existing, unrelated installation.
+      localMarker = null;
+      expect(await load(), isFalse);
+      localMarker = 'a1ad4045-ab6b-46e4-8394-d67fedf64d7f';
+      expect(await load(), isFalse);
+      expect(creations, 1);
+      messenger.setMockMethodCallHandler(launchChannel, (_) async {
+        throw PlatformException(code: 'unavailable');
+      });
+      expect(await load(), isFalse);
+      await controller.setForegroundTripPromptsEnabled(false);
+      await controller.setForegroundTripPromptsEnabled(true);
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      expect(await load(), isFalse);
+    },
+  );
+
   testWidgets(
     'foreground trip needs local opt-in and then explicit confirmation',
     (tester) async {
+      messenger.setMockMethodCallHandler(launchChannel, (call) async {
+        return call.method == 'foregroundTripInstallation'
+            ? installation
+            : null;
+      });
       final auth = _ControlledAuth()..current = _session('phone');
       final storage = _ControlledStorage();
       final controller = _controller(storage, auth: auth);

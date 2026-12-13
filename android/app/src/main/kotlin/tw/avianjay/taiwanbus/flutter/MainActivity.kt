@@ -65,6 +65,10 @@ class MainActivity : FlutterActivity() {
                         pendingLaunchPayload = null
                     }
 
+                    "foregroundTripInstallation" -> result.success(
+                        ForegroundTripInstallation.marker(this, call.argument<Boolean>("create") == true),
+                    )
+
                     else -> result.notImplemented()
                 }
             }

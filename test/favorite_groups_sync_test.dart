@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/core/account_sync_models.dart';
@@ -27,6 +28,14 @@ void main() {
   });
 
   test('cloud preferences never grant foreground trip consent', () async {
+    const launch = MethodChannel('tw.avianjay.taiwanbus.flutter/app_launch');
+    const installation = '27345438-5a96-4b75-8985-ea06ed684be1';
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(launch, (call) async {
+      return call.method == 'foregroundTripInstallation' ? installation : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(launch, null));
     const build = AppBuildInfo(
       version: '1.0.0',
       buildNumber: '1',
@@ -61,6 +70,8 @@ void main() {
     final saved = sync.preferencePayload!;
     expect((saved['usage'] as Map)['enableRouteBackgroundMonitor'], isTrue);
     expect(saved.toString(), isNot(contains('foregroundTripPromptsEnabled')));
+    expect(saved.toString(), isNot(contains('foreground_trip_installation')));
+    expect(saved.toString(), isNot(contains(installation)));
     expect(
       saved.toString(),
       isNot(contains('foreground_trip_prompts_enabled')),
