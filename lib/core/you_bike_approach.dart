@@ -1,5 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 
+import 'models.dart' show realtimeSourceTime;
 import 'transit_repository.dart';
 
 class YouBikeApproach {
@@ -12,6 +13,18 @@ class YouBikeApproach {
   final BikeStation pickup;
   final BikeStation dropoff;
   final int travelSeconds;
+
+  bool hasCurrentAvailability(DateTime now) =>
+      _isCurrent(pickup, now) && _isCurrent(dropoff, now);
+}
+
+// The bike feed can already be two minutes old when fetched. Allow for
+// that lag, but never treat a cached or undated count as indefinitely live.
+const _maxAvailabilityAge = Duration(minutes: 5);
+
+bool _isCurrent(BikeStation station, DateTime now) {
+  final updated = realtimeSourceTime(updatedAt: station.updateTime, now: now);
+  return updated != null && now.difference(updated) <= _maxAvailabilityAge;
 }
 
 const _maxStationWalkMeters = 300;
@@ -38,13 +51,15 @@ Future<YouBikeApproach?> loadYouBikeApproach({
     radius: straightLineDistance.ceil() + _maxStationWalkMeters,
   );
 
+  final now = DateTime.now();
   final pickups = <(BikeStation, double)>[];
   final dropoffs = <(BikeStation, double)>[];
   for (final station in stations) {
     if (station.serviceStatus != 1 ||
         station.stationUid.isEmpty ||
         station.lat == 0 ||
-        station.lon == 0) {
+        station.lon == 0 ||
+        !_isCurrent(station, now)) {
       continue;
     }
     if (station.availableRent > 0) {

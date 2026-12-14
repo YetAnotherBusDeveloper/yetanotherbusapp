@@ -483,16 +483,28 @@ void main() {
         () => MockClient(
           (request) async => http.Response(
             jsonEncode([
+              // The first pickup is a closer match, but its stock is stale.
+              {
+                'station_uid': 'old-bike',
+                'name': 'Old pickup',
+                'lat': _latitude,
+                'lon': _longitude,
+                'available_rent': 1,
+                'available_rent_general': 1,
+                'service_status': 1,
+                'update_time': '2020-01-01T12:00:00+08:00',
+              },
               for (final i in [0, 1])
                 {
                   'station_uid': 'bike-$i',
                   'name': 'Bike $i',
-                  'lat': _latitude + i * 0.0001,
+                  'lat': _latitude + (i == 0 ? -0.0001 : 0.0001),
                   'lon': _longitude,
                   'available_rent': 1 - i,
                   'available_rent_general': 1 - i,
                   'available_return': i,
                   'service_status': 1,
+                  'update_time': DateTime.now().toUtc().toIso8601String(),
                 },
             ]),
             200,
@@ -532,6 +544,7 @@ void main() {
       expect(find.text('公車可能已進站或離站'), findsOneWidget);
       expect(advice('公車可能已進站或離站'), sameStop ? findsNWidgets(2) : findsNothing);
       expect(advice('預估來得及'), findsNothing);
+      expect(advice('Old pickup'), findsNothing);
       expect(advice('借車: Bike 0'), findsOneWidget);
     } finally {
       if (!stationResponse.isCompleted) {
