@@ -527,10 +527,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _hasCompletedInitialRealtime = true;
       _status = _RouteDetailStatus.loadingRealtime;
       _scheduleInitialStopsReveal();
+      _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
       _markLoadPhaseWhenVisible(
         RouteLoadPhase.cachedEta,
         requestId,
-        realtime: previousDetail.realtimeFetch,
+        realtime: previousDetail.realtimeFetch?.via(
+          RealtimeFetchDelivery.cache,
+        ),
         requiredDetail: previousDetail,
       );
     }
@@ -646,14 +649,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       });
       _scheduleInitialStopsReveal();
       _markLoadPhaseWhenVisible(RouteLoadPhase.stops, requestId);
-      if (fetchedDetail.hasLiveData) {
-        _markLoadPhaseWhenVisible(
-          RouteLoadPhase.eta,
-          requestId,
-          realtime: fetchedDetail.realtimeFetch,
-        );
-      } else if (_loadTiming[RouteLoadPhase.eta] == null) {
-        _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
+      if (!kReleaseMode && _loadTiming[RouteLoadPhase.eta] == null) {
+        // An HTTP success can still be a stale cache response. A legitimate
+        // empty snapshot has no live ETA to time and is not a failure.
+        final estimates = fetchedDetail.stopsByPath.values
+            .expand((stops) => stops)
+            .where((stop) => stop.sec != null || stop.msg?.isNotEmpty == true);
+        if (fetchedDetail.hasLiveData &&
+            estimates.any((stop) => !isStopRealtimeStale(stop))) {
+          _markLoadPhaseWhenVisible(
+            RouteLoadPhase.eta,
+            requestId,
+            realtime: fetchedDetail.realtimeFetch,
+          );
+        } else if (!fetchedDetail.hasLiveData || estimates.isNotEmpty) {
+          _markLoadPhaseWhenVisible(RouteLoadPhase.failed, requestId);
+        }
       }
       _updateDesktopPresence();
       if (!_didRecordRouteVisit) {
@@ -847,7 +858,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       void onStatus(AnimationStatus status) {
         if (status != AnimationStatus.completed) return;
         reveal.removeStatusListener(onStatus);
-        if (isCurrent()) mark();
+        // The ticker completes before this frame paints the last fade step.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (isCurrent()) mark();
+        });
       }
 
       reveal.addStatusListener(onStatus);

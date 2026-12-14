@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -826,6 +827,172 @@ void main() {
         initialTopology: cached ? null : () => _detail(eta: 120),
       );
     }
+  }
+
+  _screenTest(
+    'reopened stops are timed before the pending refresh and only after paint',
+    (tester, repository) async {
+      final lines = <String>[];
+      final phases = <SchedulerPhase>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) {
+          lines.add(line!);
+          phases.add(tester.binding.schedulerPhase);
+        }
+      };
+      try {
+        await _frames(tester, 6);
+        expect(repository.primaryRequests.single.isCompleted, isFalse);
+        expect(find.text('2分'), findsWidgets);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(phases, everyElement(SchedulerPhase.postFrameCallbacks));
+        repository.primaryRequests.single.completeError(StateError('offline'));
+        await _frames(tester);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' failed:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+    recentDetail: () => _detail(eta: 120),
+  );
+
+  _screenTest(
+    'reopened preview keeps its source but never charges this page for old network work',
+    (tester, repository) async {
+      final lines = <String>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+      };
+      try {
+        await _frames(tester, 6);
+        final preview = lines.singleWhere((s) => s.contains(' cachedEta:'));
+        expect(preview, contains('batch API 481 ms via cache, started at -'));
+        repository.primaryRequests.single.complete(
+          _detail(eta: 60).withRealtimeFetch(
+            RealtimeFetch(
+              source: RealtimeFetchSource.route,
+              delivery: RealtimeFetchDelivery.shared,
+              startedAt: DateTime.now(),
+              duration: const Duration(milliseconds: 95),
+            ),
+          ),
+        );
+        await _frames(tester);
+        final fresh = lines.singleWhere((s) => s.contains(' eta:'));
+        expect(fresh, contains('route API 95 ms via shared'));
+        expect(fresh, isNot(contains('481 ms via')));
+        expect(find.text('1分'), findsWidgets);
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+    recentDetail: () => _detail(eta: 120).withRealtimeFetch(
+      RealtimeFetch(
+        source: RealtimeFetchSource.batch,
+        delivery: RealtimeFetchDelivery.network,
+        startedAt: DateTime.now().subtract(const Duration(seconds: 3)),
+        duration: const Duration(milliseconds: 481),
+      ),
+    ),
+  );
+
+  _screenTest(
+    'a stale primary snapshot is not timed as a newly visible ETA',
+    (tester, repository) async {
+      final lines = <String>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+      };
+      try {
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(
+          _detail(
+            eta: 120,
+            updatedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        );
+        await _frames(tester, 8);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+        expect(lines.where((s) => s.contains(' failed:')), hasLength(1));
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+  );
+
+  for (final retry in [true, false]) {
+    _screenTest(
+      retry
+          ? 'an explicit retry times only the newly visible response'
+          : 'a superseded request cannot donate its API duration to a new ETA',
+      (tester, repository) async {
+        final lines = <String>[];
+        final oldPrint = debugPrint;
+        debugPrint = (line, {wrapWidth}) {
+          if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+        };
+        RouteDetailData snapshot(int seconds, int duration) =>
+            _detail(eta: seconds).withRealtimeFetch(
+              RealtimeFetch(
+                source: RealtimeFetchSource.route,
+                delivery: RealtimeFetchDelivery.network,
+                startedAt: DateTime.now(),
+                duration: Duration(milliseconds: duration),
+              ),
+            );
+        try {
+          final first = repository.primaryRequests.single;
+          if (retry) {
+            repository.topologyRequests.single.completeError(
+              StateError('offline'),
+            );
+            first.completeError(StateError('offline'));
+            await _frames(tester);
+            final l10n = AppLocalizations.of(
+              tester.element(find.byType(RouteDetailScreen)),
+            );
+            await tester.tap(find.text(l10n.commonReload));
+            await _frames(tester);
+            expect(repository.topologyRequests, hasLength(2));
+            repository.topologyRequests.last.complete(_detail());
+          } else {
+            repository.topologyRequests.single.complete(_detail());
+            await _frames(tester);
+            await _resumeRoute(tester);
+            first.complete(snapshot(120, 527));
+          }
+          expect(repository.primaryRequests, hasLength(2));
+          await _frames(tester);
+          expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+          expect(
+            lines.where((s) => s.contains(' failed:')),
+            hasLength(retry ? 1 : 0),
+          );
+          repository.primaryRequests.last.complete(snapshot(60, 43));
+          await _frames(tester);
+          expect(
+            lines.singleWhere((s) => s.contains(' eta:')),
+            contains('route API 43 ms via network'),
+          );
+          expect(lines.where((s) => s.contains('527 ms via')), isEmpty);
+          expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+          expect(repository.primaryRequests, hasLength(2));
+          expect(find.text('1分'), findsWidgets);
+        } finally {
+          debugPrint = oldPrint;
+        }
+      },
+      initialFrameCount: 0,
+    );
   }
 
   _screenTest(
