@@ -991,6 +991,131 @@ class RouteTripMonitorServiceTest {
         assertEquals("back", AppRuntimeStateStore.loadPausedTripMonitor(service)?.tripSessionId)
     }
 
+    private fun manualBoardingRoute() = threeStopSession() + mapOf(
+        "routeId" to "TXG200", "boardingStopId" to 1, "destinationStopId" to 3,
+    )
+
+    @Test
+    fun aStaleBoardingButtonCannotDismissAMissedStopWarningAfterRestart() {
+        ShadowSystemClock.advanceBy(10, TimeUnit.MINUTES)
+        val trip = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 2)
+        service.onStartCommand(startIntent(trip), 0, 1)
+        feedFix(stopIndex = 0, ageMinutes = 5)
+        refreshAndDeliverAlerts()
+        val board = buttonIntent(6021, "我已上車")
+        service.onStartCommand(board, 0, 2)
+        refreshAndDeliverAlerts()
+        val decline = buttonIntent(6021, "還沒上車")
+        feedFixPast(destinationStop = 1, meters = 0.0, ageSeconds = 40)
+        feedFixPast(destinationStop = 1, meters = 80.0, ageSeconds = 28)
+        feedFixPast(destinationStop = 1, meters = 200.0, ageSeconds = 16)
+        feedFixPast(destinationStop = 1, meters = 280.0, ageSeconds = 4)
+        ReflectionHelpers.setField(service, "arrivalDetectedAtMs", System.currentTimeMillis() - 60_000L)
+        refreshAndDeliverAlerts()
+
+        val manager = service.getSystemService(NotificationManager::class.java)
+        fun warned() = manager.activeNotifications.any {
+            it.id == 6022 && it.notification.extras.getString(Notification.EXTRA_TITLE) == "可能坐過站了"
+        }
+        assertTrue("overshoot warning was posted", warned())
+        controller.destroy()
+        assertTrue(ioExecutor().awaitTermination(5, TimeUnit.SECONDS))
+        setUp()
+        assertTrue("Android kept the warning", warned())
+        for ((index, answer) in listOf(decline, board).withIndex()) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(answer, 0, index + 3))
+            assertTrue("a stale boarding answer must not clear a missed-stop warning", warned())
+        }
+    }
+
+    @Test
+    fun aDelayedIslandBoardCannotBoardAReselectionOfTheSameTrip() {
+        enableHyperIsland()
+        val route = manualBoardingRoute()
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "first")), 0, 1)
+        refreshAndDeliverAlerts()
+        val oldBoard = islandButtonTokens().getValue("我已上車")
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "second")), 0, 2)
+        refreshAndDeliverAlerts()
+        val currentBoard = islandButtonTokens().getValue("我已上車")
+        fun deliver(button: PendingIntent, startId: Int) {
+            button.send()
+            val command = requireNotNull(shadowOf(service.application).nextStartedService)
+            service.onStartCommand(command, 0, startId)
+        }
+
+        deliver(oldBoard, 3)
+        assertFalse("an old boarding button must not board the new setup", ride(service).hasBoarded)
+        assertNotEquals(oldBoard, currentBoard)
+        // Opening the screen again without setting up a new trip keeps the current token.
+        service.onStartCommand(startIntent(route), 0, 4)
+        deliver(currentBoard, 5)
+        assertTrue(ride(service).hasBoarded)
+    }
+
+    @Test
+    fun aDelayedCorrectionCannotUndoTheRideAfterReselectingTheDestination() {
+        val route = manualBoardingRoute()
+        fun correction() = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6021 }.notification.actions
+            .single { it.title.toString() == "還沒上車" }.actionIntent
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "first")), 0, 1)
+        refreshAndDeliverAlerts()
+        service.onStartCommand(buttonIntent(6021, "我已上車"), 0, 2)
+        refreshAndDeliverAlerts()
+        val oldCorrection = correction()
+        val next = route + mapOf("tripSessionId" to "second", "destinationStopId" to 2)
+        service.onStartCommand(startIntent(next), 0, 3)
+        refreshAndDeliverAlerts()
+        val currentCorrection = correction()
+        assertTrue(ride(service).hasBoarded)
+        service.onStartCommand(shadowOf(oldCorrection).savedIntent, 0, 4)
+        assertTrue("an old correction must not undo the current ride", ride(service).hasBoarded)
+        assertNotEquals(oldCorrection, currentCorrection)
+        service.onStartCommand(shadowOf(currentCorrection).savedIntent, 0, 5)
+        assertFalse(ride(service).hasBoarded)
+    }
+
+    @Test
+    fun aRetainedBoardingQuestionHasFreshQuietButtonsForTheNewSetup() {
+        enableHyperIsland()
+        val route = manualBoardingRoute()
+        val check = raiseAQuestionAbout("BUS-A", route + ("tripSessionId" to "first"))
+        assertNotEquals(0L, check)
+        val oldAnswers = islandButtonTokens()
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "second")), 0, 2)
+        refreshAndDeliverAlerts()
+        val current = islandButtonTokens()
+        assertEquals(check, ride(service).boardingCheckId)
+        service.onStartCommand(shadowOf(oldAnswers.getValue("還沒上車")).savedIntent, 0, 3)
+        service.onStartCommand(shadowOf(oldAnswers.getValue("我已上車")).savedIntent, 0, 4)
+        assertEquals("old answers must not close the current question", check, ride(service).boardingCheckId)
+        assertFalse(ride(service).hasBoarded)
+        for ((label, button) in current) {
+            assertNotEquals(oldAnswers.getValue(label), button)
+            assertEquals(shadowOf(button).savedIntent.data, buttonIntent(6023, label).data)
+        }
+        val question = service.getSystemService(NotificationManager::class.java)
+            .activeNotifications.single { it.id == 6023 }.notification
+        assertTrue(
+            "replacing buttons must not alert again",
+            question.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+        )
+        service.onStartCommand(buttonIntent(6023, "我已上車"), 0, 5)
+        assertEquals("BUS-A", ride(service).trackedVehicleId)
+    }
+
+    @Test
+    fun reselectingTheSameTripDoesNotReviveADismissedQuestion() {
+        val route = manualBoardingRoute()
+        assertNotEquals(0L, raiseAQuestionAbout("BUS-A", route + ("tripSessionId" to "first")))
+        val manager = service.getSystemService(NotificationManager::class.java)
+        manager.cancel(6023)
+        service.onStartCommand(startIntent(route + ("tripSessionId" to "second")), 0, 2)
+        refreshAndDeliverAlerts()
+        assertFalse(manager.activeNotifications.any { it.id == 6023 })
+    }
+
     @Test
     fun pauseFollowsTheSameSetupButNotAReselectionOnTheSameRoute() {
         val route = threeStopSession() + mapOf("boardingStopId" to 1, "destinationStopId" to 3)
@@ -4022,7 +4147,11 @@ class RouteTripMonitorServiceTest {
         .setAction("tw.avianjay.taiwanbus.flutter.action.$action")
         .apply {
             if (action == "MARK_BOARDED" || action == "NOT_BOARDED") {
-                putExtra("trip_id", ReflectionHelpers.getField<Long>(service, "tripId"))
+                val tripId = ReflectionHelpers.getField<Long>(service, "tripId")
+                val setup = ReflectionHelpers.getField<TrackingSession?>(service, "session")?.tripSessionId
+                putExtra("trip_id", tripId)
+                data = Uri.parse("yabus-trip-monitor://boarding/$tripId/0").buildUpon()
+                    .appendPath(setup.orEmpty()).build()
             }
         }
 

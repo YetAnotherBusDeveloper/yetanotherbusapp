@@ -128,6 +128,7 @@ class RouteTripMonitorService : Service() {
     private var boardingAlertPostedAtMs = 0L
     /** The question whose buttons the boarding prompt on screen carries; 0 when none is shown. */
     private var boardingCheckNotificationId = 0L
+    private var boardingCheckSetupId: String? = null
     /** The question the rider has been alerted to. */
     private var boardingCheckAlertedId = 0L
     private var destinationSetupPromptSent = false
@@ -273,11 +274,12 @@ class RouteTripMonitorService : Service() {
 
             ACTION_MARK_BOARDED -> {
                 if (session == null) {
-                    stopTracking()
+                    // A delayed button is not acknowledgement of a missed-stop warning.
+                    stopTracking(cancelAlertNotification = false)
                     return START_NOT_STICKY
                 }
-                if (!isForTheCurrentTrip(intent)) {
-                    // Said of another trip. Nothing here is that trip's to change.
+                if (!isCurrentBoardingAnswer(intent)) {
+                    // The rider has since set up another trip, possibly at the same stops.
                     return START_STICKY
                 }
                 val now = System.currentTimeMillis()
@@ -302,10 +304,10 @@ class RouteTripMonitorService : Service() {
 
             ACTION_NOT_BOARDED -> {
                 if (session == null) {
-                    stopTracking()
+                    stopTracking(cancelAlertNotification = false)
                     return START_NOT_STICKY
                 }
-                if (!isForTheCurrentTrip(intent)) {
+                if (!isCurrentBoardingAnswer(intent)) {
                     return START_STICKY
                 }
                 val now = System.currentTimeMillis()
@@ -2110,17 +2112,23 @@ class RouteTripMonitorService : Service() {
         // question still on screen from before is given the new one's buttons
         // at once, quietly, rather than left up with buttons that do nothing
         // until the new one falls due; it then alerts when it does.
-        val alerts = ride.boardingPromptDue
-        if (alerts) {
-            if (boardingCheckAlertedId == ride.boardingCheckId) {
-                return
+        val alerts = ride.boardingPromptDue && boardingCheckAlertedId != ride.boardingCheckId
+        if (!alerts) {
+            if (boardingCheckNotificationId == 0L) return
+            if (boardingCheckNotificationId == ride.boardingCheckId) {
+                if (boardingCheckSetupId == session.tripSessionId) return
+                // The same detector can keep the question across a fresh setup.
+                // Retarget only a visible prompt, silently; don't revive a dismissed one.
+                if (notificationManager.activeNotifications.none { it.id == BOARDING_CHECK_NOTIFICATION_ID }) {
+                    boardingCheckNotificationId = 0L
+                    return
+                }
             }
-        } else if (boardingCheckNotificationId == 0L || boardingCheckNotificationId == ride.boardingCheckId) {
-            return
         }
         val boardingName = snapshot.boardingName ?: return
 
         boardingCheckNotificationId = ride.boardingCheckId
+        boardingCheckSetupId = session.tripSessionId
         if (alerts) {
             boardingCheckAlertedId = ride.boardingCheckId
             // A bus that left after the reminder went up may be the one it
@@ -2167,6 +2175,7 @@ class RouteTripMonitorService : Service() {
 
     private fun cancelBoardingCheckPrompt() {
         boardingCheckNotificationId = 0L
+        boardingCheckSetupId = null
         boardingCheckAlertedId = 0L
         notificationManager.cancel(BOARDING_CHECK_NOTIFICATION_ID)
     }
@@ -2490,6 +2499,15 @@ class RouteTripMonitorService : Service() {
     private fun createNotBoardedPendingIntent(answeredCheckId: Long = 0L): PendingIntent =
         createBoardingAnswerPendingIntent(ACTION_NOT_BOARDED, 406, 408, answeredCheckId)
 
+    // Reselecting the same stops can reuse both the detector and its question.
+    // Scope a tap to the rider's setup, just like the pause button.
+    private fun boardingUri(forTrip: Long, checkId: Long): Uri =
+        Uri.parse("yabus-trip-monitor://boarding/$forTrip/$checkId").buildUpon()
+            .appendPath(session?.tripSessionId.orEmpty()).build()
+
+    private fun isCurrentBoardingAnswer(intent: Intent): Boolean =
+        isForTheCurrentTrip(intent) && intent.data == boardingUri(tripId, answeredBoardingCheckId(intent) ?: 0L)
+
     private fun createBoardingAnswerPendingIntent(
         action: String,
         unpromptedRequestCode: Int,
@@ -2505,7 +2523,7 @@ class RouteTripMonitorService : Service() {
             // before it, and an old button would then speak for the new trip.
             // The data does tell them apart, so each trip and each question
             // gets buttons of its own.
-            data = Uri.parse("yabus-trip-monitor://boarding/$forTrip/$answeredCheckId")
+            data = boardingUri(forTrip, answeredCheckId)
             putExtra(EXTRA_TRIP_ID, forTrip)
             if (answeredCheckId != 0L) {
                 putExtra(EXTRA_BOARDING_CHECK_ID, answeredCheckId)
