@@ -27,8 +27,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final PageController _pageController = PageController();
   int _stepIndex = 0;
-  bool _requestingPermission = false;
-  bool _resolvingLocation = false;
+  Object? _locationAttempt;
+  // The welcome preview and guided setup share one system prompt. Always
+  // re-check permission so an external grant/revocation still takes effect.
+  bool _askedForPermission = false;
   bool _manualProviderSelection = false;
   bool _starting = false;
   BusProvider? _pendingProvider;
@@ -73,7 +75,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _start({required bool quick}) async {
     if (_starting) return;
-    setState(() => _starting = true);
+    setState(() {
+      _locationAttempt = null;
+      _permissionMessage = null;
+      _starting = true;
+    });
     try {
       final region = _pendingProvider;
       if (region != null) {
@@ -97,7 +103,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-  Future<Position?> _resolveCurrentPosition() async {
+  Future<Position?> _resolveCurrentPosition({
+    required bool allowCached,
+    required bool Function() current,
+  }) async {
     try {
       return await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -105,7 +114,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           timeLimit: Duration(seconds: 6),
         ),
       );
+    } on PermissionDeniedException {
+      return null;
     } catch (_) {
+      if (!allowCached || !current()) return null;
       try {
         return await Geolocator.getLastKnownPosition();
       } catch (_) {
@@ -114,44 +126,93 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-  Future<void> _requestLocationPermissionAndContinue() async {
-    if (_requestingPermission) return;
+  /// Keep the optional city preview separate from the guided setup. The
+  /// preview doesn't save a region, advance onboarding or open search.
+  Future<bool> _confirmRegionLookup(AppLocalizations l10n) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            title: Text(l10n.onboardingLocationTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${l10n.busMapYourLocation} → ${l10n.databaseDefaultRegionLabel}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Text(l10n.onboardingSearchDescription),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(l10n.commonCancel),
+              ),
+              FilledButton(
+                key: const ValueKey('welcome-location-confirm'),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l10n.railUseCurrentLocation),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _locateRegion({required bool preview}) async {
+    if (_locationAttempt != null || _starting) return;
     final controller = AppControllerScope.read(context);
     final l10n = AppLocalizations.of(context);
+    // Manual edits and navigation take precedence, even if another fix
+    // starts before this one completes.
+    final attempt = Object();
+    bool current() =>
+        mounted &&
+        _locationAttempt == attempt &&
+        ModalRoute.of(context)?.isCurrent != false;
     setState(() {
-      _requestingPermission = true;
-      _resolvingLocation = false;
+      _locationAttempt = attempt;
       _permissionMessage = null;
     });
 
     try {
+      if (preview && !await _confirmRegionLookup(l10n)) return;
+      if (!current()) return;
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!mounted) return;
+      if (!current()) return;
       if (!serviceEnabled) {
-        setState(
-          () => _permissionMessage = l10n.onboardingLocationServiceDisabled,
-        );
+        _permissionMessage = l10n.onboardingLocationServiceDisabled;
         return;
       }
       var permission = await Geolocator.checkPermission();
-      if (!mounted) return;
-      if (permission == LocationPermission.denied) {
+      if (!current()) return;
+      if (permission == LocationPermission.denied && !_askedForPermission) {
+        _askedForPermission = true;
         permission = await Geolocator.requestPermission();
-        if (!mounted) return;
+        if (!current()) return;
       }
       if (permission != LocationPermission.always &&
           permission != LocationPermission.whileInUse) {
-        setState(
-          () => _permissionMessage = l10n.onboardingLocationPermissionDenied,
-        );
+        _permissionMessage = l10n.onboardingLocationPermissionDenied;
         return;
       }
 
-      setState(() => _resolvingLocation = true);
-      final position = await _resolveCurrentPosition();
-      if (!mounted) return;
-      if (position == null) {
-        setState(() => _permissionMessage = l10n.onboardingLocationUnavailable);
+      final position = await _resolveCurrentPosition(
+        allowCached: !preview,
+        current: current,
+      );
+      if (!current()) return;
+      if (position == null ||
+          !position.latitude.isFinite ||
+          !position.longitude.isFinite ||
+          position.latitude.abs() > 90 ||
+          position.longitude.abs() > 180 ||
+          DateTime.now().difference(position.timestamp).abs() >
+              const Duration(minutes: 10)) {
+        _permissionMessage = l10n.onboardingLocationUnavailable;
         return;
       }
       final suggested = nearestBusProvider(
@@ -159,32 +220,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         longitude: position.longitude,
       );
       _suggestedProvider = suggested;
+      if (preview) {
+        _pendingProvider = suggested;
+        _manualProviderSelection = false;
+        return;
+      }
       if (!_manualProviderSelection) {
         await _selectRegion(controller, suggested);
-        if (!mounted) return;
+        if (!current()) return;
       }
       await _nextStep();
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
+      if (current()) {
         _permissionMessage = l10n.onboardingLocationFailed(
           localizedFriendlyError(l10n, error),
         );
-      });
+      }
     } finally {
-      if (mounted) {
-        setState(() {
-          _requestingPermission = false;
-          _resolvingLocation = false;
-        });
+      if (mounted && _locationAttempt == attempt) {
+        setState(() => _locationAttempt = null);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final controller = AppControllerScope.of(context);
     final colorScheme = Theme.of(context).colorScheme;
+    final suggestion = _suggestedProvider;
+    final locationMessage =
+        _permissionMessage ??
+        (!_manualProviderSelection && suggestion != null
+            ? l10n.onboardingNearestSuggestion(suggestion.label)
+            : null);
 
     return Scaffold(
       body: SafeArea(
@@ -238,8 +307,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 _pendingProvider ??
                                 controller.settings.provider,
                             busy: _starting,
+                            locating: _locationAttempt != null,
+                            locationMessage: locationMessage,
+                            onLocate: () => _locateRegion(preview: true),
+                            onOpenLegal: (route) {
+                              setState(() => _locationAttempt = null);
+                              Navigator.of(context).pushNamed(route);
+                            },
                             onRegionChanged: (region) {
                               setState(() {
+                                _locationAttempt = null;
+                                _permissionMessage = null;
                                 _manualProviderSelection = true;
                                 _pendingProvider = region;
                               });
@@ -248,13 +326,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             onSetup: () => _start(quick: false),
                           ),
                           _PermissionStep(
-                            requestingPermission: _requestingPermission,
-                            resolvingLocation: _resolvingLocation,
+                            busy: _locationAttempt != null,
                             permissionMessage: _permissionMessage,
-                            onRequestPermission:
-                                _requestLocationPermissionAndContinue,
+                            onRequestPermission: () =>
+                                _locateRegion(preview: false),
                             onSkip: _nextStep,
-                            onBack: () => _goToStep(_stepIndex - 1),
+                            onBack: () {
+                              _permissionMessage = null;
+                              return _goToStep(_stepIndex - 1);
+                            },
                           ),
                           if (_hasDatabaseStep)
                             _DatabaseStep(
@@ -292,6 +372,10 @@ class _IntroStep extends StatelessWidget {
   const _IntroStep({
     required this.provider,
     required this.busy,
+    required this.locating,
+    required this.locationMessage,
+    required this.onLocate,
+    required this.onOpenLegal,
     required this.onRegionChanged,
     required this.onQuickStart,
     required this.onSetup,
@@ -299,6 +383,10 @@ class _IntroStep extends StatelessWidget {
 
   final BusProvider provider;
   final bool busy;
+  final bool locating;
+  final String? locationMessage;
+  final VoidCallback onLocate;
+  final ValueChanged<String> onOpenLegal;
   final ValueChanged<BusProvider> onRegionChanged;
   final VoidCallback onQuickStart;
   final VoidCallback onSetup;
@@ -310,7 +398,7 @@ class _IntroStep extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     return TextButton(
-      onPressed: () => Navigator.of(context).pushNamed(routeName),
+      onPressed: () => onOpenLegal(routeName),
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         minimumSize: Size.zero,
@@ -380,7 +468,29 @@ class _IntroStep extends StatelessWidget {
                           if (region != null) onRegionChanged(region);
                         },
                 ),
-                const SizedBox(height: 16),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    key: const ValueKey('welcome-location'),
+                    onPressed: busy || locating ? null : onLocate,
+                    icon: const Icon(Icons.my_location_rounded, size: 18),
+                    label: Text(
+                      locating
+                          ? l10n.onboardingProcessing
+                          : l10n.railUseCurrentLocation,
+                    ),
+                  ),
+                ),
+                if (locationMessage != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      locationMessage!,
+                      style: theme.textTheme.bodyMedium,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                const SizedBox(height: 8),
               ],
               FilledButton.icon(
                 onPressed: busy ? null : onQuickStart,
@@ -450,16 +560,14 @@ class _IntroStep extends StatelessWidget {
 
 class _PermissionStep extends StatelessWidget {
   const _PermissionStep({
-    required this.requestingPermission,
-    required this.resolvingLocation,
+    required this.busy,
     required this.permissionMessage,
     required this.onRequestPermission,
     required this.onSkip,
     required this.onBack,
   });
 
-  final bool requestingPermission;
-  final bool resolvingLocation;
+  final bool busy;
   final String? permissionMessage;
   final Future<void> Function() onRequestPermission;
   final Future<void> Function() onSkip;
@@ -467,7 +575,6 @@ class _PermissionStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final busy = requestingPermission || resolvingLocation;
     final l10n = AppLocalizations.of(context);
     return _OnboardingStepLayout(
       content: [

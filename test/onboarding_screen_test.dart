@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dynamic_color/test_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,6 +73,346 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(item);
     await tester.pumpAndSettle();
+  }
+
+  Future<void> tapWelcomeLocation(WidgetTester tester) async {
+    final l10n = labels(tester);
+    final locate = find.text(l10n.railUseCurrentLocation);
+    expect(locate, findsOneWidget);
+    await tester.ensureVisible(locate);
+    await tester.pumpAndSettle();
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.onboardingLocationTitle), findsOneWidget);
+  }
+
+  Future<void> acceptWelcomeLocation(WidgetTester tester) async {
+    final confirm = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(labels(tester).railUseCurrentLocation),
+    );
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'welcome location is optional and only stages a region until search',
+    (tester) async {
+      location.city = BusProvider.txg;
+      location.grant = LocationPermission.whileInUse;
+      final controller = await openApp(tester);
+      final l10n = labels(tester);
+      expect(location.requests, 0);
+      expect(location.positions, 0);
+      expect(find.byType(SearchScreen), findsNothing);
+      await tapWelcomeLocation(tester);
+      expect(location.requests, 0);
+      expect(location.positions, 0);
+      await acceptWelcomeLocation(tester);
+      expect(location.requests, 1);
+      expect(location.positions, 1);
+      expect(find.text(BusProvider.txg.label), findsOneWidget);
+      expect(
+        find.text(l10n.onboardingNearestSuggestion(BusProvider.txg.label)),
+        findsOneWidget,
+      );
+      expect(find.text(l10n.onboardingQuickStart), findsOneWidget);
+      expect(find.byType(SearchScreen), findsNothing);
+      expect(controller.needsOnboarding, isTrue);
+      expect(controller.settings.provider, BusProvider.tpe);
+      expect(
+        (await controller.storage.loadSettings()).provider,
+        BusProvider.tpe,
+      );
+      expect((controller.repository as _NoDatabase).updateChecks, 0);
+      expect(controller.downloadedProviders, isEmpty);
+      await tester.tap(find.text(l10n.onboardingQuickStart));
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchScreen), findsOneWidget);
+      expect(controller.searchProviders, [BusProvider.txg, BusProvider.inter]);
+      expect(
+        (await controller.storage.loadSettings()).provider,
+        BusProvider.txg,
+      );
+      expect(location.requests, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('welcome location does nothing when consent is canceled', (
+    tester,
+  ) async {
+    await openApp(tester);
+    final l10n = labels(tester);
+    await tapWelcomeLocation(tester);
+    expect(find.textContaining(l10n.busMapYourLocation), findsOneWidget);
+    await tester.tap(find.text(l10n.commonCancel));
+    await tester.pumpAndSettle();
+    expect(location.serviceChecks, 0);
+    expect(location.checks, 0);
+    expect(location.requests, 0);
+    expect(location.positions, 0);
+    expect(find.text(l10n.onboardingQuickStart).hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final scenario in [
+    'denied',
+    'permanent',
+    'disabled',
+    'failed',
+    'stale',
+  ]) {
+    testWidgets('welcome location: $scenario still permits manual search', (
+      tester,
+    ) async {
+      location.city = BusProvider.txg;
+      location.enabled = scenario != 'disabled';
+      location.permission = switch (scenario) {
+        'permanent' => LocationPermission.deniedForever,
+        'failed' || 'stale' => LocationPermission.whileInUse,
+        _ => LocationPermission.denied,
+      };
+      location.failFix = scenario == 'failed';
+      location.cached = location.fix();
+      if (scenario == 'stale') location.age = const Duration(hours: 1);
+      final controller = await openApp(tester);
+      final l10n = labels(tester);
+      await tapWelcomeLocation(tester);
+      await acceptWelcomeLocation(tester);
+      expect(location.requests, scenario == 'denied' ? 1 : 0);
+      expect(
+        location.positions,
+        ['failed', 'stale'].contains(scenario) ? 1 : 0,
+      );
+      expect(
+        find.text(switch (scenario) {
+          'permanent' || 'denied' => l10n.onboardingLocationPermissionDenied,
+          'disabled' => l10n.onboardingLocationServiceDisabled,
+          _ => l10n.onboardingLocationUnavailable,
+        }),
+        findsOneWidget,
+      );
+      expect(find.text(BusProvider.tpe.label), findsOneWidget);
+      expect(controller.needsOnboarding, isTrue);
+      await chooseRegion(tester, BusProvider.nwt);
+      await tester.tap(find.text(l10n.onboardingQuickStart));
+      await tester.pumpAndSettle();
+      expect(controller.settings.provider, BusProvider.nwt);
+      expect(find.byType(SearchScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('welcome location: a late fix cannot undo a manual selection', (
+    tester,
+  ) async {
+    location.city = BusProvider.txg;
+    location.grant = LocationPermission.whileInUse;
+    location.pending = Completer<Position>();
+    final controller = await openApp(tester);
+    final l10n = labels(tester);
+    final locate = find.byKey(const ValueKey('welcome-location'));
+    final center = tester.getCenter(locate);
+    await tester.tapAt(center);
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await acceptWelcomeLocation(tester);
+    expect(location.requests, 1);
+    expect(location.positions, 1);
+    await chooseRegion(tester, BusProvider.nwt);
+    location.pending!.complete(location.fix());
+    await tester.pumpAndSettle();
+    expect(find.text(BusProvider.nwt.label), findsOneWidget);
+    expect(
+      find.text(l10n.onboardingNearestSuggestion(BusProvider.txg.label)),
+      findsNothing,
+    );
+    expect(location.positions, 1);
+    await tester.tap(find.text(l10n.onboardingQuickStart));
+    await tester.pumpAndSettle();
+    expect(controller.settings.provider, BusProvider.nwt);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'welcome location: quick search cancels a pending permission check',
+    (tester) async {
+      location.checking = Completer<LocationPermission>();
+      final controller = await openApp(tester);
+      final l10n = labels(tester);
+      await tapWelcomeLocation(tester);
+      await acceptWelcomeLocation(tester);
+      expect(location.checks, 1);
+      await tester.tap(find.text(l10n.onboardingQuickStart));
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchScreen), findsOneWidget);
+      location.checking!.complete(LocationPermission.denied);
+      await tester.pumpAndSettle();
+      expect(location.requests, 0);
+      expect(location.positions, 0);
+      expect(controller.settings.provider, BusProvider.tpe);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final legal in [false, true]) {
+    testWidgets(
+      'welcome location: leaving and returning ignores late GPS (legal: $legal)',
+      (tester) async {
+        location.city = BusProvider.txg;
+        location.permission = LocationPermission.whileInUse;
+        location.pending = Completer<Position>();
+        final controller = await openApp(tester);
+        final l10n = labels(tester);
+        await tapWelcomeLocation(tester);
+        await acceptWelcomeLocation(tester);
+        expect(location.positions, 1);
+        final open = find.text(
+          legal ? l10n.privacyPolicy : l10n.onboardingStart,
+        );
+        await tester.ensureVisible(open);
+        await tester.pumpAndSettle();
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        if (legal) {
+          await tester.pageBack();
+        } else {
+          await tester.tap(find.text(l10n.commonBack));
+        }
+        await tester.pumpAndSettle();
+        location.pending!.complete(location.fix());
+        await tester.pumpAndSettle();
+        expect(find.text(BusProvider.tpe.label), findsOneWidget);
+        expect(find.text(l10n.railUseCurrentLocation), findsOneWidget);
+        expect(controller.needsOnboarding, isTrue);
+        expect(controller.settings.provider, BusProvider.tpe);
+        expect(find.byType(SearchScreen), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final allow in [true, false]) {
+    testWidgets(
+      'welcome location and setup share one OS prompt (allow: $allow)',
+      (tester) async {
+        location.city = BusProvider.txg;
+        if (allow) location.grant = LocationPermission.whileInUse;
+        final controller = await openApp(tester);
+        final l10n = labels(tester);
+        await tapWelcomeLocation(tester);
+        await acceptWelcomeLocation(tester);
+        await tester.tap(find.text(l10n.onboardingStart));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(l10n.onboardingAllowContinue));
+        await tester.pumpAndSettle();
+        expect(location.requests, 1);
+        if (!allow) {
+          expect(location.positions, 0);
+          expect(
+            find.text(l10n.onboardingLocationPermissionDenied),
+            findsOneWidget,
+          );
+          await tester.tap(find.text(l10n.onboardingChooseManually));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(l10n.onboardingDownloadTitle), findsOneWidget);
+        expect(
+          controller.settings.provider,
+          allow ? BusProvider.txg : BusProvider.tpe,
+        );
+        expect(controller.downloadedProviders, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets(
+    'welcome location replay preserves multiple regions and can be overridden',
+    (tester) async {
+      location.city = BusProvider.txg;
+      location.permission = LocationPermission.whileInUse;
+      final controller = await openApp(
+        tester,
+        settings: AppSettings.defaults().copyWith(
+          provider: BusProvider.nwt,
+          selectedProviders: const [BusProvider.nwt, BusProvider.tao],
+          alwaysShowSeconds: true,
+        ),
+      );
+      final l10n = labels(tester);
+      await tapWelcomeLocation(tester);
+      await acceptWelcomeLocation(tester);
+      expect(find.text(BusProvider.txg.label), findsOneWidget);
+      expect(controller.settings.provider, BusProvider.nwt);
+      await chooseRegion(tester, BusProvider.cha);
+      expect(
+        find.text(l10n.onboardingNearestSuggestion(BusProvider.txg.label)),
+        findsNothing,
+      );
+      await tester.tap(find.text(l10n.onboardingQuickStart));
+      await tester.pumpAndSettle();
+      final saved = await controller.storage.loadSettings();
+      expect(saved.provider, BusProvider.cha);
+      expect(
+        saved.selectedProviders,
+        containsAll([BusProvider.nwt, BusProvider.tao, BusProvider.cha]),
+      );
+      expect(saved.selectedProviders, isNot(contains(BusProvider.txg)));
+      expect(saved.alwaysShowSeconds, isTrue);
+      expect(location.requests, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final locale in [const Locale('zh', 'TW'), const Locale('en')]) {
+    testWidgets(
+      'welcome location and actions stay reachable at 320 with large text ($locale)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 568);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        location.city = BusProvider.txg;
+        location.permission = LocationPermission.whileInUse;
+        await openApp(
+          tester,
+          settings: AppSettings.defaults().copyWith(
+            language: locale,
+            interfaceScale: 1.3,
+          ),
+        );
+        final l10n = labels(tester);
+        await tapWelcomeLocation(tester);
+        await acceptWelcomeLocation(tester);
+        expect(find.text(BusProvider.txg.label), findsOneWidget);
+        for (final action in [
+          l10n.termsOfService,
+          l10n.privacyPolicy,
+          l10n.onboardingStart,
+          l10n.onboardingQuickStart,
+        ]) {
+          final target = find.text(action);
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          expect(target.hitTestable(), findsOneWidget);
+        }
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'before leaving welcome',
+        );
+        await tester.tap(find.text(l10n.onboardingQuickStart));
+        await tester.pumpAndSettle();
+        expect(find.byType(SearchScreen), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
   }
 
   testWidgets('one tap opens search, back goes home and relaunch skips setup', (
@@ -282,8 +624,14 @@ void main() {
     );
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await AppLaunchService.instance.initialize();
-    await openApp(tester);
+    location.permission = LocationPermission.whileInUse;
+    location.city = BusProvider.txg;
+    final controller = await openApp(tester);
     final l10n = labels(tester);
+    await tapWelcomeLocation(tester);
+    await acceptWelcomeLocation(tester);
+    expect(controller.needsOnboarding, isTrue);
+    expect(find.text(BusProvider.txg.label), findsOneWidget);
     await tester.tap(find.text(l10n.onboardingQuickStart));
     await tester.pumpAndSettle();
     expect(find.byType(SearchScreen, skipOffstage: false), findsNothing);
@@ -483,6 +831,15 @@ class _Location extends GeolocatorPlatform {
   LocationPermission permission = LocationPermission.denied;
   int requests = 0;
   int positions = 0;
+  int serviceChecks = 0;
+  int checks = 0;
+  LocationPermission? grant;
+  Completer<Position>? pending;
+  Completer<LocationPermission>? checking;
+  bool failFix = false;
+  Position? cached;
+  Duration age = Duration.zero;
+  BusProvider city = BusProvider.tpe;
   final settingsOpened = <String>[];
 
   @override
@@ -498,31 +855,42 @@ class _Location extends GeolocatorPlatform {
   }
 
   @override
-  Future<bool> isLocationServiceEnabled() async => enabled;
+  Future<bool> isLocationServiceEnabled() async {
+    serviceChecks++;
+    return enabled;
+  }
 
   @override
-  Future<LocationPermission> checkPermission() async => permission;
+  Future<LocationPermission> checkPermission() async {
+    checks++;
+    return await checking?.future ?? permission;
+  }
 
   @override
   Future<LocationPermission> requestPermission() async {
     requests++;
-    return permission;
+    return permission = grant ?? permission;
   }
 
   @override
   Future<Position?> getLastKnownPosition({
     bool forceLocationManager = false,
-  }) async => null;
+  }) async => cached;
 
   @override
   Future<Position> getCurrentPosition({
     LocationSettings? locationSettings,
   }) async {
     positions++;
+    if (failFix) throw StateError('No position');
+    return await pending?.future ?? fix();
+  }
+
+  Position fix() {
     return Position(
-      latitude: 25.033,
-      longitude: 121.5654,
-      timestamp: DateTime.now(),
+      latitude: city.centerLatitude,
+      longitude: city.centerLongitude,
+      timestamp: DateTime.now().subtract(age),
       accuracy: 1,
       altitude: 0,
       altitudeAccuracy: 0,
