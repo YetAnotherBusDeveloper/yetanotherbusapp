@@ -572,7 +572,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _markLoadPhaseWhenVisible(
         RouteLoadPhase.cachedEta,
         requestId,
-        realtime: previousDetail.realtimeFetch,
+        realtime: previousDetail.realtimeFetch?.via(
+          RealtimeFetchDelivery.cache,
+        ),
         requiredDetail: previousDetail,
       );
     }
@@ -901,7 +903,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       void onStatus(AnimationStatus status) {
         if (status != AnimationStatus.completed) return;
         reveal.removeStatusListener(onStatus);
-        if (isCurrent()) mark();
+        // The ticker completes before this frame paints the last fade step.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (isCurrent()) mark();
+        });
       }
 
       reveal.addStatusListener(onStatus);
