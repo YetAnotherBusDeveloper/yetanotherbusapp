@@ -38,6 +38,10 @@ class TripMonitorStop {
   factory TripMonitorStop.fromStop(StopInfo stop) {
     final now = DateTime.now();
     final fresh = !isStopRealtimeStale(stop, now: now);
+    // ETA calculation time identifies observations for the detector. Keep
+    // source age separately, so handing off the same stop cannot renew it.
+    int? sourceMillis(String? value) =>
+        realtimeSourceTime(updatedAt: value, now: now)?.millisecondsSinceEpoch;
     return TripMonitorStop(
       stopId: stop.stopId,
       rawStopId: stop.rawStopId,
@@ -54,6 +58,7 @@ class TripMonitorStop {
       liveData: {
         'eta': effectiveStopEtaSeconds(stop, now: now),
         'observedEta': fresh ? stop.sec : null,
+        if (fresh) 'updatedAtMs': ?sourceMillis(stop.t),
         // A newer timestamp with no ETA is a departure on Android. A stale
         // snapshot is not evidence that a previously arriving bus left.
         'observedAtMs': fresh
@@ -66,15 +71,18 @@ class TripMonitorStop {
         if (stop.routeObservations.isNotEmpty)
           'observations': [
             for (final observation in stop.routeObservations)
-              {
-                'source': observation.routeId,
-                'eta': observation.sec,
-                'atMs': observation
-                    .observedAt(now: now)
-                    ?.millisecondsSinceEpoch,
-                'arriving': observation.isArriving,
-                'message': observation.msg,
-              },
+              if (!observation.isStaleAt(now))
+                {
+                  'source': observation.routeId,
+                  'updatedAtMs': ?sourceMillis(observation.updatedAt),
+                  'eta': observation.sec,
+                  'displayEta': ?observation.displaySecondsAt(now),
+                  'atMs': observation
+                      .observedAt(now: now)
+                      ?.millisecondsSinceEpoch,
+                  'arriving': observation.isArriving,
+                  'message': observation.msg,
+                },
           ],
         'message': fresh ? stop.msg : null,
         'buses': [

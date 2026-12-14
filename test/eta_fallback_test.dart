@@ -125,6 +125,46 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('early display expiry survives handing a route to Android', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final repo = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/stops')) return _topology(_txg);
+        return _json(
+          _snapshot(
+            _txg,
+            _row(
+              'taichung_ebus',
+              seconds: 121,
+              sourceAt: now - 81,
+              referenceAt: now,
+            ),
+          ),
+        );
+      }),
+    );
+    final first = await _detail(repo, _txg);
+    final stop = first.stopsByPath[0]!.single;
+    final handoff = TripMonitorStop.fromStop(stop).liveData!;
+    final family = mergeRouteFamilyStopLiveData(
+      stop,
+      [
+        stop.copyWith(sec: 360, t: '$now', etas: const [StopEta(sec: 360)]),
+      ],
+      baseRouteId: _txg,
+      sharedRouteIds: ['TXG3072'],
+    );
+    final merged = TripMonitorStop.fromStop(family).liveData!;
+    final after = DateTime.fromMillisecondsSinceEpoch((now + 12) * 1000);
+    expect(isStopRealtimeStale(stop, now: after), isTrue);
+    expect(handoff['observedAtMs'], now * 1000);
+    expect(handoff['updatedAtMs'], (now - 81) * 1000);
+    expect(
+      ((merged['observations'] as List).first as Map)['updatedAtMs'],
+      (now - 81) * 1000,
+    );
+  });
+
   testWidgets('route badge credits Taipei and clears credit on TDX recovery', (
     tester,
   ) async {

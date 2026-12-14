@@ -2639,9 +2639,11 @@ class RouteTripMonitorService : Service() {
             if (remaining.isEmpty()) null else entry.copy(sources = remaining)
         }
         val earliest = current.mapNotNull { report ->
-            val observed = report.seconds?.takeIf { it >= 0 } ?: return@mapNotNull null
-            // Prefer the already counted-down value from the route screen.
-            entries.firstOrNull { report.source in it.sources && it.observedSeconds == observed }?.seconds ?: observed
+            val shown = report.displaySeconds ?: return@mapNotNull null
+            // -1 alone can mean no service. An explicit arrival is different.
+            if (shown < 0) return@mapNotNull shown.takeIf { it == -1 && report.arriving }
+            if (shown != report.seconds) return@mapNotNull shown
+            entries.firstOrNull { report.source in it.sources && it.observedSeconds == shown }?.seconds ?: shown
         }.minOrNull()
         return copy(
             seconds = earliest,
@@ -3172,6 +3174,7 @@ data class StopObservation(
     /** Display metadata only. The detector continues to use [atMs]. */
     val updatedAtMs: Long? = null,
     val displayMessage: String? = null,
+    val displaySeconds: Int? = seconds,
 ) {
     /** Whether the backend made this observation within the last minute and a half. */
     fun wasMadeRecently(nowMs: Long): Boolean =

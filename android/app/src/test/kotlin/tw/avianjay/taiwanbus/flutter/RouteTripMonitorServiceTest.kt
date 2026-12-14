@@ -2364,6 +2364,84 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun handingOffAStopDoesNotRenewTheSourceEvenBeforeTheFirstRefresh() {
+        val t = System.currentTimeMillis()
+        checkHandoff(appStop(121, t) + mapOf("updatedAtMs" to t - 81_000L), "2 分", "--")
+    }
+
+    @Test
+    fun handingOffSharedStopsExpiresOnlyTheOlderSource() {
+        val t = System.currentTimeMillis()
+        val live = appStop(121, t) + mapOf(
+            "observations" to listOf(
+                mapOf("source" to "TXG307", "eta" to 121, "atMs" to t, "updatedAtMs" to t - 81_000L),
+                mapOf("source" to "TXG3072", "eta" to 390, "atMs" to t - 45_000L, "displayEta" to 345),
+            ),
+        )
+        checkHandoff(live, "2 分", "5 分")
+    }
+
+    @Test
+    fun expiringASiblingCannotRestoreAnArrivalHiddenByTheScreen() =
+        checkHandoff(mergedHandoff(0, null), "--", "--")
+
+    @Test
+    fun expiringASiblingDoesNotUndoAnUnplatedCountdown() =
+        checkHandoff(mergedHandoff(121, 76), "1 分", "1 分")
+
+    @Test
+    fun anUnplatedRawEntryCannotOverrideTheDisplayedCountdown() {
+        val entry = mapOf("plate" to null, "eta" to 121, "observedEta" to 121, "routes" to listOf("TXG307"))
+        checkHandoff(mergedHandoff(121, 76) + mapOf("etas" to listOf(entry)), "1 分", "1 分")
+    }
+
+    @Test
+    fun expiringASiblingKeepsAnExplicitArrivalWithNoTime() =
+        checkHandoff(mergedHandoff(-1, -1), "進站中", "進站中")
+
+    // The old screen protocol omitted per-route display ETAs and source clocks.
+    private fun mergedHandoff(raw: Int, shown: Int?): Map<String, Any?> {
+        val now = System.currentTimeMillis()
+        val t = now - 45_000L
+        return mapOf(
+            "eta" to shown, "observedEta" to shown?.let { raw }, "observedAtMs" to shown?.let { t },
+            "observations" to listOf(
+                mapOf("source" to "TXG307", "eta" to raw, "atMs" to t, "arriving" to (raw <= 0)),
+                mapOf("source" to "TXG3072", "eta" to 360, "atMs" to now - 81_000L),
+            ),
+            "etas" to emptyList<Any>(), "buses" to emptyList<Any>(),
+        )
+    }
+
+    private fun checkHandoff(live: Map<String, Any?>, before: String, after: String) {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG307", "boardingStopId" to 1, "destinationStopId" to 3,
+            "appInForeground" to false, "familyRouteIds" to listOf("TXG307", "TXG3072"),
+        )
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        backend = { path ->
+            if (path.endsWith("/realtime")) requests.incrementAndGet()
+            if (path.endsWith("/realtime/buses")) "[]" else null
+        }
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
+        fun checkNotification(expected: String) {
+            refreshAndDeliverAlerts()
+            val text = notifications.getNotification(6021).extras.getString(Notification.EXTRA_TEXT).orEmpty()
+            val arriving = expected == "進站中"
+            assertEquals(text, arriving, notifications.getNotification(6022) != null)
+            assertEquals(arriving, ReflectionHelpers.getField<Boolean>(service, "boardingAlertSent"))
+            assertTrue(text, text.contains(expected))
+        }
+        service.onStartCommand(appUpdate(trip, live), 0, 1)
+        checkNotification(before)
+        ShadowSystemClock.advanceBy(12, TimeUnit.SECONDS)
+        checkNotification(after)
+        assertEquals(0, requests.get())
+        assertFalse(ride(service).hasBoarded)
+        assertEquals(0L, ride(service).boardingCheckId)
+    }
+
+    @Test
     fun updatingTheBoardingStopCannotReviveAnotherStopsEstimate() {
         val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 2)
         val t = System.currentTimeMillis() - 5_000L

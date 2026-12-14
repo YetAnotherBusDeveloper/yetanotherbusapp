@@ -213,6 +213,14 @@ void main() {
         t: reference,
         etaReferenceAt: reference,
         routeObservations: [
+          // The route screen could have merged a bus before it grew old.
+          StopRouteObservation(
+            routeId: 'TXG-expired',
+            sec: 0,
+            isArriving: true,
+            updatedAt: (int.parse(reference) - 70).toString(),
+            etaReferenceAt: reference,
+          ),
           StopRouteObservation(
             routeId: 'TXG500',
             sec: -1,
@@ -247,6 +255,7 @@ void main() {
       {
         'source': 'TXG500',
         'eta': -1,
+        'displayEta': -1,
         'atMs': (earlier.millisecondsSinceEpoch ~/ 1000) * 1000,
         'arriving': true,
         'message': null,
@@ -254,6 +263,7 @@ void main() {
       {
         'source': 'TXG5002',
         'eta': 60,
+        'displayEta': inInclusiveRange(18, 21),
         'atMs': (observedAt.millisecondsSinceEpoch ~/ 1000) * 1000,
         'arriving': false,
         'message': '進站中',

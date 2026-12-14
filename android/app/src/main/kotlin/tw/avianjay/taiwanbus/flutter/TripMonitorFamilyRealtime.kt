@@ -164,11 +164,24 @@ internal fun parseTripMonitorLiveStop(stop: JSONObject, source: String = ""): Li
         .mapNotNull { vehicle(it, "id", "vehicle_id", "plate") }
     val seconds = integer(stop.opt("eta"))
     val merged = stop.optJSONArray("observations").objects().map { observation ->
+        val raw = integer(observation.opt("eta"))
+        val atMs = long(observation.opt("atMs"))
+        // Older screens sent just the aggregate countdown. Preserve a
+        // deliberately hidden ETA and only reuse a countdown for its owner.
+        val hidden = seconds == null && stop.has("observedAtMs") && stop.isNull("observedAtMs")
+        val shown = when {
+            observation.has("displayEta") -> integer(observation.opt("displayEta"))
+            hidden -> null
+            atMs != null && atMs == long(stop.opt("observedAtMs")) && raw == integer(stop.opt("observedEta")) -> seconds
+            else -> raw
+        }
         StopObservation(
             source = text(observation, "source") ?: source,
-            seconds = integer(observation.opt("eta")),
-            atMs = long(observation.opt("atMs")),
-            displayMessage = text(observation, "message"),
+            seconds = raw,
+            atMs = atMs,
+            displaySeconds = shown,
+            updatedAtMs = long(observation.opt("updatedAtMs"))?.takeIf { it > 0L },
+            displayMessage = if (hidden) null else text(observation, "message"),
             arriving = observation.optBoolean("arriving", false) ||
                 saysABusIsArriving(text(observation, "message")),
         )
@@ -186,8 +199,9 @@ internal fun parseTripMonitorLiveStop(stop: JSONObject, source: String = ""): Li
                     seconds = if (stop.has("observedEta")) integer(stop.opt("observedEta")) else seconds,
                     atMs = long(stop.opt("observedAtMs"))
                         ?: long(stop.opt("eta_reference_at"))?.let { it * 1_000L },
-                    updatedAtMs = long(stop.opt("updated_at"))
-                        ?.takeIf { it in 1L..Long.MAX_VALUE / 1_000L }?.times(1_000L),
+                    updatedAtMs = long(stop.opt("updatedAtMs"))?.takeIf { it > 0L }
+                        ?: long(stop.opt("updated_at"))
+                            ?.takeIf { it in 1L..Long.MAX_VALUE / 1_000L }?.times(1_000L),
                     displayMessage = message,
                     arriving = etas.any { it.isArriving } || saysABusIsArriving(message),
                 ),
