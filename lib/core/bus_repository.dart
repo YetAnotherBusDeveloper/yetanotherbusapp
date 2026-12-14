@@ -1617,7 +1617,11 @@ class BusRepository {
     final familyFuture = _loadFamilyTopologies(topology.route, provider);
     yield RouteDetailUpdate(detail: topology, phase: RouteDetailPhase.stops);
 
-    final liveResult = await liveFuture;
+    final liveResult = _liveAtTopologyReady(
+      routeId,
+      await liveFuture,
+      generation,
+    );
     if (generation != _routeDataGeneration) return;
     final selected = _applyLiveStopMap(
       topology,
@@ -1705,6 +1709,7 @@ class BusRepository {
     required String routeId,
     String? routeNameHint,
   }) async {
+    final generation = _routeDataGeneration;
     final results = await Future.wait<Object>([
       _getRouteTopologyById(
         provider: provider,
@@ -1714,12 +1719,33 @@ class BusRepository {
       _loadLiveStopResult(routeId, preferCached: true),
     ]);
     final topology = results[0] as RouteDetailData;
-    final liveResult = results[1] as _LiveStopResult;
+    final liveResult = _liveAtTopologyReady(
+      routeId,
+      results[1] as _LiveStopResult,
+      generation,
+    );
     return _applyLiveStopMap(
       topology,
       liveResult.liveMap,
       hasLiveData: liveResult.hasLiveData,
     );
+  }
+
+  // Topology and realtime load concurrently. While stops were loading,
+  // another screen may have recovered from a failed request or received an
+  // outage. Use its snapshot, with its own clocks, without requesting again.
+  _LiveStopResult _liveAtTopologyReady(
+    String routeId,
+    _LiveStopResult initial,
+    int generation,
+  ) {
+    final latest = _realtimeCache[routeId]?.value;
+    if (generation != _routeDataGeneration ||
+        latest == null ||
+        identical(latest, initial.liveMap)) {
+      return initial;
+    }
+    return _LiveStopResult(liveMap: latest, hasLiveData: true);
   }
 
   Future<RouteDetailData> _loadRouteTopology({
@@ -2843,7 +2869,7 @@ class BusRepository {
     try {
       final result = await future;
       if (generation == _routeDataGeneration) {
-        _realtimeCache[routeId] = _TimedValue<LiveStopMap>(result);
+        _cacheRealtime(routeId, result);
       }
       return result;
     } finally {
@@ -3325,7 +3351,7 @@ class BusRepository {
           entry.value.completeError(HttpException('即時資料暫時無法取得：${entry.key}'));
         } else {
           if (generation == _routeDataGeneration) {
-            _realtimeCache[entry.key] = _TimedValue(map);
+            _cacheRealtime(entry.key, map);
           }
           entry.value.complete(map);
         }
@@ -3378,6 +3404,17 @@ class BusRepository {
     return result;
   }
 
+  void _cacheRealtime(String routeId, LiveStopMap liveMap) {
+    _realtimeCache[routeId] = _TimedValue(liveMap);
+    // A new response supersedes the detail cache even when it came through
+    // another entry point. Failed requests never reach here, but an explicit
+    // stale or empty response must retire the old preview too.
+    bool superseded(String _, _TimedValue<RouteDetailData> entry) =>
+        entry.value.route.routeId == routeId;
+    _routeDetailCache.removeWhere(superseded);
+    _recentRouteDetails.removeWhere(superseded);
+  }
+
   /// Preloads the per-route realtime cache with data obtained externally
   /// (e.g. from a batch API call).  This allows subsequent calls to
   /// [_getLiveStopMap] to return the data immediately without making
@@ -3390,7 +3427,7 @@ class BusRepository {
         DateTime.now().difference(existing.createdAt) <= _realtimeCacheTtl) {
       return;
     }
-    _realtimeCache[routeId] = _TimedValue<LiveStopMap>(liveMap);
+    _cacheRealtime(routeId, liveMap);
     _partiallyLoadedRealtimeRoutes.remove(routeId);
   }
 
@@ -3769,15 +3806,27 @@ class BusRepository {
     final report = seconds == null
         ? null
         : etas.where((eta) => eta.sec == seconds).firstOrNull;
+    final buses = (raw['buses'] as List? ?? const [])
+        .whereType<Map>()
+        .map(_parseBusVehicle)
+        .toList(growable: false);
+    final message = raw['message']?.toString();
+    // Ride monitors also treat a bus or arrival message without numeric
+    // seconds as live evidence. Keep ordinary service notices readable.
+    bool arrival(String? text) =>
+        text?.contains('進站') == true || text?.contains('到站') == true;
     final untimed =
         !hasSource &&
         !hasReference &&
-        (seconds != null || etas.any((e) => e.sec != null || e.isArriving));
+        (seconds != null ||
+            buses.isNotEmpty ||
+            arrival(message) ||
+            etas.any((e) => e.sec != null || e.isArriving || arrival(e.msg)));
     // Legacy servers already adjusted the ETA. Use receipt as a countdown
     // anchor only when the source independently establishes freshness.
     return LiveStopPayload(
       sec: seconds,
-      msg: raw['message']?.toString(),
+      msg: message,
       t: source,
       etaReferenceAt: hasReference
           ? reference
@@ -3793,10 +3842,7 @@ class BusRepository {
             ? EtaSnapshotState.untimed
             : EtaSnapshotState.normal,
       ),
-      buses: (raw['buses'] as List? ?? const [])
-          .whereType<Map>()
-          .map(_parseBusVehicle)
-          .toList(growable: false),
+      buses: buses,
       etas: etas,
     );
   }
@@ -5648,13 +5694,24 @@ class LiveStopPayload {
         etaReferenceAt: etaReferenceAt,
         now: now,
       );
-      if (routeAt == null ||
-          routeAt.isBefore(stationAt) ||
-          (routeAt.isAtSameMomentAs(stationAt) &&
-              etaSnapshot.state == EtaSnapshotState.normal &&
-              stop.etaSnapshot.state == EtaSnapshotState.normal &&
-              (stop.sec != null || (stop.msg?.trim().isNotEmpty ?? false)))) {
-        return stop;
+      if (routeAt == null || routeAt.isBefore(stationAt)) return stop;
+      if (routeAt.isAtSameMomentAs(stationAt) &&
+          etaSnapshot.state == EtaSnapshotState.normal &&
+          stop.etaSnapshot.state == EtaSnapshotState.normal &&
+          (stop.sec != null || (stop.msg?.trim().isNotEmpty ?? false))) {
+        // A source can stay unchanged while its ETA is recalculated. On a
+        // tie, only a current server calculation can replace an expired one;
+        // receiving the same legacy reading again is not a recalculation.
+        final reference = etaReferenceIsReceipt
+            ? null
+            : realtimeSourceTime(etaReferenceAt: etaReferenceAt, now: now);
+        final cutoff = now.subtract(maxRealtimeStopAge);
+        if (reference == null ||
+            reference.isBefore(cutoff) ||
+            routeAt.isBefore(cutoff) ||
+            !isStopRealtimeStale(stop, now: now)) {
+          return stop;
+        }
       }
     }
     // Replace, don't copyWith: a new observation can clear a previous value.
