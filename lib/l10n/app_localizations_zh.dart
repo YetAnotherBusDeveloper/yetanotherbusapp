@@ -1889,16 +1889,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get busPkTitle => '公車 PK';
+  String get busPkTitle => '路線比較';
 
   @override
-  String get busPkButtonTooltip => '公車 PK（與其他路線比較）';
+  String get busPkButtonTooltip => '比較路線';
 
   @override
-  String get busPkPickerTitle => '選擇要 PK 的路線';
+  String get busPkPickerTitle => '選擇要比較的路線';
 
   @override
-  String get busPkPickerSearchHint => '搜尋公車路線編號或名稱';
+  String get busPkPickerSearchHint => '輸入路線編號或名稱';
 
   @override
   String get busPkPickerFavoritesSection => '常用路線';
@@ -1907,7 +1907,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get busPkPickerRecentSection => '最近查詢';
 
   @override
-  String get busPkPickerEmpty => '搜尋一條公車路線來比對共同站點的到站時間。';
+  String get busPkPickerEmpty => '搜尋另一條路線，比較共同站點的到站時間。';
 
   @override
   String get busPkPickerNoResults => '找不到符合的路線';
@@ -5892,16 +5892,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get busPkTitle => '公車 PK';
+  String get busPkTitle => '路線比較';
 
   @override
-  String get busPkButtonTooltip => '公車 PK（與其他路線比較）';
+  String get busPkButtonTooltip => '比較路線';
 
   @override
-  String get busPkPickerTitle => '選擇要 PK 的路線';
+  String get busPkPickerTitle => '選擇要比較的路線';
 
   @override
-  String get busPkPickerSearchHint => '搜尋公車路線編號或名稱';
+  String get busPkPickerSearchHint => '輸入路線編號或名稱';
 
   @override
   String get busPkPickerFavoritesSection => '常用路線';
@@ -5910,7 +5910,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get busPkPickerRecentSection => '最近查詢';
 
   @override
-  String get busPkPickerEmpty => '搜尋一條公車路線來比對共同站點的到站時間。';
+  String get busPkPickerEmpty => '搜尋另一條路線，比較共同站點的到站時間。';
 
   @override
   String get busPkPickerNoResults => '找不到符合的路線';

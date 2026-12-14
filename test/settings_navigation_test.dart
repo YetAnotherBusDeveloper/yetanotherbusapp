@@ -88,7 +88,7 @@ void main() {
       final controller = await _pumpHost(tester, width: width);
       expect(find.byType(SwitchListTile), findsNothing);
       await _openCategory(tester, '功能開關');
-      for (final name in ['捷運', '高鐵', '台鐵', 'YouBike', '公車 PK', '車牌查詢']) {
+      for (final name in ['捷運', '高鐵', '台鐵', 'YouBike', '路線比較', '車牌查詢']) {
         final control = find.widgetWithText(SwitchListTile, name);
         await tester.ensureVisible(control);
         await tester.pumpAndSettle();

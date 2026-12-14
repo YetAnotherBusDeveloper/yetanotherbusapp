@@ -53,9 +53,19 @@ class _EtaBadgeState extends State<EtaBadge> {
     _expiryTimer?.cancel();
     if (widget.stop.etaSnapshot.state != EtaSnapshotState.normal) return;
     final now = widget.now();
-    final updatedAt = stopRealtimeUpdatedAt(widget.stop, now: now);
-    if (updatedAt == null) return;
-    final remaining = updatedAt.add(maxRealtimeStopAge).difference(now);
+    // The tooltip prefers the source time, but either clock can expire
+    // the value. Wake once at the earlier deadline, even after arrival.
+    final source = realtimeSourceTime(updatedAt: widget.stop.t, now: now);
+    final reference = realtimeSourceTime(
+      etaReferenceAt: widget.stop.etaReferenceAt,
+      now: now,
+    );
+    final oldest =
+        source == null || (reference != null && reference.isBefore(source))
+        ? reference
+        : source;
+    if (oldest == null) return;
+    final remaining = oldest.add(maxRealtimeStopAge).difference(now);
     if (remaining.isNegative) return;
     final expiry = remaining + const Duration(milliseconds: 1);
     const second = Duration(seconds: 1);
