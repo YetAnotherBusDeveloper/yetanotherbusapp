@@ -239,6 +239,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _awaitingBackgroundLocationPermission = false;
   bool _destinationPromptShown = false;
   bool _liveActivityActive = false;
+  int _liveActivityStopGeneration = 0;
   bool _liveActivityDismissedByUser = false;
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
@@ -3968,6 +3969,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     // A new destination can change the session while iOS is starting
     // this activity. Keep the identity of the trip we actually requested.
     final requestedTripSessionId = _tripSessionId;
+    final stopGeneration = _liveActivityStopGeneration;
     final startedId = await LiveActivityService.startOwnedLiveActivity(
       routeName: _detail?.route.transitName.displayForLocale(locale) ?? '',
       pathName: pathInfo.transitName.displayForLocale(locale),
@@ -3977,9 +3979,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       state: displayState,
     );
 
-    if (!mounted) {
-      // dispose() ran before iOS returned the ID, so it could not release
-      // this activity. Never substitute the current (possibly newer) ID.
+    if (!mounted || stopGeneration != _liveActivityStopGeneration) {
+      // The route closed or stopped before iOS returned its ID. A new trip
+      // may already be starting, so release only this request's activity.
       if (startedId != null) {
         await LiveActivityService.endLiveActivity(ownerActivityId: startedId);
       }
@@ -4013,6 +4015,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   }
 
   Future<void> _stopLiveActivity() async {
+    _liveActivityStopGeneration++;
     final endingId = _liveActivityId;
     _stopIOSBackgroundRefreshTimer();
     _liveActivityActive = false;

@@ -961,6 +961,97 @@ void main() {
     );
   }
 
+  for (final scenario in ['paused', 'revoked', 'restored', 'replaced']) {
+    _screenTest(
+      'mounted route rejects a late Live Activity start: $scenario',
+      (tester, repository) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final location = _IOSAccessProbe();
+        GeolocatorPlatform.instance = location;
+        IOSFlutterLocalNotificationsPlugin.registerWith();
+        const activity = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/live_activity',
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final starts = <Completer<String>>[];
+        final ends = <Object?>[];
+        messenger.setMockMethodCallHandler(_alerts, (call) async {
+          if (call.method == 'checkPermissions') {
+            return {'isEnabled': true, 'isAlertEnabled': true};
+          }
+          return call.method == 'initialize' ? true : null;
+        });
+        messenger.setMockMethodCallHandler(activity, (call) async {
+          if (call.method == 'startLiveActivity') {
+            final reply = Completer<String>();
+            starts.add(reply);
+            return reply.future;
+          }
+          if (call.method == 'endLiveActivity') ends.add(call.arguments);
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        await controller.updateEnableRouteBackgroundMonitor(true);
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(_detail(eta: 300));
+        await _frames(tester, 8);
+        final family = repository.familyRequests.single;
+        family.completer.complete(family.selected);
+        await _frames(tester);
+        expect(starts, isNotEmpty);
+        if (scenario == 'paused') {
+          await tester.tap(find.byTooltip('背景乘車提醒'));
+          await _frames(tester);
+          await tester.tap(find.text('暫時停止背景乘車提醒'));
+          await _frames(tester);
+        } else {
+          location.access = LocationPermission.denied;
+          await _resumeRoute(tester);
+        }
+        expect(find.byType(RouteDetailScreen), findsOneWidget);
+        expect(location.backgroundStreams, 0);
+        final oldCount = starts.length;
+        final restore = scenario == 'restored' || scenario == 'replaced';
+        if (restore) {
+          location.access = LocationPermission.always;
+          await _resumeRoute(tester);
+          expect(starts.length, greaterThan(oldCount));
+        }
+        Future<void> finishReplacement() async {
+          for (var i = oldCount; i < starts.length; i++) {
+            starts[i].complete('B-$i');
+            await _frames(tester);
+          }
+        }
+
+        final newerFirst = scenario == 'replaced';
+        if (newerFirst) await finishReplacement();
+        for (var i = 0; i < oldCount; i++) {
+          starts[i].complete('A-$i');
+          await _frames(tester);
+          expect(
+            LiveActivityService.activeActivityId,
+            newerFirst ? 'B-${starts.length - 1}' : null,
+          );
+        }
+        if (restore && !newerFirst) await finishReplacement();
+        expect(ends, [
+          if (!newerFirst)
+            for (var i = 0; i < oldCount; i++) {'ownerActivityId': 'A-$i'},
+        ]);
+        expect(
+          LiveActivityService.activeActivityId,
+          restore ? 'B-${starts.length - 1}' : null,
+        );
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
+
   _screenTest(
     'iOS confirmed ride coasts but alerts even while a poll is in flight',
     (tester, repository) async {
