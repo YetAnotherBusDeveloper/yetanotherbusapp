@@ -78,6 +78,41 @@ class FavoriteWidgetRenderingTest {
     }
 
     @Test
+    @Config(sdk = [28, 34])
+    fun aMalformedStopIdCannotInventAnArrivalAtTheSavedStop() {
+        // toLong() truncates 1.5 and saturates an overflowing Double at Long.MAX_VALUE.
+        for ((raw, saved) in listOf("1.5" to 1, "1e100" to Int.MAX_VALUE)) {
+            val id = widget(savedStop(saved))
+            val bad = """{"paths":[{"pathid":0,"stops":[{"stopid":$raw,"eta":0}]}]}"""
+            val failed = refresh(id, "", bad)
+            assertEquals("更新失敗", eta(failed, 0))
+            assertEquals(previousUpdate, lastUpdate(id))
+
+            val valid = """{"paths":[{"pathid":0,"stops":[{"stopid":$saved,"eta":60}]}]}"""
+            assertEquals("1分", eta(refresh(id, "", valid), 0))
+            assertNotEquals(previousUpdate, lastUpdate(id))
+        }
+    }
+
+    @Test
+    @Config(sdk = [28, 34])
+    fun aBrokenStopCannotOverwriteAnotherStopsEtaOrClaimASuccessfulRefresh() {
+        val id = widget(boarding, savedStop(foldStopId(100100128221L)), savedStop(foldStopId("101-11009")))
+        val view = refresh(
+            id, "",
+            """{"paths":[{"pathid":0,"stops":[
+                {"stopid":1.0,"eta":120},{"stopid":100100128221,"eta":180},
+                {"stopid":"101-11009","eta":240},{"stopid":1.5,"eta":0}
+            ]}]}""",
+        )
+        assertEquals("2分", eta(view, 0))
+        assertEquals("3分", eta(view, 1))
+        assertEquals("4分", eta(view, 2))
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.favorite_widget_empty).visibility)
+        assertEquals(previousUpdate, lastUpdate(id))
+    }
+
+    @Test
     fun aLaterStopWithoutAnIdDoesNotDiscardTheSavedStop() {
         val id = widget(boarding)
         val view = refresh(

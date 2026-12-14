@@ -757,6 +757,12 @@ object FavoriteGroupWidgetSupport {
     }
 
     private fun parseStopId(raw: Any?): Int = when (raw) {
+        // JSONObject uses a Double for fractions and numbers that overflow Long.
+        // Folding first would truncate 1.5 to stop 1 and could overwrite its ETA.
+        // Keep full-width Long IDs and providers' alphanumeric strings intact.
+        is Double -> raw.takeIf {
+            it > 0 && it < Long.MAX_VALUE.toDouble() && it % 1.0 == 0.0
+        }?.let(::foldStopId) ?: 0
         is Number, is String -> foldStopId(raw)
         else -> 0
     }
