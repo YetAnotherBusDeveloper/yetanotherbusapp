@@ -667,6 +667,105 @@ void _screenTest(
 }
 
 void main() {
+  for (final scenario in [
+    'closed',
+    'replaced',
+    'failed',
+    'empty',
+    'missing ID',
+    'global stop',
+  ]) {
+    _screenTest(
+      'Live Activity reply after route disposal: $scenario',
+      (tester, repository) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        GeolocatorPlatform.instance = _IOSLocation();
+        const channel = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/live_activity',
+        );
+        final pending = Completer<String?>();
+        var starts = 0;
+        final ends = <Object?>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const alerts = MethodChannel(
+          'dexterous.com/flutter/local_notifications',
+        );
+        IOSFlutterLocalNotificationsPlugin.registerWith();
+        messenger.setMockMethodCallHandler(alerts, (call) async {
+          if (call.method == 'checkPermissions') {
+            return {'isEnabled': false, 'isAlertEnabled': false};
+          }
+          return call.method == 'initialize' ? true : null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(alerts, null));
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'startLiveActivity':
+              if (call.arguments['routeName'] == 'B') return 'B';
+              final number = ++starts;
+              final id = await pending.future;
+              return id == null ? null : '$id-$number';
+            case 'updateLiveActivity':
+              return true;
+            case 'endLiveActivity':
+              ends.add(call.arguments);
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        await controller.updateEnableRouteBackgroundMonitor(true);
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(_detail(eta: 300));
+        await _frames(tester, 8);
+        expect(starts, greaterThan(0));
+
+        // Dispose the route before iOS has sent back its activity ID.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final replaced = ['replaced', 'failed', 'empty'].contains(scenario);
+        if (scenario == 'global stop') {
+          await LiveActivityService.endLiveActivity();
+        }
+        if (replaced) {
+          expect(
+            await LiveActivityService.startLiveActivity(
+              routeName: 'B',
+              pathName: 'Outbound',
+              routeKey: 2,
+              provider: 'txg',
+              pathId: 0,
+              state: const LiveActivityDisplayState(stopId: 2, stopName: 'B'),
+            ),
+            isTrue,
+          );
+        }
+        if (scenario == 'failed') {
+          pending.completeError(PlatformException(code: 'startFailed'));
+        } else {
+          final missing = scenario == 'empty' || scenario == 'missing ID';
+          pending.complete(missing ? null : 'A');
+        }
+        await _frames(tester);
+        try {
+          expect(LiveActivityService.activeActivityId, replaced ? 'B' : null);
+          expect(ends, [
+            if (scenario == 'global stop') null,
+            // The initial topology and ETA may each trigger their own start.
+            if (scenario == 'closed')
+              for (var i = 1; i <= starts; i++) {'ownerActivityId': 'A-$i'},
+          ]);
+        } finally {
+          await LiveActivityService.endLiveActivity();
+        }
+      },
+      initialStopId: 1,
+      initialDestinationStopId: 8,
+    );
+  }
+
   _screenTest(
     'iOS confirmed ride coasts but alerts even while a poll is in flight',
     (tester, repository) async {

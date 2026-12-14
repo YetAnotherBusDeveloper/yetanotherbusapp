@@ -71,15 +71,15 @@ class LiveActivityService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static String? _activeActivityId;
+  static int _nextStart = 0;
+  static int _lastCompletedStart = 0;
 
   static bool get isActive => _activeActivityId != null;
 
   /// The identifier of the most recently started Live Activity, if any.
   ///
-  /// Callers that start an activity should hold on to this value and pass it
-  /// back as `ownerActivityId` when updating or ending, so that a screen
-  /// whose activity has been replaced (e.g. by another route screen) cannot
-  /// overwrite the new activity with stale data for the wrong bus/route.
+  /// Use [startOwnedLiveActivity] to obtain the ID of a particular request.
+  /// This value can change between its completion and the caller resuming.
   static String? get activeActivityId => _activeActivityId;
 
   /// Whether [activityId] still identifies the currently active activity.
@@ -94,11 +94,30 @@ class LiveActivityService {
     required String provider,
     required int pathId,
     required LiveActivityDisplayState state,
-  }) async {
-    if (!_isIOS) {
-      return false;
-    }
+  }) async =>
+      await startOwnedLiveActivity(
+        routeName: routeName,
+        pathName: pathName,
+        routeKey: routeKey,
+        provider: provider,
+        pathId: pathId,
+        state: state,
+      ) !=
+      null;
 
+  /// Returns the ID created by this request, not a later route's activity.
+  static Future<String?> startOwnedLiveActivity({
+    required String routeName,
+    required String pathName,
+    required int routeKey,
+    required String provider,
+    required int pathId,
+    required LiveActivityDisplayState state,
+  }) async {
+    if (!_isIOS) return null;
+
+    final request = ++_nextStart;
+    String? id;
     try {
       final arguments = <String, Object?>{
         'routeName': routeName,
@@ -108,19 +127,18 @@ class LiveActivityService {
         'pathId': pathId,
         ...state.toArguments(),
       };
-      final result = await _channel.invokeMethod<String>(
-        'startLiveActivity',
-        arguments,
-      );
-      _activeActivityId = result;
-      return result != null;
+      id = await _channel.invokeMethod<String>('startLiveActivity', arguments);
     } on PlatformException {
-      _activeActivityId = null;
-      return false;
+      // Live Activities can be disabled or unavailable.
     } on MissingPluginException {
-      _activeActivityId = null;
-      return false;
+      // The bridge is not registered yet.
     }
+    // A late success or failure must not replace a newer owner. A global
+    // stop also invalidates all requests sent before it.
+    if (request < _lastCompletedStart) return null;
+    _lastCompletedStart = request;
+    _activeActivityId = id == null || id.isEmpty ? null : id;
+    return _activeActivityId;
   }
 
   /// Updates the active Live Activity.
@@ -180,6 +198,7 @@ class LiveActivityService {
       return;
     }
 
+    if (ownerActivityId == null) _lastCompletedStart = ++_nextStart;
     _activeActivityId = null;
     try {
       // Only a global stop (turning off monitoring) may end all activities.
