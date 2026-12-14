@@ -47,9 +47,10 @@ StopInfo mergeRouteFamilyStopLiveData(
   List<StopInfo> sharedStops, {
   String? baseRouteId,
   List<String>? sharedRouteIds,
+  DateTime? at,
 }) {
   final allStops = <StopInfo>[baseStop, ...sharedStops];
-  final now = DateTime.now();
+  final now = at ?? DateTime.now();
   final routeObservations = <String, StopRouteObservation>{};
   final routeIds =
       baseRouteId != null &&
@@ -69,6 +70,7 @@ StopInfo mergeRouteFamilyStopLiveData(
         routeIds[index],
         () => StopRouteObservation(
           routeId: routeIds[index],
+          memberStop: stop,
           sec: stop.sec,
           msg: stop.msg,
           isArriving: stop.etas.any((eta) => eta.isArriving),

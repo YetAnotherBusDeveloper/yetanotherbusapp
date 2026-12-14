@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'route_family.dart';
 
 enum AndroidBackgroundLocationPermissionRequestStatus {
   granted,
@@ -35,20 +36,21 @@ class TripMonitorStop {
     this.liveData,
   });
 
-  factory TripMonitorStop.fromStop(StopInfo stop) {
-    final now = DateTime.now();
+  factory TripMonitorStop.fromStop(StopInfo selected, {DateTime? at}) {
+    final now = at ?? DateTime.now();
+    final stop = _liveAtHandoff(selected, now);
     final fresh = !isStopRealtimeStale(stop, now: now);
     // ETA calculation time identifies observations for the detector. Keep
     // source age separately, so handing off the same stop cannot renew it.
     int? sourceMillis(String? value) =>
         realtimeSourceTime(updatedAt: value, now: now)?.millisecondsSinceEpoch;
     return TripMonitorStop(
-      stopId: stop.stopId,
-      rawStopId: stop.rawStopId,
-      stopName: stop.stopName,
-      sequence: stop.sequence,
-      lat: stop.lat,
-      lon: stop.lon,
+      stopId: selected.stopId,
+      rawStopId: selected.rawStopId,
+      stopName: selected.stopName,
+      sequence: selected.sequence,
+      lat: selected.lat,
+      lon: selected.lon,
       // What the route screen is showing, for the monitor to show too — and,
       // marked apart from it, what the backend observed and when. The screen
       // counts estimates down between refreshes and keeps the last ones up
@@ -116,6 +118,42 @@ class TripMonitorStop {
               },
         ],
       },
+    );
+  }
+
+  // Android receives only fresh observations. If one expired since the
+  // screen merged them, Android cannot see the old winner or know to pick
+  // another one. Re-merge the matched reports at the same handoff instant,
+  // without carrying over a bus (or its clock) from the expired route.
+  static StopInfo _liveAtHandoff(StopInfo selected, DateTime now) {
+    final reports = selected.routeObservations;
+    if (selected.etaSnapshot.state != EtaSnapshotState.normal ||
+        !reports.any(
+          (report) => report.memberStop != null && report.isStaleAt(now),
+        )) {
+      return selected;
+    }
+    final current = [
+      for (final report in reports)
+        if (report.memberStop != null &&
+            report.routeId.trim().isNotEmpty &&
+            !report.isStaleAt(now) &&
+            report.observedAt(now: now) != null &&
+            // As in Android's forDisplay: -1 on its own can mean no service.
+            (report.sec == null ||
+                report.sec! >= 0 ||
+                (report.sec == -1 && report.isArriving)))
+          report,
+    ];
+    if (current.isEmpty) {
+      return selected.copyWith(etaSnapshot: selected.etaSnapshot.asStale());
+    }
+    return mergeRouteFamilyStopLiveData(
+      current.first.memberStop!,
+      [for (final report in current.skip(1)) report.memberStop!],
+      baseRouteId: current.first.routeId,
+      sharedRouteIds: [for (final report in current.skip(1)) report.routeId],
+      at: now,
     );
   }
 
