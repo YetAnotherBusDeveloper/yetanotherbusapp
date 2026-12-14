@@ -229,6 +229,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool? _wakelockEnabled;
   final Object _androidMonitorOwner = Object();
   bool _androidAccessRecheckPending = false;
+  // A later resume or permission change supersedes any earlier OS reads.
+  int _tripAccessCheck = 0;
   bool _backgroundTripMonitorReady = false;
   bool _backgroundTripMonitorPromptInProgress = false;
   bool _samsungLiveNotificationPromptInProgress = false;
@@ -260,6 +262,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   // Location/Live Activity can be ready even when iOS local alerts are off.
   bool? _iosLocalAlertsEnabled;
   int _iosAlertCheck = 0;
+  bool _iosLocationRecheckPending = false;
   bool _iosBoardingCheckPromptSent = false;
   bool _locationTrackingConfiguredForBackground = false;
   bool _backgroundLocationAlwaysGranted = false;
@@ -486,10 +489,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _awaitingBackgroundLocationPermission = false;
       if (_isAndroid) {
         unawaited(_handleReturnedFromAndroidBackgroundLocationSettings());
-      } else {
-        unawaited(
-          _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
-        );
       }
     } else if (state == AppLifecycleState.resumed &&
         _isAndroid &&
@@ -507,6 +506,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         context,
       ).settings.enableRouteBackgroundMonitor) {
         unawaited(_checkIOSLocalAlerts());
+        // Settings may change location independently of local notifications,
+        // even if it wasn't this route that sent the rider there.
+        unawaited(
+          _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
+        );
       }
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
@@ -2197,7 +2201,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _isRouteVisible = true;
     // The map or a dialog can skip the normal refresh below. Complete a
     // deferred access check before reusing the old monitor-ready state.
-    if (_androidAccessRecheckPending && _appIsForeground) {
+    if (_iosLocationRecheckPending && _appIsForeground) {
+      unawaited(
+        _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
+      );
+    } else if (_androidAccessRecheckPending && _appIsForeground) {
       unawaited(_configureBackgroundTripMonitorIfNeeded());
     }
     if (_supplementaryDialogDepth > 0) {
@@ -2745,11 +2753,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  Future<LocationPermission?> _readAndroidTripAccess() async {
+  Future<LocationPermission?> _readAndroidTripAccess(int check) async {
     final covered = !_isRouteVisible;
     // Once uncovered, didPopNext owns the new check. Ignore the older result.
-    bool stale() => !mounted || (covered && _isRouteVisible);
-    final enabled = await TripMonitorNotifications.androidNotificationsEnabled();
+    bool stale() =>
+        !mounted || check != _tripAccessCheck || (covered && _isRouteVisible);
+    final enabled =
+        await TripMonitorNotifications.androidNotificationsEnabled();
     if (stale() || enabled == null) return null;
     if (!enabled) {
       await _handleRevokedAndroidTripAccess();
@@ -2803,15 +2813,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (!_isRouteVisible && _backgroundTripMonitorReady) {
         // The owner can stop on a confirmed revocation behind a sheet, but
         // never request access or start a monitor until the page is visible.
-        await _readAndroidTripAccess();
+        await _readAndroidTripAccess(++_tripAccessCheck);
         return;
       }
     }
-    if (!_isRouteVisible) return;
+    if (_isIOS && forcePermissionCheck && !interactive) {
+      _iosLocationRecheckPending = !_isRouteVisible;
+    }
+    // A route covered by its own sheet may stop a revoked background
+    // stream, but may not start tracking or display an access prompt.
+    if (!_isRouteVisible &&
+        !(_isIOS &&
+            forcePermissionCheck &&
+            !interactive &&
+            _backgroundTripMonitorReady)) {
+      return;
+    }
 
     final controller = AppControllerScope.read(context);
     if (!controller.settings.enableRouteBackgroundMonitor) {
       _androidAccessRecheckPending = false;
+      _tripAccessCheck++;
       _backgroundTripMonitorReady = false;
       if (_isIOS) {
         _iosAlertCheck++;
@@ -2846,67 +2868,68 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         unawaited(_checkIOSLocalAlerts());
       }
       if (!_backgroundTripMonitorReady || forcePermissionCheck) {
+        final check = ++_tripAccessCheck;
+        bool current() =>
+            mounted &&
+            check == _tripAccessCheck &&
+            controller.settings.enableRouteBackgroundMonitor &&
+            !_backgroundTripMonitorPaused;
         final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-        if (!serviceEnabled) {
-          _backgroundTripMonitorReady = false;
-          await _stopLiveActivity();
-          if (interactive && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  AppLocalizations.of(
-                    context,
-                  ).routeDetailLocationServiceRequired,
-                ),
-              ),
-            );
-          }
-          return;
-        }
-
-        final permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          _backgroundTripMonitorReady = false;
-          await _stopLiveActivity();
-          if (!interactive) {
-            return;
-          }
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  AppLocalizations.of(
-                    context,
-                  ).routeDetailLocationPermissionRequired,
-                ),
-              ),
-            );
-          }
-          return;
-        }
+        if (!current()) return;
+        final permission = serviceEnabled
+            ? await Geolocator.checkPermission()
+            : null;
+        if (!current()) return;
         if (permission != LocationPermission.always) {
-          _backgroundTripMonitorReady = false;
+          if (_backgroundTripMonitorReady) {
+            setState(() => _backgroundTripMonitorReady = false);
+          }
+          // Cancel the old subscription even when no foreground replacement
+          // can be opened. Ignore late fixes from that subscription.
+          if (_locationTrackingConfiguredForBackground ||
+              _locationTrackingInFlightForBackground == true) {
+            _pauseForegroundLocationTracking();
+          }
           await _stopLiveActivity();
-          if (!interactive) {
+          if (!mounted || !current() || !_isRouteVisible) return;
+          if (permission == LocationPermission.whileInUse) {
+            unawaited(_ensureLocationTracking());
+          }
+          if (!interactive) return;
+          if (permission != LocationPermission.whileInUse) {
+            final l10n = AppLocalizations.of(context);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  serviceEnabled
+                      ? l10n.routeDetailLocationPermissionRequired
+                      : l10n.routeDetailLocationServiceRequired,
+                ),
+              ),
+            );
             return;
           }
           final openSettings = await _showBackgroundLocationExplainer();
-          if (!mounted || openSettings != true) {
-            return;
-          }
+          if (!current() || !_isRouteVisible || openSettings != true) return;
           _awaitingBackgroundLocationPermission = true;
           await Geolocator.openAppSettings();
           return;
         }
-        if (!mounted || !_isRouteVisible) return;
+        if (!_isRouteVisible) return;
+        if (_backgroundTripMonitorReady && !interactive) return;
         if (!_backgroundTripMonitorReady) {
           setState(() => _backgroundTripMonitorReady = true);
         }
       }
 
       await _ensureLocationTracking();
-      if (!mounted || !_isRouteVisible) return;
+      if (!mounted ||
+          !_isRouteVisible ||
+          !_backgroundTripMonitorReady ||
+          _backgroundTripMonitorPaused ||
+          !controller.settings.enableRouteBackgroundMonitor) {
+        return;
+      }
       final currentDetail = _detail;
       final currentPath = _currentPathInfo;
       if (currentDetail != null && currentPath != null) {
@@ -2949,8 +2972,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (!_backgroundTripMonitorReady ||
         forcePermissionCheck ||
         _androidAccessRecheckPending) {
-      var permission = await _readAndroidTripAccess();
-      if (!mounted || !_isRouteVisible || permission == null) return;
+      final check = ++_tripAccessCheck;
+      var permission = await _readAndroidTripAccess(check);
+      if (!mounted ||
+          !_isRouteVisible ||
+          check != _tripAccessCheck ||
+          permission == null) {
+        return;
+      }
       _androidAccessRecheckPending = false;
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
@@ -2977,10 +3006,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (interactive && !hasAlwaysPermission) {
         final shouldUpgrade =
             await _showAndroidBackgroundLocationUpgradePrompt() ?? false;
+        if (!mounted || check != _tripAccessCheck) return;
         if (shouldUpgrade) {
           final requestStatus =
               await AndroidTripMonitor.requestBackgroundLocationPermission();
-          if (!mounted) {
+          if (!mounted || check != _tripAccessCheck) {
             return;
           }
           if (requestStatus ==
@@ -2990,6 +3020,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           }
         }
         permission = await Geolocator.checkPermission();
+        if (!mounted || check != _tripAccessCheck) return;
         final updatedHasAlwaysPermission =
             permission == LocationPermission.always;
         if (_backgroundLocationAlwaysGranted != updatedHasAlwaysPermission) {

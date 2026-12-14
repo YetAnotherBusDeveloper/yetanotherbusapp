@@ -30,6 +30,7 @@ import 'package:taiwanbus_flutter/core/live_activity_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/home_screen.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
@@ -292,6 +293,46 @@ class _IOSLocation extends _BackgroundLocation {
   @override
   Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
       const Stream.empty();
+}
+
+class _IOSAccessProbe extends _AtFirstStop {
+  LocationPermission access = LocationPermission.always;
+  bool enabled = true;
+  int requests = 0;
+  int backgroundStreams = 0;
+  Completer<LocationPermission>? nextAccess;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => enabled;
+
+  @override
+  Future<LocationPermission> checkPermission() async {
+    final pending = nextAccess;
+    nextAccess = null;
+    return pending == null ? access : await pending.future;
+  }
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    requests++;
+    return access;
+  }
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    if (locationSettings is! AppleSettings ||
+        !locationSettings.allowBackgroundLocationUpdates) {
+      return const Stream.empty();
+    }
+    final stream = StreamController<Position>(
+      onListen: () => backgroundStreams++,
+      onCancel: () {
+        backgroundStreams--;
+      },
+    );
+    addTearDown(stream.close);
+    return stream.stream;
+  }
 }
 
 const _alerts = MethodChannel('dexterous.com/flutter/local_notifications');
@@ -2090,15 +2131,20 @@ void main() {
     'iOS always location keeps Live Activity separate from disabled local alerts',
     (tester, repository) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      GeolocatorPlatform.instance = _AtFirstStop();
+      final location = _IOSAccessProbe();
+      GeolocatorPlatform.instance = location;
       IOSFlutterLocalNotificationsPlugin.registerWith();
       final messenger = tester.binding.defaultBinaryMessenger;
       var enabled = false;
+      Completer<bool>? pendingAlert;
       final calls = <String>[];
       messenger.setMockMethodCallHandler(_alerts, (call) async {
         calls.add(call.method);
         if (call.method == 'checkPermissions') {
-          return {'isEnabled': enabled, 'isAlertEnabled': enabled};
+          final held = pendingAlert;
+          pendingAlert = null;
+          final granted = held == null ? enabled : await held.future;
+          return {'isEnabled': granted, 'isAlertEnabled': granted};
         }
         return call.method == 'initialize' ? true : null;
       });
@@ -2132,13 +2178,63 @@ void main() {
       enabled = true;
       await _resumeRoute(tester);
       expect(repair, findsNothing);
+      final oldAlert = Completer<bool>();
+      pendingAlert = oldAlert;
+      await _resumeRoute(tester);
+      expect(pendingAlert, isNull);
       enabled = false;
       await _resumeRoute(tester);
+      oldAlert.complete(true);
+      await _frames(tester);
       expect(repair, findsOneWidget);
       expect(calls, isNot(contains('requestPermissions')));
       expect(calls, isNot(contains('show')));
       expect(activities, isNot(contains('endLiveActivity')));
       expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+
+      enabled = true;
+      await _resumeRoute(tester);
+      for (final loss in ['denied', 'foreground only', 'service off']) {
+        expect(location.backgroundStreams, 1);
+        activities.clear();
+        final old = Completer<LocationPermission>();
+        location.nextAccess = old;
+        await _resumeRoute(tester);
+        expect(location.nextAccess, isNull);
+        // Settings can revoke background location without touching alerts.
+        if (loss == 'service off') {
+          location.enabled = false;
+        } else {
+          location.access = loss == 'denied'
+              ? LocationPermission.denied
+              : LocationPermission.whileInUse;
+        }
+        await _resumeRoute(tester);
+        expect(repair, findsOneWidget);
+        expect(location.backgroundStreams, 0);
+        expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+
+        // A slow, older read must not overwrite the newer decision.
+        old.complete(LocationPermission.always);
+        await _frames(tester);
+        expect(repair, findsOneWidget);
+        expect(location.backgroundStreams, 0);
+        expect(activities, isNot(contains('startLiveActivity')));
+        expect(activities, isNot(contains('updateLiveActivity')));
+
+        location.enabled = true;
+        location.access = LocationPermission.always;
+        await _resumeRoute(tester);
+        expect(repair, findsNothing);
+        expect(location.backgroundStreams, 1);
+        expect(
+          activities.last,
+          anyOf('startLiveActivity', 'updateLiveActivity'),
+        );
+        expect(location.requests, 0);
+        expect(calls, isNot(contains('requestPermissions')));
+        expect(calls, isNot(contains('show')));
+      }
     },
     initialStopId: 3,
     initialDestinationStopId: 8,
@@ -2194,6 +2290,48 @@ void main() {
       expect(stops, 1);
       await checkDrawer(needsPermission: true);
       await _resumeRoute(tester);
+      expect(stops, 1);
+      expect(prompts, 0);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'an older Android grant cannot restart reminders after a newer denial',
+    (tester, repository) async {
+      var stops = 0;
+      var prompts = 0;
+      final sessions = await _watchTheTripOnScreen(
+        tester,
+        repository,
+        onPermissionRequest: () => prompts++,
+        onStop: (_) => stops++,
+      );
+      final old = Completer<bool>();
+      var checks = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(_alerts, (
+        call,
+      ) async {
+        if (call.method == 'areNotificationsEnabled') {
+          checks++;
+          if (checks == 1) return await old.future;
+          return false;
+        }
+        if (call.method == 'requestNotificationsPermission') prompts++;
+        return null;
+      });
+      final sent = sessions.length;
+      await _resumeRoute(tester);
+      expect(checks, 1);
+      await _resumeRoute(tester);
+      expect(stops, 1);
+      old.complete(true);
+      await _frames(tester);
+      await tester.tap(find.byTooltip('背景乘車提醒'));
+      await _frames(tester);
+      expect(find.text('檢查提醒權限'), findsOneWidget);
+      expect(sessions, hasLength(sent));
       expect(stops, 1);
       expect(prompts, 0);
     },
@@ -2482,8 +2620,11 @@ void main() {
   );
 
   _screenTest(
-    'search reopens the confirmed drop-off after switching direction',
+    'home search reopens the confirmed drop-off after switching direction',
     (tester, repository) async {
+      final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+      await tester.tap(find.text(l10n.homeSearchTitle).hitTestable().first);
+      await _frames(tester);
       final controller = AppControllerScope.read(
         tester.element(find.byType(SearchScreen)),
       );
@@ -2544,7 +2685,7 @@ void main() {
       expect(reopened.initialDestinationPathId, 1);
       expect(reopened.initialDestinationStopId, 4);
     },
-    home: const SearchScreen(),
+    home: const HomeScreen(),
   );
 
   _screenTest(
