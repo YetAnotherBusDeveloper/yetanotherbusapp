@@ -2246,6 +2246,7 @@ class StopEta {
 class StopRouteObservation {
   const StopRouteObservation({
     required this.routeId,
+    this.memberStop,
     this.sec,
     this.msg,
     this.isArriving = false,
@@ -2256,6 +2257,11 @@ class StopRouteObservation {
   final String routeId;
   final int? sec;
   final String? msg;
+
+  /// The original report, before a family merge combines vehicles and their
+  /// clocks. Kept locally so a late handoff can drop an expired member even
+  /// when it was the first of two routes reporting the same plate.
+  final StopInfo? memberStop;
 
   /// That route's feed flags a vehicle as arriving at the stop.
   final bool isArriving;

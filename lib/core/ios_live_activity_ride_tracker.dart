@@ -133,31 +133,48 @@ String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
   DateTime? now,
 }) {
   final clock = now ?? DateTime.now();
-  if (isStopRealtimeStale(stop, now: clock)) return null;
+  // A family's display ETA may be older or newer than the bus. Only the
+  // original member can time its sightings; never pair the flattened vehicle
+  // list with the badge clock, even if no member reports are available.
+  final sources = stop.routeObservations.isEmpty
+      ? [stop]
+      : stop.routeObservations
+            .map((report) => report.memberStop)
+            .whereType<StopInfo>();
   ({String id, DateTime at})? first;
   void consider(String? id, StopInfo source) {
     final plate = normalizeBusVehicleId(id);
     if (plate == null || isStopRealtimeStale(source, now: clock)) return;
-    final at = stopRealtimeUpdatedAt(source, now: clock);
+    // A rejected timestamp (e.g. in the future) is not an absent one.
+    // Don't let the calculation clock rescue it as a fresh sighting.
+    final at = stopRealtimeUpdatedAt(
+      source.t == null ? source : source.copyWith(etaReferenceAt: ''),
+      now: clock,
+    );
     if (at == null || at.isAfter(clock)) return;
     if (first == null || plate == candidate) first = (id: plate, at: at);
   }
 
-  for (final bus in stop.buses) {
-    if (!isBackfillBusSource(bus.source)) consider(bus.id, stop);
+  for (final source in sources) {
+    for (final bus in source.buses) {
+      if (!isBackfillBusSource(bus.source)) consider(bus.id, source);
+    }
   }
   if (first != null) return first;
-  for (final eta in stop.etas) {
-    if (eta.estimated || isBackfillBusSource(eta.source)) continue;
-    final message = eta.msg?.trim();
-    if (eta.isArriving ||
-        (eta.sec != null && eta.sec! <= 0) ||
-        message == '進站中' ||
-        message == '到站') {
-      consider(
-        eta.vehicleId,
-        stop.copyWith(t: eta.updatedAt, etaReferenceAt: eta.etaReferenceAt),
-      );
+  for (final source in sources) {
+    if (isStopRealtimeStale(source, now: clock)) continue;
+    for (final eta in source.etas) {
+      if (eta.estimated || isBackfillBusSource(eta.source)) continue;
+      final message = eta.msg?.trim();
+      if (eta.isArriving ||
+          (eta.sec != null && eta.sec! <= 0) ||
+          message == '進站中' ||
+          message == '到站') {
+        consider(
+          eta.vehicleId,
+          source.copyWith(t: eta.updatedAt, etaReferenceAt: eta.etaReferenceAt),
+        );
+      }
     }
   }
   return first;
