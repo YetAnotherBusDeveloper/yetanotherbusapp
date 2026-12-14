@@ -7249,6 +7249,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 constraints.maxWidth / math.min(detail.paths.length, 2) -
                     tabHorizontalPadding * 2,
               );
+              // Direction labels can contain a second line in other locales.
+              final scaler = MediaQuery.textScalerOf(context);
+              final locale = Localizations.localeOf(context).toLanguageTag();
+              final bilingual = detail.paths.any(
+                (path) =>
+                    path.transitName.foreignSecondaryForLocale(locale) != null,
+              );
+              final tabHeight = math.max(
+                kMinInteractiveDimension,
+                scaler.scale(14) * 1.5 +
+                    (bilingual ? scaler.scale(11) * 1.2 : 0) +
+                    4,
+              );
               return TabBar(
                 controller: _tabController,
                 isScrollable: true,
@@ -7259,6 +7272,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 tabs: detail.paths
                     .map(
                       (path) => Tab(
+                        height: tabHeight,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: maxLabelWidth),
                           child: TransitStationName(
@@ -7649,6 +7663,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 alpha: (theme.appBarTheme.backgroundColor?.a ?? 1.0),
               )
             : theme.colorScheme.surface);
+    final toolbarButtonStyle = IconButton.styleFrom(
+      minimumSize: const Size.square(kMinInteractiveDimension),
+      visualDensity: VisualDensity.standard,
+    );
     final bottomBarColor = baseBottomBarColor.a < 0.92
         ? baseBottomBarColor.withValues(alpha: 0.92)
         : baseBottomBarColor;
@@ -7664,7 +7682,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? _buildBackgroundTripMonitorDrawer(context)
             : null,
         appBar: AppBar(
-          actionsPadding: const EdgeInsetsDirectional.only(end: 12),
+          leadingWidth: kMinInteractiveDimension,
+          titleSpacing: 4,
+          actionsPadding: const EdgeInsetsDirectional.only(end: 4),
           title: Text(
             detail?.route.transitName.displayForLocale(
                   Localizations.localeOf(context).toLanguageTag(),
@@ -7673,18 +7693,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 l10n.routeDetailTitle,
             maxLines: 1,
             softWrap: false,
-            overflow: TextOverflow.ellipsis,
+            // Keep the route number visible even when suffixes do not fit.
+            overflow: TextOverflow.fade,
           ),
           actions: [
-            if (detail != null && settings.featureEnabled(AppFeature.busPk))
-              IconButton(
-                key: const ValueKey<String>('route-detail-pk-button'),
-                onPressed: () => unawaited(_openBusPk(detail, currentPathId)),
-                tooltip: l10n.busPkButtonTooltip,
-                icon: const Icon(Icons.compare_arrows_rounded),
-              ),
             if (detail != null && currentPathId != null)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () {
                   if (isWideLayout) {
                     setState(() {
@@ -7705,6 +7720,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             if (currentPathId != null && currentNearestStopId != null)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () => unawaited(
                   _scrollToStop(currentPathId, currentNearestStopId),
                 ),
@@ -7713,12 +7729,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             if (canEnableTripAlerts)
               IconButton(
+                style: toolbarButtonStyle,
                 tooltip: l10n.routeDetailEnableTripAlerts,
                 onPressed: () => unawaited(_enableBackgroundTripMonitor()),
                 icon: const Icon(Icons.notifications_none_rounded),
               ),
             if (canOpenBackgroundTripMonitorDrawer)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
                 tooltip: l10n.routeDetailBackgroundDrawerTitle,
                 icon: Icon(
@@ -7728,6 +7746,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
               ),
             IconButton(
+              style: toolbarButtonStyle,
               onPressed: detail == null
                   ? null
                   : () async {
@@ -7776,26 +7795,51 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             children: [
               _buildBottomProgressIndicator(),
               Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset + 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: _remainingSeconds,
-                    builder: (context, remainingSeconds, child) {
-                      return Text(
-                        _localizedStatus(l10n) ??
-                            (remainingSeconds > 0
-                                ? l10n.routeMapRefreshCountdown(
-                                    remainingSeconds,
-                                  )
-                                : l10n.routeDetailStatusRefreshing),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                padding: EdgeInsets.fromLTRB(16, 4, 8, bottomInset + 4),
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: 8,
+                  children: [
+                    ValueListenableBuilder<int>(
+                      valueListenable: _remainingSeconds,
+                      builder: (context, remainingSeconds, child) {
+                        return Text(
+                          _localizedStatus(l10n) ??
+                              (remainingSeconds > 0
+                                  ? l10n.routeMapRefreshCountdown(
+                                      remainingSeconds,
+                                    )
+                                  : l10n.routeDetailStatusRefreshing),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        );
+                      },
+                    ),
+                    if (detail != null &&
+                        settings.featureEnabled(AppFeature.busPk))
+                      TextButton.icon(
+                        key: const ValueKey<String>('route-detail-pk-button'),
+                        onPressed: () =>
+                            unawaited(_openBusPk(detail, currentPathId)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size.square(
+                            kMinInteractiveDimension,
+                          ),
+                          visualDensity: VisualDensity.standard,
                         ),
-                      );
-                    },
-                  ),
+                        icon: const Icon(
+                          Icons.compare_arrows_rounded,
+                          size: 20,
+                        ),
+                        label: Text(
+                          l10n.busPkTitle,
+                          semanticsLabel: l10n.busPkButtonTooltip,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
