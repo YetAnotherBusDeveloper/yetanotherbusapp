@@ -186,8 +186,14 @@ class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
                 else if (approach == null)
                   Text(
                     isChinese
-                        ? '附近沒有同時可借車及還車的站點組合。'
-                        : 'No nearby pair has both a bike to rent and a dock to return it.',
+                        ? '目前找不到能確認有車可借、有空位可還的站點組合。'
+                        : 'No nearby pair has a confirmed bike and return dock.',
+                  )
+                else if (!approach.hasCurrentAvailability(now))
+                  Text(
+                    isChinese
+                        ? 'YouBike 借還車資料已過期，請重新開啟比較。'
+                        : 'YouBike availability has expired. Reopen the comparison to check again.',
                   )
                 else ...[
                   Text(timeAndStatus(approach.travelSeconds)),
