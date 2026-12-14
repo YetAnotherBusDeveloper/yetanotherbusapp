@@ -321,14 +321,15 @@ class _IOSAccessProbe extends _AtFirstStop {
 
   @override
   Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
-    if (locationSettings is! AppleSettings ||
-        !locationSettings.allowBackgroundLocationUpdates) {
-      return const Stream.empty();
-    }
+    final background =
+        locationSettings is AppleSettings &&
+        locationSettings.allowBackgroundLocationUpdates;
     final stream = StreamController<Position>(
-      onListen: () => backgroundStreams++,
-      onCancel: () {
-        backgroundStreams--;
+      onListen: () {
+        if (background) backgroundStreams++;
+      },
+      onCancel: () async {
+        if (background) backgroundStreams--;
       },
     );
     addTearDown(stream.close);
@@ -638,6 +639,50 @@ Future<void> _resumeRoute(WidgetTester tester) async {
   await tester.pump();
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await _frames(tester);
+}
+
+Future<
+  ({AppController controller, List<String> activities, List<String> calls})
+>
+_watchIOSTrip(
+  WidgetTester tester,
+  _Repository repository,
+  _IOSAccessProbe location,
+  FutureOr<bool> Function() alertsEnabled,
+) async {
+  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+  GeolocatorPlatform.instance = location;
+  IOSFlutterLocalNotificationsPlugin.registerWith();
+  final messenger = tester.binding.defaultBinaryMessenger;
+  final calls = <String>[];
+  messenger.setMockMethodCallHandler(_alerts, (call) async {
+    calls.add(call.method);
+    if (call.method == 'checkPermissions') {
+      final granted = await alertsEnabled();
+      return {'isEnabled': granted, 'isAlertEnabled': granted};
+    }
+    return call.method == 'initialize' ? true : null;
+  });
+  const activity = MethodChannel('tw.avianjay.taiwanbus.flutter/live_activity');
+  final activities = <String>[];
+  messenger.setMockMethodCallHandler(activity, (call) async {
+    activities.add(call.method);
+    return call.method == 'startLiveActivity' ? 'test-activity' : true;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+  final controller = AppControllerScope.read(
+    tester.element(find.byType(RouteDetailScreen)),
+  );
+  await controller.updateEnableRouteBackgroundMonitor(true);
+  repository.topologyRequests.single.complete(_detail());
+  repository.primaryRequests.single.complete(_detail(eta: 300));
+  await _frames(tester, 8);
+  final family = repository.familyRequests.single;
+  family.completer.complete(family.selected);
+  await _frames(tester);
+  expect(activities, contains('startLiveActivity'));
+  expect(location.backgroundStreams, 1);
+  return (controller: controller, activities: activities, calls: calls);
 }
 
 void _screenTest(
@@ -2407,48 +2452,124 @@ void main() {
     expect(location.reads, 0);
   });
 
+  for (final pause in [true, false]) {
+    _screenTest(
+      pause
+          ? 'iOS resume after a manual pause respects revoked Always access'
+          : 'iOS late background response cannot revive a revoked trip',
+      (tester, repository) async {
+        final location = _IOSAccessProbe();
+        final (:controller, :activities, :calls) = await _watchIOSTrip(
+          tester,
+          repository,
+          location,
+          () => true,
+        );
+
+        Future<void> openDrawer() async {
+          await tester.tap(find.byTooltip('背景乘車提醒'));
+          await _frames(tester);
+        }
+
+        if (pause) {
+          await openDrawer();
+          await tester.tap(find.text('暫時停止背景乘車提醒'));
+          await _frames(tester);
+        }
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump(const Duration(seconds: 31));
+        if (pause) {
+          expect(repository.primaryRequests, hasLength(1));
+        } else {
+          expect(repository.primaryRequests, hasLength(2));
+          repository.primaryRequests.last.complete(_detail(eta: 600));
+          await tester.pump();
+          expect(repository.familyRequests, hasLength(2));
+        }
+        location.access = LocationPermission.denied;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await _frames(tester);
+        activities.clear();
+        if (pause) {
+          await openDrawer();
+          await tester.tap(find.text('恢復背景乘車提醒'));
+          await _frames(tester);
+        } else {
+          final pending = repository.familyRequests[1];
+          expect(repository.primaryRequests, hasLength(3));
+          repository.primaryRequests.last.complete(_detail(eta: 60));
+          await _frames(tester);
+          final current = repository.familyRequests.last;
+          expect(current, isNot(same(pending)));
+          current.completer.complete(current.selected);
+          await _frames(tester);
+          expect(find.text('1分'), findsWidgets);
+          pending.completer.complete(pending.selected);
+          await _frames(tester);
+          expect(find.text('1分'), findsWidgets);
+          expect(find.text('10分'), findsNothing);
+        }
+        expect(activities, isNot(contains('startLiveActivity')));
+        expect(activities, isNot(contains('updateLiveActivity')));
+        expect(location.backgroundStreams, 0);
+        expect(find.text('已恢復背景乘車提醒'), findsNothing);
+        await openDrawer();
+        final repair = find.widgetWithText(ListTile, '檢查提醒權限');
+        expect(repair, findsOneWidget);
+        if (pause) {
+          // Restoring access alone is not consent to undo a manual pause.
+          location.access = LocationPermission.always;
+          await _resumeRoute(tester);
+          expect(repair, findsNothing);
+          expect(location.backgroundStreams, 0);
+          expect(activities, isNot(contains('startLiveActivity')));
+          expect(activities, isNot(contains('updateLiveActivity')));
+          final delayed = Completer<LocationPermission>();
+          location.nextAccess = delayed;
+          await tester.tap(find.text('恢復背景乘車提醒'));
+          await _frames(tester);
+          expect(location.nextAccess, isNull);
+          await _resumeRoute(tester);
+          delayed.complete(LocationPermission.always);
+          await _frames(tester);
+          expect(location.backgroundStreams, 0);
+          await openDrawer();
+          await tester.tap(find.text('恢復背景乘車提醒'));
+          await _frames(tester);
+          expect(location.backgroundStreams, 1);
+          expect(
+            activities.last,
+            anyOf('startLiveActivity', 'updateLiveActivity'),
+          );
+        }
+        expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+        expect(location.requests, 0);
+        expect(calls, isNot(contains('requestPermissions')));
+        expect(calls, isNot(contains('show')));
+      },
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+    );
+  }
+
   _screenTest(
     'iOS always location keeps Live Activity separate from disabled local alerts',
     (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final location = _IOSAccessProbe();
-      GeolocatorPlatform.instance = location;
-      IOSFlutterLocalNotificationsPlugin.registerWith();
-      final messenger = tester.binding.defaultBinaryMessenger;
       var enabled = false;
       Completer<bool>? pendingAlert;
-      final calls = <String>[];
-      messenger.setMockMethodCallHandler(_alerts, (call) async {
-        calls.add(call.method);
-        if (call.method == 'checkPermissions') {
+      final (:controller, :activities, :calls) = await _watchIOSTrip(
+        tester,
+        repository,
+        location,
+        () {
           final held = pendingAlert;
           pendingAlert = null;
-          final granted = held == null ? enabled : await held.future;
-          return {'isEnabled': granted, 'isAlertEnabled': granted};
-        }
-        return call.method == 'initialize' ? true : null;
-      });
-      const activity = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/live_activity',
+          return held?.future ?? enabled;
+        },
       );
-      final activities = <String>[];
-      messenger.setMockMethodCallHandler(activity, (call) async {
-        activities.add(call.method);
-        return call.method == 'startLiveActivity' ? 'test-activity' : true;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      repository.familyRequests.single.completer.complete(
-        repository.familyRequests.single.selected,
-      );
-      await _frames(tester);
-      expect(activities, contains('startLiveActivity'));
       await tester.tap(find.byTooltip('背景乘車提醒'));
       await _frames(tester);
       final repair = find.text('檢查提醒權限');
