@@ -268,6 +268,49 @@ void main() {
   });
 
   searchTest(
+    'plate search closes on disable but route and stop search still work',
+    (tester) async {
+      final requests = <String>[];
+      final snapshot = Completer<http.Response>();
+      final controller = await _createController(
+        repository: _PlateRepository(
+          client: MockClient((request) async {
+            requests.add(request.url.path);
+            return snapshot.future;
+          }),
+        ),
+      );
+      addTearDown(controller.dispose);
+      controller.remote = (_) async => [result('市政府')];
+      final observer = _Observer();
+      await _pumpSearch(tester, controller, observer: observer);
+      final button = find.byKey(const ValueKey('search-open-plate-search'));
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(requests, hasLength(1));
+      expect(observer.lastPushed!.settings.name, 'plate_search');
+      await controller.updateFeatureEnabled(AppFeature.plateSearch, false);
+      await tester.pump();
+      await tester.pump();
+      snapshot.complete(http.Response('{}', 200));
+      await tester.pump(const Duration(seconds: 75));
+      expect(button, findsNothing);
+      expect(find.byKey(const ValueKey('plate-search-field')), findsNothing);
+      await typeQuery(tester, 'City Hall');
+      await tester.pumpAndSettle();
+      expect(find.text('市政府'), findsOneWidget);
+      expect(controller.routeQueries, ['City Hall']);
+      await controller.updateFeatureEnabled(AppFeature.plateSearch, true);
+      await tester.pump();
+      expect(button, findsOneWidget);
+      expect(requests, hasLength(1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  searchTest(
     'plate entry loads one region, filters offline and keeps route direction',
     (tester) async {
       final requests = <String>[];

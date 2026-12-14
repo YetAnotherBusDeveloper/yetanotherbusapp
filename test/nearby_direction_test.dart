@@ -567,6 +567,49 @@ void main() {
     (tester) => compareWhileLoading(tester, sameStop: false),
   );
 
+  testWidgets(
+    'walking directions survive disabling YouBike in the open comparison',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        await _pumpNearbyScreen(
+          tester,
+          outboundPathName: '往撫遠街',
+          inboundPathName: '往捷運松山站',
+        );
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(NearbyScreen)),
+        );
+        await tester.tap(find.byTooltip('比較步行與 YouBike').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('步行或騎 YouBike 前往'), findsOneWidget);
+        await controller.updateFeatureEnabled(AppFeature.youBike, false);
+        await tester.pump();
+        expect(find.text('步行時間'), findsOneWidget);
+        expect(find.text('步行前往站牌'), findsOneWidget);
+        expect(find.textContaining('YouBike'), findsNothing);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byTooltip('比較步行與 YouBike'), findsNothing);
+        await tester.tap(find.byTooltip('步行前往站牌').first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('步行時間'), findsOneWidget);
+        expect(find.textContaining('YouBike'), findsNothing);
+        await controller.updateFeatureEnabled(AppFeature.youBike, true);
+        await tester.pump();
+        expect(find.text('步行時間'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
   testWidgets('completes every route in each stop group selected by 20 seeds', (
     tester,
   ) async {

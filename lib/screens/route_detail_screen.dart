@@ -7491,6 +7491,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   };
 
   Future<void> _openBusPk(RouteDetailData detail, int? currentPathId) async {
+    final controller = AppControllerScope.read(context);
+    if (!controller.settings.featureEnabled(AppFeature.busPk)) return;
     final routeA = BusPkRouteTarget(
       provider: widget.provider,
       routeKey: detail.route.routeKey,
@@ -7508,7 +7510,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       context,
       excludeRoute: routeA,
     );
-    if (!mounted || routeB == null) {
+    if (!mounted ||
+        routeB == null ||
+        !controller.settings.featureEnabled(AppFeature.busPk)) {
       return;
     }
     await Navigator.of(context).push(
@@ -7587,7 +7591,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             overflow: TextOverflow.ellipsis,
           ),
           actions: [
-            if (detail != null)
+            if (detail != null && settings.featureEnabled(AppFeature.busPk))
               IconButton(
                 key: const ValueKey<String>('route-detail-pk-button'),
                 onPressed: () => unawaited(_openBusPk(detail, currentPathId)),

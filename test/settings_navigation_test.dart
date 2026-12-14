@@ -10,6 +10,7 @@ import 'package:taiwanbus_flutter/core/ad_service.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
+import 'package:taiwanbus_flutter/core/build_profile.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/desktop_discord_presence_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
@@ -39,7 +40,7 @@ void main() {
         .setMockMethodCallHandler(_wearChannel, null);
   });
 
-  if (const bool.fromEnvironment('YABUS_SUPER_ALPHA')) {
+  if (isSuperAlphaBuild) {
     _settingsTest('Super Alpha explains why sign-in and sync are unavailable', (
       tester,
     ) async {
@@ -81,6 +82,44 @@ void main() {
   }
 
   for (final width in [390.0, 1400.0]) {
+    _settingsTest('feature switches are nested and persist at width $width', (
+      tester,
+    ) async {
+      final controller = await _pumpHost(tester, width: width);
+      expect(find.byType(SwitchListTile), findsNothing);
+      await _openCategory(tester, '功能開關');
+      for (final name in ['捷運', '高鐵', '台鐵', 'YouBike', '公車 PK', '車牌查詢']) {
+        final control = find.widgetWithText(SwitchListTile, name);
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(control).value, isTrue);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(control).value, isFalse);
+      }
+      expect(find.widgetWithText(SwitchListTile, '公車'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await _openCategory(tester, '功能開關');
+      expect(
+        tester
+            .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+            .every((tile) => !tile.value),
+        isTrue,
+      );
+      expect(
+        (await controller.storage.loadSettings()).toJson()['featureSwitches'],
+        {
+          'metro': false,
+          'thsr': false,
+          'tra': false,
+          'youBike': false,
+          'busPk': false,
+          'plateSearch': false,
+        },
+      );
+    });
+
     _settingsTest('category back and settings dismissal at width $width', (
       tester,
     ) async {
@@ -307,6 +346,10 @@ void main() {
         await tester.pumpAndSettle();
         await _openCategory(tester, l10n.usageAndUpdatesTitle);
         final ads = find.widgetWithText(SwitchListTile, l10n.showAdsTitle);
+        if (isSuperAlphaBuild) {
+          expect(ads, findsNothing);
+          return;
+        }
         // 精簡模式不另外加說明，副標題要和一般模式一字不差。
         String adSubtitle() {
           final subtitle = tester.widget<SwitchListTile>(ads).subtitle! as Text;
@@ -368,6 +411,10 @@ void main() {
   ) async {
     final updateService = _PendingAppUpdateService();
     await _pumpHost(tester, updateService: updateService);
+    if (isSuperAlphaBuild || kIsWeb || AppBuildInfo.isAabBuild) {
+      expect(find.text('App 更新'), findsNothing);
+      return;
+    }
     await _openCategory(tester, 'App 更新');
     final checkButton = find.text('立即檢查 App 更新');
     await tester.ensureVisible(checkButton);
@@ -391,6 +438,10 @@ void main() {
   ) async {
     final updateService = _PendingAppUpdateService();
     await _pumpHost(tester, updateService: updateService);
+    if (isSuperAlphaBuild || kIsWeb || AppBuildInfo.isAabBuild) {
+      expect(find.text('App 更新'), findsNothing);
+      return;
+    }
     await _openCategory(tester, 'App 更新');
     final checkButton = find.text('立即檢查 App 更新');
     await tester.ensureVisible(checkButton);
@@ -469,6 +520,11 @@ void main() {
     await tester.pumpAndSettle();
 
     await _openCategory(tester, l10n.historyPrivacyTitle);
+    if (isSuperAlphaBuild) {
+      expect(toggle, findsNothing);
+      expect(routeChip, findsNothing);
+      return;
+    }
     expect(find.text(l10n.databaseDiscordPresenceSection), findsOneWidget);
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     expect(
@@ -519,7 +575,9 @@ void main() {
           expect(find.text('Wear OS'), visible ? findsOneWidget : findsNothing);
           expect(
             find.text('App 更新'),
-            AppBuildInfo.isAabBuild ? findsNothing : findsOneWidget,
+            isSuperAlphaBuild || kIsWeb || AppBuildInfo.isAabBuild
+                ? findsNothing
+                : findsOneWidget,
           );
           if (visible) {
             await _openCategory(tester, 'Wear OS');
@@ -584,6 +642,10 @@ void main() {
     for (var index = 0; index < 6; index++) {
       await _openCategory(tester, '使用與更新');
       final ads = find.widgetWithText(SwitchListTile, '顯示廣告');
+      if (isSuperAlphaBuild) {
+        expect(ads, findsNothing);
+        return;
+      }
       await tester.ensureVisible(ads);
       await tester.tap(ads);
       await tester.pumpAndSettle();
@@ -631,8 +693,10 @@ void main() {
           final l10n = lookupAppLocalizations(locale);
           for (final title in [
             l10n.appearanceSectionTitle,
+            l10n.featureSwitchesTitle,
             l10n.usageAndUpdatesTitle,
-            if (!AppBuildInfo.isAabBuild) l10n.appUpdatesTitle,
+            if (!isSuperAlphaBuild && !kIsWeb && !AppBuildInfo.isAabBuild)
+              l10n.appUpdatesTitle,
             l10n.historyPrivacyTitle,
             l10n.onboardingSettingsTitle,
             l10n.aboutTitle,

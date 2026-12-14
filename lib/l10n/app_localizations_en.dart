@@ -382,6 +382,51 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transitBus => 'Bus';
 
   @override
+  String get featureSwitchesTitle => 'Feature switches';
+
+  @override
+  String get featureSwitchesDescription =>
+      'Choose transit modes and bus tools for this device.';
+
+  @override
+  String get featureSwitchesCompact => 'Choose transit modes and tools.';
+
+  @override
+  String get featureSwitchesHint =>
+      'Bus is always available. Turning off a feature stops its updates without deleting your data.';
+
+  @override
+  String get featureSwitchesBike =>
+      'Also controls bike comparisons and transfers at nearby bus stops.';
+
+  @override
+  String get featureSwitchesBikeCompact =>
+      'Includes bike comparisons and transfers.';
+
+  @override
+  String get featureDisabled => 'This feature is turned off.';
+
+  @override
+  String get nearbyCompareBike => 'Compare walking and YouBike';
+
+  @override
+  String get nearbyApproachBike => 'Walk or take YouBike';
+
+  @override
+  String get nearbyApproachWalk => 'Walk to bus stop';
+
+  @override
+  String get nearbyWalkingTime => 'Walking time';
+
+  @override
+  String get featureSwitchesNotSaved => 'Could not save this change.';
+
+  @override
+  String transferBusWalkingRange(String stopName) {
+    return '$stopName\nBuses within a 250 m walk';
+  }
+
+  @override
   String get transitMetro => 'Metro';
 
   @override

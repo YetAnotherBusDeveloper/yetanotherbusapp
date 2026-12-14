@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -47,6 +49,7 @@ class _FakePkRepository extends BusRepository {
 
   final Map<int, RouteDetailData> detailsByKey;
   final calls = <(int, bool)>[];
+  final pending = <int, StreamController<RouteDetailUpdate>>{};
 
   @override
   Future<List<FavoriteResolvedItem>> resolveFavoriteGroup(
@@ -75,6 +78,11 @@ class _FakePkRepository extends BusRepository {
     bool includeFamily = true,
   }) async* {
     calls.add((routeKey, includeFamily));
+    final held = pending[routeKey];
+    if (held != null) {
+      yield* held.stream;
+      return;
+    }
     final detail = detailsByKey[routeKey];
     if (detail == null) {
       throw StateError('Unknown route $routeKey');
@@ -320,8 +328,13 @@ void main() {
     await tester.pump();
   });
 
-  Future<_FakePkRepository> selectOppositePoles(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<_FakePkRepository> selectOppositePoles(
+    WidgetTester tester, {
+    bool seeded = false,
+  }) async {
+    SharedPreferences.setMockInitialValues({
+      if (seeded) 'favorite_groups': '{"通學":[]}',
+    });
     RouteDetailData side(int key, String name) => RouteDetailData(
       route: _route(key, name),
       paths: [
@@ -377,6 +390,63 @@ void main() {
 
     return repository;
   }
+
+  testWidgets(
+    'disabling PK drops both streams, the countdown and the open picker',
+    (tester) async {
+      final repository = await selectOppositePoles(tester, seeded: true);
+      final context = tester.element(find.byType(BusPkScreen));
+      final controller = AppControllerScope.read(context);
+      expect(controller.favoriteGroups.keys, contains('通學'));
+      for (final key in [101, 202]) {
+        final stream = StreamController<RouteDetailUpdate>();
+        repository.pending[key] = stream;
+      }
+      await tester.tap(find.byKey(const ValueKey('bus-pk-refresh')));
+      await tester.pump();
+      expect(
+        repository.pending.values.every((stream) => stream.hasListener),
+        isTrue,
+      );
+      final calls = repository.calls.length;
+      bool? returnedNull;
+      unawaited(
+        showBusPkRoutePickerSheet(context).then((value) {
+          returnedNull = value == null;
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '73');
+      await controller.updateFeatureEnabled(AppFeature.busPk, false);
+      await tester.pump();
+      await tester.pump();
+      expect(returnedNull, isTrue);
+      expect(
+        repository.pending.values.any((stream) => stream.hasListener),
+        isFalse,
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byKey(const ValueKey('bus-pk-refresh')), findsNothing);
+      for (final entry in repository.pending.entries) {
+        entry.value.add(
+          RouteDetailUpdate(
+            detail: repository.detailsByKey[entry.key]!,
+            phase: RouteDetailPhase.realtime,
+          ),
+        );
+        unawaited(entry.value.close());
+      }
+      await tester.pump(const Duration(seconds: 75));
+      await controller.updateFeatureEnabled(AppFeature.busPk, true);
+      await tester.pump();
+      expect(repository.calls.length, calls);
+      expect(controller.favoriteGroups.keys, contains('通學'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('equal overlap follows the same pole until a manual choice', (
     tester,

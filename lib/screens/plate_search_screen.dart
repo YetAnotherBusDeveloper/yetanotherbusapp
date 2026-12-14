@@ -8,6 +8,7 @@ import '../core/plate_search.dart';
 import '../core/transit_name.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/feature_route.dart';
 import 'bus_map_screen.dart';
 import 'route_detail_navigation.dart';
 
@@ -16,7 +17,7 @@ import 'route_detail_navigation.dart';
 /// Fetch a single regional snapshot at a time. On web, general route search
 /// spans every region, so reusing that scope would fan out across the country.
 /// Only a deliberate tap on a specific vehicle looks up its route details.
-class PlateSearchScreen extends StatefulWidget {
+class PlateSearchScreen extends StatelessWidget {
   const PlateSearchScreen({
     this.providers,
     this.loadSnapshot,
@@ -34,10 +35,21 @@ class PlateSearchScreen extends StatefulWidget {
   final DateTime Function()? now;
 
   @override
-  State<PlateSearchScreen> createState() => _PlateSearchScreenState();
+  Widget build(BuildContext context) => FeatureRoute(
+    feature: AppFeature.plateSearch,
+    child: _ActivePlateSearchScreen(this),
+  );
 }
 
-class _PlateSearchScreenState extends State<PlateSearchScreen> {
+class _ActivePlateSearchScreen extends StatefulWidget {
+  const _ActivePlateSearchScreen(this.page);
+  final PlateSearchScreen page;
+
+  @override
+  State<_ActivePlateSearchScreen> createState() => _PlateSearchScreenState();
+}
+
+class _PlateSearchScreenState extends State<_ActivePlateSearchScreen> {
   final _controller = TextEditingController();
   PlateSearchIndex? _index;
   BusProvider? _region;
@@ -45,12 +57,12 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
   int _loadSerial = 0;
   Timer? _staleTimer;
 
-  DateTime _now() => widget.now?.call() ?? DateTime.now();
+  DateTime _now() => widget.page.now?.call() ?? DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    if (widget.providers == null) {
+    if (widget.page.providers == null) {
       _region = AppControllerScope.read(context).settings.provider;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_load()));
@@ -74,7 +86,7 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
   }
 
   CitySnapshotLoader _loader() {
-    final explicit = widget.loadSnapshot;
+    final explicit = widget.page.loadSnapshot;
     if (explicit != null) return explicit;
     return AppControllerScope.read(context).repository.getCityRealtimeBuses;
   }
@@ -82,7 +94,7 @@ class _PlateSearchScreenState extends State<PlateSearchScreen> {
   Future<void> _load() async {
     if (!mounted) return;
     final serial = ++_loadSerial;
-    final providers = widget.providers ?? [_region!];
+    final providers = widget.page.providers ?? [_region!];
     final loader = _loader();
     setState(() => _loading = true);
     final index = await loadPlateSearchIndex(providers, loader);

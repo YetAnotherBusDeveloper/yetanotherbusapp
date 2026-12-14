@@ -43,7 +43,13 @@ void main() {
       final previous = debugDefaultTargetPlatformOverride;
       addTearDown(() => debugDefaultTargetPlatformOverride = previous);
       debugDefaultTargetPlatformOverride = platform;
-      final saved = AppSettings.fromJson({'mobileMapProvider': 'googleMaps'});
+      final saved = AppSettings.fromJson({
+        'mobileMapProvider': 'googleMaps',
+        'featureSwitches': {
+          for (final feature in AppFeature.values) feature.id: false,
+        },
+      });
+      expect(saved.disabledFeatures, AppFeature.values.toSet());
       expect(saved.mobileMapProvider, MobileMapProvider.googleMaps);
       expect(
         useAppleBusMapFor(saved.mobileMapProvider),
@@ -52,6 +58,12 @@ void main() {
       expect(useAppleBusMapFor(MobileMapProvider.osm), isFalse);
       expect(supportsGoogleMapsProvider, !alpha);
       expect(useGoogleMapsProviderFor(saved.mobileMapProvider), !alpha);
+      final enabled = saved.copyWith(disabledFeatures: const {});
+      expect(useGoogleMapsProviderFor(enabled.mobileMapProvider), !alpha);
+      expect(
+        useAppleBusMapFor(enabled.mobileMapProvider),
+        alpha && platform == TargetPlatform.iOS,
+      );
     });
   }
 

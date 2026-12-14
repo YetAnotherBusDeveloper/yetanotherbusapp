@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/http_error_utils.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/plate_search.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/plate_search_screen.dart';
+
+import 'support/ad_test_controller.dart';
 
 CityBusSnapshot _snapshot(
   BusProvider provider,
@@ -44,8 +48,12 @@ Future<void> _pump(
   required CitySnapshotLoader load,
   DateTime Function()? now,
 }) async {
+  final controller = await createAdTestController();
+  addTearDown(controller.dispose);
   await tester.pumpWidget(
     MaterialApp(
+      builder: (_, child) =>
+          AppControllerScope(controller: controller, child: child!),
       locale: const Locale('zh', 'TW'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -68,6 +76,43 @@ Future<void> _type(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('disabling plate search stops the snapshot expiry clock', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime(2026, 1, 1);
+    int ticks = 0;
+    int loads = 0;
+    await _pump(
+      tester,
+      providers: [BusProvider.tpe],
+      load: (provider) async {
+        loads++;
+        return _snapshot(provider, 'TEST-1234', updatedAt: now);
+      },
+      now: () {
+        ticks++;
+        return now;
+      },
+    );
+    await _type(tester, '1234');
+    expect(find.text('TEST-1234'), findsOneWidget);
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(PlateSearchScreen)),
+    );
+    await controller.updateFeatureEnabled(AppFeature.plateSearch, false);
+    await tester.pump();
+    final stopped = ticks;
+    await tester.pump(const Duration(minutes: 10));
+    await controller.updateFeatureEnabled(AppFeature.plateSearch, true);
+    await tester.pump();
+    expect(ticks, stopped);
+    expect(loads, 1);
+    expect(find.text('TEST-1234'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('shows the prompt until something searchable is typed', (
     tester,
   ) async {

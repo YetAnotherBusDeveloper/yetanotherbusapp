@@ -256,7 +256,8 @@ class _ThsrScreenState extends State<ThsrScreen> {
   }
 
   Future<NearestRailStation?> _locateNearestStation() async {
-    final position = await resolveUserPosition();
+    if (!mounted) return null;
+    final position = await resolveUserPosition(stillNeeded: () => mounted);
     return nearestRailStation(
       _stations,
       latitude: position.latitude,

@@ -336,6 +336,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transitBus => '公車';
 
   @override
+  String get featureSwitchesTitle => '功能開關';
+
+  @override
+  String get featureSwitchesDescription => '選擇這台裝置要顯示的交通工具與公車查詢功能。';
+
+  @override
+  String get featureSwitchesCompact => '自訂交通工具與查詢功能。';
+
+  @override
+  String get featureSwitchesHint => '公車會一直保留。關閉功能後會停止更新，不會刪除已儲存的資料。';
+
+  @override
+  String get featureSwitchesBike => '同時控制附近站牌的騎乘比較與轉乘資訊。';
+
+  @override
+  String get featureSwitchesBikeCompact => '包含騎乘比較與轉乘資訊。';
+
+  @override
+  String get featureDisabled => '此功能已關閉。';
+
+  @override
+  String get nearbyCompareBike => '比較步行與 YouBike';
+
+  @override
+  String get nearbyApproachBike => '步行或騎 YouBike 前往';
+
+  @override
+  String get nearbyApproachWalk => '步行前往站牌';
+
+  @override
+  String get nearbyWalkingTime => '步行時間';
+
+  @override
+  String get featureSwitchesNotSaved => '這次變更未儲存。';
+
+  @override
+  String transferBusWalkingRange(String stopName) {
+    return '$stopName\n步行 250 公尺內的公車';
+  }
+
+  @override
   String get transitMetro => '捷運';
 
   @override
@@ -4296,6 +4337,47 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get transitBus => '公車';
+
+  @override
+  String get featureSwitchesTitle => '功能開關';
+
+  @override
+  String get featureSwitchesDescription => '選擇這台裝置要顯示的交通工具與公車查詢功能。';
+
+  @override
+  String get featureSwitchesCompact => '自訂交通工具與查詢功能。';
+
+  @override
+  String get featureSwitchesHint => '公車會一直保留。關閉功能後會停止更新，不會刪除已儲存的資料。';
+
+  @override
+  String get featureSwitchesBike => '同時控制附近站牌的騎乘比較與轉乘資訊。';
+
+  @override
+  String get featureSwitchesBikeCompact => '包含騎乘比較與轉乘資訊。';
+
+  @override
+  String get featureDisabled => '此功能已關閉。';
+
+  @override
+  String get nearbyCompareBike => '比較步行與 YouBike';
+
+  @override
+  String get nearbyApproachBike => '步行或騎 YouBike 前往';
+
+  @override
+  String get nearbyApproachWalk => '步行前往站牌';
+
+  @override
+  String get nearbyWalkingTime => '步行時間';
+
+  @override
+  String get featureSwitchesNotSaved => '這次變更未儲存。';
+
+  @override
+  String transferBusWalkingRange(String stopName) {
+    return '$stopName\n步行 250 公尺內的公車';
+  }
 
   @override
   String get transitMetro => '捷運';

@@ -18,6 +18,7 @@ class StopTransferOptions extends StatefulWidget {
     required this.provider,
     required this.currentRouteId,
     required this.stop,
+    this.transitRepository,
     required this.onRouteSelected,
     super.key,
   });
@@ -26,6 +27,7 @@ class StopTransferOptions extends StatefulWidget {
   final BusProvider provider;
   final String currentRouteId;
   final StopInfo stop;
+  final TransitRepository? transitRepository;
   final ValueChanged<NearbyStopResult> onRouteSelected;
 
   @override
@@ -34,19 +36,27 @@ class StopTransferOptions extends StatefulWidget {
 
 class _StopTransferOptionsState extends State<StopTransferOptions> {
   List<NearbyTransferStopGroup> _busGroups = const [];
+  late bool _includeBike;
   List<BikeStation> _bikeStations = const [];
   bool get _missingCoordinates => widget.stop.lat == 0 && widget.stop.lon == 0;
   bool _busLoading = true;
-  bool _bikeLoading = true;
+  bool _bikeLoading = false;
   final _busResults = <BusProvider, List<NearbyStopResult>>{};
   (BusProvider, Object)? _busError;
 
   @override
   void initState() {
     super.initState();
+    _includeBike = widget.controller.settings.featureEnabled(
+      AppFeature.youBike,
+    );
+    widget.controller.addListener(_onFeatureChange);
     if (!_missingCoordinates) {
       unawaited(_loadBusTransfers(widget.stop));
-      unawaited(_loadBikeTransfers(widget.stop));
+      if (_includeBike) {
+        _bikeLoading = true;
+        unawaited(_loadBikeTransfers(widget.stop));
+      }
     }
   }
 
@@ -102,19 +112,36 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
   Future<void> _loadBikeTransfers(StopInfo stop) async {
     List<BikeStation> bikes = const [];
     try {
-      bikes = await TransitRepository.shared.getBikeNearby(
-        lat: stop.lat,
-        lon: stop.lon,
-        radius: 300,
-      );
+      bikes = await (widget.transitRepository ?? TransitRepository.shared)
+          .getBikeNearby(lat: stop.lat, lon: stop.lon, radius: 300);
     } catch (_) {
       // YouBike is optional for this view.
     }
-    if (!mounted) return;
+    if (!mounted || !_includeBike) return;
     setState(() {
       _bikeStations = bikes;
       _bikeLoading = false;
     });
+  }
+
+  // This sheet represents one request. Re-enabling restores the entry,
+  // but does not start another lookup until the user opens the stop again.
+  void _onFeatureChange() {
+    if (!_includeBike ||
+        widget.controller.settings.featureEnabled(AppFeature.youBike)) {
+      return;
+    }
+    setState(() {
+      _includeBike = false;
+      _bikeStations = const [];
+      _bikeLoading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onFeatureChange);
+    super.dispose();
   }
 
   @override
@@ -141,7 +168,9 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
         else ...[
           const SizedBox(height: 4),
           Text(
-            l10n.transferWalkingRanges(
+            (_includeBike
+                ? l10n.transferWalkingRanges
+                : l10n.transferBusWalkingRange)(
               widget.stop.transitName.stationDisplayForLocale(
                 locale,
                 separator: '\n',

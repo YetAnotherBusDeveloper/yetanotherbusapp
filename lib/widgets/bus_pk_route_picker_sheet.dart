@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import 'feature_route.dart';
 import 'route_name_badge.dart';
 
 class BusPkRouteTarget {
@@ -84,12 +85,20 @@ Future<BusPkRouteTarget?> showBusPkRoutePickerSheet(
   BuildContext context, {
   BusPkRouteTarget? excludeRoute,
 }) {
+  if (!AppControllerScope.read(
+    context,
+  ).settings.featureEnabled(AppFeature.busPk)) {
+    return Future.value();
+  }
   return showModalBottomSheet<BusPkRouteTarget>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => _BusPkRoutePickerSheet(excludeRoute: excludeRoute),
+    builder: (_) => FeatureRoute(
+      feature: AppFeature.busPk,
+      child: _BusPkRoutePickerSheet(excludeRoute: excludeRoute),
+    ),
   );
 }
 

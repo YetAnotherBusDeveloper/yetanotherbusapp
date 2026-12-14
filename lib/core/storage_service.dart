@@ -65,10 +65,19 @@ class StorageService {
     );
   }
 
-  /// Persist repaired file paths without changing user modification metadata.
+  /// Persist device-only changes without touching the account sync clock.
   Future<void> saveNormalizedSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+    try {
+      if (!await prefs.setString(_settingsKey, jsonEncode(settings.toJson()))) {
+        throw StateError('Settings write rejected');
+      }
+    } catch (_) {
+      // SharedPreferences changes its cache *before* the host acknowledges.
+      // A rejected write must not survive in a freshly created controller.
+      await prefs.reload();
+      rethrow;
+    }
   }
 
   Future<int?> loadBackgroundColorCache(String? path) async {

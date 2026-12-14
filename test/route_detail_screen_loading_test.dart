@@ -461,57 +461,56 @@ RouteEtaAccuracy _accuracy({
   required bool earlyOnPath1,
   int windowDays = 30,
   String routeId = 'TPE500',
-}) =>
-    RouteEtaAccuracy.tryParse({
-      'routeid': routeId,
-      'window_days': windowDays,
-      'paths': [
+}) => RouteEtaAccuracy.tryParse({
+  'routeid': routeId,
+  'window_days': windowDays,
+  'paths': [
+    {
+      'pathid': 0,
+      'arrivals': 9,
+      'bands': [
         {
-          'pathid': 0,
+          'min_seconds': 300,
+          'max_seconds': 600,
           'arrivals': 9,
-          'bands': [
-            {
-              'min_seconds': 300,
-              'max_seconds': 600,
-              'arrivals': 9,
-              'p10': -400,
-              'p50': -200,
-              'p90': 0,
-            },
-          ],
-        },
-        {
-          'pathid': 1,
-          'arrivals': 290,
-          'bands': [
-            {
-              'min_seconds': 60,
-              'max_seconds': 180,
-              'arrivals': 120,
-              'p10': -62,
-              'p50': -29,
-              'p90': 18,
-            },
-            {
-              'min_seconds': 180,
-              'max_seconds': 300,
-              'arrivals': 90,
-              'p10': -66,
-              'p50': 0,
-              'p90': 62,
-            },
-            {
-              'min_seconds': 300,
-              'max_seconds': 600,
-              'arrivals': 80,
-              'p10': earlyOnPath1 ? -139 : -70,
-              'p50': -22,
-              'p90': 82,
-            },
-          ],
+          'p10': -400,
+          'p50': -200,
+          'p90': 0,
         },
       ],
-    }, routeId: routeId)!;
+    },
+    {
+      'pathid': 1,
+      'arrivals': 290,
+      'bands': [
+        {
+          'min_seconds': 60,
+          'max_seconds': 180,
+          'arrivals': 120,
+          'p10': -62,
+          'p50': -29,
+          'p90': 18,
+        },
+        {
+          'min_seconds': 180,
+          'max_seconds': 300,
+          'arrivals': 90,
+          'p10': -66,
+          'p50': 0,
+          'p90': 62,
+        },
+        {
+          'min_seconds': 300,
+          'max_seconds': 600,
+          'arrivals': 80,
+          'p10': earlyOnPath1 ? -139 : -70,
+          'p50': -22,
+          'p90': 82,
+        },
+      ],
+    },
+  ],
+}, routeId: routeId)!;
 
 class _RouteTestStorage extends StorageService {
   VoidCallback? onDestinationSave;
@@ -789,6 +788,33 @@ void main() {
     },
     initialStopId: 3,
     initialDestinationStopId: 8,
+  );
+
+  _screenTest(
+    'PK disabled with the route picker open cannot replace route detail',
+    (tester, repository) async {
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      final button = find.byKey(const ValueKey('route-detail-pk-button'));
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await controller.updateFeatureEnabled(AppFeature.busPk, false);
+      await _frames(tester);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(button, findsNothing);
+      expect(find.byType(RouteDetailScreen), findsOneWidget);
+      await controller.updateFeatureEnabled(AppFeature.busPk, true);
+      await _frames(tester);
+      expect(button, findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
   );
 
   for (final scenario in [
@@ -1393,17 +1419,20 @@ void main() {
             await tester.pump();
             await _frames(tester, 8);
             final marks = lines.map((line) => line.split(':').first);
-            expect(marks, unorderedEquals([
-              '[route-load] TPE500 stops',
-              // A failure before the first visible frame invalidates the
-              // preview. Never claim a live ETA milestone for a stale label.
-              if (response == 'pending')
-                '[route-load] TPE500 $phase'
-              else if (response == 'eta')
-                '[route-load] TPE500 eta'
-              else
-                '[route-load] TPE500 failed',
-            ]));
+            expect(
+              marks,
+              unorderedEquals([
+                '[route-load] TPE500 stops',
+                // A failure before the first visible frame invalidates the
+                // preview. Never claim a live ETA milestone for a stale label.
+                if (response == 'pending')
+                  '[route-load] TPE500 $phase'
+                else if (response == 'eta')
+                  '[route-load] TPE500 eta'
+                else
+                  '[route-load] TPE500 failed',
+              ]),
+            );
             final visible = switch (response) {
               'pending' => '2分',
               'failed' || 'stale' => '資料已過期',
@@ -1924,7 +1953,9 @@ void main() {
           hasLength(1),
         );
       } finally {
-        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
         await tester.pump();
       }
     });

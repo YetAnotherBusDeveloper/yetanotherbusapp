@@ -46,7 +46,11 @@ NearbyStopResult _row(int route, int path, int id, String to, double meters) {
   );
 }
 
-class TransferController extends Fake implements AppController {
+class TransferController extends Fake
+    with ChangeNotifier
+    implements AppController {
+  @override
+  AppSettings settings = AppSettings.defaults();
   int calls = 0;
 
   @override

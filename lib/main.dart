@@ -20,6 +20,7 @@ import 'core/database_factory.dart';
 import 'core/friendly_error.dart';
 import 'core/storage_service.dart';
 import 'core/ad_service.dart';
+import 'l10n/app_localizations.dart';
 
 Future<void> main(List<String> args) async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +45,22 @@ Future<void> main(List<String> args) async {
       authService: AuthService(),
       accountSyncService: AccountSyncService(),
     );
+    await _openPreparedApp(controller, analytics, widgetsBinding);
+  } catch (error) {
+    runApp(_StartupErrorApp(error));
+  } finally {
+    FlutterNativeSplash.remove();
+  }
+}
+
+// Retrying the local read must not register app links or initialize
+// native services a second time.
+Future<void> _openPreparedApp(
+  AppController controller,
+  AppAnalytics analytics,
+  WidgetsBinding widgetsBinding,
+) async {
+  try {
     await controller.initializeForFirstFrame();
     final automaticSeedPath = automaticBackgroundColorPath(controller.settings);
     final cachedSeed = await controller.storage.loadBackgroundColorCache(
@@ -75,25 +92,27 @@ Future<void> main(List<String> args) async {
   } catch (error) {
     runApp(
       _StartupErrorApp(
-        message: friendlyErrorMessage(error, fallback: '啓動時發生未預期的錯誤，請稍後再試。'),
-        detail: '$error',
+        error,
+        retry: () => _openPreparedApp(controller, analytics, widgetsBinding),
       ),
     );
-  } finally {
-    FlutterNativeSplash.remove();
   }
 }
 
 class _StartupErrorApp extends StatelessWidget {
-  const _StartupErrorApp({required this.message, required this.detail});
+  const _StartupErrorApp(this.error, {this.retry});
 
-  final String message;
-  final String detail;
+  final Object error;
+  final Future<void> Function()? retry;
 
   @override
   Widget build(BuildContext context) {
+    final message = friendlyErrorMessage(error, fallback: '啓動時發生未預期的錯誤，請稍後再試。');
+    final detail = '$error';
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SafeArea(
           child: Center(
@@ -116,6 +135,10 @@ class _StartupErrorApp extends StatelessWidget {
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],
+                  if (retry case final retry?) ...[
+                    const SizedBox(height: 16),
+                    _RetrySettingsRead(retry: retry),
+                  ],
                 ],
               ),
             ),
@@ -124,4 +147,31 @@ class _StartupErrorApp extends StatelessWidget {
       ),
     );
   }
+}
+
+class _RetrySettingsRead extends StatefulWidget {
+  const _RetrySettingsRead({required this.retry});
+  final Future<void> Function() retry;
+
+  @override
+  State<_RetrySettingsRead> createState() => _RetrySettingsReadState();
+}
+
+class _RetrySettingsReadState extends State<_RetrySettingsRead> {
+  bool _busy = false;
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    onPressed: _busy
+        ? null
+        : () async {
+            if (_busy) return;
+            setState(() => _busy = true);
+            try {
+              await widget.retry();
+            } finally {
+              if (mounted) setState(() => _busy = false);
+            }
+          },
+    child: Text(AppLocalizations.of(context).commonRetry),
+  );
 }

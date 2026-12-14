@@ -35,6 +35,7 @@ import 'models.dart';
 import 'smart_route_plan.dart';
 import 'smart_route_service.dart';
 import 'storage_service.dart';
+import 'transit_repository.dart';
 import 'wear_os_integration.dart';
 
 /// Thrown when the total number of favorite items across all groups
@@ -109,6 +110,9 @@ class AppController extends ChangeNotifier {
   Future<void> _favoriteEdit = Future<void>.value();
 
   AppSettings _settings = AppSettings.defaults();
+  Future<void>? _settingsWrite;
+  final _pendingFeatures = <AppFeature, Object>{};
+  final _failedFeatures = <AppFeature, bool>{};
   AuthSession? _authSession;
   AuthAccount? _authAccount;
   AccountSyncLocalState _accountSyncLocalState = AccountSyncLocalState.empty();
@@ -344,8 +348,12 @@ class AppController extends ChangeNotifier {
   }
 
   /// Only authoritative appearance and entry decisions belong before runApp.
-  Future<void> initializeForFirstFrame() =>
-      _bootstrapFuture ??= _loadBootstrap();
+  Future<void> initializeForFirstFrame() => _bootstrapFuture ??=
+      _loadBootstrap().catchError((Object error, StackTrace stack) {
+        // A temporary platform read failure must not poison every retry.
+        _bootstrapFuture = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<void> _loadBootstrap() async {
     _settings = await storage.loadSettings();
@@ -474,7 +482,9 @@ class AppController extends ChangeNotifier {
               pageBackgroundImageOpacities: opacities,
             );
             // Housekeeping is not a user change and must not trigger cloud sync.
-            await storage.saveNormalizedSettings(_settings);
+            await _writeSettings(
+              () => storage.saveNormalizedSettings(_settings),
+            );
             notifyListeners();
           }
           return;
@@ -785,13 +795,79 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Normal edits, local switches, image normalization and remote restores
+  // share one preferences record. Read its current value inside the queue.
+  Future<T> _writeSettings<T>(Future<T> Function() write) async {
+    final previous = _settingsWrite;
+    final done = Completer<void>();
+    _settingsWrite = done.future;
+    try {
+      if (previous != null) await previous;
+      return await write();
+    } finally {
+      if (identical(_settingsWrite, done.future)) _settingsWrite = null;
+      done.complete();
+    }
+  }
+
+  bool savingFeature(AppFeature feature) =>
+      _pendingFeatures.containsKey(feature);
+  bool? failedFeatureValue(AppFeature feature) => _failedFeatures[feature];
+
+  Future<bool> updateFeatureEnabled(AppFeature feature, bool enabled) async {
+    if (_disposed) return false;
+    final request = Object();
+    _pendingFeatures[feature] = request;
+    _failedFeatures.remove(feature);
+    notifyListeners();
+    final saved = await _writeSettings(() async {
+      if (_disposed) return false;
+      if (_settings.featureEnabled(feature) == enabled) return true;
+      final disabled = {..._settings.disabledFeatures};
+      if (enabled) {
+        disabled.remove(feature);
+      } else {
+        disabled.add(feature);
+      }
+      try {
+        await storage.saveNormalizedSettings(
+          _settings.copyWith(disabledFeatures: disabled),
+        );
+      } catch (_) {
+        return false;
+      }
+      // A setting unrelated to this edit may have changed while saving.
+      _settings = _settings.copyWith(disabledFeatures: disabled);
+      if (!enabled) {
+        final prefix = switch (feature) {
+          AppFeature.metro => 'metro_',
+          AppFeature.thsr => 'thsr_',
+          AppFeature.tra => 'tra_',
+          AppFeature.youBike => 'bike_',
+          AppFeature.busPk || AppFeature.plateSearch => null,
+        };
+        if (prefix != null) TransitRepository.shared.invalidateCache(prefix);
+      }
+      return true;
+    });
+    if (_pendingFeatures[feature] == request) {
+      _pendingFeatures.remove(feature);
+      if (!saved) _failedFeatures[feature] = enabled;
+    }
+    if (!_disposed) notifyListeners();
+    return saved;
+  }
+
   Future<void> _persistSettings({
     int? modifiedAtMs,
     bool scheduleSync = true,
   }) async {
     final effectiveModifiedAtMs =
         modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch;
-    await storage.saveSettings(_settings, modifiedAtMs: effectiveModifiedAtMs);
+    await _writeSettings(
+      () =>
+          storage.saveSettings(_settings, modifiedAtMs: effectiveModifiedAtMs),
+    );
     AppHaptics.setEnabled(_settings.enableHapticFeedback);
     _settingsLastModifiedAtMs = effectiveModifiedAtMs;
     if (scheduleSync) {

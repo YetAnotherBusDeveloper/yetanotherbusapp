@@ -1404,17 +1404,18 @@ class _SearchScreenState extends State<SearchScreen> {
         appBar: AppBar(
           title: Text(l10n.searchTitle),
           actions: [
-            IconButton(
-              key: const ValueKey('search-open-plate-search'),
-              tooltip: l10n.plateSearchTitle,
-              icon: const Icon(Icons.pin_outlined),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  settings: const RouteSettings(name: 'plate_search'),
-                  builder: (_) => const PlateSearchScreen(),
+            if (busController.settings.featureEnabled(AppFeature.plateSearch))
+              IconButton(
+                key: const ValueKey('search-open-plate-search'),
+                tooltip: l10n.plateSearchTitle,
+                icon: const Icon(Icons.pin_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'plate_search'),
+                    builder: (_) => const PlateSearchScreen(),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
         body: Center(

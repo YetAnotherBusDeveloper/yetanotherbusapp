@@ -42,13 +42,24 @@ class LocationFailure implements Exception {
 Future<Position> resolveUserPosition({
   Duration timeLimit = const Duration(seconds: 6),
   LocationAccuracy accuracy = LocationAccuracy.medium,
+  bool Function()? stillNeeded,
   @visibleForTesting bool? webOverride,
 }) async {
+  // A dashboard may have been removed while a platform call was pending.
+  // Do not advance a cancelled request to a permission prompt or GPS fix.
+  void checkActive() {
+    if (stillNeeded?.call() == false) {
+      throw StateError('Location request superseded');
+    }
+  }
+
+  checkActive();
   final isWeb = webOverride ?? kIsWeb;
   if (!await Geolocator.isLocationServiceEnabled()) {
     throw const LocationFailure('定位服務尚未開啟。', serviceDisabled: true);
   }
 
+  checkActive();
   var permission = LocationPermission.unableToDetermine;
   try {
     permission = await Geolocator.checkPermission();
@@ -57,6 +68,7 @@ Future<Position> resolveUserPosition({
     // In that case getCurrentPosition still enforces browser permission.
     if (!isWeb) rethrow;
   }
+  checkActive();
   if (permission == LocationPermission.denied && !isWeb) {
     permission = await Geolocator.requestPermission();
   }
@@ -71,6 +83,7 @@ Future<Position> resolveUserPosition({
     throw const LocationFailure('沒有取得定位權限。', permissionDenied: true);
   }
 
+  checkActive();
   Position? lastKnown;
   try {
     lastKnown = await Geolocator.getLastKnownPosition();
@@ -78,6 +91,7 @@ Future<Position> resolveUserPosition({
     lastKnown = null;
   }
 
+  checkActive();
   try {
     final fix = Geolocator.getCurrentPosition(
       locationSettings: LocationSettings(
@@ -92,6 +106,7 @@ Future<Position> resolveUserPosition({
     );
     return await (isWeb ? fix : fix.timeout(timeLimit));
   } on PermissionDeniedException {
+    checkActive();
     var forever = false;
     try {
       forever =

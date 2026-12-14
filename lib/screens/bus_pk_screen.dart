@@ -9,12 +9,13 @@ import '../core/models.dart';
 import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/feature_route.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/bus_pk_route_picker_sheet.dart';
 import 'favorite_groups_screen.dart';
 import 'route_detail_navigation.dart';
 
-class BusPkScreen extends StatefulWidget {
+class BusPkScreen extends StatelessWidget {
   const BusPkScreen({
     required this.initialRouteA,
     required this.initialRouteB,
@@ -29,14 +30,23 @@ class BusPkScreen extends StatefulWidget {
   final RouteDetailData? initialDetailA;
 
   @override
-  State<BusPkScreen> createState() => _BusPkScreenState();
+  Widget build(BuildContext context) =>
+      FeatureRoute(feature: AppFeature.busPk, child: _ActiveBusPkScreen(this));
+}
+
+class _ActiveBusPkScreen extends StatefulWidget {
+  const _ActiveBusPkScreen(this.page);
+  final BusPkScreen page;
+
+  @override
+  State<_ActiveBusPkScreen> createState() => _BusPkScreenState();
 }
 
 enum _RightDirectionMode { automatic, preserveSwap, manual }
 
 typedef _FavoriteOption = ({FavoriteStop stop, String route, String pole});
 
-class _BusPkScreenState extends State<BusPkScreen> {
+class _BusPkScreenState extends State<_ActiveBusPkScreen> {
   late BusPkRouteTarget _routeA;
   late BusPkRouteTarget _routeB;
 
@@ -66,9 +76,9 @@ class _BusPkScreenState extends State<BusPkScreen> {
   @override
   void initState() {
     super.initState();
-    _routeA = widget.initialRouteA;
-    _routeB = widget.initialRouteB;
-    final initialDetail = widget.initialDetailA;
+    _routeA = widget.page.initialRouteA;
+    _routeB = widget.page.initialRouteB;
+    final initialDetail = widget.page.initialDetailA;
     // A family snapshot's top-level ETA can belong to a different route.
     // Wait for this route's own topology and realtime instead of displaying it.
     _detailA =
@@ -77,7 +87,7 @@ class _BusPkScreenState extends State<BusPkScreen> {
         ? initialDetail
         : null;
     _pathIdA =
-        widget.initialPathIdA ??
+        widget.page.initialPathIdA ??
         (_detailA?.paths.isNotEmpty == true
             ? _detailA!.paths.first.pathId
             : null);
@@ -349,6 +359,9 @@ class _BusPkScreenState extends State<BusPkScreen> {
     );
     if (!mounted ||
         picked == null ||
+        !AppControllerScope.read(
+          context,
+        ).settings.featureEnabled(AppFeature.busPk) ||
         picked.matches(isRouteA ? _routeA : _routeB)) {
       return;
     }

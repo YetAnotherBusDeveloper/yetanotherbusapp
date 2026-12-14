@@ -44,7 +44,7 @@ class _NearbyApproachDialog extends StatefulWidget {
   final NearbyStopResult item;
   final StopInfo? Function() liveStop;
   final Position position;
-  final Future<YouBikeApproach?> bike;
+  final Future<YouBikeApproach?>? bike;
 
   @override
   State<_NearbyApproachDialog> createState() => _NearbyApproachDialogState();
@@ -52,13 +52,26 @@ class _NearbyApproachDialog extends StatefulWidget {
 
 class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
   Timer? _etaTimer;
+  Future<YouBikeApproach?>? _bike;
 
   @override
   void initState() {
     super.initState();
+    _bike = widget.bike;
     _etaTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() {});
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A fresh comparison requires an explicit tap, even if re-enabled.
+    if (!AppControllerScope.of(
+      context,
+    ).settings.featureEnabled(AppFeature.youBike)) {
+      _bike = null;
+    }
   }
 
   @override
@@ -143,12 +156,14 @@ class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
         '${l10n.youBikeAvailability(station.availableRentGeneral, station.availableRentElectric, station.availableReturn)}';
 
     return AlertDialog(
-      title: Text(isChinese ? '步行或騎 YouBike 前往' : 'Walk or take YouBike'),
+      title: Text(
+        _bike == null ? l10n.nearbyWalkingTime : l10n.nearbyApproachBike,
+      ),
       scrollable: true,
       content: SizedBox(
         width: 420,
         child: FutureBuilder<YouBikeApproach?>(
-          future: widget.bike,
+          future: _bike,
           builder: (context, snapshot) {
             final approach = snapshot.data;
             return Column(
@@ -168,76 +183,78 @@ class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
                   timeAndStatus(estimateWalkingSeconds(item.distanceMeters)),
                 ),
                 directionsButton(
-                  isChinese ? '步行前往站牌' : 'Walk to bus stop',
+                  l10n.nearbyApproachWalk,
                   userPoint,
                   stopPoint,
                   'walking',
                 ),
-                const Divider(height: 24),
-                Text(l10n.transitYouBike, style: theme.textTheme.titleMedium),
-                if (snapshot.connectionState != ConnectionState.done)
-                  const LinearProgressIndicator()
-                else if (snapshot.hasError)
+                if (_bike != null) ...[
+                  const Divider(height: 24),
+                  Text(l10n.transitYouBike, style: theme.textTheme.titleMedium),
+                  if (snapshot.connectionState != ConnectionState.done)
+                    const LinearProgressIndicator()
+                  else if (snapshot.hasError)
+                    Text(
+                      isChinese
+                          ? '暫時無法取得 YouBike 即時資料。'
+                          : 'Live YouBike availability could not be loaded.',
+                    )
+                  else if (approach == null)
+                    Text(
+                      isChinese
+                          ? '目前找不到能確認有車可借、有空位可還的站點組合。'
+                          : 'No nearby pair has a confirmed bike and return dock.',
+                    )
+                  else if (!approach.hasCurrentAvailability(now))
+                    Text(
+                      isChinese
+                          ? 'YouBike 借還車資料已過期，請重新開啟比較。'
+                          : 'YouBike availability has expired. Reopen the comparison to check again.',
+                    )
+                  else ...[
+                    Text(timeAndStatus(approach.travelSeconds)),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${isChinese ? '借車' : 'Pickup'}: ${stationSummary(approach.pickup)}',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${isChinese ? '還車' : 'Drop-off'}: ${stationSummary(approach.dropoff)}',
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        directionsButton(
+                          isChinese ? '走去借車' : 'Walk to pickup',
+                          userPoint,
+                          '${approach.pickup.lat},${approach.pickup.lon}',
+                          'walking',
+                        ),
+                        directionsButton(
+                          isChinese ? '騎車去還車' : 'Cycle to drop-off',
+                          '${approach.pickup.lat},${approach.pickup.lon}',
+                          '${approach.dropoff.lat},${approach.dropoff.lon}',
+                          'bicycling',
+                        ),
+                        directionsButton(
+                          isChinese ? '從還車點走到站牌' : 'Walk from dock to stop',
+                          '${approach.dropoff.lat},${approach.dropoff.lon}',
+                          stopPoint,
+                          'walking',
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   Text(
                     isChinese
-                        ? '暫時無法取得 YouBike 即時資料。'
-                        : 'Live YouBike availability could not be loaded.',
-                  )
-                else if (approach == null)
-                  Text(
-                    isChinese
-                        ? '目前找不到能確認有車可借、有空位可還的站點組合。'
-                        : 'No nearby pair has a confirmed bike and return dock.',
-                  )
-                else if (!approach.hasCurrentAvailability(now))
-                  Text(
-                    isChinese
-                        ? 'YouBike 借還車資料已過期，請重新開啟比較。'
-                        : 'YouBike availability has expired. Reopen the comparison to check again.',
-                  )
-                else ...[
-                  Text(timeAndStatus(approach.travelSeconds)),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${isChinese ? '借車' : 'Pickup'}: ${stationSummary(approach.pickup)}',
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${isChinese ? '還車' : 'Drop-off'}: ${stationSummary(approach.dropoff)}',
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      directionsButton(
-                        isChinese ? '走去借車' : 'Walk to pickup',
-                        userPoint,
-                        '${approach.pickup.lat},${approach.pickup.lon}',
-                        'walking',
-                      ),
-                      directionsButton(
-                        isChinese ? '騎車去還車' : 'Cycle to drop-off',
-                        '${approach.pickup.lat},${approach.pickup.lon}',
-                        '${approach.dropoff.lat},${approach.dropoff.lon}',
-                        'bicycling',
-                      ),
-                      directionsButton(
-                        isChinese ? '從還車點走到站牌' : 'Walk from dock to stop',
-                        '${approach.dropoff.lat},${approach.dropoff.lon}',
-                        stopPoint,
-                        'walking',
-                      ),
-                    ],
+                        ? '時間為估算，含借車及還車時間。車輛與空位可能變動。'
+                        : 'Times are approximate and include rental and return. Bikes and docks may become unavailable.',
+                    style: theme.textTheme.bodySmall,
                   ),
                 ],
-                const SizedBox(height: 12),
-                Text(
-                  isChinese
-                      ? '時間為估算，含借車及還車時間。車輛與空位可能變動。'
-                      : 'Times are approximate and include rental and return. Bikes and docks may become unavailable.',
-                  style: theme.textTheme.bodySmall,
-                ),
               ],
             );
           },
@@ -556,6 +573,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final includeBike = AppControllerScope.of(
+      context,
+    ).settings.featureEnabled(AppFeature.youBike);
     final liveStop = _liveStop(item);
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -612,10 +632,14 @@ class _NearbyScreenState extends State<NearbyScreen> {
               const SizedBox(width: 8),
               if (_position != null && item.stop.lat != 0 && item.stop.lon != 0)
                 IconButton(
-                  tooltip: l10n.localeName.startsWith('zh')
-                      ? '比較步行與 YouBike'
-                      : 'Compare walking and YouBike',
-                  icon: const Icon(Icons.directions_bike_rounded),
+                  tooltip: includeBike
+                      ? l10n.nearbyCompareBike
+                      : l10n.nearbyApproachWalk,
+                  icon: Icon(
+                    includeBike
+                        ? Icons.directions_bike_rounded
+                        : Icons.directions_walk_rounded,
+                  ),
                   onPressed: () => _showApproach(item, _position!),
                 ),
               Icon(
@@ -648,20 +672,28 @@ class _NearbyScreenState extends State<NearbyScreen> {
       return current == null ? null : _liveStop(current);
     }
 
-    final bike = loadYouBikeApproach(
-      startLat: position.latitude,
-      startLon: position.longitude,
-      stopLat: item.stop.lat,
-      stopLon: item.stop.lon,
-    );
+    final controller = AppControllerScope.read(context);
+    final bike = controller.settings.featureEnabled(AppFeature.youBike)
+        ? loadYouBikeApproach(
+            startLat: position.latitude,
+            startLon: position.longitude,
+            stopLat: item.stop.lat,
+            stopLon: item.stop.lon,
+          )
+        : null;
+    // Observe immediate failures before the dialog's first frame, too.
+    bike?.ignore();
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (_) => _NearbyApproachDialog(
-          item: item,
-          liveStop: liveStop,
-          position: position,
-          bike: bike,
+        builder: (_) => AppControllerScope(
+          controller: controller,
+          child: _NearbyApproachDialog(
+            item: item,
+            liveStop: liveStop,
+            position: position,
+            bike: bike,
+          ),
         ),
       ),
     );

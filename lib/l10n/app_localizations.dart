@@ -711,6 +711,84 @@ abstract class AppLocalizations {
   /// **'Bus'**
   String get transitBus;
 
+  /// No description provided for @featureSwitchesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Feature switches'**
+  String get featureSwitchesTitle;
+
+  /// No description provided for @featureSwitchesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose transit modes and bus tools for this device.'**
+  String get featureSwitchesDescription;
+
+  /// No description provided for @featureSwitchesCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose transit modes and tools.'**
+  String get featureSwitchesCompact;
+
+  /// No description provided for @featureSwitchesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus is always available. Turning off a feature stops its updates without deleting your data.'**
+  String get featureSwitchesHint;
+
+  /// No description provided for @featureSwitchesBike.
+  ///
+  /// In en, this message translates to:
+  /// **'Also controls bike comparisons and transfers at nearby bus stops.'**
+  String get featureSwitchesBike;
+
+  /// No description provided for @featureSwitchesBikeCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes bike comparisons and transfers.'**
+  String get featureSwitchesBikeCompact;
+
+  /// No description provided for @featureDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'This feature is turned off.'**
+  String get featureDisabled;
+
+  /// No description provided for @nearbyCompareBike.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare walking and YouBike'**
+  String get nearbyCompareBike;
+
+  /// No description provided for @nearbyApproachBike.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk or take YouBike'**
+  String get nearbyApproachBike;
+
+  /// No description provided for @nearbyApproachWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk to bus stop'**
+  String get nearbyApproachWalk;
+
+  /// No description provided for @nearbyWalkingTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Walking time'**
+  String get nearbyWalkingTime;
+
+  /// No description provided for @featureSwitchesNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this change.'**
+  String get featureSwitchesNotSaved;
+
+  /// No description provided for @transferBusWalkingRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{stopName}\nBuses within a 250 m walk'**
+  String transferBusWalkingRange(String stopName);
+
   /// No description provided for @transitMetro.
   ///
   /// In en, this message translates to:

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/models.dart';
+
 /// Which top-level transit mode is active.
 enum TransitMode { bus, metro, thsr, tra, youbike }
 
@@ -8,6 +10,14 @@ class TransitModeDestination {
 
   final TransitMode mode;
   final IconData icon;
+
+  bool availableIn(AppSettings settings) => switch (mode) {
+    TransitMode.bus => true,
+    TransitMode.metro => settings.featureEnabled(AppFeature.metro),
+    TransitMode.thsr => settings.featureEnabled(AppFeature.thsr),
+    TransitMode.tra => settings.featureEnabled(AppFeature.tra),
+    TransitMode.youbike => settings.featureEnabled(AppFeature.youBike),
+  };
 }
 
 const kTransitModeDestinations = <TransitModeDestination>[
