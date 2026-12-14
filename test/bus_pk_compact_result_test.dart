@@ -230,6 +230,20 @@ void main() {
             await tester.scrollUntilVisible(find.text('S1-8'), 170);
             await tester.pumpAndSettle();
             expect(find.text('S1-8').hitTestable(), findsOneWidget);
+            // Manually pin the other side opposite to the first. Its recovery
+            // action must still be reachable above the refresh countdown.
+            await tester.tap(_inside(_header('b'), find.text(east)));
+            await tester.pumpAndSettle();
+            expect(find.text(strings.busPkNoCommonStopsTitle), findsOneWidget);
+            final recover = find.byKey(
+              const ValueKey('bus-pk-switch-best-direction'),
+            );
+            await tester.ensureVisible(recover);
+            await tester.pumpAndSettle();
+            expect(recover.hitTestable(), findsOneWidget);
+            await tester.tap(recover);
+            await tester.pumpAndSettle();
+            expect(find.text(strings.busPkCommonStopsCount(8)), findsOneWidget);
             await tester.tap(find.byType(BackButton));
             await tester.pumpAndSettle();
             expect(find.byType(BusPkScreen), findsNothing);

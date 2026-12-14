@@ -878,8 +878,10 @@ class _BusPkScreenState extends State<_ActiveBusPkScreen> {
         sameStopIdNamespace: _routeA.provider == _routeB.provider,
       );
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: _compactComparison(context)
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 6)
+              : const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
