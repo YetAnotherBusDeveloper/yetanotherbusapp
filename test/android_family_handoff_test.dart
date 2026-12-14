@@ -209,8 +209,25 @@ void main() {
       expect(live['eta'], 279);
       expect(live['observedEta'], 360);
       expect(live['observedAtMs'], millis(50));
+      final reports = (live['observations'] as List).cast<Map>();
+      expect(reports.map((r) => r['source']), ['TXG3073', 'TXG3072']);
+      expect(reports.first['eta'], -1);
+      expect(reports.first['arriving'], isFalse);
+      expect(reports.first['atMs'], millis(50));
     },
   );
+
+  test('a negative sample can still carry the arrival message', () {
+    final merged = merge(report(3073, -1, message: '進站中'), [old, next]);
+    final live = TripMonitorStop.fromStop(merged, at: handoff).liveData!;
+    expect(live['eta'], 279);
+    expect(live['message'], isNull);
+    final reports = (live['observations'] as List).cast<Map>();
+    expect(reports.map((r) => r['source']), ['TXG3073', 'TXG3072']);
+    expect(reports.first['eta'], -1);
+    expect(reports.first['message'], '進站中');
+    expect(reports.first['arriving'], isFalse);
+  });
 
   test(
     'a failed aggregate stays blank without discarding independent reports',
