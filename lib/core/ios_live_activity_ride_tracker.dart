@@ -169,7 +169,48 @@ String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
   return null;
 }
 
+/// An actual vehicle observation, not a plate on the next predicted arrival.
+/// A route family can carry differently aged reports at the same stop.
+({String id, DateTime at})? liveActivityBoardingVehicle(
+  StopInfo stop, {
+  String? candidate,
+  DateTime? now,
+}) {
+  final clock = now ?? DateTime.now();
+  if (isStopRealtimeStale(stop, now: clock)) return null;
+  ({String id, DateTime at})? first;
+  void consider(String? id, StopInfo source) {
+    final plate = normalizeBusVehicleId(id);
+    if (plate == null || isStopRealtimeStale(source, now: clock)) return;
+    final at = source.etaReferenceIsReceipt && source.t == null
+        ? null
+        : stopRealtimeUpdatedAt(source, now: clock);
+    if (at == null || at.isAfter(clock)) return;
+    if (first == null || plate == candidate) first = (id: plate, at: at);
+  }
+
+  for (final bus in stop.buses) {
+    if (!isBackfillBusSource(bus.source)) consider(bus.id, stop);
+  }
+  if (first != null) return first;
+  for (final eta in stop.etas) {
+    if (eta.estimated || isBackfillBusSource(eta.source)) continue;
+    final message = eta.msg?.trim();
+    if (eta.isArriving ||
+        (eta.sec != null && eta.sec! <= 0) ||
+        message == '進站中' ||
+        message == '到站') {
+      consider(
+        eta.vehicleId,
+        stop.copyWith(t: eta.updatedAt, etaReferenceAt: eta.etaReferenceAt),
+      );
+    }
+  }
+  return first;
+}
+
 typedef _LocationFix = ({
+  int nearest,
   double latitude,
   double longitude,
   double? accuracy,
@@ -207,6 +248,9 @@ class IosLiveActivityRideTracker {
   DateTime? _lastObservationAt;
   _LocationFix? _lastFix;
   _LocationFix? _movementAnchor;
+  DateTime? _candidateAt;
+  ({DateTime at, _LocationFix? fix})? _departure;
+  ({DateTime at, int index})? _advancedBus;
 
   void reset() {
     _closeBoardingWindow();
@@ -226,6 +270,9 @@ class IosLiveActivityRideTracker {
     boardingWindowOpenedAt = null;
     boardingWindowAnchorIndex = null;
     boardingWindowCandidateVehicleId = null;
+    _candidateAt = null;
+    _departure = null;
+    _advancedBus = null;
   }
 
   bool update({
@@ -236,6 +283,7 @@ class IosLiveActivityRideTracker {
     required double? boardingDistanceMeters,
     required int? busIndexNearUser,
     required String? busVehicleIdNearUser,
+    DateTime? busObservedAt,
     double? userSpeedMetersPerSecond,
     double? userLatitude,
     double? userLongitude,
@@ -244,7 +292,9 @@ class IosLiveActivityRideTracker {
     DateTime? now,
   }) {
     final clock = now ?? DateTime.now();
+    final hasLocation = userLatitude != null || userLongitude != null;
     final effectiveSpeed = _resolveEffectiveSpeed(
+      nearest: nearestIndex,
       reportedSpeedMetersPerSecond: userSpeedMetersPerSecond,
       latitude: userLatitude,
       longitude: userLongitude,
@@ -252,7 +302,12 @@ class IosLiveActivityRideTracker {
       locationTimestamp: userLocationTimestamp,
       clock: clock,
     );
-    final normalizedBusVehicleId = normalizeBusVehicleId(busVehicleIdNearUser);
+    final observedAt = busObservedAt ?? clock;
+    final normalizedBusVehicleId =
+        observedAt.isAfter(clock) ||
+            clock.difference(observedAt) > maxRealtimeStopAge
+        ? null
+        : normalizeBusVehicleId(busVehicleIdNearUser);
     final busRightNearUser =
         busIndexNearUser != null &&
         (nearestIndex - busIndexNearUser).abs() <= 1;
@@ -263,7 +318,7 @@ class IosLiveActivityRideTracker {
       lastNearestStopIndex = nearestIndex;
       lastBusIndexNearUser = busIndexNearUser;
       if (ridingVehicleId == null &&
-          busCanStillReachUser &&
+          busIndexNearUser == nearestIndex &&
           normalizedBusVehicleId != null) {
         _ridingVehicleId = normalizedBusVehicleId;
       }
@@ -276,6 +331,20 @@ class IosLiveActivityRideTracker {
       _closeBoardingWindow();
     }
 
+    // A refresh can reuse a validated fix for matching a late bus, but it
+    // cannot move that fix to another stop, replay speed, or freshen it.
+    final fix = _lastFix;
+    if (hasLocation &&
+        (fix == null ||
+            fix.at != (userLocationTimestamp ?? clock) ||
+            fix.nearest != nearestIndex ||
+            fix.latitude != userLatitude ||
+            fix.longitude != userLongitude ||
+            fix.accuracy != userHorizontalAccuracyMeters ||
+            clock.difference(fix.at) > _maxFixGap)) {
+      return false;
+    }
+
     final userNearBoardingStop =
         (boardingDistanceMeters != null &&
             boardingDistanceMeters <= _nearBoardingStopRadiusMeters) ||
@@ -284,14 +353,24 @@ class IosLiveActivityRideTracker {
         (busStopsUntilBoarding != null && busStopsUntilBoarding <= 1) ||
         isBoardingEtaImmediate;
 
-    if ((userNearBoardingStop && busNearBoardingStop) || busCanStillReachUser) {
+    // Do not open a GPS-backed window from a prediction that merely
+    // counted down to zero, a stale report, or a different bus behind us.
+    final canOpen = hasLocation
+        ? normalizedBusVehicleId != null && busIndexNearUser == nearestIndex
+        : (userNearBoardingStop && busNearBoardingStop) || busCanStillReachUser;
+    if (canOpen) {
       if (!boardingWindowOpen) {
         boardingWindowOpen = true;
         boardingWindowOpenedAt = clock;
         boardingWindowAnchorIndex = nearestIndex;
       }
-      if (busCanStillReachUser && nearestIndex == boardingWindowAnchorIndex) {
-        boardingWindowCandidateVehicleId ??= normalizedBusVehicleId;
+      if (nearestIndex == boardingWindowAnchorIndex &&
+          busIndexNearUser == nearestIndex &&
+          normalizedBusVehicleId != null &&
+          _departure == null &&
+          (_candidateAt == null || observedAt.isAfter(_candidateAt!))) {
+        boardingWindowCandidateVehicleId = normalizedBusVehicleId;
+        _candidateAt = observedAt;
       }
     }
 
@@ -333,23 +412,86 @@ class IosLiveActivityRideTracker {
         candidateVehicleId != null &&
         candidateVehicleId == normalizedBusVehicleId;
     final confirmedFromCoMovement =
-        movedForwardFromPrevious && busRightNearUser && busCoMovedForward;
+        !hasLocation &&
+        movedForwardFromPrevious &&
+        busRightNearUser &&
+        busCoMovedForward;
+
+    // A rider may already be sitting still at the next stop by the time
+    // that vehicle's report catches up (or vice versa). Join only a bounded
+    // departure from this window with a newer sighting of the same vehicle.
+    final sampleAt = hasLocation ? fix!.at : clock;
+    if (nearestIndex == anchorIndex &&
+        movingAtBusPace &&
+        candidateVehicleId != null) {
+      if (_departure == null ||
+          sampleAt.difference(_departure!.at) > _maxFixGap) {
+        _departure = (at: sampleAt, fix: hasLocation ? fix : null);
+      }
+    }
+    final departure = _departure;
+    final candidateAt = _candidateAt;
+    if (departure != null &&
+        candidateAt != null &&
+        busRightNearUser &&
+        normalizedBusVehicleId == candidateVehicleId &&
+        observedAt.isAfter(_advancedBus?.at ?? candidateAt)) {
+      _advancedBus = (at: observedAt, index: busIndexNearUser);
+    } else if (_advancedBus?.index == busIndexNearUser &&
+        normalizedBusVehicleId != null &&
+        normalizedBusVehicleId != candidateVehicleId &&
+        _advancedBus != null &&
+        observedAt.isAfter(_advancedBus!.at)) {
+      // A newer conflicting sighting invalidates the cached advance. Missing
+      // data on the next poll should not bring the previous one back.
+      _advancedBus = null;
+      _candidateAt = observedAt;
+    }
+    final advanced = _advancedBus;
+    final confirmedAcrossSamples =
+        departure != null &&
+        sampleAt.isAfter(departure.at) &&
+        clock.difference(departure.at) <= _maxFixGap &&
+        advanced != null &&
+        advanced.index == nearestIndex &&
+        clock.difference(advanced.at) <= maxRealtimeStopAge &&
+        (busIndexNearUser != nearestIndex ||
+            normalizedBusVehicleId == candidateVehicleId) &&
+        _clearedDeparture(departure.fix, fix);
 
     if (boardingWindowOpen &&
         advancedFromAnchor &&
-        (movingAtBusPace || reportsDelayedBus || confirmedFromCoMovement)) {
+        (movingAtBusPace ||
+            reportsDelayedBus ||
+            confirmedFromCoMovement ||
+            confirmedAcrossSamples)) {
       rideConfirmed = true;
       _boardedStopIndex = boardingWindowAnchorIndex ?? boardingIndex;
       _ridingVehicleId = confirmedFromCoMovement
           ? normalizedBusVehicleId
           : candidateVehicleId ??
-                (busCanStillReachUser ? normalizedBusVehicleId : null);
+                (busIndexNearUser == nearestIndex
+                    ? normalizedBusVehicleId
+                    : null);
     }
 
     return rideConfirmed;
   }
 
+  // Do not turn jitter across the midpoint of two stops into a new location.
+  bool _clearedDeparture(_LocationFix? departure, _LocationFix? current) {
+    if (departure == null || current == null) return departure == current;
+    final distance = _haversineMeters(
+      departure.latitude,
+      departure.longitude,
+      current.latitude,
+      current.longitude,
+    );
+    return distance > (departure.accuracy ?? 0) + (current.accuracy ?? 0);
+  }
+
   double? _resolveEffectiveSpeed({
+    required int nearest,
     required double? reportedSpeedMetersPerSecond,
     required double? latitude,
     required double? longitude,
@@ -364,8 +506,19 @@ class IosLiveActivityRideTracker {
             horizontalAccuracyMeters >= 0 &&
             horizontalAccuracyMeters <= _maxFallbackHorizontalAccuracyMeters);
 
-    if (latitude != null && longitude != null && accuracyAcceptable) {
+    if (latitude != null || longitude != null) {
       final sampleAt = locationTimestamp ?? clock;
+      if (!accuracyAcceptable ||
+          latitude == null ||
+          longitude == null ||
+          !latitude.isFinite ||
+          !longitude.isFinite ||
+          latitude.abs() > 90 ||
+          longitude.abs() > 180 ||
+          sampleAt.isAfter(clock) ||
+          clock.difference(sampleAt) > _maxFixGap) {
+        return null;
+      }
       final last = _lastFix;
       if (last != null &&
           (!sampleAt.isAfter(last.at) ||
@@ -397,6 +550,7 @@ class IosLiveActivityRideTracker {
       }
 
       final fix = (
+        nearest: nearest,
         latitude: latitude,
         longitude: longitude,
         accuracy: horizontalAccuracyMeters,
@@ -445,7 +599,15 @@ class IosLiveActivityRideTracker {
 
     if (reportedSpeedMetersPerSecond != null &&
         reportedSpeedMetersPerSecond >= 0) {
-      return reportedSpeedMetersPerSecond;
+      // A high instantaneous speed inside overlapping accuracy circles
+      // cannot establish a departure. Keep accumulating fixes as before.
+      if (reportedSpeedMetersPerSecond > _maxPlausibleBusSpeedMetersPerSecond ||
+          (latitude != null && fallbackSpeed == null)) {
+        return null;
+      }
+      return fallbackSpeed == null
+          ? reportedSpeedMetersPerSecond
+          : math.min(reportedSpeedMetersPerSecond, fallbackSpeed);
     }
     return fallbackSpeed;
   }

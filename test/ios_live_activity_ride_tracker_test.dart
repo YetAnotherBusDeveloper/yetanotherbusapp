@@ -246,6 +246,297 @@ void main() {
     );
   });
 
+  group('boarding observations', () {
+    final now = DateTime.utc(2026, 1, 1);
+    final fresh = now.toIso8601String();
+    final stale = now.subtract(const Duration(minutes: 2)).toIso8601String();
+    final stop = _stop(5, 'B').copyWith(t: fresh);
+
+    test('prefers the matching live bus to an upcoming ETA or other bus', () {
+      final live = stop.copyWith(
+        buses: [_bus('TEST-F'), _bus('TEST-A')],
+        etas: const [StopEta(sec: 0, vehicleId: 'TEST-E')],
+      );
+      expect(liveActivityBoardingVehicle(live, now: now, candidate: 'TEST-A'), (
+        id: 'TEST-A',
+        at: now.toLocal(),
+      ));
+      expect(
+        liveActivityBoardingVehicle(live.copyWith(t: stale), now: now),
+        isNull,
+      );
+    });
+
+    test('uses only fresh arrivals if a stop has ETA reports alone', () {
+      final eta = stop.copyWith(
+        etas: [
+          const StopEta(sec: 420, vehicleId: 'TEST-F'),
+          StopEta(sec: 0, vehicleId: 'TEST-S', updatedAt: stale),
+          const StopEta(sec: 0, vehicleId: 'TEST-P', estimated: true),
+          const StopEta(
+            sec: 0,
+            vehicleId: 'TEST-B',
+            source: backfillBusesDataSource,
+          ),
+        ],
+      );
+      expect(liveActivityBoardingVehicle(eta, now: now), isNull);
+      final arriving = eta.copyWith(
+        etas: [
+          ...eta.etas,
+          const StopEta(vehicleId: 'TEST-A', isArriving: true),
+        ],
+      );
+      expect(liveActivityBoardingVehicle(arriving, now: now), (
+        id: 'TEST-A',
+        at: now.toLocal(),
+      ));
+    });
+
+    test('aging a prediction to zero cannot move a plate', () {
+      final older = now.subtract(const Duration(seconds: 25)).toIso8601String();
+      final aged = stop.copyWith(
+        t: older,
+        sec: 20,
+        etas: const [StopEta(sec: 20, vehicleId: 'TEST-F')],
+      );
+      expect(effectiveStopEtaSeconds(aged, now: now), 0);
+      expect(liveActivityBoardingVehicle(aged, now: now), isNull);
+      expect(
+        liveActivityBoardingVehicle(
+          _stop(5, 'B', buses: [_bus('TEST-A')]),
+          now: now,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('boarding across asynchronous location and feed samples', () {
+    final start = DateTime.utc(2026, 1, 1);
+    late IosLiveActivityRideTracker tracker;
+
+    bool sample(
+      int second,
+      double metres,
+      int nearest, {
+      double speed = 0,
+      int? fixSecond,
+      double accuracy = 6,
+      int? bus,
+      String? plate = 'TEST-A',
+      int? feedSecond,
+    }) => tracker.update(
+      nearestIndex: nearest,
+      boardingIndex: 5,
+      busStopsUntilBoarding: bus == null || bus > 5 ? null : 5 - bus,
+      isBoardingEtaImmediate: bus == 5,
+      boardingDistanceMeters: metres,
+      busIndexNearUser: bus,
+      busVehicleIdNearUser: bus == null ? null : plate,
+      busObservedAt: start.add(Duration(seconds: feedSecond ?? second)),
+      userSpeedMetersPerSecond: speed,
+      userLatitude: 25 + metres / 111195,
+      userLongitude: 121,
+      userHorizontalAccuracyMeters: accuracy,
+      userLocationTimestamp: start.add(Duration(seconds: fixSecond ?? second)),
+      now: start.add(Duration(seconds: second)),
+    );
+
+    setUp(() {
+      tracker = IosLiveActivityRideTracker();
+      expect(sample(0, 0, 5, bus: 5), isFalse);
+    });
+
+    for (final speed in [0.0, -1.0]) {
+      for (final busFirst in [false, true]) {
+        test('stopped at next stop, speed=$speed, bus first=$busFirst', () {
+          expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+          if (busFirst) {
+            expect(sample(30, 120, 5, fixSecond: 12, bus: 6), isFalse);
+            expect(sample(50, 250, 6, speed: speed, bus: 6), isTrue);
+          } else {
+            expect(
+              sample(50, 250, 6, speed: speed, bus: 0, plate: 'TEST-F'),
+              isFalse,
+            );
+            expect(
+              sample(54, 250, 6, fixSecond: 50, speed: speed, bus: 6),
+              isTrue,
+            );
+          }
+          expect(tracker.ridingVehicleId, 'TEST-A');
+          expect(tracker.boardedStopIndex, 5);
+          expect(sample(62, 250, 6, bus: 5, plate: 'TEST-F'), isTrue);
+          expect(tracker.ridingVehicleId, 'TEST-A');
+        });
+      }
+    }
+
+    for (final busFirst in [false, true]) {
+      test('first confirmation in the mounted replay, bus first=$busFirst', () {
+        expect(sample(10, 160, 5, speed: 16, bus: 5, feedSecond: 0), isFalse);
+        expect(sample(16, 180, 5, bus: 5, feedSecond: 0), isFalse);
+        expect(
+          sample(18, 180, 5, fixSecond: 16, bus: 0, plate: 'TEST-F'),
+          isFalse,
+        );
+        if (busFirst) {
+          expect(sample(29, 180, 5, fixSecond: 16, bus: 6), isFalse);
+          expect(sample(30, 230, 6, speed: -1, bus: 6, feedSecond: 29), isTrue);
+        } else {
+          expect(
+            sample(30, 230, 6, bus: 0, plate: 'TEST-F', feedSecond: 18),
+            isFalse,
+          );
+          expect(sample(32, 230, 6, fixSecond: 30, bus: 6), isTrue);
+        }
+        expect(tracker.ridingVehicleId, 'TEST-A');
+        expect(
+          sample(
+            46,
+            690,
+            7,
+            speed: 15,
+            bus: 0,
+            plate: 'TEST-F',
+            feedSecond: 18,
+          ),
+          isTrue,
+        );
+        expect(tracker.ridingVehicleId, 'TEST-A');
+      });
+    }
+
+    test('a noisy speed reading during a walk is insufficient', () {
+      expect(sample(40, 55, 6, speed: 9, bus: 6), isFalse);
+    });
+
+    test(
+      'drifting across the stop boundary after a sprint is insufficient',
+      () {
+        expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+        expect(sample(45, 125, 6, speed: 0, bus: 6), isFalse);
+      },
+    );
+
+    test('an expired bus sighting cannot be combined with newer GPS', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(50, 250, 6, bus: 6, feedSecond: -80), isFalse);
+      expect(sample(55, 250, 6, fixSecond: 50), isFalse);
+    });
+
+    test('expired initial vehicle cannot open a boarding window', () {
+      tracker.reset();
+      expect(sample(0, 0, 5, bus: 5, feedSecond: -100), isFalse);
+      expect(tracker.boardingWindowOpen, isFalse);
+      expect(sample(15, 140, 6, bus: 6, speed: 9, feedSecond: -100), isFalse);
+    });
+
+    test('a conflicting arrival is not rescued by a later missing feed', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(30, 120, 5, fixSecond: 12, bus: 6), isFalse);
+      expect(sample(50, 250, 6, bus: 6, plate: 'TEST-F'), isFalse);
+      expect(sample(51, 250, 6, fixSecond: 50), isFalse);
+    });
+
+    test('a retreat invalidates earlier forward bus evidence', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(30, 120, 5, fixSecond: 12, bus: 6), isFalse);
+      expect(sample(35, 120, 5, fixSecond: 12, bus: 5), isFalse);
+      expect(sample(50, 250, 6), isFalse);
+    });
+
+    test('a stationary rider is not moved by a bus at the next stop', () {
+      expect(sample(15, 0, 5, bus: 6), isFalse);
+      expect(sample(20, 0, 5, bus: 6, plate: 'TEST-F'), isFalse);
+      expect(sample(32, 0, 5, bus: 6), isFalse);
+    });
+
+    test('walking beside an advancing vehicle does not confirm', () {
+      expect(sample(40, 55, 6, speed: 1.3, bus: 6), isFalse);
+    });
+
+    test('inaccurate fixes cannot confirm even with reported speed', () {
+      expect(sample(10, 80, 6, speed: 8, accuracy: 80, bus: 6), isFalse);
+    });
+
+    test('a replay with a changed nearest stop is not co-movement', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(20, 120, 6, fixSecond: 12, speed: 10, bus: 6), isFalse);
+    });
+
+    test('another bus, a stationary plate, and a reverse do not confirm', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(50, 250, 6, bus: 5), isFalse);
+      expect(sample(52, 250, 6, fixSecond: 50, bus: 4), isFalse);
+      expect(
+        sample(53, 250, 6, fixSecond: 50, bus: 6, plate: 'TEST-F'),
+        isFalse,
+      );
+      expect(sample(54, 250, 6, fixSecond: 50), isFalse);
+    });
+
+    test('confirmation cannot bridge an expired location or window', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(50, 250, 6), isFalse);
+      expect(sample(116, 250, 6, fixSecond: 50, bus: 6), isFalse);
+      expect(sample(121, 250, 6, bus: 6), isFalse);
+    });
+
+    test('the matching bus may pass just before GPS, then drop out', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(30, 120, 5, fixSecond: 12, bus: 6), isFalse);
+      expect(sample(50, 250, 6), isTrue);
+      expect(tracker.ridingVehicleId, 'TEST-A');
+    });
+
+    test('a source replay or an out-of-order update is not a new arrival', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5, feedSecond: 0), isFalse);
+      expect(sample(50, 250, 6, bus: 6, feedSecond: 0), isFalse);
+      expect(
+        sample(51, 250, 6, fixSecond: 50, bus: 6, feedSecond: -1),
+        isFalse,
+      );
+      expect(
+        sample(52, 250, 6, fixSecond: 50, bus: 6, feedSecond: 53),
+        isFalse,
+      );
+      expect(sample(53, 250, 6, fixSecond: 50, bus: 6, feedSecond: 48), isTrue);
+    });
+
+    test('stale and future fixes cannot establish a departure', () {
+      expect(sample(10, 120, 6, fixSecond: 11, speed: 10, bus: 6), isFalse);
+      expect(sample(95, 120, 6, fixSecond: 12, speed: 10, bus: 6), isFalse);
+    });
+
+    test(
+      'stationary, GPS scatter and changing plates do not establish a ride',
+      () {
+        expect(sample(10, 3, 5, bus: 5, plate: 'TEST-F'), isFalse);
+        expect(sample(30, 9, 6, bus: 6, speed: 7), isFalse);
+        expect(sample(33, 4, 5, bus: 5), isFalse);
+        expect(sample(37, 4, 6, bus: 6), isFalse);
+      },
+    );
+
+    test('another bus approaching from behind is not the boarding vehicle', () {
+      tracker.reset();
+      expect(sample(0, 0, 5, bus: 4, plate: 'TEST-F'), isFalse);
+      expect(sample(1, 0, 5, bus: 5), isFalse);
+      expect(sample(12, 120, 5, speed: 10), isFalse);
+      expect(sample(50, 250, 6, bus: 6), isTrue);
+      expect(tracker.ridingVehicleId, 'TEST-A');
+    });
+
+    test('a new selection drops previous movement and vehicle evidence', () {
+      expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
+      expect(sample(50, 250, 6), isFalse);
+      tracker.reset();
+      expect(sample(52, 250, 6, bus: 6), isFalse);
+    });
+  });
+
   group('IosLiveActivityRideTracker', () {
     test(
       'confirms boarding when user boards near bus even if highlighted stop is further ahead',

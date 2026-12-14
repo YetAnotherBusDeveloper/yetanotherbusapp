@@ -3750,6 +3750,24 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ).settings.enableRouteBackgroundMonitor) {
       unawaited(_configureBackgroundTripMonitorIfNeeded());
     }
+    if (syncBackground &&
+        _appIsForeground &&
+        _ownsIOSTrip &&
+        !identical(previousPosition, position) &&
+        !_liveActivityRideTracker.rideConfirmed) {
+      // Preserve the departure even when the map covers the route and
+      // another fix overwrites the speed before the next scheduled poll.
+      final path = _currentPathInfo;
+      if (path != null) {
+        unawaited(
+          _syncLiveActivityForBackgroundMonitor(
+            detail,
+            path,
+            onlyOnBoarding: true,
+          ),
+        );
+      }
+    }
     if (syncBackground && _ownsIOSBackgroundTrip) {
       final plan = _iosTripRefresh(previousFix: previousPosition);
       final currentPath = _currentPathInfo;
@@ -3891,10 +3909,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _iosBoardingCheckPromptSent = false;
   }
 
-  bool get _ownsIOSBackgroundTrip =>
+  bool get _ownsIOSBackgroundTrip => !_appIsForeground && _ownsIOSTrip;
+
+  bool get _ownsIOSTrip =>
       mounted &&
       _isIOS &&
-      !_appIsForeground &&
       (_isRouteVisible || _isMapSheetOpen) &&
       _backgroundTripMonitorReady &&
       !_backgroundTripMonitorPaused &&
@@ -4019,6 +4038,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final endingId = _liveActivityId;
     _stopIOSBackgroundRefreshTimer();
     _liveActivityActive = false;
+    _liveActivityRideTracker.reset();
     // Local notifications use a separate plugin. Do not let its cancellation
     // delay ending this route's activity, or target a later trip's owner.
     await Future.wait<void>([
@@ -4164,6 +4184,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required double? boardingDistanceMeters,
     required int? busIndexNearUser,
     required String? busVehicleIdNearUser,
+    required DateTime? busObservedAt,
   }) {
     final rawSpeed = _lastPosition?.speed;
     final userSpeed = rawSpeed != null && rawSpeed >= 0 ? rawSpeed : null;
@@ -4176,6 +4197,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       boardingDistanceMeters: boardingDistanceMeters,
       busIndexNearUser: busIndexNearUser,
       busVehicleIdNearUser: busVehicleIdNearUser,
+      busObservedAt: busObservedAt,
       userSpeedMetersPerSecond: userSpeed,
       userLatitude: _lastPosition?.latitude,
       userLongitude: _lastPosition?.longitude,
@@ -4378,13 +4400,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final nearestStop = pathStops[nearestIndex];
-    final busIndexNearUser = findClosestLiveActivityBusIndex(
-      pathStops,
-      nearestIndex,
+    // The next bus serving the boarding stop is still useful on the
+    // waiting card, but cannot stand in for the bus moving with the phone.
+    final candidate = _liveActivityRideTracker.boardingWindowCandidateVehicleId;
+    var observation = liveActivityBoardingVehicle(
+      nearestStop,
+      candidate: candidate,
     );
-    final busVehicleIdNearUser = busIndexNearUser == null
-        ? null
-        : resolveLiveActivityVehicleIdForStop(pathStops[busIndexNearUser]);
+    var observationIndex = nearestIndex;
+    if (candidate != null &&
+        observation?.id != candidate &&
+        nearestIndex + 1 < pathStops.length) {
+      final ahead = liveActivityBoardingVehicle(
+        pathStops[nearestIndex + 1],
+        candidate: candidate,
+      );
+      if (ahead?.id == candidate) {
+        observation = ahead;
+        observationIndex++;
+      }
+    }
     final destinationIndex = pathStops.indexWhere(
       (stop) => stop.stopId == _destinationStopId,
     );
@@ -4419,8 +4454,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       busStopsUntilBoarding: busStopsUntilBoarding,
       boardingEtaText: boardingEtaText,
       boardingDistanceMeters: _distanceToStop(boardingStop),
-      busIndexNearUser: busIndexNearUser,
-      busVehicleIdNearUser: busVehicleIdNearUser,
+      busIndexNearUser: observation == null ? null : observationIndex,
+      busVehicleIdNearUser: observation?.id,
+      busObservedAt: observation?.at,
     );
 
     if (!hasBoarded) {
@@ -4514,6 +4550,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       onboardStatusParts.add(remainingSummary);
     }
 
+    final missingRiddenBus =
+        ridingVehicleId != null &&
+        destinationStop.etas.isNotEmpty &&
+        stopEtaForVehicle(destinationStop, ridingVehicleId) == null;
     return LiveActivityDisplayState(
       stopId: destinationStop.stopId,
       stopName: _displayStopName(context, destinationStop),
@@ -4525,14 +4565,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       lineHighlightedStopIndex: stopLine.highlightedStopIndex,
       modeLabel: AppLocalizations.of(context).routeDetailBoarded,
       statusText: onboardStatusParts.join(' · '),
-      etaSeconds: effectiveStopEtaSecondsForVehicle(
-        destinationStop,
-        ridingVehicleId,
-      ),
-      etaMessage: effectiveStopEtaMessageForVehicle(
-        destinationStop,
-        ridingVehicleId,
-      ),
+      etaSeconds: missingRiddenBus
+          ? null
+          : effectiveStopEtaSecondsForVehicle(destinationStop, ridingVehicleId),
+      etaMessage: missingRiddenBus
+          ? null
+          : effectiveStopEtaMessageForVehicle(destinationStop, ridingVehicleId),
       vehicleId: ridingVehicleId,
       progressValue: onboardProgress.progressValue,
       progressTotal: onboardProgress.progressTotal,
@@ -4559,8 +4597,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _syncLiveActivityForBackgroundMonitor(
     RouteDetailData detail,
-    PathInfo pathInfo,
-  ) async {
+    PathInfo pathInfo, {
+    bool onlyOnBoarding = false,
+  }) async {
     final routeTargetChanged = shouldResetLiveActivityDismissal(
       activePathId: _liveActivityPathId,
       activeRouteKey: _liveActivityRouteKey,
@@ -4579,7 +4618,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
+    if (onlyOnBoarding && routeTargetChanged) return;
     final displayState = _buildLiveActivityDisplayState(detail, pathInfo);
+    if (onlyOnBoarding && !_liveActivityRideTracker.rideConfirmed) return;
     if (displayState == null) {
       await _stopLiveActivity();
       return;
