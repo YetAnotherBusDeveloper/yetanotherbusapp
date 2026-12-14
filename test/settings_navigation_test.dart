@@ -38,6 +38,37 @@ void main() {
   });
 
   for (final width in [390.0, 1400.0]) {
+    _settingsTest('feature switches are nested and persist at width $width', (
+      tester,
+    ) async {
+      final controller = await _pumpHost(tester, width: width);
+      expect(find.byType(SwitchListTile), findsNothing);
+      await _openCategory(tester, '功能開關');
+      for (final name in ['捷運', '高鐵', '台鐵', 'YouBike']) {
+        final control = find.widgetWithText(SwitchListTile, name);
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(control).value, isTrue);
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(control).value, isFalse);
+      }
+      expect(find.widgetWithText(SwitchListTile, '公車'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await _openCategory(tester, '功能開關');
+      expect(
+        tester
+            .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+            .every((tile) => !tile.value),
+        isTrue,
+      );
+      expect(
+        (await controller.storage.loadSettings()).toJson()['featureSwitches'],
+        {'metro': false, 'thsr': false, 'tra': false, 'youBike': false},
+      );
+    });
+
     _settingsTest('category back and settings dismissal at width $width', (
       tester,
     ) async {
@@ -547,6 +578,7 @@ void main() {
           final l10n = lookupAppLocalizations(locale);
           for (final title in [
             l10n.appearanceSectionTitle,
+            l10n.featureSwitchesTitle,
             l10n.usageAndUpdatesTitle,
             if (!AppBuildInfo.isAabBuild) l10n.appUpdatesTitle,
             l10n.historyPrivacyTitle,

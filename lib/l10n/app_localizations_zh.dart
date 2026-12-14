@@ -336,6 +336,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transitBus => '公車';
 
   @override
+  String get featureSwitchesTitle => '功能開關';
+
+  @override
+  String get featureSwitchesDescription => '選擇這台裝置要顯示的交通工具。';
+
+  @override
+  String get featureSwitchesCompact => '自訂交通工具。';
+
+  @override
+  String get featureSwitchesHint => '公車會一直保留。關閉功能後會停止更新，不會刪除已儲存的資料。';
+
+  @override
+  String get featureSwitchesBike => '也會套用到站牌的 YouBike 轉乘資訊。';
+
+  @override
+  String get featureSwitchesBikeCompact => '包含轉乘資訊。';
+
+  @override
+  String get featureSwitchesNotSaved => '這次變更未儲存。';
+
+  @override
+  String transferBusWalkingRange(String stopName) {
+    return '$stopName\n步行 250 公尺內的公車';
+  }
+
+  @override
   String get transitMetro => '捷運';
 
   @override
@@ -3998,6 +4024,32 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get transitBus => '公車';
+
+  @override
+  String get featureSwitchesTitle => '功能開關';
+
+  @override
+  String get featureSwitchesDescription => '選擇這台裝置要顯示的交通工具。';
+
+  @override
+  String get featureSwitchesCompact => '自訂交通工具。';
+
+  @override
+  String get featureSwitchesHint => '公車會一直保留。關閉功能後會停止更新，不會刪除已儲存的資料。';
+
+  @override
+  String get featureSwitchesBike => '也會套用到站牌的 YouBike 轉乘資訊。';
+
+  @override
+  String get featureSwitchesBikeCompact => '包含轉乘資訊。';
+
+  @override
+  String get featureSwitchesNotSaved => '這次變更未儲存。';
+
+  @override
+  String transferBusWalkingRange(String stopName) {
+    return '$stopName\n步行 250 公尺內的公車';
+  }
 
   @override
   String get transitMetro => '捷運';

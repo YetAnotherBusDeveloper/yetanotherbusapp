@@ -26,6 +26,60 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test(
+    'features remain local through a real account restore and upload',
+    () async {
+      const build = AppBuildInfo(
+        version: '1',
+        buildNumber: '1',
+        gitSha: 'test',
+        defaultUpdateChannel: AppUpdateChannel.release,
+      );
+      final sync = _FeatureRestoreService();
+      final controller = AppController(
+        repository: BusRepository(),
+        storage: StorageService(),
+        analytics: await AppAnalytics.initialize(),
+        buildInfo: build,
+        appUpdateService: AppUpdateService(buildInfo: build),
+        appUpdateInstaller: createAppUpdateInstaller(),
+        authService: _FakeAuthService(),
+        accountSyncService: sync,
+      );
+      addTearDown(controller.dispose);
+      await controller.initializeForFirstFrame();
+      await controller.updateFeatureEnabled(AppFeature.tra, false);
+      await controller.completeAuthCallback(
+        const AppLaunchAction(
+          target: AppLaunchTarget.authCallback,
+          authToken: 'test-token',
+          authAccountId: 'test-account',
+          authDeviceId: 'test-device',
+          authRole: 'user',
+          authProvider: 'test',
+          authDisplayName: 'Test User',
+        ),
+      );
+      await controller.restoreAccountNamespace(
+        AccountSyncNamespace.preferences,
+      );
+      expect(controller.settings.enableCompactMode, isTrue);
+      expect(controller.settings.disabledFeatures, {AppFeature.tra});
+      await controller.updateFeatureEnabled(AppFeature.metro, false);
+      await controller.updateEnableCompactMode(false);
+      await controller.syncAccountNamespace(AccountSyncNamespace.preferences);
+      expect(sync.preferencePayload, isNotNull);
+      expect(
+        sync.preferencePayload!.toString(),
+        isNot(contains('featureSwitches')),
+      );
+      expect((await controller.storage.loadSettings()).disabledFeatures, {
+        AppFeature.tra,
+        AppFeature.metro,
+      });
+    },
+  );
+
   test('account sync preserves a newly created empty favorite group', () async {
     final buildInfo = AppBuildInfo(
       version: '1.0.0',
@@ -654,6 +708,23 @@ class _FakeAuthService extends AuthService {
       role: 'user',
       device: null,
       identities: [],
+    );
+  }
+}
+
+class _FeatureRestoreService extends _FakeAccountSyncService {
+  @override
+  Future<AccountSyncDocument> fetchDocument(
+    AccountSyncNamespace namespace,
+  ) async {
+    if (namespace != AccountSyncNamespace.preferences) {
+      return super.fetchDocument(namespace);
+    }
+    return _document(
+      namespace,
+      payload: const {
+        'appearance': {'enableCompactMode': true},
+      },
     );
   }
 }

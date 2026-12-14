@@ -352,6 +352,18 @@ class DatabaseStartupCheckResult {
   };
 }
 
+/// Stable, device-local IDs. A missing or unrecognised entry keeps the
+/// existing behaviour. Core bus navigation is deliberately not optional.
+enum AppFeature {
+  metro('metro'),
+  thsr('thsr'),
+  tra('tra'),
+  youBike('youBike');
+
+  const AppFeature(this.id);
+  final String id;
+}
+
 class AppSettings {
   static const minInterfaceScale = 0.8;
   static const maxInterfaceScale = 1.3;
@@ -359,6 +371,7 @@ class AppSettings {
   static const _unsetLanguage = Object();
 
   const AppSettings({
+    this.disabledFeatures = const {},
     required this.provider,
     required this.selectedProviders,
     required this.skipDownloadPromptProviders,
@@ -467,6 +480,7 @@ class AppSettings {
   }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final switches = json['featureSwitches'];
     var provider = busProviderFromString(json['provider'] as String? ?? 'tpe');
     final selectedProvidersRaw = json['selectedProviders'];
     final selectedProviders = selectedProvidersRaw is List
@@ -496,6 +510,11 @@ class AppSettings {
         : <BusProvider>[];
 
     return AppSettings(
+      disabledFeatures: Set.unmodifiable({
+        if (switches is Map)
+          for (final feature in AppFeature.values)
+            if (switches[feature.id] == false) feature,
+      }),
       provider: provider,
       selectedProviders: selectedProviders,
       skipDownloadPromptProviders: skipPromptProviders,
@@ -655,7 +674,14 @@ class AppSettings {
   final bool enableAds;
   final int adDensity;
 
+  /// Controls visibility and work only. Never grants platform permissions.
+  final Set<AppFeature> disabledFeatures;
+
+  bool featureEnabled(AppFeature feature) =>
+      !disabledFeatures.contains(feature);
+
   AppSettings copyWith({
+    Set<AppFeature>? disabledFeatures,
     BusProvider? provider,
     List<BusProvider>? selectedProviders,
     List<BusProvider>? skipDownloadPromptProviders,
@@ -702,6 +728,9 @@ class AppSettings {
     int? adDensity,
   }) {
     return AppSettings(
+      disabledFeatures: disabledFeatures == null
+          ? this.disabledFeatures
+          : Set.unmodifiable(disabledFeatures),
       provider: provider ?? this.provider,
       selectedProviders: selectedProviders ?? this.selectedProviders,
       skipDownloadPromptProviders:
@@ -776,6 +805,10 @@ class AppSettings {
   Map<String, dynamic> toJson() {
     return {
       'provider': provider.name,
+      if (disabledFeatures.isNotEmpty)
+        'featureSwitches': {
+          for (final feature in disabledFeatures) feature.id: false,
+        },
       'selectedProviders': selectedProviders.map((item) => item.name).toList(),
       'skipDownloadPromptProviders': skipDownloadPromptProviders
           .map((item) => item.name)

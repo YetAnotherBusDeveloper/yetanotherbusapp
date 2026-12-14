@@ -711,6 +711,54 @@ abstract class AppLocalizations {
   /// **'Bus'**
   String get transitBus;
 
+  /// No description provided for @featureSwitchesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Feature switches'**
+  String get featureSwitchesTitle;
+
+  /// No description provided for @featureSwitchesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which transit options to show on this device.'**
+  String get featureSwitchesDescription;
+
+  /// No description provided for @featureSwitchesCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose transit options.'**
+  String get featureSwitchesCompact;
+
+  /// No description provided for @featureSwitchesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus is always available. Turning off a feature stops its updates without deleting your data.'**
+  String get featureSwitchesHint;
+
+  /// No description provided for @featureSwitchesBike.
+  ///
+  /// In en, this message translates to:
+  /// **'Also controls bike transfers at bus stops.'**
+  String get featureSwitchesBike;
+
+  /// No description provided for @featureSwitchesBikeCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes bike transfers.'**
+  String get featureSwitchesBikeCompact;
+
+  /// No description provided for @featureSwitchesNotSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this change.'**
+  String get featureSwitchesNotSaved;
+
+  /// No description provided for @transferBusWalkingRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{stopName}\nBuses within a 250 m walk'**
+  String transferBusWalkingRange(String stopName);
+
   /// No description provided for @transitMetro.
   ///
   /// In en, this message translates to:

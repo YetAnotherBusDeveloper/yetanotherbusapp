@@ -28,6 +28,7 @@ import '../widgets/settings_scaffold.dart';
 
 enum _SettingsCategory {
   appearance,
+  features,
   wearOs,
   usage,
   appUpdates,
@@ -314,6 +315,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _categoryTitle(AppLocalizations l10n, _SettingsCategory category) =>
       switch (category) {
         _SettingsCategory.appearance => l10n.appearanceSectionTitle,
+        _SettingsCategory.features => l10n.featureSwitchesTitle,
         _SettingsCategory.wearOs => 'Wear OS',
         _SettingsCategory.usage => l10n.usageAndUpdatesTitle,
         _SettingsCategory.appUpdates => l10n.appUpdatesTitle,
@@ -428,6 +430,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       _buildCategoryTile(
+        icon: Icons.toggle_on_outlined,
+        title: l10n.featureSwitchesTitle,
+        description: l10n.featureSwitchesDescription,
+        compactDescription: l10n.featureSwitchesCompact,
+        onTap: () => _openCategory(_SettingsCategory.features),
+      ),
+      _buildCategoryTile(
         icon: Icons.tune_rounded,
         title: l10n.usageAndUpdatesTitle,
         description: l10n.settingsUsageDescription,
@@ -464,6 +473,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildCategory(BuildContext context, _SettingsCategory category) =>
       switch (category) {
         _SettingsCategory.appearance => _buildAppearance(context),
+        _SettingsCategory.features => _buildFeatures(context),
         _SettingsCategory.wearOs => _buildWearOs(context),
         _SettingsCategory.usage => _buildUsage(context),
         _SettingsCategory.appUpdates => _buildAppUpdates(context),
@@ -576,6 +586,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildFeatures(BuildContext context) {
+    final controller = AppControllerScope.of(context);
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    String name(AppFeature feature) => switch (feature) {
+      AppFeature.metro => l10n.transitMetro,
+      AppFeature.thsr => l10n.transitThsr,
+      AppFeature.tra => l10n.transitTra,
+      AppFeature.youBike => l10n.transitYouBike,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSettingDescription(l10n.featureSwitchesHint),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            children: [
+              for (final feature in AppFeature.values) ...[
+                SwitchListTile(
+                  key: ValueKey(feature),
+                  title: Text(name(feature)),
+                  subtitle: feature == AppFeature.youBike
+                      ? _buildSettingSubtitle(
+                          l10n.featureSwitchesBike,
+                          compactDescription: l10n.featureSwitchesBikeCompact,
+                        )
+                      : null,
+                  value: controller.settings.featureEnabled(feature),
+                  onChanged: controller.savingFeature(feature)
+                      ? null
+                      : (value) =>
+                            controller.updateFeatureEnabled(feature, value),
+                ),
+                if (controller.failedFeatureValue(feature)
+                    case final retryValue?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            l10n.featureSwitchesNotSaved,
+                            style: TextStyle(color: colors.error),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            if (controller.failedFeatureValue(feature) ==
+                                retryValue) {
+                              controller.updateFeatureEnabled(
+                                feature,
+                                retryValue,
+                              );
+                            }
+                          },
+                          child: Text(l10n.commonRetry),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
