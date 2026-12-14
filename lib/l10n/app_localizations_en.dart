@@ -1987,16 +1987,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get busPkTitle => 'Bus PK';
+  String get busPkTitle => 'Compare routes';
 
   @override
-  String get busPkButtonTooltip => 'Compare with another route (PK)';
+  String get busPkButtonTooltip => 'Compare routes';
 
   @override
-  String get busPkPickerTitle => 'Choose route to compare';
+  String get busPkPickerTitle => 'Choose a route to compare';
 
   @override
-  String get busPkPickerSearchHint => 'Search route number or name';
+  String get busPkPickerSearchHint => 'Enter a route number or name';
 
   @override
   String get busPkPickerFavoritesSection => 'Favorite routes';
@@ -2006,7 +2006,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get busPkPickerEmpty =>
-      'Search for a bus route to compare arrival times.';
+      'Search for another route to compare arrival times at shared stops.';
 
   @override
   String get busPkPickerNoResults => 'No matching routes found';

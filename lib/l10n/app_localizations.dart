@@ -3118,25 +3118,25 @@ abstract class AppLocalizations {
   /// No description provided for @busPkTitle.
   ///
   /// In en, this message translates to:
-  /// **'Bus PK'**
+  /// **'Compare routes'**
   String get busPkTitle;
 
   /// No description provided for @busPkButtonTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Compare with another route (PK)'**
+  /// **'Compare routes'**
   String get busPkButtonTooltip;
 
   /// No description provided for @busPkPickerTitle.
   ///
   /// In en, this message translates to:
-  /// **'Choose route to compare'**
+  /// **'Choose a route to compare'**
   String get busPkPickerTitle;
 
   /// No description provided for @busPkPickerSearchHint.
   ///
   /// In en, this message translates to:
-  /// **'Search route number or name'**
+  /// **'Enter a route number or name'**
   String get busPkPickerSearchHint;
 
   /// No description provided for @busPkPickerFavoritesSection.
@@ -3154,7 +3154,7 @@ abstract class AppLocalizations {
   /// No description provided for @busPkPickerEmpty.
   ///
   /// In en, this message translates to:
-  /// **'Search for a bus route to compare arrival times.'**
+  /// **'Search for another route to compare arrival times at shared stops.'**
   String get busPkPickerEmpty;
 
   /// No description provided for @busPkPickerNoResults.
