@@ -7663,6 +7663,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 alpha: (theme.appBarTheme.backgroundColor?.a ?? 1.0),
               )
             : theme.colorScheme.surface);
+    // A back button and all four actions leave very little room for the route.
+    final compactToolbar =
+        !isWideLayout &&
+        currentNearestStopId != null &&
+        (canOpenBackgroundTripMonitorDrawer || canEnableTripAlerts);
     final toolbarButtonStyle = IconButton.styleFrom(
       minimumSize: const Size.square(kMinInteractiveDimension),
       visualDensity: VisualDensity.standard,
@@ -7682,9 +7687,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? _buildBackgroundTripMonitorDrawer(context)
             : null,
         appBar: AppBar(
-          leadingWidth: kMinInteractiveDimension,
-          titleSpacing: 4,
-          actionsPadding: const EdgeInsetsDirectional.only(end: 4),
+          leadingWidth: compactToolbar ? kMinInteractiveDimension : null,
+          titleSpacing: compactToolbar ? 4 : null,
+          actionsPadding: EdgeInsetsDirectional.only(
+            end: compactToolbar ? 4 : 12,
+          ),
           title: Text(
             detail?.route.transitName.displayForLocale(
                   Localizations.localeOf(context).toLanguageTag(),
@@ -7693,8 +7700,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 l10n.routeDetailTitle,
             maxLines: 1,
             softWrap: false,
-            // Keep the route number visible even when suffixes do not fit.
-            overflow: TextOverflow.fade,
+            overflow: compactToolbar
+                ? TextOverflow.fade
+                : TextOverflow.ellipsis,
           ),
           actions: [
             if (detail != null && currentPathId != null)
