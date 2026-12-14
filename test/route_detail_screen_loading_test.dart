@@ -1587,10 +1587,43 @@ void main() {
       );
       await _frames(tester);
       expect(transfer, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('retry-nearby-bus-transfers')),
-        findsNothing,
-      );
+      final retry = find.byKey(const ValueKey('retry-nearby-bus-transfers'));
+      expect(retry, findsOneWidget);
+      final l10n = AppLocalizations.of(tester.element(retry));
+      expect(find.textContaining(l10n.regionNewTaipei), findsOneWidget);
+      expect(find.text(l10n.transferEmpty), findsNothing);
+
+      // While the second city is still loading, keep the first result usable
+      // and do not start a second copy of a successful lookup.
+      repository.pendingNewTaipei = Completer<List<NearbyStopResult>>();
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await _frames(tester);
+      expect(transfer, findsOneWidget);
+      expect(retry, findsNothing);
+      expect(repository.nearbyRequests.map((r) => r.$1), [
+        BusProvider.tpe,
+        BusProvider.nwt,
+        BusProvider.nwt,
+      ]);
+      repository.pendingNewTaipei!.complete([
+        NearbyStopResult(
+          route: RouteSummary.fromMap({
+            'provider': 'nwt',
+            'route_id': 'NWT158507',
+            'route_key': 158507,
+            'route_name': '藍1',
+            'description': '蘆洲',
+          }),
+          stop: repository.nearbyStops.last.stop,
+          distanceMeters: 111,
+        ),
+      ]);
+      await _frames(tester);
+      expect(transfer, findsOneWidget);
+      expect(inDialog(find.text('藍1')), findsOneWidget);
+      expect(retry, findsNothing);
+      expect(find.textContaining(l10n.errorTimeout), findsNothing);
       await tester.ensureVisible(transfer);
       await tester.tap(transfer);
       await _frames(tester);

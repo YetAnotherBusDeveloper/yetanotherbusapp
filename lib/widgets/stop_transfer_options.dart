@@ -40,7 +40,8 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
   bool get _missingCoordinates => widget.stop.lat == 0 && widget.stop.lon == 0;
   bool _busLoading = true;
   bool _bikeLoading = true;
-  Object? _busError;
+  final _busResults = <BusProvider, List<NearbyStopResult>>{};
+  (BusProvider, Object)? _busError;
 
   @override
   void initState() {
@@ -52,11 +53,14 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
   }
 
   Future<void> _loadBusTransfers(StopInfo stop) async {
-    final providers = transferProviders(widget.provider);
+    // A successful empty result also counts. Retry only missing providers
+    // and keep the other city's routes usable while waiting.
+    final providers = transferProviders(
+      widget.provider,
+    ).where((provider) => !_busResults.containsKey(provider)).toList();
     final currentRouteId = widget.currentRouteId;
-    final matches = <NearbyStopResult>[];
     var pending = providers.length;
-    Object? failure;
+    (BusProvider, Object)? failure;
     Future<void> load(BusProvider provider) async {
       try {
         final nearby = await widget.controller.getNearbyStops(
@@ -66,21 +70,22 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
           radiusMeters: 250,
           limit: 80,
         );
-        matches.addAll(
-          nearby.where((result) => result.route.routeId != currentRouteId),
-        );
+        if (!mounted) return;
+        _busResults[provider] = nearby
+            .where((result) => result.route.routeId != currentRouteId)
+            .toList();
       } catch (error) {
-        failure ??= error;
+        failure ??= (provider, error);
       }
       if (!mounted) return;
-      // Do not block a ready local list on a second city's network request.
-      // Only show "no transfers" if every lookup actually succeeded.
       pending--;
-      if (pending > 0 && matches.isEmpty) return;
+      // Show ready routes immediately, but offer retry only once settled.
       setState(() {
-        _busGroups = groupNearbyTransferStops(matches);
-        _busError = matches.isEmpty ? failure : null;
+        _busGroups = groupNearbyTransferStops([
+          for (final rows in _busResults.values) ...rows,
+        ]);
         _busLoading = pending > 0;
+        _busError = _busLoading ? null : failure;
       });
     }
 
@@ -148,8 +153,12 @@ class _StopTransferOptionsState extends State<StopTransferOptions> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          if (_busError case final error?) ...[
-            Text(localizedFriendlyError(l10n, error)),
+          if (_busError case (final provider, final error)) ...[
+            Text(
+              _busResults.isEmpty
+                  ? localizedFriendlyError(l10n, error)
+                  : '${localizedBusProvider(l10n, provider)} · ${localizedFriendlyError(l10n, error)}',
+            ),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
