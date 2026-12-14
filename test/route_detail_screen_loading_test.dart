@@ -709,6 +709,88 @@ void _screenTest(
 }
 
 void main() {
+  _screenTest(
+    'iOS teardown ends only its own activity while notification cancel stalls',
+    (tester, repository) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final location = _IOSAccessProbe();
+      GeolocatorPlatform.instance = location;
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      const activity = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/live_activity',
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final release = Completer<void>();
+      var stall = false;
+      var starts = 0;
+      final ends = <Object?>[];
+      messenger.setMockMethodCallHandler(_alerts, (call) async {
+        if (call.method == 'checkPermissions') {
+          return {'isEnabled': true, 'isAlertEnabled': true};
+        }
+        if (call.method == 'cancel' && stall) await release.future;
+        return call.method == 'initialize' ? true : null;
+      });
+      messenger.setMockMethodCallHandler(activity, (call) async {
+        switch (call.method) {
+          case 'startLiveActivity':
+            return 'trip-${++starts}';
+          case 'updateLiveActivity':
+            return true;
+          case 'endLiveActivity':
+            ends.add(call.arguments);
+            // Even a late end reply must not reset the replacement owner.
+            if (stall) await release.future;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      final family = repository.familyRequests.single;
+      family.completer.complete(family.selected);
+      await _frames(tester);
+      final first = LiveActivityService.activeActivityId;
+      expect(first, isNotNull);
+      stall = true;
+      location.access = LocationPermission.denied;
+      await _resumeRoute(tester);
+      expect(release.isCompleted, isFalse);
+      expect(ends, [
+        {'ownerActivityId': first},
+      ]);
+      expect(LiveActivityService.activeActivityId, isNull);
+
+      // The same route gets a fresh owner before the old cancellation returns.
+      location.access = LocationPermission.always;
+      await _resumeRoute(tester);
+      final next = LiveActivityService.activeActivityId;
+      expect(next, isNotNull);
+      expect(next, isNot(first));
+      stall = false;
+      release.complete();
+      await _frames(tester);
+      expect(LiveActivityService.activeActivityId, next);
+      expect(ends, hasLength(1));
+
+      // A late cleanup must not have erased the screen's new owner either.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _frames(tester);
+      expect(ends, [
+        {'ownerActivityId': first},
+        {'ownerActivityId': next},
+      ]);
+      expect(LiveActivityService.activeActivityId, isNull);
+    },
+    initialStopId: 3,
+    initialDestinationStopId: 8,
+  );
+
   for (final scenario in [
     'closed',
     'replaced',

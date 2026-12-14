@@ -3975,12 +3975,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final endingId = _liveActivityId;
     _stopIOSBackgroundRefreshTimer();
     _liveActivityActive = false;
-    await TripMonitorNotifications.cancelBoardingCheckPrompt();
-    // Only end the activity this screen started; another route screen may
-    // own the currently visible Live Activity.
-    if (endingId != null) {
-      await LiveActivityService.endLiveActivity(ownerActivityId: endingId);
-    }
+    // Local notifications use a separate plugin. Do not let its cancellation
+    // delay ending this route's activity, or target a later trip's owner.
+    await Future.wait<void>([
+      if (endingId != null)
+        LiveActivityService.endLiveActivity(ownerActivityId: endingId),
+      TripMonitorNotifications.cancelBoardingCheckPrompt(),
+    ]);
     if (!mounted || _liveActivityId != endingId) {
       return;
     }
