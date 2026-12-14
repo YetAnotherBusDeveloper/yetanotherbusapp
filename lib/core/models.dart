@@ -2289,6 +2289,10 @@ class StopRouteObservation {
       etaSnapshot.state != EtaSnapshotState.normal ||
       _hasExpired(updatedAt, etaReferenceAt, now);
 
+  /// Keep the screen countdown separate from the unmodified detector sample.
+  int? displaySecondsAt(DateTime now) =>
+      _effectiveEtaSeconds(sec, updatedAt, etaReferenceAt, now);
+
   /// As [stopRealtimeObservedAt] is for a stop.
   DateTime? observedAt({DateTime? now}) {
     final clock = now ?? DateTime.now();
