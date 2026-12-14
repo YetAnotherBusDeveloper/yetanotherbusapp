@@ -66,13 +66,12 @@ class TripMonitorStop {
         'observedAtMs': fresh
             ? stopRealtimeObservedAt(stop, now: now)?.millisecondsSinceEpoch
             : null,
-        // A stop merged from the routes of a family: what each of them
-        // observed. The soonest estimate above is the badge; these are what
-        // the feed said — an estimate, a bus arriving — each with the moment
-        // it said it.
-        if (stop.routeObservations.isNotEmpty)
+        // Send timed samples from the original family, not just the badge
+        // candidates. A bare -1 must not replace a positive display ETA,
+        // but can finish a countdown the detector saw on that same route.
+        if (selected.routeObservations.isNotEmpty)
           'observations': [
-            for (final observation in stop.routeObservations)
+            for (final observation in selected.routeObservations)
               if (!observation.isStaleAt(now))
                 {
                   'source': observation.routeId,
