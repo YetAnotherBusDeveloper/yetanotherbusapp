@@ -14,6 +14,7 @@ import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
+import 'package:taiwanbus_flutter/core/transit_repository.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/widgets/background_image_wrapper.dart';
 import 'package:taiwanbus_flutter/screens/home_screen.dart';
@@ -22,6 +23,15 @@ import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // On Chrome the browser client is real even in a widget test. Avoid
+  // leaking dashboard HTTP timeouts past tearDown or hitting production.
+  setUpAll(() {
+    http.runWithClient(
+      () => TransitRepository.shared,
+      () => MockClient((_) async => http.Response('[]', 200)),
+    );
+  });
 
   late AppController controller;
   setUp(() async {
