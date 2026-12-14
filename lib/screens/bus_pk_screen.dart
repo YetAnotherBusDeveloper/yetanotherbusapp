@@ -14,6 +14,10 @@ import '../widgets/bus_pk_route_picker_sheet.dart';
 import 'favorite_groups_screen.dart';
 import 'route_detail_navigation.dart';
 
+// Keep the title and active direction readable between the fixed actions.
+bool _compactComparison(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 400;
+
 class BusPkScreen extends StatefulWidget {
   const BusPkScreen({
     required this.initialRouteA,
@@ -625,7 +629,15 @@ class _BusPkScreenState extends State<BusPkScreen> {
       pageKey: 'route_detail',
       child: Scaffold(
         appBar: AppBar(
-          title: Text(l10n.busPkTitle),
+          titleSpacing: _compactComparison(context) ? 4 : null,
+          title: Text(
+            l10n.busPkTitle,
+            softWrap: true,
+            maxLines: 2,
+            style: _compactComparison(context)
+                ? theme.textTheme.titleMedium?.copyWith(height: 1.2)
+                : null,
+          ),
           actions: [
             IconButton(
               key: const ValueKey<String>('bus-pk-swap-routes'),
@@ -719,12 +731,12 @@ class _BusPkScreenState extends State<BusPkScreen> {
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 22,
+                          horizontal: 3,
+                          vertical: 20,
                         ),
                         child: Text(
                           'VS',
-                          style: theme.textTheme.labelLarge?.copyWith(
+                          style: theme.textTheme.labelMedium?.copyWith(
                             fontWeight: FontWeight.w900,
                             color: theme.colorScheme.primary,
                           ),
@@ -1086,16 +1098,42 @@ class _RouteHeaderCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final paths = detail?.paths ?? const <PathInfo>[];
 
+    Widget directionChip(PathInfo path) {
+      final label = directionLabelBuilder(path);
+      return ChoiceChip(
+        tooltip: label,
+        label: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: _compactComparison(context)
+                ? double.infinity
+                : kMinInteractiveDimension,
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall,
+          ),
+        ),
+        selected: path.pathId == selectedPathId,
+        padding: const EdgeInsets.all(4),
+        labelPadding: EdgeInsets.zero,
+        visualDensity: VisualDensity.standard,
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        onSelected: (_) => onSelectPath(path.pathId),
+      );
+    }
+
     return Card(
       key: cardKey,
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Text(
@@ -1108,14 +1146,8 @@ class _RouteHeaderCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
                 IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: VisualDensity.standard,
                   tooltip: l10n.busPkChangeRouteTooltip,
                   onPressed: onChangeRoute,
                   icon: const Icon(Icons.edit_rounded, size: 17),
@@ -1127,28 +1159,12 @@ class _RouteHeaderCard extends StatelessWidget {
                 padding: EdgeInsets.only(top: 8),
                 child: LinearProgressIndicator(minHeight: 2),
               )
-            else if (paths.isNotEmpty) ...[
-              const SizedBox(height: 8),
+            else if (paths.isNotEmpty)
               Wrap(
                 spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final path in paths)
-                    ChoiceChip(
-                      label: Text(
-                        directionLabelBuilder(path),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall,
-                      ),
-                      selected: path.pathId == selectedPathId,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onSelected: (_) => onSelectPath(path.pathId),
-                    ),
-                ],
-              ),
-            ] else if (error != null) ...[
+                children: [for (final path in paths) directionChip(path)],
+              )
+            else if (error != null) ...[
               const SizedBox(height: 6),
               Text(
                 error!,
