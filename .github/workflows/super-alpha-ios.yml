@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 45
     env:
       # The workflow commit is NOT the app revision. Pin the reviewed export.
-      APP_GIT_SHA: 38a33e6a87b137272009e8976251e699e51851ae
+      APP_GIT_SHA: 76e051e14f6b521725b45f2ba74f57f1caf38d57
       COCOAPODS_DISABLE_STATS: 'true'
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     defaults:

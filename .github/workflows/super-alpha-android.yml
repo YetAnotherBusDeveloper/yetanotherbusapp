@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      APP_GIT_SHA: 899a9bc9fcfa45c4ab15c3e2f43304ad0014c0c9
+      APP_GIT_SHA: 76e051e14f6b521725b45f2ba74f57f1caf38d57
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
     defaults:
       run:
