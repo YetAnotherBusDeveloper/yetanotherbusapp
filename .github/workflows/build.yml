@@ -79,6 +79,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Cache Android dependencies
+        uses: ./.github/actions/android-dependencies
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -229,6 +232,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Cache Android dependencies
+        uses: ./.github/actions/android-dependencies
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
