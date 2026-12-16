@@ -255,10 +255,16 @@ class IosLiveActivityRideTracker {
   int? _boardedStopIndex;
   int? get boardedStopIndex => _boardedStopIndex;
 
+  static const double _destinationArrivalRadiusMeters = 80;
+  static const double _destinationArrivalMaxAccuracyMeters = 100;
+  static const Duration _destinationAutoClearDelay = Duration(seconds: 20);
+  static const Duration _destinationWalkAwayClearDelay = Duration(seconds: 10);
+
   int? lastNearestStopIndex;
   int? lastBusIndexNearUser;
   String? _lastBusVehicleIdNearUser;
   DateTime? _lastObservationAt;
+  DateTime? _destinationArrivedAt;
   _LocationFix? _lastFix;
   _LocationFix? _movementAnchor;
   DateTime? _candidateAt;
@@ -274,8 +280,54 @@ class IosLiveActivityRideTracker {
     lastBusIndexNearUser = null;
     _lastBusVehicleIdNearUser = null;
     _lastObservationAt = null;
+    _destinationArrivedAt = null;
     _lastFix = null;
     _movementAnchor = null;
+  }
+
+  /// Returns whether the rider has arrived at their selected destination stop
+  /// and the Live Activity should be cleared automatically.
+  ///
+  /// Requires a confirmed ride, a valid destination, and a reasonably accurate
+  /// fix within 80 m of the destination stop. Waits briefly (20 s dwell at the
+  /// stop, or 10 s after walking away) so arrival alerts are not cut short.
+  bool shouldAutoClearAtDestination({
+    required int nearestIndex,
+    required int destinationIndex,
+    required double? destinationDistanceMeters,
+    double? userHorizontalAccuracyMeters,
+    DateTime? now,
+  }) {
+    if (!rideConfirmed || destinationIndex < 0) {
+      _destinationArrivedAt = null;
+      return false;
+    }
+    if (userHorizontalAccuracyMeters != null &&
+        userHorizontalAccuracyMeters > _destinationArrivalMaxAccuracyMeters) {
+      return false;
+    }
+    final clock = now ?? DateTime.now();
+    final atDestination =
+        nearestIndex == destinationIndex &&
+        destinationDistanceMeters != null &&
+        destinationDistanceMeters <= _destinationArrivalRadiusMeters;
+    if (atDestination) {
+      _destinationArrivedAt ??= clock;
+      return clock.difference(_destinationArrivedAt!) >=
+          _destinationAutoClearDelay;
+    }
+    if (_destinationArrivedAt != null) {
+      if (destinationDistanceMeters != null &&
+          destinationDistanceMeters > _destinationArrivalRadiusMeters &&
+          clock.difference(_destinationArrivedAt!) >=
+              _destinationWalkAwayClearDelay) {
+        return true;
+      }
+      if (nearestIndex < destinationIndex) {
+        _destinationArrivedAt = null;
+      }
+    }
+    return false;
   }
 
   void _closeBoardingWindow() {

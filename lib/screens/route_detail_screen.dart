@@ -4356,6 +4356,32 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  bool _shouldAutoClearLiveActivityAtDestination(
+    RouteDetailData detail,
+    PathInfo pathInfo,
+  ) {
+    final pathStops = detail.stopsByPath[pathInfo.pathId] ?? const <StopInfo>[];
+    if (pathStops.isEmpty || _destinationStopId == null) {
+      return false;
+    }
+    final nearestIndex = _resolveNearestStopIndex(pathStops);
+    if (nearestIndex == null) {
+      return false;
+    }
+    final destinationIndex = pathStops.indexWhere(
+      (stop) => stop.stopId == _destinationStopId,
+    );
+    if (destinationIndex < 0) {
+      return false;
+    }
+    return _liveActivityRideTracker.shouldAutoClearAtDestination(
+      nearestIndex: nearestIndex,
+      destinationIndex: destinationIndex,
+      destinationDistanceMeters: _distanceToStop(pathStops[destinationIndex]),
+      userHorizontalAccuracyMeters: _lastPosition?.accuracy,
+    );
+  }
+
   Future<void> _syncLiveActivityForBackgroundMonitor(
     RouteDetailData detail,
     PathInfo pathInfo, {
@@ -4389,6 +4415,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (routeTargetChanged) {
       _liveActivityDismissedByUser = false;
+    }
+    if (_shouldAutoClearLiveActivityAtDestination(detail, pathInfo)) {
+      _liveActivityDismissedByUser = true;
+      await _stopLiveActivity();
+      return;
     }
     if (_liveActivityDismissedByUser) {
       return;

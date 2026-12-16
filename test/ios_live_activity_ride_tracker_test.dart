@@ -1382,4 +1382,145 @@ void main() {
       expect(action.isLiveActivityLaunch, isFalse);
     });
   });
+
+  group('shouldAutoClearAtDestination', () {
+    test(
+      'clears after dwelling 20s within 80m of destination on confirmed ride',
+      () {
+        final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+        final t0 = DateTime(2026, 12, 17, 8, 0, 0);
+
+        // Approaching stop before destination never clears.
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 4,
+            destinationIndex: 5,
+            destinationDistanceMeters: 150,
+            userHorizontalAccuracyMeters: 15,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // First arrival at destination starts dwell timer (lets arrival alert show).
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 35,
+            userHorizontalAccuracyMeters: 15,
+            now: t0.add(const Duration(seconds: 5)),
+          ),
+          isFalse,
+        );
+
+        // Still dwelling at 19s -> does not clear yet.
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 30,
+            userHorizontalAccuracyMeters: 15,
+            now: t0.add(const Duration(seconds: 24)),
+          ),
+          isFalse,
+        );
+
+        // At 20s dwell -> auto-clears.
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 25,
+            userHorizontalAccuracyMeters: 15,
+            now: t0.add(const Duration(seconds: 25)),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'clears after 10s when rider arrives and walks away from destination stop',
+      () {
+        final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+        final t0 = DateTime(2026, 12, 17, 8, 0, 0);
+
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 30,
+            userHorizontalAccuracyMeters: 12,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 120,
+            userHorizontalAccuracyMeters: 12,
+            now: t0.add(const Duration(seconds: 10)),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'ignores unboarded rides, missing destinations, and inaccurate fixes',
+      () {
+        final tracker = IosLiveActivityRideTracker();
+        final t0 = DateTime(2026, 12, 17, 8, 0, 0);
+
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 10,
+            userHorizontalAccuracyMeters: 10,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        tracker.rideConfirmed = true;
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: -1,
+            destinationDistanceMeters: 10,
+            userHorizontalAccuracyMeters: 10,
+            now: t0,
+          ),
+          isFalse,
+        );
+
+        // Inaccurate GPS (> 100m) does not start or trigger auto-clear.
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 10,
+            userHorizontalAccuracyMeters: 150,
+            now: t0,
+          ),
+          isFalse,
+        );
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: 10,
+            userHorizontalAccuracyMeters: 150,
+            now: t0.add(const Duration(seconds: 30)),
+          ),
+          isFalse,
+        );
+      },
+    );
+  });
 }
