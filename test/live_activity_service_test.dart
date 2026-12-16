@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,33 +15,27 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     log = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      channel,
-      (MethodCall methodCall) async {
-        log.add(methodCall);
-        switch (methodCall.method) {
-          case 'startLiveActivity':
-            return 'mock-activity-id';
-          case 'updateLiveActivity':
-            return true;
-          case 'endLiveActivity':
-            return null;
-          case 'isLiveActivityActive':
-            return true;
-          default:
-            return null;
-        }
-      },
-    );
+        .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+          log.add(methodCall);
+          switch (methodCall.method) {
+            case 'startLiveActivity':
+              return 'mock-activity-id';
+            case 'updateLiveActivity':
+              return true;
+            case 'endLiveActivity':
+              return null;
+            case 'isLiveActivityActive':
+              return true;
+            default:
+              return null;
+          }
+        });
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      channel,
-      null,
-    );
+        .setMockMethodCallHandler(channel, null);
   });
 
   test('startLiveActivity sends route and display arguments', () async {
@@ -122,6 +118,7 @@ void main() {
     expect(log, hasLength(1));
     expect(log.single.method, 'updateLiveActivity');
     final args = log.single.arguments as Map<dynamic, dynamic>;
+    expect(args['ownerActivityId'], 'mock-activity-id');
     expect(args['displayStopId'], 102);
     expect(args['displayStopName'], '龍山寺');
     expect(args['previousStopName'], '西門町');
@@ -179,13 +176,10 @@ void main() {
       state: const LiveActivityDisplayState(stopId: 100, stopName: '臺北車站'),
     );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      channel,
-      (MethodCall methodCall) async {
-        log.add(methodCall);
-        return methodCall.method == 'updateLiveActivity' ? false : null;
-      },
-    );
+        .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+          log.add(methodCall);
+          return methodCall.method == 'updateLiveActivity' ? false : null;
+        });
     log.clear();
 
     final updated = await LiveActivityService.updateLiveActivity(
@@ -197,8 +191,7 @@ void main() {
     expect(LiveActivityService.isActive, isFalse);
   });
 
-  test('endLiveActivity skips when another owner holds the activity',
-      () async {
+  test('endLiveActivity skips when another owner holds the activity', () async {
     await LiveActivityService.startLiveActivity(
       routeName: '307',
       pathName: '往板橋',
@@ -233,7 +226,72 @@ void main() {
     expect(LiveActivityService.isActive, isFalse);
     expect(log, hasLength(1));
     expect(log.single.method, 'endLiveActivity');
+    expect(log.single.arguments, isNull);
   });
+
+  for (final action in ['update', 'end']) {
+    test('queued $action for A cannot touch B while B is starting', () async {
+      final startingB = Completer<void>();
+      final allowStart = Completer<void>();
+      final runQueuedAction = Completer<void>();
+      String? nativeOwner;
+      String? lastDisplay;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        log.add(call);
+        final args = call.arguments as Map<dynamic, dynamic>?;
+        if (call.method == 'startLiveActivity') {
+          final route = args!['routeName'] as String;
+          if (route == 'B') {
+            startingB.complete();
+            await allowStart.future;
+          }
+          nativeOwner = route;
+          lastDisplay = route;
+          return route;
+        }
+        // The bridge works FIFO. Its active id has changed by the time it
+        // gets to this operation, but Dart still saw A when sending it.
+        await runQueuedAction.future;
+        final owner = args?['ownerActivityId'];
+        if (owner != null && owner != nativeOwner) return false;
+        if (call.method == 'updateLiveActivity') {
+          lastDisplay = args!['displayStopName'] as String;
+          return true;
+        }
+        nativeOwner = null;
+        return null;
+      });
+      Future<bool> start(String route) => LiveActivityService.startLiveActivity(
+        routeName: route,
+        pathName: 'Outbound',
+        routeKey: 1,
+        provider: 'txg',
+        pathId: 0,
+        state: const LiveActivityDisplayState(stopId: 1, stopName: 'Origin'),
+      );
+
+      expect(await start('A'), isTrue);
+      final replacement = start('B');
+      await startingB.future;
+      final stale = action == 'update'
+          ? LiveActivityService.updateLiveActivity(
+              const LiveActivityDisplayState(stopId: 2, stopName: 'A'),
+              ownerActivityId: 'A',
+            )
+          : LiveActivityService.endLiveActivity(ownerActivityId: 'A');
+      allowStart.complete();
+      expect(await replacement, isTrue);
+      runQueuedAction.complete();
+      await stale;
+
+      expect(nativeOwner, 'B');
+      expect(lastDisplay, 'B');
+      expect(LiveActivityService.activeActivityId, 'B');
+      expect((log.last.arguments as Map)['ownerActivityId'], 'A');
+    });
+  }
 
   test('isLiveActivityActive delegates to method channel', () async {
     final isLiveActive = await LiveActivityService.isLiveActivityActive();
