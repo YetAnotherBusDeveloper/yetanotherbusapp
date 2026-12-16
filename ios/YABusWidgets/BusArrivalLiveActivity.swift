@@ -14,42 +14,39 @@ struct BusArrivalLiveActivity: Widget {
 
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          HStack(spacing: 7) {
-            BusRouteBadgeView(
-              label: context.attributes.routeName,
-              accent: badgeTint,
-              textColor: context.state.isWaitingPhase ? .black : .white
-            )
-            if let dir = busTrimmedText(context.attributes.pathName) {
-              Text(dir)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color(white: 0.72))
-                .lineLimit(1)
-            }
-          }
-          .padding(.leading, 2)
+          BusRouteBadgeView(
+            label: context.attributes.routeName,
+            accent: badgeTint,
+            textColor: context.state.isWaitingPhase ? .black : .white
+          )
+          .fixedSize(horizontal: true, vertical: false)
+          .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
           VStack(alignment: .trailing, spacing: 2) {
             BusCountdownText(
               state: context.state,
               style: .expanded,
-              font: .system(size: 22, weight: .heavy, design: .rounded)
+              font: .system(size: 20, weight: .heavy, design: .rounded)
             )
             .foregroundStyle(countdownTint)
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.65)
+            .fixedSize(horizontal: true, vertical: false)
           }
-          .padding(.trailing, 2)
+          .padding(.trailing, 4)
         }
         DynamicIslandExpandedRegion(.bottom) {
           ExpandedBusBodyView(
             context: context,
             accent: accent,
-            isDark: true
+            isDark: true,
+            isDynamicIsland: true
           )
+          .padding(.horizontal, 8)
           .padding(.top, 2)
+          .padding(.bottom, 6)
         }
       } compactLeading: {
         HStack(spacing: 4) {
@@ -111,6 +108,7 @@ private struct ExpandedBusBodyView: View {
   let context: ActivityViewContext<BusArrivalAttributes>
   let accent: Color
   let isDark: Bool
+  var isDynamicIsland: Bool = false
 
   private var primaryTextColor: Color {
     isDark ? .white : Color(red: 0.11, green: 0.14, blue: 0.19)
@@ -171,9 +169,9 @@ private struct ExpandedBusBodyView: View {
     let state = context.state
     let showsVehicle = (state.progressValue ?? 0) > 0 || state.progressIsArriving
 
-    VStack(alignment: .leading, spacing: 7) {
-      // Status pill + vehicle plate row
-      HStack(alignment: .center) {
+    VStack(alignment: .leading, spacing: isDynamicIsland ? 5 : 7) {
+      // Status pill + direction (in Dynamic Island) + vehicle plate row
+      HStack(alignment: .center, spacing: 6) {
         HStack(spacing: 5) {
           Circle()
             .fill(accent)
@@ -181,13 +179,24 @@ private struct ExpandedBusBodyView: View {
           Text(statusLabel)
             .font(.system(size: 11.5, weight: .bold))
             .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
+            .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 9)
         .padding(.vertical, 3.5)
         .background(accent.opacity(isDark ? 0.18 : 0.14))
         .clipShape(Capsule())
 
-        Spacer()
+        if isDynamicIsland, let dir = busTrimmedText(context.attributes.pathName) {
+          Text(dir)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(secondaryTextColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .truncationMode(.tail)
+        }
+
+        Spacer(minLength: 4)
 
         if let plate = busTrimmedText(state.vehicleId) {
           HStack(spacing: 4) {
@@ -199,10 +208,13 @@ private struct ExpandedBusBodyView: View {
               .foregroundStyle(plateTextColor)
               .lineLimit(1)
           }
+          .fixedSize(horizontal: true, vertical: false)
         } else {
           Text(state.isBoardedPhase ? "車程" : "公車進站")
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundStyle(secondaryTextColor)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
       }
 
@@ -217,10 +229,10 @@ private struct ExpandedBusBodyView: View {
             .foregroundStyle(state.isWaitingPhase ? Color.black : Color.white)
         }
         Text(headlineStopName)
-          .font(.system(size: 16, weight: .bold))
+          .font(.system(size: isDynamicIsland ? 15 : 16, weight: .bold))
           .foregroundStyle(primaryTextColor)
           .lineLimit(1)
-          .minimumScaleFactor(0.82)
+          .minimumScaleFactor(0.72)
       }
 
       // TaipeiFlow-style transit progress bar with moving bus badge
@@ -232,22 +244,23 @@ private struct ExpandedBusBodyView: View {
       )
 
       // Bottom target stop + stops-remaining + timestamp row
-      HStack(alignment: .bottom) {
+      HStack(alignment: .bottom, spacing: 8) {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 5) {
             Image(systemName: "bus.fill")
               .font(.system(size: 11.5, weight: .bold))
               .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
             Text(targetStopName)
-              .font(.system(size: 13, weight: .bold))
+              .font(.system(size: isDynamicIsland ? 12.5 : 13, weight: .bold))
               .foregroundStyle(primaryTextColor)
               .lineLimit(1)
-              .minimumScaleFactor(0.82)
+              .minimumScaleFactor(0.75)
           }
           Text(bottomSubtitle)
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: isDynamicIsland ? 10.5 : 11, weight: .medium))
             .foregroundStyle(secondaryTextColor)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .truncationMode(.tail)
         }
 
@@ -256,19 +269,20 @@ private struct ExpandedBusBodyView: View {
         VStack(alignment: .trailing, spacing: 2) {
           if let remainingText = remainingStopsText {
             Text(remainingText)
-              .font(.system(size: 13, weight: .heavy))
+              .font(.system(size: isDynamicIsland ? 12.5 : 13, weight: .heavy))
               .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
               .lineLimit(1)
               .fixedSize(horizontal: true, vertical: false)
           }
           Text(state.updatedAt, style: .time)
-            .font(.system(size: 11.5, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .monospacedDigit()
             .foregroundStyle(secondaryTextColor)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
         }
       }
+      .padding(.horizontal, isDynamicIsland ? 4 : 0)
     }
   }
 }
@@ -369,6 +383,7 @@ private struct BusRouteBadgeView: View {
         Text(label)
           .font(.system(size: 14, weight: .heavy, design: .rounded))
           .lineLimit(1)
+          .minimumScaleFactor(0.8)
       }
     }
     .foregroundStyle(textColor)
