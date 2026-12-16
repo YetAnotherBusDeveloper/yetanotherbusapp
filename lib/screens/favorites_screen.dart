@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/app_routes.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
@@ -235,6 +236,10 @@ class _FavoritesScreenState extends State<_FavoritesView>
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
+        return;
+      }
+      if (appIsInBackground) {
+        // Nobody is watching the countdown; hold it until the app is back.
         return;
       }
       if (_remainingSeconds <= 0) {
