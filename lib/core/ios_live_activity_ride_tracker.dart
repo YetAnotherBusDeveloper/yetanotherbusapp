@@ -265,6 +265,7 @@ class IosLiveActivityRideTracker {
   String? _lastBusVehicleIdNearUser;
   DateTime? _lastObservationAt;
   DateTime? _destinationArrivedAt;
+  int? _destinationArrivedIndex;
   _LocationFix? _lastFix;
   _LocationFix? _movementAnchor;
   DateTime? _candidateAt;
@@ -281,6 +282,7 @@ class IosLiveActivityRideTracker {
     _lastBusVehicleIdNearUser = null;
     _lastObservationAt = null;
     _destinationArrivedAt = null;
+    _destinationArrivedIndex = null;
     _lastFix = null;
     _movementAnchor = null;
   }
@@ -300,7 +302,13 @@ class IosLiveActivityRideTracker {
   }) {
     if (!rideConfirmed || destinationIndex < 0) {
       _destinationArrivedAt = null;
+      _destinationArrivedIndex = null;
       return false;
+    }
+    if (_destinationArrivedIndex != null &&
+        _destinationArrivedIndex != destinationIndex) {
+      _destinationArrivedAt = null;
+      _destinationArrivedIndex = null;
     }
     if (userHorizontalAccuracyMeters != null &&
         userHorizontalAccuracyMeters > _destinationArrivalMaxAccuracyMeters) {
@@ -313,6 +321,7 @@ class IosLiveActivityRideTracker {
         destinationDistanceMeters <= _destinationArrivalRadiusMeters;
     if (atDestination) {
       _destinationArrivedAt ??= clock;
+      _destinationArrivedIndex = destinationIndex;
       return clock.difference(_destinationArrivedAt!) >=
           _destinationAutoClearDelay;
     }
@@ -325,6 +334,7 @@ class IosLiveActivityRideTracker {
       }
       if (nearestIndex < destinationIndex) {
         _destinationArrivedAt = null;
+        _destinationArrivedIndex = null;
       }
     }
     return false;

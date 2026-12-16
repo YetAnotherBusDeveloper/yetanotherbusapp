@@ -1470,6 +1470,33 @@ void main() {
       },
     );
 
+    test('changing destination stop resets prior arrival dwell timer', () {
+      final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+      final t0 = DateTime(2026, 12, 17, 8, 0, 0);
+
+      expect(
+        tracker.shouldAutoClearAtDestination(
+          nearestIndex: 5,
+          destinationIndex: 5,
+          destinationDistanceMeters: 25,
+          userHorizontalAccuracyMeters: 12,
+          now: t0,
+        ),
+        isFalse,
+      );
+
+      expect(
+        tracker.shouldAutoClearAtDestination(
+          nearestIndex: 5,
+          destinationIndex: 8,
+          destinationDistanceMeters: 1200,
+          userHorizontalAccuracyMeters: 12,
+          now: t0.add(const Duration(seconds: 12)),
+        ),
+        isFalse,
+      );
+    });
+
     test(
       'ignores unboarded rides, missing destinations, and inaccurate fixes',
       () {
