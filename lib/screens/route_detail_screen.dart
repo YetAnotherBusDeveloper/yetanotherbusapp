@@ -3794,7 +3794,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  Future<void> _stopLiveActivity() async {
+  Future<void> _stopLiveActivity({bool preserveDismissal = false}) async {
     _liveActivityStopGeneration++;
     final endingId = _liveActivityId;
     _stopIOSBackgroundRefreshTimer();
@@ -3815,10 +3815,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityActive = false;
       _liveActivityId = null;
       _liveActivityStopId = null;
-      _liveActivityPathId = null;
-      _liveActivityRouteKey = null;
-      _liveActivityProviderName = null;
-      _liveActivityTripSessionId = null;
+      if (preserveDismissal) {
+        _liveActivityDismissedByUser = true;
+        _liveActivityPathId ??= _currentPathId;
+        _liveActivityRouteKey ??= widget.routeKey;
+        _liveActivityProviderName ??= widget.provider.name;
+        _liveActivityTripSessionId ??= _tripSessionId;
+      } else {
+        _liveActivityPathId = null;
+        _liveActivityRouteKey = null;
+        _liveActivityProviderName = null;
+        _liveActivityTripSessionId = null;
+      }
     });
   }
 
@@ -4417,8 +4425,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityDismissedByUser = false;
     }
     if (_shouldAutoClearLiveActivityAtDestination(detail, pathInfo)) {
-      _liveActivityDismissedByUser = true;
-      await _stopLiveActivity();
+      await _stopLiveActivity(preserveDismissal: true);
       return;
     }
     if (_liveActivityDismissedByUser) {
