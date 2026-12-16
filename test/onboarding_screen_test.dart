@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/onboarding_screen.dart';
@@ -59,8 +61,27 @@ void main() {
           await tester.ensureVisible(find.text(l10n.onboardingStart));
           await tester.tap(find.text(l10n.onboardingStart));
           await tester.pumpAndSettle();
-          await tester.ensureVisible(find.text(l10n.onboardingChooseManually));
-          await tester.tap(find.text(l10n.onboardingChooseManually));
+          if (AppBuildInfo.isAppStoreBuild) {
+            // One neutral action opens the system prompt; nothing skips it.
+            expect(find.text(l10n.onboardingChooseManually), findsNothing);
+            expect(find.text(l10n.onboardingAllowContinue), findsNothing);
+            final location = _DeniedLocation();
+            final originalGeolocator = GeolocatorPlatform.instance;
+            GeolocatorPlatform.instance = location;
+            addTearDown(() => GeolocatorPlatform.instance = originalGeolocator);
+            await tester.ensureVisible(find.text(l10n.onboardingContinue));
+            await tester.tap(find.text(l10n.onboardingContinue));
+            await tester.pumpAndSettle();
+            expect(location.permissionRequests, 1);
+            // A denial still moves on to the database picker after a pause.
+            await tester.pump(const Duration(milliseconds: 300));
+          } else {
+            expect(find.text(l10n.onboardingContinue), findsNothing);
+            await tester.ensureVisible(
+              find.text(l10n.onboardingChooseManually),
+            );
+            await tester.tap(find.text(l10n.onboardingChooseManually));
+          }
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
@@ -121,5 +142,22 @@ void main() {
         },
       );
     }
+  }
+}
+
+class _DeniedLocation extends GeolocatorPlatform {
+  int permissionRequests = 0;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.denied;
+
+  @override
+  Future<LocationPermission> requestPermission() async {
+    permissionRequests++;
+    return LocationPermission.denied;
   }
 }

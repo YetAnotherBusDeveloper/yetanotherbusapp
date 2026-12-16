@@ -11,7 +11,6 @@ import '../core/announcement_models.dart';
 import '../core/announcement_push_service.dart';
 import '../core/app_controller.dart';
 import '../core/app_motion.dart';
-import '../core/auth_service.dart';
 import '../core/app_analytics.dart';
 import '../core/app_routes.dart';
 import '../core/app_launch_service.dart';
@@ -46,6 +45,7 @@ import '../screens/social_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/terms_of_service_page.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
 import '../l10n/app_localizations.dart';
@@ -1007,26 +1007,12 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       if (!mounted) {
         return;
       }
-      switch (result.outcome) {
-        case AuthLinkOutcome.linked:
-          messenger?.showSnackBar(
-            SnackBar(
-              content: Text(
-                l10n.shellAccountLinked(_providerLabel(result.provider)),
-              ),
-            ),
-          );
-        case AuthLinkOutcome.alreadyLinked:
-          messenger?.showSnackBar(
-            SnackBar(
-              content: Text(
-                l10n.shellAccountAlreadyLinked(_providerLabel(result.provider)),
-              ),
-            ),
-          );
-        case AuthLinkOutcome.mergeRequired:
-          await _showAccountMergeDialog(result);
-      }
+      await presentAuthLinkResult(
+        context,
+        widget.controller,
+        result,
+        messenger: messenger,
+      );
     } catch (error) {
       if (!mounted) {
         return;
@@ -1039,102 +1025,6 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
         ),
       );
     }
-  }
-
-  Future<void> _showAccountMergeDialog(AuthLinkCallbackResult result) async {
-    final preview = result.mergePreview;
-    if (!mounted || preview == null) {
-      return;
-    }
-    final controller = widget.controller;
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.shellMergeAccountsTitle),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.shellMergeAccountsDescription(
-                  _providerLabel(result.provider),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final identity in preview.sourceIdentities)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    child: Icon(Icons.link_rounded, size: 18),
-                  ),
-                  title: Text(
-                    identity.displayName.trim().isEmpty
-                        ? _providerLabel(identity.provider)
-                        : identity.displayName,
-                  ),
-                  subtitle: Text(
-                    identity.email.trim().isEmpty
-                        ? _providerLabel(identity.provider)
-                        : identity.email,
-                  ),
-                ),
-              if (preview.activeDeviceCount > 0) ...[
-                const SizedBox(height: 8),
-                Text(l10n.shellActiveDevices(preview.activeDeviceCount)),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.shellMergeAccountsAction),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) {
-      return;
-    }
-    try {
-      await controller.confirmPendingAccountMerge(preview.mergeToken);
-      if (!mounted) {
-        return;
-      }
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            l10n.shellAccountsMerged(_providerLabel(result.provider)),
-          ),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            l10n.shellMergeFailed(localizedFriendlyError(l10n, error)),
-          ),
-        ),
-      );
-    }
-  }
-
-  static String _providerLabel(String provider) {
-    return switch (provider.trim().toLowerCase()) {
-      'discord' => 'Discord',
-      'google' => 'Google',
-      _ => provider.trim().isEmpty ? 'OAuth' : provider.trim(),
-    };
   }
 
   Future<void> _runStartupCheck() async {
