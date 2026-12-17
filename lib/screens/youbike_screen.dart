@@ -122,7 +122,7 @@ class _YouBikeScreenState extends State<YouBikeScreen>
   }
 
   Future<void> _initLocation() async {
-    if (_locationRequestInFlight) {
+    if (!mounted || _locationRequestInFlight) {
       return;
     }
     _locationRequestInFlight = true;
@@ -134,7 +134,7 @@ class _YouBikeScreenState extends State<YouBikeScreen>
     }
 
     try {
-      final pos = await resolveUserPosition();
+      final pos = await resolveUserPosition(stillNeeded: () => mounted);
       if (!mounted) return;
       final loc = LatLng(pos.latitude, pos.longitude);
       setState(() {
@@ -174,11 +174,16 @@ class _YouBikeScreenState extends State<YouBikeScreen>
                   : deniedForever
                   ? l10n.nearbyPermissionSettings
                   : l10n.commonRetry,
-              onPressed: serviceDisabled
-                  ? () => unawaited(Geolocator.openLocationSettings())
-                  : deniedForever
-                  ? () => unawaited(Geolocator.openAppSettings())
-                  : () => unawaited(_initLocation()),
+              onPressed: () {
+                if (!mounted || !widget.isActive) return;
+                if (serviceDisabled) {
+                  unawaited(Geolocator.openLocationSettings());
+                } else if (deniedForever) {
+                  unawaited(Geolocator.openAppSettings());
+                } else {
+                  unawaited(_initLocation());
+                }
+              },
             ),
           ),
         );

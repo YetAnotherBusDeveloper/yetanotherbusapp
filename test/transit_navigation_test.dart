@@ -14,6 +14,7 @@ import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
+import 'package:taiwanbus_flutter/core/transit_repository.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/widgets/background_image_wrapper.dart';
 import 'package:taiwanbus_flutter/screens/home_screen.dart';
@@ -22,6 +23,15 @@ import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  // On Chrome the browser client is real even in a widget test. Avoid
+  // leaking dashboard HTTP timeouts past tearDown or hitting production.
+  setUpAll(() {
+    http.runWithClient(
+      () => TransitRepository.shared,
+      () => MockClient((_) async => http.Response('[]', 200)),
+    );
+  });
 
   late AppController controller;
   setUp(() async {
@@ -42,6 +52,136 @@ void main() {
       ]),
     );
   });
+
+  for (final width in [390.0, 1099.0, 1100.0, 1280.0]) {
+    testWidgets('all 16 mode combinations, bus stays accessible at $width', (
+      tester,
+    ) async {
+      await _pumpShell(tester, controller, width);
+      final modes = [
+        AppFeature.metro,
+        AppFeature.thsr,
+        AppFeature.tra,
+        AppFeature.youBike,
+      ];
+      final home = tester.state(find.byType(HomeScreen));
+      for (var bits = 0; bits < 16; bits++) {
+        final expected = [kTransitModeDestinations.first.icon];
+        for (var i = 0; i < modes.length; i++) {
+          final enabled = bits & (1 << i) != 0;
+          expect(
+            await controller.updateFeatureEnabled(modes[i], enabled),
+            isTrue,
+          );
+          if (enabled) expected.add(kTransitModeDestinations[i + 1].icon);
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.byType(NavigationBar),
+          width < 1100 && bits != 0 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.byType(NavigationRail),
+          width >= 1100 && bits != 0 ? findsOneWidget : findsNothing,
+        );
+        if (bits != 0) {
+          final icons = width < 1100
+              ? tester
+                    .widget<NavigationBar>(find.byType(NavigationBar))
+                    .destinations
+                    .cast<NavigationDestination>()
+                    .map((d) => (d.icon as Icon).icon)
+              : tester
+                    .widget<NavigationRail>(find.byType(NavigationRail))
+                    .destinations
+                    .map((d) => (d.icon as Icon).icon);
+          expect(icons, orderedEquals(expected));
+        }
+        expect(tester.state(find.byType(HomeScreen)), same(home));
+        expect(find.byIcon(Icons.settings_outlined), findsWidgets);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets(
+    'cut a transition, remove only the disabled screen and reopen lazily',
+    (tester) async {
+      await _pumpShell(tester, controller, 390);
+      await controller.updateFeatureEnabled(AppFeature.metro, false);
+      await tester.pump();
+      final nav = find.byType(NavigationBar);
+      await tester.tap(find.descendant(of: nav, matching: find.text('高鐵')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(tester.widget<NavigationBar>(nav).selectedIndex, 1);
+      await controller.updateFeatureEnabled(AppFeature.thsr, false);
+      await tester.pump();
+      expect(tester.widget<NavigationBar>(nav).selectedIndex, 0);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      final thsr = find.byKey(
+        const ValueKey(TransitMode.thsr),
+        skipOffstage: false,
+      );
+      expect(thsr, findsNothing);
+      await controller.updateFeatureEnabled(AppFeature.thsr, true);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(thsr, findsNothing);
+      expect(tester.widget<NavigationBar>(nav).selectedIndex, 0);
+      await tester.tap(find.descendant(of: nav, matching: find.text('高鐵')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.descendant(of: nav, matching: find.text('台鐵')));
+      await tester.pump();
+      await controller.updateFeatureEnabled(AppFeature.thsr, false);
+      await tester.pump();
+      expect(thsr, findsNothing);
+      expect(tester.widget<NavigationBar>(nav).selectedIndex, 0);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(TransitMode.tra), skipOffstage: false),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'home → settings → bus only → home → restore, including device inset',
+    (tester) async {
+      await _pumpShell(tester, controller, 390, bottom: 34);
+      for (final enabled in [false, true]) {
+        await tester.tap(find.byIcon(Icons.settings_outlined).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('功能開關'));
+        await tester.pumpAndSettle();
+        for (final label in ['捷運', '高鐵', '台鐵', 'YouBike']) {
+          final tile = find.widgetWithText(SwitchListTile, label);
+          await tester.ensureVisible(tile);
+          await tester.pumpAndSettle();
+          await tester.tap(tile);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(tile).value, enabled);
+        }
+        for (var i = 0; i < 2; i++) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byType(NavigationBar),
+          enabled ? findsOneWidget : findsNothing,
+        );
+        expect(
+          MediaQuery.paddingOf(tester.element(find.byType(HomeScreen))).bottom,
+          enabled ? 0 : 34,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets('mobile navigation stays below the scrollable page', (
     tester,
@@ -306,6 +446,39 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+}
+
+Future<void> _pumpShell(
+  WidgetTester tester,
+  AppController controller,
+  double width, {
+  double bottom = 0,
+}) async {
+  tester.view.physicalSize = Size(width, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await controller.updateEnableSmartRecommendations(false);
+  await controller.updateShowWeatherInAppBar(false);
+  await tester.pumpWidget(
+    AppControllerScope(
+      controller: controller,
+      child: MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: Size(width, 844),
+            padding: EdgeInsets.only(bottom: bottom),
+            viewPadding: EdgeInsets.only(bottom: bottom),
+          ),
+          child: const MainTransitShell(),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
 }
 
 double _modeOpacity(WidgetTester tester, TransitMode mode) {

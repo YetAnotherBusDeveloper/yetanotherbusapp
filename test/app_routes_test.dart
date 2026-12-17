@@ -4,6 +4,21 @@ import 'package:taiwanbus_flutter/core/app_routes.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
 void main() {
+  test('optional tools have no alternate deep link around settings', () {
+    for (final path in [
+      '/metro',
+      '/tra',
+      '/thsr',
+      '/youbike',
+      '/bus-pk',
+      '/plate-search',
+    ]) {
+      expect(parseAppRoute(path).kind, AppRouteKind.unknown, reason: path);
+    }
+    expect(parseAppRoute(AppRoutes.search).kind, AppRouteKind.search);
+    expect(parseAppRoute(AppRoutes.busMap).kind, AppRouteKind.busMap);
+  });
+
   test('web entry paths open the App home without changing native home', () {
     expect(parseAppRoute('/').kind, AppRouteKind.home);
     expect(parseAppRoute('/').location, AppRoutes.home);

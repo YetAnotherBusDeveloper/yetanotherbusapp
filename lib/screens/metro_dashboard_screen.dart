@@ -242,7 +242,12 @@ class _MetroScreenState extends State<MetroScreen> {
     final request = _locationRequest.next();
     setState(() => _locating = true);
     try {
-      final position = await (widget.positionResolver ?? resolveUserPosition)();
+      final position =
+          await (widget.positionResolver?.call() ??
+              resolveUserPosition(
+                stillNeeded: () =>
+                    mounted && _locationRequest.isCurrent(request),
+              ));
       if (!mounted || !_locationRequest.isCurrent(request)) {
         return;
       }

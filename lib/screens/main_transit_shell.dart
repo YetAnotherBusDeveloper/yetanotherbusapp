@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
+import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/transit_drawer.dart';
@@ -27,8 +28,10 @@ class MainTransitShell extends StatefulWidget {
 
 class _MainTransitShellState extends State<MainTransitShell>
     with SingleTickerProviderStateMixin {
+  late List<TransitModeDestination> _destinations;
   TransitMode _currentMode = TransitMode.bus;
   TransitMode? _outgoingMode;
+  (String, BusProvider?)? _lastPresence;
   final Set<TransitMode> _loadedModes = {TransitMode.bus};
   late final AnimationController _modeTransitionController;
 
@@ -51,6 +54,21 @@ class _MainTransitShellState extends State<MainTransitShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final settings = AppControllerScope.of(context).settings;
+    _destinations = [
+      for (final destination in kTransitModeDestinations)
+        if (destination.availableIn(settings)) destination,
+    ];
+    final enabled = _destinations
+        .map((destination) => destination.mode)
+        .toSet();
+    _loadedModes.retainAll(enabled);
+    if (!enabled.contains(_currentMode) ||
+        (_outgoingMode != null && !enabled.contains(_outgoingMode))) {
+      _modeTransitionController.stop();
+      _currentMode = TransitMode.bus;
+      _outgoingMode = null;
+    }
     if (MediaQuery.disableAnimationsOf(context)) {
       _modeTransitionController.value = 1;
     }
@@ -58,10 +76,14 @@ class _MainTransitShellState extends State<MainTransitShell>
   }
 
   void _setMode(TransitMode mode) {
-    if (!kTransitModeDestinations.any(
-      (destination) => destination.mode == mode,
+    // Even a callback captured immediately before a rebuild must not
+    // re-open an option which is now disabled.
+    final settings = AppControllerScope.read(context).settings;
+    if (!_destinations.any(
+      (destination) =>
+          destination.mode == mode && destination.availableIn(settings),
     )) {
-      mode = TransitMode.bus;
+      return;
     }
     if (mode == _currentMode) {
       return;
@@ -98,6 +120,11 @@ class _MainTransitShellState extends State<MainTransitShell>
       TransitMode.bus => controller.settings.provider,
       _ => null,
     };
+    // The whole shell now listens for settings changes. Do not overwrite
+    // the presence of another route on unrelated controller notifications.
+    final presence = (screenLabel, provider);
+    if (presence == _lastPresence) return;
+    _lastPresence = presence;
     await desktopDiscordPresenceService.updateScreen(
       settings: controller.settings,
       screenLabel: screenLabel,
@@ -110,7 +137,9 @@ class _MainTransitShellState extends State<MainTransitShell>
     final l10n = AppLocalizations.of(context);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isMobile = screenWidth < kDesktopNavigationRailBreakpoint;
-    final screens = kTransitModeDestinations
+    final destinations = _destinations;
+    final showNavigation = destinations.length > 1;
+    final screens = destinations
         .where((destination) => _loadedModes.contains(destination.mode))
         .map(
           (destination) => (
@@ -138,13 +167,13 @@ class _MainTransitShellState extends State<MainTransitShell>
     if (isMobile) {
       final mobileModeStack = MediaQuery.removePadding(
         context: context,
-        removeBottom: true,
+        removeBottom: showNavigation,
         child: modeStack,
       );
       return Column(
         children: [
           Expanded(child: mobileModeStack),
-          _buildModeNavigation(),
+          if (showNavigation) _buildModeNavigation(destinations),
         ],
       );
     }
@@ -154,54 +183,56 @@ class _MainTransitShellState extends State<MainTransitShell>
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NavigationRail(
-          extended: isExtendedRail,
-          minExtendedWidth: 184,
-          backgroundColor: colorScheme.surfaceContainerHigh,
-          groupAlignment: -0.82,
-          trailingAtBottom: true,
-          trailing: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SvgPicture.asset(
-              'assets/branding/icon.svg',
-              width: 48,
-              height: 48,
-              semanticsLabel: 'YABus',
-              colorFilter: ColorFilter.mode(
-                colorScheme.onSurfaceVariant,
-                BlendMode.srcIn,
+        if (showNavigation)
+          NavigationRail(
+            extended: isExtendedRail,
+            minExtendedWidth: 184,
+            backgroundColor: colorScheme.surfaceContainerHigh,
+            groupAlignment: -0.82,
+            trailingAtBottom: true,
+            trailing: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SvgPicture.asset(
+                'assets/branding/icon.svg',
+                width: 48,
+                height: 48,
+                semanticsLabel: 'YABus',
+                colorFilter: ColorFilter.mode(
+                  colorScheme.onSurfaceVariant,
+                  BlendMode.srcIn,
+                ),
               ),
             ),
+            selectedIndex: destinations.indexWhere(
+              (destination) => destination.mode == _currentMode,
+            ),
+            onDestinationSelected: (index) {
+              if (index >= 0 && index < destinations.length) {
+                _setMode(destinations[index].mode);
+              }
+            },
+            labelType: isExtendedRail ? null : NavigationRailLabelType.all,
+            destinations: [
+              for (final destination in destinations)
+                NavigationRailDestination(
+                  icon: Icon(destination.icon),
+                  selectedIcon: Icon(destination.icon),
+                  label: Text(_transitModeLabel(l10n, destination.mode)),
+                ),
+            ],
           ),
-          selectedIndex: kTransitModeDestinations.indexWhere(
-            (destination) => destination.mode == _currentMode,
+        if (showNavigation)
+          VerticalDivider(
+            width: 1,
+            thickness: 1,
+            color: colorScheme.outlineVariant,
           ),
-          onDestinationSelected: (index) {
-            if (index >= 0 && index < kTransitModeDestinations.length) {
-              _setMode(kTransitModeDestinations[index].mode);
-            }
-          },
-          labelType: isExtendedRail ? null : NavigationRailLabelType.all,
-          destinations: [
-            for (final destination in kTransitModeDestinations)
-              NavigationRailDestination(
-                icon: Icon(destination.icon),
-                selectedIcon: Icon(destination.icon),
-                label: Text(_transitModeLabel(l10n, destination.mode)),
-              ),
-          ],
-        ),
-        VerticalDivider(
-          width: 1,
-          thickness: 1,
-          color: colorScheme.outlineVariant,
-        ),
         Expanded(child: modeStack),
       ],
     );
   }
 
-  Widget _buildModeNavigation() {
+  Widget _buildModeNavigation(List<TransitModeDestination> destinations) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     // NavigationBar has its own SafeArea. The status-bar inset belongs to
@@ -223,16 +254,16 @@ class _MainTransitShellState extends State<MainTransitShell>
             elevation: 0,
             surfaceTintColor: Colors.transparent,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            selectedIndex: kTransitModeDestinations.indexWhere(
+            selectedIndex: destinations.indexWhere(
               (destination) => destination.mode == _currentMode,
             ),
             onDestinationSelected: (index) {
-              if (index >= 0 && index < kTransitModeDestinations.length) {
-                _setMode(kTransitModeDestinations[index].mode);
+              if (index >= 0 && index < destinations.length) {
+                _setMode(destinations[index].mode);
               }
             },
             destinations: [
-              for (final destination in kTransitModeDestinations)
+              for (final destination in destinations)
                 NavigationDestination(
                   icon: Icon(destination.icon),
                   selectedIcon: Icon(destination.icon),
