@@ -390,9 +390,17 @@ class AuthService {
 
     final prefs = await SharedPreferences.getInstance();
     final deviceKey = await _ensureDeviceKey(prefs);
-    final account = await GoogleSignIn.instance.authenticate(
-      scopeHint: const ['openid', 'email', 'profile'],
-    );
+    final GoogleSignInAccount account;
+    try {
+      account = await GoogleSignIn.instance.authenticate(
+        scopeHint: const ['openid', 'email', 'profile'],
+      );
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        throw const AuthCancelledException();
+      }
+      rethrow;
+    }
     final idToken = account.authentication.idToken?.trim();
     if (idToken == null || idToken.isEmpty) {
       throw Exception('Google Sign-In did not return an ID token.');
