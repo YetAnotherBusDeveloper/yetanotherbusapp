@@ -543,4 +543,62 @@ class YABusTests: XCTestCase {
 
     XCTAssertEqual(events, ["start1", "end1", "start2", "end2"])
   }
+
+  func testContentStateBoardingPromptDefaultsFalseAndRoundTripsTrue() throws {
+    let state = BusArrivalAttributes.ContentState(
+      displayStopId: 73,
+      displayStopName: "文心南大慶街口",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: ["文心南大慶街口"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 0,
+      modeLabel: "等待上車",
+      statusText: "公車即將進站",
+      etaSeconds: 0,
+      etaMessage: "進站中",
+      vehicleId: "761-U5",
+      progressValue: 1,
+      progressTotal: 1,
+      boardingPromptActive: true,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    let encoded = try JSONEncoder().encode(state)
+    let decoded = try JSONDecoder().decode(
+      BusArrivalAttributes.ContentState.self,
+      from: encoded
+    )
+    XCTAssertTrue(decoded.boardingPromptActive)
+
+    // Decoding legacy payloads without boardingPromptActive defaults to false.
+    var dict = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+    dict.removeValue(forKey: "boardingPromptActive")
+    let legacyData = try JSONSerialization.data(withJSONObject: dict)
+    let legacyDecoded = try JSONDecoder().decode(
+      BusArrivalAttributes.ContentState.self,
+      from: legacyData
+    )
+    XCTAssertFalse(legacyDecoded.boardingPromptActive)
+  }
+
+  @available(iOS 17.0, *)
+  func testBoardingIntentPostsNotificationWithBoardedFlag() async throws {
+    var received: [Bool] = []
+    let token = NotificationCenter.default.addObserver(
+      forName: .yabusLiveActivityBoardingAction,
+      object: nil,
+      queue: .main
+    ) { notification in
+      if let boarded = notification.userInfo?["boarded"] as? Bool {
+        received.append(boarded)
+      }
+    }
+    defer { NotificationCenter.default.removeObserver(token) }
+
+    _ = try await BusArrivalBoardingIntent(boarded: true).perform()
+    _ = try await BusArrivalBoardingIntent(boarded: false).perform()
+
+    XCTAssertEqual(received, [true, false])
+  }
 }

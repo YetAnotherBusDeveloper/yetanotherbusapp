@@ -18,6 +18,7 @@ class LiveActivityDisplayState {
     this.vehicleId,
     this.progressValue,
     this.progressTotal,
+    this.boardingPromptActive = false,
     this.alertKind,
   });
 
@@ -36,6 +37,7 @@ class LiveActivityDisplayState {
   final String? vehicleId;
   final int? progressValue;
   final int? progressTotal;
+  final bool boardingPromptActive;
   final String? alertKind;
 
   Map<String, Object?> toArguments() {
@@ -55,6 +57,7 @@ class LiveActivityDisplayState {
       'vehicleId': vehicleId,
       'progressValue': progressValue,
       'progressTotal': progressTotal,
+      'boardingPromptActive': boardingPromptActive,
       'alertKind': alertKind,
     }..removeWhere((_, value) => value == null);
   }
@@ -73,6 +76,42 @@ class LiveActivityService {
   static String? _activeActivityId;
   static int _nextStart = 0;
   static int _lastCompletedStart = 0;
+  static void Function(bool boarded)? _boardingActionHandler;
+  static bool _methodCallHandlerInstalled = false;
+
+  static Future<void> setBoardingActionHandler(
+    void Function(bool boarded)? handler,
+  ) async {
+    _boardingActionHandler = handler;
+    if (!_isIOS) return;
+
+    if (!_methodCallHandlerInstalled) {
+      _methodCallHandlerInstalled = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'onBoardingAction') {
+          final args = call.arguments;
+          if (args is Map && args['boarded'] is bool) {
+            _boardingActionHandler?.call(args['boarded'] as bool);
+          }
+        }
+      });
+    }
+
+    if (handler == null) return;
+    try {
+      await _channel.invokeMethod<void>('setBoardingActionListenerReady');
+      final pending = await _channel.invokeMethod<bool>(
+        'takePendingBoardingAction',
+      );
+      if (pending != null && identical(_boardingActionHandler, handler)) {
+        handler(pending);
+      }
+    } on PlatformException {
+      // Ignore.
+    } on MissingPluginException {
+      // Ignore.
+    }
+  }
 
   static bool get isActive => _activeActivityId != null;
 

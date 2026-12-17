@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -166,8 +167,9 @@ private struct ExpandedBusBodyView: View {
   var body: some View {
     let state = context.state
     let showsVehicle = (state.progressValue ?? 0) > 0 || state.progressIsArriving
+    let showsBoardingPrompt = state.isWaitingPhase && state.boardingPromptActive
 
-    VStack(alignment: .leading, spacing: isDynamicIsland ? 5 : 7) {
+    VStack(alignment: .leading, spacing: isDynamicIsland ? (showsBoardingPrompt ? 4 : 5) : 7) {
       // Status pill + direction (in Dynamic Island) + vehicle plate row
       HStack(alignment: .center, spacing: 6) {
         HStack(spacing: 5) {
@@ -313,7 +315,62 @@ private struct ExpandedBusBodyView: View {
           }
         }
       }
+
+      if showsBoardingPrompt {
+        BusBoardingPromptRow(
+          isDark: isDark,
+          isDynamicIsland: isDynamicIsland
+        )
+      }
     }
+  }
+}
+
+private struct BusBoardingPromptRow: View {
+  let isDark: Bool
+  let isDynamicIsland: Bool
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Text("你上車了嗎？")
+        .font(.system(size: isDynamicIsland ? 11.5 : 12.5, weight: .bold))
+        .foregroundStyle(
+          isDark ? .white : Color(red: 0.11, green: 0.14, blue: 0.19)
+        )
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+
+      Spacer(minLength: 4)
+
+      Button(intent: BusArrivalBoardingIntent(boarded: false)) {
+        Text("還沒上車")
+          .font(.system(size: isDynamicIsland ? 11 : 12, weight: .bold))
+          .foregroundStyle(
+            isDark
+              ? Color(white: 0.88)
+              : Color(red: 0.25, green: 0.29, blue: 0.36)
+          )
+          .padding(.horizontal, isDynamicIsland ? 9 : 11)
+          .padding(.vertical, isDynamicIsland ? 4 : 5)
+          .background(
+            isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
+          )
+          .clipShape(Capsule())
+      }
+      .buttonStyle(.plain)
+
+      Button(intent: BusArrivalBoardingIntent(boarded: true)) {
+        Text("我已上車")
+          .font(.system(size: isDynamicIsland ? 11 : 12, weight: .bold))
+          .foregroundStyle(.white)
+          .padding(.horizontal, isDynamicIsland ? 10 : 12)
+          .padding(.vertical, isDynamicIsland ? 4 : 5)
+          .background(Color(red: 0.12, green: 0.68, blue: 0.44))
+          .clipShape(Capsule())
+      }
+      .buttonStyle(.plain)
+    }
+    .padding(.top, isDynamicIsland ? 1 : 2)
   }
 }
 

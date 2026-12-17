@@ -243,11 +243,15 @@ class IosLiveActivityRideTracker {
   static const double _maxQuietAnchorSeconds = 12.0;
   static const Duration _maxFixGap = Duration(seconds: 60);
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
+  static const Duration boardingPromptDelay = Duration(seconds: 45);
+  static const Duration _boardingDeclineCooldown = Duration(minutes: 2);
 
   bool boardingWindowOpen = false;
   DateTime? boardingWindowOpenedAt;
   int? boardingWindowAnchorIndex;
   String? boardingWindowCandidateVehicleId;
+  DateTime? _boardingDeclinedUntil;
+  String? _declinedVehicleId;
 
   bool rideConfirmed = false;
   String? _ridingVehicleId;
@@ -274,6 +278,8 @@ class IosLiveActivityRideTracker {
 
   void reset() {
     _closeBoardingWindow();
+    _boardingDeclinedUntil = null;
+    _declinedVehicleId = null;
     rideConfirmed = false;
     _ridingVehicleId = null;
     _boardedStopIndex = null;
@@ -338,6 +344,39 @@ class IosLiveActivityRideTracker {
       }
     }
     return false;
+  }
+
+  bool isBoardingPromptDue({DateTime? now}) {
+    if (rideConfirmed || !boardingWindowOpen || boardingWindowOpenedAt == null) {
+      return false;
+    }
+    final clock = now ?? DateTime.now();
+    if (_boardingDeclinedUntil != null &&
+        clock.isBefore(_boardingDeclinedUntil!)) {
+      return false;
+    }
+    return clock.difference(boardingWindowOpenedAt!) >= boardingPromptDelay;
+  }
+
+  void confirmManualBoarding({
+    required int boardingIndex,
+    String? vehicleId,
+  }) {
+    final normalized = normalizeBusVehicleId(vehicleId);
+    rideConfirmed = true;
+    _boardedStopIndex = boardingWindowAnchorIndex ?? boardingIndex;
+    _ridingVehicleId =
+        normalized ?? boardingWindowCandidateVehicleId ?? _ridingVehicleId;
+    _boardingDeclinedUntil = null;
+    _declinedVehicleId = null;
+    _closeBoardingWindow();
+  }
+
+  void declineManualBoarding({DateTime? now}) {
+    final clock = now ?? DateTime.now();
+    _declinedVehicleId = boardingWindowCandidateVehicleId;
+    _boardingDeclinedUntil = clock.add(_boardingDeclineCooldown);
+    _closeBoardingWindow();
   }
 
   void _closeBoardingWindow() {
@@ -433,7 +472,20 @@ class IosLiveActivityRideTracker {
     final canOpen = hasLocation
         ? normalizedBusVehicleId != null && busIndexNearUser == nearestIndex
         : (userNearBoardingStop && busNearBoardingStop) || busCanStillReachUser;
-    if (canOpen) {
+    if (_boardingDeclinedUntil != null) {
+      final isDifferentBus =
+          normalizedBusVehicleId != null &&
+          _declinedVehicleId != null &&
+          normalizedBusVehicleId != _declinedVehicleId;
+      if (!clock.isBefore(_boardingDeclinedUntil!) || isDifferentBus) {
+        _boardingDeclinedUntil = null;
+        _declinedVehicleId = null;
+      }
+    }
+    final declinedForThisBus =
+        _boardingDeclinedUntil != null &&
+        clock.isBefore(_boardingDeclinedUntil!);
+    if (canOpen && !declinedForThisBus) {
       if (!boardingWindowOpen) {
         boardingWindowOpen = true;
         boardingWindowOpenedAt = clock;

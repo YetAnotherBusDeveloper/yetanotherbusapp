@@ -10,8 +10,30 @@ final class LiveActivityBridge {
   private var currentActivityId: String?
   private let operationLock = NSLock()
   private var pendingOperation: Task<Void, Never>?
+  private var pendingBoardingAction: Bool?
+  private var isBoardingActionListenerReady = false
+  private var boardingObserver: NSObjectProtocol?
 
-  private init() {}
+  private init() {
+    boardingObserver = NotificationCenter.default.addObserver(
+      forName: .yabusLiveActivityBoardingAction,
+      object: nil,
+      queue: .main
+    ) { [weak self] notification in
+      guard let boarded = notification.userInfo?["boarded"] as? Bool else {
+        return
+      }
+      self?.handleBoardingAction(boarded: boarded)
+    }
+  }
+
+  private func handleBoardingAction(boarded: Bool) {
+    if isBoardingActionListenerReady, let channel {
+      channel.invokeMethod("onBoardingAction", arguments: ["boarded": boarded])
+    } else {
+      pendingBoardingAction = boarded
+    }
+  }
 
   @discardableResult
   func enqueueOperation(
@@ -67,6 +89,13 @@ final class LiveActivityBridge {
       handleEnd(call: call, result: result)
     case "isLiveActivityActive":
       handleIsActive(result: result)
+    case "setBoardingActionListenerReady":
+      isBoardingActionListenerReady = true
+      result(nil)
+    case "takePendingBoardingAction":
+      let pending = pendingBoardingAction
+      pendingBoardingAction = nil
+      result(pending)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -111,6 +140,7 @@ final class LiveActivityBridge {
     let vehicleId = args["vehicleId"] as? String
     let progressValue = args["progressValue"] as? Int
     let progressTotal = args["progressTotal"] as? Int
+    let boardingPromptActive = args["boardingPromptActive"] as? Bool ?? false
 
     let attributes = BusArrivalAttributes(
       routeName: routeName,
@@ -136,6 +166,7 @@ final class LiveActivityBridge {
       vehicleId: vehicleId,
       progressValue: progressValue,
       progressTotal: progressTotal,
+      boardingPromptActive: boardingPromptActive,
       updatedAt: Date()
     )
 
@@ -205,6 +236,7 @@ final class LiveActivityBridge {
     let vehicleId = args["vehicleId"] as? String
     let progressValue = args["progressValue"] as? Int
     let progressTotal = args["progressTotal"] as? Int
+    let boardingPromptActive = args["boardingPromptActive"] as? Bool ?? false
 
     let state = BusArrivalAttributes.ContentState(
       displayStopId: displayStopId,
@@ -222,6 +254,7 @@ final class LiveActivityBridge {
       vehicleId: vehicleId,
       progressValue: progressValue,
       progressTotal: progressTotal,
+      boardingPromptActive: boardingPromptActive,
       updatedAt: Date()
     )
 

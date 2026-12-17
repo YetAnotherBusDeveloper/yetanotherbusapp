@@ -1,5 +1,15 @@
 import ActivityKit
 import Foundation
+#if canImport(AppIntents)
+import AppIntents
+import UserNotifications
+#endif
+
+extension Notification.Name {
+  static let yabusLiveActivityBoardingAction = Notification.Name(
+    "tw.avianjay.yabus.liveActivityBoardingAction"
+  )
+}
 
 struct BusArrivalAttributes: ActivityAttributes {
   let routeName: String
@@ -24,9 +34,104 @@ struct BusArrivalAttributes: ActivityAttributes {
     let vehicleId: String?
     let progressValue: Int?
     let progressTotal: Int?
+    let boardingPromptActive: Bool
     let updatedAt: Date
+
+    init(
+      displayStopId: Int,
+      displayStopName: String,
+      alertStopName: String?,
+      previousStopName: String?,
+      nextStopName: String?,
+      lineStopNames: [String],
+      lineCurrentStopIndex: Int?,
+      lineHighlightedStopIndex: Int?,
+      modeLabel: String?,
+      statusText: String?,
+      etaSeconds: Int?,
+      etaMessage: String?,
+      vehicleId: String?,
+      progressValue: Int?,
+      progressTotal: Int?,
+      boardingPromptActive: Bool = false,
+      updatedAt: Date
+    ) {
+      self.displayStopId = displayStopId
+      self.displayStopName = displayStopName
+      self.alertStopName = alertStopName
+      self.previousStopName = previousStopName
+      self.nextStopName = nextStopName
+      self.lineStopNames = lineStopNames
+      self.lineCurrentStopIndex = lineCurrentStopIndex
+      self.lineHighlightedStopIndex = lineHighlightedStopIndex
+      self.modeLabel = modeLabel
+      self.statusText = statusText
+      self.etaSeconds = etaSeconds
+      self.etaMessage = etaMessage
+      self.vehicleId = vehicleId
+      self.progressValue = progressValue
+      self.progressTotal = progressTotal
+      self.boardingPromptActive = boardingPromptActive
+      self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      displayStopId = try container.decode(Int.self, forKey: .displayStopId)
+      displayStopName = try container.decode(String.self, forKey: .displayStopName)
+      alertStopName = try container.decodeIfPresent(String.self, forKey: .alertStopName)
+      previousStopName = try container.decodeIfPresent(String.self, forKey: .previousStopName)
+      nextStopName = try container.decodeIfPresent(String.self, forKey: .nextStopName)
+      lineStopNames = try container.decode([String].self, forKey: .lineStopNames)
+      lineCurrentStopIndex = try container.decodeIfPresent(Int.self, forKey: .lineCurrentStopIndex)
+      lineHighlightedStopIndex = try container.decodeIfPresent(Int.self, forKey: .lineHighlightedStopIndex)
+      modeLabel = try container.decodeIfPresent(String.self, forKey: .modeLabel)
+      statusText = try container.decodeIfPresent(String.self, forKey: .statusText)
+      etaSeconds = try container.decodeIfPresent(Int.self, forKey: .etaSeconds)
+      etaMessage = try container.decodeIfPresent(String.self, forKey: .etaMessage)
+      vehicleId = try container.decodeIfPresent(String.self, forKey: .vehicleId)
+      progressValue = try container.decodeIfPresent(Int.self, forKey: .progressValue)
+      progressTotal = try container.decodeIfPresent(Int.self, forKey: .progressTotal)
+      boardingPromptActive =
+        try container.decodeIfPresent(Bool.self, forKey: .boardingPromptActive) ?? false
+      updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+    }
   }
 }
+
+#if canImport(AppIntents)
+@available(iOS 17.0, *)
+struct BusArrivalBoardingIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "上車確認"
+  static var description = IntentDescription("回報是否已搭上公車")
+  static var openAppWhenRun: Bool = false
+
+  @Parameter(title: "已上車")
+  var boarded: Bool
+
+  init() {
+    self.boarded = true
+  }
+
+  init(boarded: Bool) {
+    self.boarded = boarded
+  }
+
+  func perform() async throws -> some IntentResult {
+    UNUserNotificationCenter.current().removeDeliveredNotifications(
+      withIdentifiers: ["6201"]
+    )
+    await MainActor.run {
+      NotificationCenter.default.post(
+        name: .yabusLiveActivityBoardingAction,
+        object: nil,
+        userInfo: ["boarded": boarded]
+      )
+    }
+    return .result()
+  }
+}
+#endif
 
 extension BusArrivalAttributes.ContentState {
   var progressRemainingStops: Int? {

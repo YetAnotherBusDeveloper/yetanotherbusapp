@@ -428,6 +428,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       unawaited(_setWakelock(false));
     }
     unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    if (_isIOS && LiveActivityService.ownsActivity(_liveActivityId)) {
+      TripMonitorNotifications.setBoardingActionHandler(null);
+      unawaited(LiveActivityService.setBoardingActionHandler(null));
+    }
     unawaited(AndroidTripMonitor.stop());
     if (_liveActivityId != null) {
       unawaited(
@@ -3781,6 +3785,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityTripSessionId = requestedTripSessionId;
       });
       _startIOSBackgroundRefreshTimer();
+      TripMonitorNotifications.setBoardingActionHandler(
+        _handleIOSBoardingAction,
+      );
+      unawaited(
+        LiveActivityService.setBoardingActionHandler(_handleIOSBoardingAction),
+      );
     } else {
       setState(() {
         _liveActivityActive = false;
@@ -3800,6 +3810,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _stopIOSBackgroundRefreshTimer();
     _liveActivityActive = false;
     _liveActivityRideTracker.reset();
+    if (_isIOS && LiveActivityService.ownsActivity(endingId)) {
+      TripMonitorNotifications.setBoardingActionHandler(null);
+      unawaited(LiveActivityService.setBoardingActionHandler(null));
+    }
     // Local notifications use a separate plugin. Do not let its cancellation
     // delay ending this route's activity, or target a later trip's owner.
     await Future.wait<void>([
@@ -4262,6 +4276,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? 0
             : busIndexForBoarding + 1,
         progressTotal: boardingIndex + 1,
+        boardingPromptActive: _liveActivityRideTracker.isBoardingPromptDue(),
         alertKind: _maybeIssueLiveActivityBoardingAlert(
           busStopsUntilBoarding: busStopsUntilBoarding,
           boardingEtaText: boardingEtaText,
@@ -4502,13 +4517,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     if (_liveActivityRideTracker.rideConfirmed) return;
-    if (!_liveActivityRideTracker.boardingWindowOpen ||
+    if (!_liveActivityRideTracker.isBoardingPromptDue() ||
         _iosBoardingCheckPromptSent) {
-      return;
-    }
-    final openedAt = _liveActivityRideTracker.boardingWindowOpenedAt;
-    if (openedAt == null ||
-        DateTime.now().difference(openedAt) < const Duration(seconds: 45)) {
       return;
     }
     final boardingStopName =
@@ -4526,6 +4536,41 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (mounted && _liveActivityRideTracker.rideConfirmed) {
       await TripMonitorNotifications.cancelBoardingCheckPrompt();
     }
+  }
+
+  void _handleIOSBoardingAction(bool boarded) {
+    if (!mounted || !_isIOS || !_liveActivityActive) {
+      return;
+    }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail == null || pathInfo == null) {
+      return;
+    }
+    final pathStops = detail.stopsByPath[pathInfo.pathId] ?? const <StopInfo>[];
+    if (boarded) {
+      final nearestIndex = _resolveNearestStopIndex(pathStops) ?? 0;
+      final destinationIndex = pathStops.indexWhere(
+        (stop) => stop.stopId == _destinationStopId,
+      );
+      final boardingIndex = pathStops.isEmpty
+          ? 0
+          : _resolveBoardingIndex(pathStops, nearestIndex, destinationIndex);
+      final vehicleId =
+          _liveActivityRideTracker.boardingWindowCandidateVehicleId ??
+          (pathStops.isNotEmpty
+              ? resolveLiveActivityVehicleIdForStop(pathStops[boardingIndex])
+              : null);
+      _liveActivityRideTracker.confirmManualBoarding(
+        boardingIndex: boardingIndex,
+        vehicleId: vehicleId,
+      );
+    } else {
+      _liveActivityRideTracker.declineManualBoarding();
+      _iosBoardingCheckPromptSent = false;
+    }
+    unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    unawaited(_syncLiveActivityForBackgroundMonitor(detail, pathInfo));
   }
 
   Future<void> _maybeRefreshBackgroundTripMonitor({
@@ -4653,14 +4698,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     await controller.ensureFavoritesReady();
     if (!mounted) return null;
     final compatible = controller.compatibleFavoriteGroupNames(itemType);
-    String? selected;
-    if (compatible.isEmpty) {
-      selected = '__new__';
-    } else if (compatible.length == 1) {
-      selected = compatible.single;
-    } else {
-      selected = await _showGroupPicker(compatible);
-    }
+    final selected = compatible.isEmpty
+        ? '__new__'
+        : await _showGroupPicker(compatible);
     if (!mounted || selected == null) {
       return null;
     }
@@ -4676,6 +4716,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         FavoriteItemType.boarding => FavoriteGroupKind.boarding,
       },
       compatibleItemType: itemType,
+      existingGroupNames: controller.favoriteGroupNames,
     );
     if (!mounted || draft == null) {
       return null;
