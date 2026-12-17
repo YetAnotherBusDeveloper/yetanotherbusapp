@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show IOSFlutterLocalNotificationsPlugin;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +23,7 @@ import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
+import 'package:taiwanbus_flutter/core/live_activity_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
@@ -157,6 +160,36 @@ class _BackgroundLocation extends _NoLocation {
   @override
   Future<LocationPermission> checkPermission() async =>
       LocationPermission.always;
+}
+
+class _IOSLocation extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => Position(
+    latitude: 25,
+    longitude: 121,
+    timestamp: DateTime.now(),
+    accuracy: 5,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      const Stream.empty();
 }
 
 RouteDetailData _detail({
@@ -427,6 +460,105 @@ void _screenTest(
 }
 
 void main() {
+  for (final scenario in [
+    'closed',
+    'replaced',
+    'failed',
+    'empty',
+    'missing ID',
+    'global stop',
+  ]) {
+    _screenTest(
+      'Live Activity reply after route disposal: $scenario',
+      (tester, repository) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        GeolocatorPlatform.instance = _IOSLocation();
+        const channel = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/live_activity',
+        );
+        final pending = Completer<String?>();
+        var starts = 0;
+        final ends = <Object?>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const alerts = MethodChannel(
+          'dexterous.com/flutter/local_notifications',
+        );
+        IOSFlutterLocalNotificationsPlugin.registerWith();
+        messenger.setMockMethodCallHandler(alerts, (call) async {
+          if (call.method == 'checkPermissions') {
+            return {'isEnabled': false, 'isAlertEnabled': false};
+          }
+          return call.method == 'initialize' ? true : null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(alerts, null));
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          switch (call.method) {
+            case 'startLiveActivity':
+              if (call.arguments['routeName'] == 'B') return 'B';
+              final number = ++starts;
+              final id = await pending.future;
+              return id == null ? null : '$id-$number';
+            case 'updateLiveActivity':
+              return true;
+            case 'endLiveActivity':
+              ends.add(call.arguments);
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        await controller.updateEnableRouteBackgroundMonitor(true);
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(_detail(eta: 300));
+        await _frames(tester, 8);
+        expect(starts, greaterThan(0));
+
+        // Dispose the route before iOS has sent back its activity ID.
+        await tester.pumpWidget(const SizedBox.shrink());
+        final replaced = ['replaced', 'failed', 'empty'].contains(scenario);
+        if (scenario == 'global stop') {
+          await LiveActivityService.endLiveActivity();
+        }
+        if (replaced) {
+          expect(
+            await LiveActivityService.startLiveActivity(
+              routeName: 'B',
+              pathName: 'Outbound',
+              routeKey: 2,
+              provider: 'txg',
+              pathId: 0,
+              state: const LiveActivityDisplayState(stopId: 2, stopName: 'B'),
+            ),
+            isTrue,
+          );
+        }
+        if (scenario == 'failed') {
+          pending.completeError(PlatformException(code: 'startFailed'));
+        } else {
+          final missing = scenario == 'empty' || scenario == 'missing ID';
+          pending.complete(missing ? null : 'A');
+        }
+        await _frames(tester);
+        try {
+          expect(LiveActivityService.activeActivityId, replaced ? 'B' : null);
+          expect(ends, [
+            if (scenario == 'global stop') null,
+            // The initial topology and ETA may each trigger their own start.
+            if (scenario == 'closed')
+              for (var i = 1; i <= starts; i++) {'ownerActivityId': 'A-$i'},
+          ]);
+        } finally {
+          await LiveActivityService.endLiveActivity();
+        }
+      },
+      initialStopId: 1,
+      initialDestinationStopId: 8,
+    );
+  }
+
   test('learned destination requires matching path and a later stop', () {
     final stops = _detail().stopsByPath[0]!;
     final matching = DestinationChoiceProfile(

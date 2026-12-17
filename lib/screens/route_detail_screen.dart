@@ -671,6 +671,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _recalculateNearestStops();
       await _applyRequestedDestinationIfPossible();
       await _applyLearnedDestinationIfPossible();
+      if (!mounted || requestId != _refreshRequestId) return;
       if (_isRouteVisible) {
         unawaited(_ensureLocationTracking());
         unawaited(_maybePromptForBackgroundTripMonitor());
@@ -3657,7 +3658,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     LiveActivityDisplayState displayState,
   ) async {
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final didStart = await LiveActivityService.startLiveActivity(
+    final startedId = await LiveActivityService.startOwnedLiveActivity(
       routeName: _detail?.route.transitName.displayForLocale(locale) ?? '',
       pathName: pathInfo.transitName.displayForLocale(locale),
       routeKey: widget.routeKey,
@@ -3667,13 +3668,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
 
     if (!mounted) {
+      // dispose() ran before iOS returned the ID, so it could not release
+      // this activity. Never substitute the current (possibly newer) ID.
+      if (startedId != null) {
+        await LiveActivityService.endLiveActivity(ownerActivityId: startedId);
+      }
       return;
     }
+    if (startedId != LiveActivityService.activeActivityId) return;
 
-    if (didStart) {
+    if (startedId != null) {
       setState(() {
         _liveActivityActive = true;
-        _liveActivityId = LiveActivityService.activeActivityId;
+        _liveActivityId = startedId;
         _liveActivityStopId = displayState.stopId;
         _liveActivityPathId = pathInfo.pathId;
         _liveActivityRouteKey = widget.routeKey;

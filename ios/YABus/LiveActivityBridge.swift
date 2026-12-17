@@ -45,7 +45,7 @@ final class LiveActivityBridge {
     case "updateLiveActivity":
       handleUpdate(call: call, result: result)
     case "endLiveActivity":
-      handleEnd(result: result)
+      handleEnd(call: call, result: result)
     case "isLiveActivityActive":
       handleIsActive(result: result)
     default:
@@ -224,13 +224,19 @@ final class LiveActivityBridge {
 
   // MARK: - End
 
-  private func handleEnd(result: @escaping FlutterResult) {
+  private func handleEnd(call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard #available(iOS 16.2, *) else {
       result(nil)
       return
     }
 
-    endAllActivities()
+    let ownerActivityId = (call.arguments as? [String: Any])?["ownerActivityId"] as? String
+    // Only the argument-free settings command is a global stop.
+    guard call.arguments == nil || ownerActivityId != nil else {
+      result(nil)
+      return
+    }
+    endAllActivities(ownerActivityId: ownerActivityId)
     result(nil)
   }
 
@@ -251,7 +257,8 @@ final class LiveActivityBridge {
   // MARK: - Helpers
 
   @available(iOS 16.2, *)
-  private func endAllActivities() {
+  private func endAllActivities(ownerActivityId: String? = nil) {
+    if let ownerActivityId, ownerActivityId != currentActivityId { return }
     let activities = Activity<BusArrivalAttributes>.activities
     let finalState = BusArrivalAttributes.ContentState(
       displayStopId: 0,
@@ -271,7 +278,7 @@ final class LiveActivityBridge {
       progressTotal: nil,
       updatedAt: Date()
     )
-    for activity in activities {
+    for activity in activities where ownerActivityId == nil || activity.id == ownerActivityId {
       Task {
         let content = ActivityContent(state: finalState, staleDate: nil)
         await activity.end(content, dismissalPolicy: .immediate)
