@@ -15,7 +15,7 @@ struct BusArrivalLiveActivity: Widget {
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           BusRouteBadgeView(
-            label: context.attributes.routeName,
+            label: expandedLeadingRouteName(context.attributes.routeName),
             accent: badgeTint,
             textColor: context.state.isWaitingPhase ? .black : .white
           )
@@ -44,7 +44,7 @@ struct BusArrivalLiveActivity: Widget {
           )
           .padding(.horizontal, 8)
           .padding(.top, 2)
-          .padding(.bottom, 6)
+          .padding(.bottom, 4)
         }
       } compactLeading: {
         HStack(spacing: 4) {
@@ -242,45 +242,77 @@ private struct ExpandedBusBodyView: View {
       )
 
       // Bottom target stop + stops-remaining + timestamp row
-      HStack(alignment: .bottom, spacing: 8) {
-        VStack(alignment: .leading, spacing: 2) {
+      if isDynamicIsland {
+        HStack(alignment: .center, spacing: 8) {
           HStack(spacing: 5) {
             Image(systemName: "bus.fill")
               .font(.system(size: 11.5, weight: .bold))
               .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
             Text(targetStopName)
-              .font(.system(size: isDynamicIsland ? 12.5 : 13, weight: .bold))
+              .font(.system(size: 12.5, weight: .bold))
               .foregroundStyle(primaryTextColor)
               .lineLimit(1)
               .minimumScaleFactor(0.75)
           }
-          Text(bottomSubtitle)
-            .font(.system(size: isDynamicIsland ? 10.5 : 11, weight: .medium))
-            .foregroundStyle(secondaryTextColor)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .truncationMode(.tail)
-        }
 
-        Spacer(minLength: 8)
+          Spacer(minLength: 8)
 
-        VStack(alignment: .trailing, spacing: 2) {
           if let remainingText = remainingStopsText {
             Text(remainingText)
-              .font(.system(size: isDynamicIsland ? 12.5 : 13, weight: .heavy))
+              .font(.system(size: 12.5, weight: .heavy))
               .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
               .lineLimit(1)
               .fixedSize(horizontal: true, vertical: false)
+          } else {
+            Text(state.updatedAt, style: .time)
+              .font(.system(size: 11, weight: .semibold))
+              .monospacedDigit()
+              .foregroundStyle(secondaryTextColor)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
           }
-          Text(state.updatedAt, style: .time)
-            .font(.system(size: 11, weight: .semibold))
-            .monospacedDigit()
-            .foregroundStyle(secondaryTextColor)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 4)
+      } else {
+        HStack(alignment: .bottom, spacing: 8) {
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+              Image(systemName: "bus.fill")
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
+              Text(targetStopName)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(primaryTextColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            }
+            Text(bottomSubtitle)
+              .font(.system(size: 11, weight: .medium))
+              .foregroundStyle(secondaryTextColor)
+              .lineLimit(1)
+              .minimumScaleFactor(0.8)
+              .truncationMode(.tail)
+          }
+
+          Spacer(minLength: 8)
+
+          VStack(alignment: .trailing, spacing: 2) {
+            if let remainingText = remainingStopsText {
+              Text(remainingText)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            Text(state.updatedAt, style: .time)
+              .font(.system(size: 11, weight: .semibold))
+              .monospacedDigit()
+              .foregroundStyle(secondaryTextColor)
+              .lineLimit(1)
+              .fixedSize(horizontal: true, vertical: false)
+          }
         }
       }
-      .padding(.horizontal, isDynamicIsland ? 4 : 0)
     }
   }
 }
@@ -575,6 +607,17 @@ private func compactBusRouteName(_ text: String) -> String {
     return trimmed
   }
   return String(trimmed.prefix(5))
+}
+
+private func expandedLeadingRouteName(_ text: String) -> String {
+  let trimmed = busTrimmedText(text) ?? text
+  if let range = trimmed.range(of: " / ") {
+    let prefix = trimmed[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+    if !prefix.isEmpty {
+      return prefix
+    }
+  }
+  return trimmed
 }
 
 private enum BusArrivalDeepLink {
