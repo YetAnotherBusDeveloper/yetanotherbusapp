@@ -19,7 +19,6 @@ struct BusArrivalLiveActivity: Widget {
             accent: badgeTint,
             textColor: context.state.isWaitingPhase ? .black : .white
           )
-          .fixedSize(horizontal: true, vertical: false)
           .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
@@ -33,7 +32,6 @@ struct BusArrivalLiveActivity: Widget {
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.65)
-            .fixedSize(horizontal: true, vertical: false)
           }
           .padding(.trailing, 4)
         }
@@ -473,7 +471,11 @@ private struct BusCountdownText: View {
           .multilineTextAlignment(.trailing)
           .frame(width: state.etaShowsHours ? 50 : 40, alignment: .trailing)
       } else {
+        // Text(timerInterval:) expands greedily in WidgetKit if left unbounded,
+        // which collapses Dynamic Island regions or crushes Lock Screen titles.
         timer
+          .multilineTextAlignment(.trailing)
+          .frame(width: state.etaShowsHours ? 96 : 68, alignment: .trailing)
       }
     } else if style == .compact {
       Text(state.compactEtaLabel)
