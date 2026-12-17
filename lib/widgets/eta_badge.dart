@@ -99,23 +99,26 @@ class _EtaBadgeState extends State<EtaBadge> {
               : eta.backgroundColor,
           borderRadius: BorderRadius.circular(size * 0.31),
         ),
-        child: AnimatedSwitcher(
-          duration: AppMotion.duration(context),
-          switchInCurve: AppMotion.curve,
-          switchOutCurve: AppMotion.curve,
-          child: Text(
-            key: ValueKey((isLoading, isLoading ? l10n.etaLoading : eta.text)),
-            isLoading ? l10n.etaLoading : eta.text,
-            textAlign: TextAlign.center,
-            softWrap: true,
-            maxLines: 2,
-            style: TextStyle(
-              color: isLoading
-                  ? theme.colorScheme.onSurfaceVariant
-                  : eta.foregroundColor,
-              fontWeight: FontWeight.w700,
-              fontSize: fontSize,
-              height: 1.1,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: size * 0.08),
+          child: AnimatedSwitcher(
+            duration: AppMotion.duration(context),
+            switchInCurve: AppMotion.curve,
+            switchOutCurve: AppMotion.curve,
+            child: _EtaBadgeText(
+              key: ValueKey((
+                isLoading,
+                isLoading ? l10n.etaLoading : eta.text,
+              )),
+              text: isLoading ? l10n.etaLoading : eta.text,
+              style: TextStyle(
+                color: isLoading
+                    ? theme.colorScheme.onSurfaceVariant
+                    : eta.foregroundColor,
+                fontWeight: FontWeight.w700,
+                fontSize: fontSize,
+                height: 1.1,
+              ),
             ),
           ),
         ),
@@ -168,24 +171,56 @@ class GenericEtaBadge extends StatelessWidget {
         color: backgroundColor,
         borderRadius: BorderRadius.circular(size * 0.31),
       ),
-      child: AnimatedSwitcher(
-        duration: AppMotion.duration(context),
-        switchInCurve: AppMotion.curve,
-        switchOutCurve: AppMotion.curve,
-        child: Text(
-          eta.text,
-          key: ValueKey(eta.text),
-          textAlign: TextAlign.center,
-          softWrap: true,
-          maxLines: 2,
-          style: TextStyle(
-            color: darkBackground ? Colors.white : eta.foregroundColor,
-            fontWeight: FontWeight.w700,
-            fontSize: fontSize,
-            height: 1.1,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: size * 0.08),
+        child: AnimatedSwitcher(
+          duration: AppMotion.duration(context),
+          switchInCurve: AppMotion.curve,
+          switchOutCurve: AppMotion.curve,
+          child: _EtaBadgeText(
+            key: ValueKey(eta.text),
+            text: eta.text,
+            style: TextStyle(
+              color: darkBackground ? Colors.white : eta.foregroundColor,
+              fontWeight: FontWeight.w700,
+              fontSize: fontSize,
+              height: 1.1,
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _EtaBadgeText extends StatelessWidget {
+  const _EtaBadgeText({required this.text, required this.style, super.key});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasNewline = text.contains('\n');
+    final isSingleToken = !text.contains(RegExp(r'\s'));
+    if (isSingleToken || hasNewline) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          softWrap: false,
+          maxLines: hasNewline ? 2 : 1,
+          style: style,
+        ),
+      );
+    }
+    return Text(
+      text,
+      textAlign: TextAlign.center,
+      softWrap: true,
+      maxLines: 2,
+      style: style,
     );
   }
 }

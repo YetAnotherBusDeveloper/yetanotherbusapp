@@ -2253,6 +2253,7 @@ class StopEta {
 class StopRouteObservation {
   const StopRouteObservation({
     required this.routeId,
+    this.memberStop,
     this.sec,
     this.msg,
     this.isArriving = false,
@@ -2261,6 +2262,7 @@ class StopRouteObservation {
   });
 
   final String routeId;
+  final StopInfo? memberStop;
   final int? sec;
   final String? msg;
 
@@ -2652,11 +2654,22 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
-DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+DateTime? realtimeSourceTime({
+  String? updatedAt,
+  String? etaReferenceAt,
+  DateTime? now,
+}) {
   final clock = now ?? DateTime.now();
-  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
-      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+  return _parseStopRealtimeUpdatedAt(updatedAt, clock) ??
+      _parseStopRealtimeUpdatedAt(etaReferenceAt, clock);
 }
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
+    realtimeSourceTime(
+      updatedAt: stop.t,
+      etaReferenceAt: stop.etaReferenceAt,
+      now: now,
+    );
 
 /// When the backend made the observation [stop]'s live data is from: the
 /// moment its estimates were worked out for, else the source's own timestamp.

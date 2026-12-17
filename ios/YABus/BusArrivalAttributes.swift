@@ -1,5 +1,15 @@
 import ActivityKit
 import Foundation
+#if canImport(AppIntents)
+import AppIntents
+import UserNotifications
+#endif
+
+extension Notification.Name {
+  static let yabusLiveActivityBoardingAction = Notification.Name(
+    "tw.avianjay.yabus.liveActivityBoardingAction"
+  )
+}
 
 struct BusArrivalAttributes: ActivityAttributes {
   let routeName: String
@@ -24,18 +34,116 @@ struct BusArrivalAttributes: ActivityAttributes {
     let vehicleId: String?
     let progressValue: Int?
     let progressTotal: Int?
+    let boardingPromptActive: Bool
     let updatedAt: Date
+
+    init(
+      displayStopId: Int,
+      displayStopName: String,
+      alertStopName: String?,
+      previousStopName: String?,
+      nextStopName: String?,
+      lineStopNames: [String],
+      lineCurrentStopIndex: Int?,
+      lineHighlightedStopIndex: Int?,
+      modeLabel: String?,
+      statusText: String?,
+      etaSeconds: Int?,
+      etaMessage: String?,
+      vehicleId: String?,
+      progressValue: Int?,
+      progressTotal: Int?,
+      boardingPromptActive: Bool = false,
+      updatedAt: Date
+    ) {
+      self.displayStopId = displayStopId
+      self.displayStopName = displayStopName
+      self.alertStopName = alertStopName
+      self.previousStopName = previousStopName
+      self.nextStopName = nextStopName
+      self.lineStopNames = lineStopNames
+      self.lineCurrentStopIndex = lineCurrentStopIndex
+      self.lineHighlightedStopIndex = lineHighlightedStopIndex
+      self.modeLabel = modeLabel
+      self.statusText = statusText
+      self.etaSeconds = etaSeconds
+      self.etaMessage = etaMessage
+      self.vehicleId = vehicleId
+      self.progressValue = progressValue
+      self.progressTotal = progressTotal
+      self.boardingPromptActive = boardingPromptActive
+      self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      displayStopId = try container.decode(Int.self, forKey: .displayStopId)
+      displayStopName = try container.decode(String.self, forKey: .displayStopName)
+      alertStopName = try container.decodeIfPresent(String.self, forKey: .alertStopName)
+      previousStopName = try container.decodeIfPresent(String.self, forKey: .previousStopName)
+      nextStopName = try container.decodeIfPresent(String.self, forKey: .nextStopName)
+      lineStopNames = try container.decode([String].self, forKey: .lineStopNames)
+      lineCurrentStopIndex = try container.decodeIfPresent(Int.self, forKey: .lineCurrentStopIndex)
+      lineHighlightedStopIndex = try container.decodeIfPresent(Int.self, forKey: .lineHighlightedStopIndex)
+      modeLabel = try container.decodeIfPresent(String.self, forKey: .modeLabel)
+      statusText = try container.decodeIfPresent(String.self, forKey: .statusText)
+      etaSeconds = try container.decodeIfPresent(Int.self, forKey: .etaSeconds)
+      etaMessage = try container.decodeIfPresent(String.self, forKey: .etaMessage)
+      vehicleId = try container.decodeIfPresent(String.self, forKey: .vehicleId)
+      progressValue = try container.decodeIfPresent(Int.self, forKey: .progressValue)
+      progressTotal = try container.decodeIfPresent(Int.self, forKey: .progressTotal)
+      boardingPromptActive =
+        try container.decodeIfPresent(Bool.self, forKey: .boardingPromptActive) ?? false
+      updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+    }
   }
 }
 
+#if canImport(AppIntents)
+@available(iOS 17.0, *)
+struct BusArrivalBoardingIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "上車確認"
+  static var description = IntentDescription("回報是否已搭上公車")
+  static var openAppWhenRun: Bool = false
+
+  @Parameter(title: "已上車")
+  var boarded: Bool
+
+  init() {
+    self.boarded = true
+  }
+
+  init(boarded: Bool) {
+    self.boarded = boarded
+  }
+
+  func perform() async throws -> some IntentResult {
+    UNUserNotificationCenter.current().removeDeliveredNotifications(
+      withIdentifiers: ["6201"]
+    )
+    await MainActor.run {
+      NotificationCenter.default.post(
+        name: .yabusLiveActivityBoardingAction,
+        object: nil,
+        userInfo: ["boarded": boarded]
+      )
+    }
+    return .result()
+  }
+}
+#endif
+
 extension BusArrivalAttributes.ContentState {
   var progressRemainingStops: Int? {
-    // A zero value means the live bus position was unavailable. The line
-    // indices can both point at the boarding stop as placeholders.
-    if progressValue == 0 {
+    // Without a destination the bar tracks the whole route, not the rider’s
+    // journey. Neither compact nor expanded views should count down to its end.
+    guard !isBoardedPhase || alertStopName != nil else { return nil }
+    // A nil or zero value means the live bus position was unavailable. The line
+    // indices can both point at the boarding or first stop as placeholders.
+    guard let value = progressValue, value > 0 else {
       return nil
     }
-    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
+    if let total = progressTotal, total > 0 {
       return max(total - min(value, total), 0)
     }
     if let current = lineCurrentStopIndex, let target = lineHighlightedStopIndex,
@@ -47,6 +155,7 @@ extension BusArrivalAttributes.ContentState {
   }
 
   var progressIsArriving: Bool {
+    guard !isBoardedPhase || alertStopName != nil else { return false }
     if let message = etaMessage,
       message.contains("進站") || message.contains("即將") || message.contains("到站")
     {
@@ -78,5 +187,95 @@ extension BusArrivalAttributes.ContentState {
       return false
     }
     return etaSeconds >= 3600
+  }
+
+  var isBoardedPhase: Bool {
+    guard let label = modeLabel else { return false }
+    return label.contains("已上車")
+      || label.localizedCaseInsensitiveContains("boarded")
+      || label.localizedCaseInsensitiveContains("on board")
+  }
+
+  var isWaitingPhase: Bool {
+    !isBoardedPhase
+  }
+
+  var currentBusStopLabel: String? {
+    guard let progressValue, progressValue > 0 else { return nil }
+    if let idx = lineCurrentStopIndex,
+      idx >= 0,
+      idx < lineStopNames.count
+    {
+      let trimmed = lineStopNames[idx].trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        return trimmed
+      }
+    }
+    if let prev = previousStopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !prev.isEmpty
+    {
+      return prev
+    }
+    return nil
+  }
+
+  /// Static fallback for the compact island. Live numeric ETAs use the
+  /// bounded system timer instead of leaving a snapshot on screen.
+  var compactEtaLabel: String {
+    if let message = etaMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !message.isEmpty
+    {
+      if message.contains("進站") || message.contains("到站") {
+        return "進站"
+      }
+      if message.contains("即將") {
+        return "即將"
+      }
+      return message.count > 4 ? String(message.prefix(4)) : message
+    }
+    if let etaSeconds {
+      if etaSeconds <= 0 {
+        return "進站"
+      }
+      if etaSeconds < 60 {
+        return "\(etaSeconds)秒"
+      }
+      let minutes = Int(ceil(Double(etaSeconds) / 60.0))
+      if minutes >= 60 {
+        let hours = minutes / 60
+        let remainder = minutes % 60
+        return remainder == 0 ? "\(hours)時" : "\(hours)h\(remainder)m"
+      }
+      return "\(minutes)分"
+    }
+    if let remaining = progressRemainingStops {
+      return remaining <= 0 ? "即將" : "\(remaining)站"
+    }
+    if let mode = modeLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !mode.isEmpty
+    {
+      return mode.count > 4 ? String(mode.prefix(4)) : mode
+    }
+    return "--"
+  }
+
+  var progressFraction: Double {
+    if progressIsArriving {
+      return 0.92
+    }
+    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
+      let clamped = min(max(value, 1), total)
+      let denominator = max(total - 1, 1)
+      let ratio = Double(clamped - 1) / Double(denominator)
+      return min(max(ratio, 0.08), 0.92)
+    }
+    if !lineStopNames.isEmpty, let current = lineCurrentStopIndex,
+      let progressValue, progressValue > 0
+    {
+      let denom = max(lineStopNames.count - 1, 1)
+      let clamped = min(max(current, 0), denom)
+      return min(max(Double(clamped) / Double(denom), 0.08), 0.92)
+    }
+    return 0.12
   }
 }

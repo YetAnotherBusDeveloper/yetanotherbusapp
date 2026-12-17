@@ -8,15 +8,56 @@ final class LiveActivityBridge {
   private let channelName = "tw.avianjay.taiwanbus.flutter/live_activity"
   private var channel: FlutterMethodChannel?
   private var currentActivityId: String?
+  private let operationLock = NSLock()
+  private var pendingOperation: Task<Void, Never>?
+  private var pendingBoardingAction: Bool?
+  private var isBoardingActionListenerReady = false
+  private var boardingObserver: NSObjectProtocol?
 
-  private init() {}
+  private init() {
+    boardingObserver = NotificationCenter.default.addObserver(
+      forName: .yabusLiveActivityBoardingAction,
+      object: nil,
+      queue: .main
+    ) { [weak self] notification in
+      guard let boarded = notification.userInfo?["boarded"] as? Bool else {
+        return
+      }
+      self?.handleBoardingAction(boarded: boarded)
+    }
+  }
+
+  private func handleBoardingAction(boarded: Bool) {
+    if isBoardingActionListenerReady, let channel {
+      channel.invokeMethod("onBoardingAction", arguments: ["boarded": boarded])
+    } else {
+      pendingBoardingAction = boarded
+    }
+  }
+
+  @discardableResult
+  func enqueueOperation(
+    _ operation: @escaping () async -> Void
+  ) -> Task<Void, Never> {
+    operationLock.lock()
+    let previous = pendingOperation
+    let next = Task {
+      await previous?.value
+      await operation()
+    }
+    pendingOperation = next
+    operationLock.unlock()
+    return next
+  }
 
   func endAllActivitiesFromHost() {
     guard #available(iOS 16.2, *) else {
       currentActivityId = nil
       return
     }
-    endAllActivities()
+    enqueueOperation { [weak self] in
+      await self?.endActivitiesAsync()
+    }
   }
 
   func configure(messenger: FlutterBinaryMessenger) {
@@ -45,9 +86,16 @@ final class LiveActivityBridge {
     case "updateLiveActivity":
       handleUpdate(call: call, result: result)
     case "endLiveActivity":
-      handleEnd(result: result)
+      handleEnd(call: call, result: result)
     case "isLiveActivityActive":
       handleIsActive(result: result)
+    case "setBoardingActionListenerReady":
+      isBoardingActionListenerReady = true
+      result(nil)
+    case "takePendingBoardingAction":
+      let pending = pendingBoardingAction
+      pendingBoardingAction = nil
+      result(pending)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -92,8 +140,7 @@ final class LiveActivityBridge {
     let vehicleId = args["vehicleId"] as? String
     let progressValue = args["progressValue"] as? Int
     let progressTotal = args["progressTotal"] as? Int
-
-    endAllActivities()
+    let boardingPromptActive = args["boardingPromptActive"] as? Bool ?? false
 
     let attributes = BusArrivalAttributes(
       routeName: routeName,
@@ -119,23 +166,43 @@ final class LiveActivityBridge {
       vehicleId: vehicleId,
       progressValue: progressValue,
       progressTotal: progressTotal,
+      boardingPromptActive: boardingPromptActive,
       updatedAt: Date()
     )
 
-    do {
-      let content = ActivityContent(
-        state: state,
-        staleDate: resolveStaleDate(for: state)
-      )
-      let activity = try Activity.request(
-        attributes: attributes,
-        content: content,
-        pushType: nil
-      )
-      currentActivityId = activity.id
-      result(activity.id)
-    } catch {
-      result(FlutterError(code: "start_failed", message: error.localizedDescription, details: nil))
+    enqueueOperation { [weak self] in
+      guard let self else {
+        await MainActor.run {
+          result(FlutterError(code: "deallocated", message: "LiveActivityBridge deallocated.", details: nil))
+        }
+        return
+      }
+      await self.endActivitiesAsync()
+
+      guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+        await MainActor.run {
+          result(FlutterError(code: "disabled", message: "Live Activities are disabled.", details: nil))
+        }
+        return
+      }
+
+      do {
+        let content = ActivityContent(
+          state: state,
+          staleDate: self.resolveStaleDate(for: state)
+        )
+        let activity = try Activity<BusArrivalAttributes>.request(
+          attributes: attributes,
+          content: content,
+          pushType: nil
+        )
+        self.currentActivityId = activity.id
+        await MainActor.run { result(activity.id) }
+      } catch {
+        await MainActor.run {
+          result(FlutterError(code: "start_failed", message: error.localizedDescription, details: nil))
+        }
+      }
     }
   }
 
@@ -162,12 +229,14 @@ final class LiveActivityBridge {
     let lineHighlightedStopIndex = args["lineHighlightedStopIndex"] as? Int
     let modeLabel = args["modeLabel"] as? String
     let statusText = args["statusText"] as? String
+    let ownerActivityId = args["ownerActivityId"] as? String
     let alertKind = args["alertKind"] as? String
     let etaSeconds = args["etaSeconds"] as? Int
     let etaMessage = args["etaMessage"] as? String
     let vehicleId = args["vehicleId"] as? String
     let progressValue = args["progressValue"] as? Int
     let progressTotal = args["progressTotal"] as? Int
+    let boardingPromptActive = args["boardingPromptActive"] as? Bool ?? false
 
     let state = BusArrivalAttributes.ContentState(
       displayStopId: displayStopId,
@@ -185,11 +254,14 @@ final class LiveActivityBridge {
       vehicleId: vehicleId,
       progressValue: progressValue,
       progressTotal: progressTotal,
+      boardingPromptActive: boardingPromptActive,
       updatedAt: Date()
     )
 
-    Task {
-      guard let activityId = currentActivityId else {
+    enqueueOperation { [weak self] in
+      // Check inside the queue: a preceding start can still be ending the
+      // old activity when the next update reaches the method channel.
+      guard let self, let activityId = self.currentActivityId, activityId == ownerActivityId else {
         await MainActor.run { result(false) }
         return
       }
@@ -201,16 +273,16 @@ final class LiveActivityBridge {
       else {
         // The activity was dismissed or replaced; let Dart know so it can
         // restart instead of assuming the update succeeded.
-        currentActivityId = nil
+        self.currentActivityId = nil
         await MainActor.run { result(false) }
         return
       }
 
       let content = ActivityContent(
         state: state,
-        staleDate: resolveStaleDate(for: state)
+        staleDate: self.resolveStaleDate(for: state)
       )
-      if let alertConfiguration = makeAlertConfiguration(
+      if let alertConfiguration = self.makeAlertConfiguration(
         kind: alertKind,
         state: state
       ) {
@@ -224,14 +296,22 @@ final class LiveActivityBridge {
 
   // MARK: - End
 
-  private func handleEnd(result: @escaping FlutterResult) {
+  private func handleEnd(call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard #available(iOS 16.2, *) else {
       result(nil)
       return
     }
 
-    endAllActivities()
-    result(nil)
+    let ownerActivityId = (call.arguments as? [String: Any])?["ownerActivityId"] as? String
+    // Only the argument-free settings command is a global stop.
+    guard call.arguments == nil || ownerActivityId != nil else {
+      result(nil)
+      return
+    }
+    enqueueOperation { [weak self] in
+      await self?.endActivitiesAsync(ownerActivityId: ownerActivityId)
+      await MainActor.run { result(nil) }
+    }
   }
 
   // MARK: - Is Active
@@ -251,7 +331,8 @@ final class LiveActivityBridge {
   // MARK: - Helpers
 
   @available(iOS 16.2, *)
-  private func endAllActivities() {
+  private func endActivitiesAsync(ownerActivityId: String? = nil) async {
+    if let ownerActivityId, ownerActivityId != currentActivityId { return }
     let activities = Activity<BusArrivalAttributes>.activities
     let finalState = BusArrivalAttributes.ContentState(
       displayStopId: 0,
@@ -271,11 +352,9 @@ final class LiveActivityBridge {
       progressTotal: nil,
       updatedAt: Date()
     )
-    for activity in activities {
-      Task {
-        let content = ActivityContent(state: finalState, staleDate: nil)
-        await activity.end(content, dismissalPolicy: .immediate)
-      }
+    for activity in activities where ownerActivityId == nil || activity.id == ownerActivityId {
+      let content = ActivityContent(state: finalState, staleDate: nil)
+      await activity.end(content, dismissalPolicy: .immediate)
     }
     currentActivityId = nil
   }
@@ -283,13 +362,13 @@ final class LiveActivityBridge {
   private func resolveStaleDate(
     for state: BusArrivalAttributes.ContentState
   ) -> Date {
-    let minimumRefreshWindow: TimeInterval = 120
+    let minimumRefreshWindow: TimeInterval = 1800
     guard let etaSeconds = state.etaSeconds, etaSeconds > 0 else {
       return Date().addingTimeInterval(minimumRefreshWindow)
     }
 
     return Date().addingTimeInterval(
-      max(Double(etaSeconds) + 60, minimumRefreshWindow)
+      max(Double(etaSeconds) + 120, minimumRefreshWindow)
     )
   }
 
