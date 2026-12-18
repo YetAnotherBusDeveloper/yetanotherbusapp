@@ -16,6 +16,12 @@ class ApiConfig {
     defaultValue: 'yabus://auth-callback',
   );
 
+  static const defaultGoogleWebClientId =
+      '1011547280811-0a0vj5f6r537ps0dfacp70cnectqo7cq.apps.googleusercontent.com';
+
+  static const defaultGoogleIosClientId =
+      '1011547280811-qsc8ih9vjpfmfm94e9pu1bq54tjpak1i.apps.googleusercontent.com';
+
   static const googleWebClientId = String.fromEnvironment(
     'YABUS_GOOGLE_WEB_CLIENT_ID',
     defaultValue: '',

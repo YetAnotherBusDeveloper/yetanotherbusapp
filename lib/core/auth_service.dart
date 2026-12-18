@@ -390,9 +390,21 @@ class AuthService {
 
     final prefs = await SharedPreferences.getInstance();
     final deviceKey = await _ensureDeviceKey(prefs);
-    final account = await GoogleSignIn.instance.authenticate(
-      scopeHint: const ['openid', 'email', 'profile'],
-    );
+    final GoogleSignInAccount account;
+    try {
+      account = await GoogleSignIn.instance.authenticate(
+        scopeHint: const ['openid', 'email', 'profile'],
+      );
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        debugPrint(
+          'Google Sign-In returned ${error.code.name} on '
+          '${defaultTargetPlatform.name}.',
+        );
+        throw const AuthCancelledException();
+      }
+      rethrow;
+    }
     final idToken = account.authentication.idToken?.trim();
     if (idToken == null || idToken.isEmpty) {
       throw Exception('Google Sign-In did not return an ID token.');
@@ -546,22 +558,54 @@ class AuthService {
     );
   }
 
-  Future<void> _ensureGoogleSignInInitialized() {
-    if (_googleSignInInitializeFuture != null) {
-      return _googleSignInInitializeFuture!;
-    }
-
+  @visibleForTesting
+  static ({String? clientId, String? serverClientId})
+  resolveGoogleSignInInitParams({
+    required bool isWeb,
+    required TargetPlatform platform,
+    required String iosClientIdOverride,
+    required String webClientIdOverride,
+  }) {
     String? emptyToNull(String value) {
       final cleaned = value.trim();
       return cleaned.isEmpty ? null : cleaned;
     }
 
-    final clientId = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
-        ? emptyToNull(ApiConfig.googleIosClientId)
-        : null;
-    final serverClientId = emptyToNull(ApiConfig.googleWebClientId);
+    final webOverride = emptyToNull(webClientIdOverride);
+    if (isWeb || platform != TargetPlatform.iOS) {
+      return (clientId: null, serverClientId: webOverride);
+    }
+
+    final iosOverride = emptyToNull(iosClientIdOverride);
+    if (iosOverride == null && webOverride == null) {
+      return (clientId: null, serverClientId: null);
+    }
+
+    // google_sign_in_ios ignores serverClientId when clientId is null, and
+    // drops Info.plist's GIDServerClientID when only clientId is supplied.
+    // Pass the effective pair together whenever either override is set.
+    return (
+      clientId: iosOverride ?? ApiConfig.defaultGoogleIosClientId,
+      serverClientId: webOverride ?? ApiConfig.defaultGoogleWebClientId,
+    );
+  }
+
+  Future<void> _ensureGoogleSignInInitialized() {
+    if (_googleSignInInitializeFuture != null) {
+      return _googleSignInInitializeFuture!;
+    }
+
+    final params = resolveGoogleSignInInitParams(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+      iosClientIdOverride: ApiConfig.googleIosClientId,
+      webClientIdOverride: ApiConfig.googleWebClientId,
+    );
     _googleSignInInitializeFuture = GoogleSignIn.instance
-        .initialize(clientId: clientId, serverClientId: serverClientId)
+        .initialize(
+          clientId: params.clientId,
+          serverClientId: params.serverClientId,
+        )
         .then((_) {
           _googleSignInInitialized = true;
         });
