@@ -1127,6 +1127,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appUpdateDownloadLink => 'Download link';
 
   @override
+  String get appUpdateLcSignImport => 'Import into LCSign';
+
+  @override
+  String get appUpdateDownloadIpa => 'Download IPA';
+
+  @override
+  String get appUpdateIpaInstructions =>
+      'This IPA is unsigned. Sign and install it in LCSign with your own valid certificate and provisioning profile.';
+
+  @override
+  String get appUpdateLcSignFailed =>
+      'Could not open LCSign. You can download the IPA and import it manually.';
+
+  @override
+  String get appUpdateIpaUnavailable =>
+      'Could not confirm this is still the latest IPA. Check for updates again.';
+
+  @override
   String get appUpdateCopyDownloadLink => 'Copy download link';
 
   @override

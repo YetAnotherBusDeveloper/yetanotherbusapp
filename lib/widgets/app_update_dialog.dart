@@ -16,7 +16,10 @@ Future<void> showAppUpdateDialog(
   required AppUpdateCheckResult result,
 }) async {
   final update = result.update;
-  if (update == null) {
+  if (!result.hasUpdate ||
+      update == null ||
+      (update.packageFormat == AppUpdatePackageFormat.ipa &&
+          update.lcSignImportUri == null)) {
     return;
   }
 
@@ -38,23 +41,72 @@ class _AppUpdateDialog extends StatefulWidget {
   State<_AppUpdateDialog> createState() => _AppUpdateDialogState();
 }
 
+enum _IpaAction { lcSign, download, copy }
+
 class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   bool _installing = false;
   double? _progress;
   String _statusMessage = '';
+
+  Future<void> _openIpa(_IpaAction action) async {
+    if (_installing || widget.update.lcSignImportUri == null) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _installing = true;
+      _statusMessage = l10n.appUpdateChecking;
+    });
+
+    // A rolling release can change while this dialog is open. Don't silently
+    // import a different build, or open a link after the user has dismissed it.
+    var message = l10n.appUpdateIpaUnavailable;
+    try {
+      final result = await widget.controller.appUpdateService.checkForUpdates(
+        AppUpdateChannel.nightly,
+      );
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final fresh = result.update;
+      final importUri = fresh?.lcSignImportUri;
+      if (!result.hasUpdate ||
+          fresh == null ||
+          importUri == null ||
+          fresh.downloadUrl != widget.update.downloadUrl) {
+        return;
+      }
+
+      if (action == _IpaAction.copy) {
+        await _copyLink(fresh.downloadUrl);
+        message = '';
+        return;
+      }
+      final openLcSign = action == _IpaAction.lcSign;
+      message = openLcSign ? l10n.appUpdateLcSignFailed : l10n.linkOpenFailed;
+      final opened = await launchUrl(
+        openLcSign ? importUri : Uri.parse(fresh.downloadUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (opened) message = '';
+    } on PlatformException {
+      // Keep both manual options available when iOS cannot launch LCSign.
+    } on MissingPluginException {
+      // No external URL handler is registered.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _installing = false;
+          _statusMessage = message;
+        });
+      }
+    }
+  }
 
   Future<void> _copyLink(String url) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          AppLocalizations.of(context).appUpdateDownloadLinkCopied,
-        ),
+        content: Text(AppLocalizations.of(context).appUpdateDownloadLinkCopied),
       ),
     );
   }
@@ -65,7 +117,13 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
     }
 
     final uri = Uri.tryParse(href);
-    if (uri == null) {
+    if (uri == null ||
+        (widget.update.packageFormat == AppUpdatePackageFormat.ipa &&
+            (uri.scheme != 'https' ||
+                uri.host != 'github.com' ||
+                !uri.path.startsWith(
+                  '/YetAnotherBusDeveloper/yetanotherbusapp/',
+                )))) {
       return;
     }
 
@@ -74,9 +132,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
       return;
     }
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context).linkOpenFailed)),
     );
   }
@@ -128,28 +184,24 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
     };
   }
 
-  String _localizedInstallerMessage(
-    AppLocalizations l10n,
-    String message,
-  ) {
+  String _localizedInstallerMessage(AppLocalizations l10n, String message) {
     const failurePrefix = '下載或安裝更新失敗：';
     if (message.startsWith(failurePrefix)) {
-      return l10n.appUpdateInstallFailed(message.substring(failurePrefix.length));
+      return l10n.appUpdateInstallFailed(
+        message.substring(failurePrefix.length),
+      );
     }
 
     return switch (message) {
       '下載更新中…' => l10n.appUpdateDownloading,
       '整理安裝檔中…' => l10n.appUpdatePreparingInstaller,
       '啓動安裝程式…' => l10n.appUpdateLaunchingInstaller,
-      '準備關閉 App 並啓動安裝程式…' =>
-        l10n.appUpdatePreparingDesktopInstaller,
-      '這個平台不支援 app 內安裝更新。' =>
-        l10n.appUpdateInstallUnsupported,
+      '準備關閉 App 並啓動安裝程式…' => l10n.appUpdatePreparingDesktopInstaller,
+      '這個平台不支援 app 內安裝更新。' => l10n.appUpdateInstallUnsupported,
       '請先允許這個 app 安裝未知應用程式，再重新點一次更新。' =>
         l10n.appUpdateInstallPermissionRequired,
       '安裝程式已啓動。' => l10n.appUpdateInstallerLaunched,
-      '即將關閉 App 並啓動安裝程式。' =>
-        l10n.appUpdateDesktopInstallerScheduled,
+      '即將關閉 App 並啓動安裝程式。' => l10n.appUpdateDesktopInstallerScheduled,
       _ => message,
     };
   }
@@ -218,8 +270,9 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isIpa = widget.update.lcSignImportUri != null;
     final canInstallInApp =
-        widget.controller.appUpdateInstaller.supportsInAppInstall;
+        !isIpa && widget.controller.appUpdateInstaller.supportsInAppInstall;
     final changelogMarkdown = _buildChangelogMarkdown(l10n);
 
     return AlertDialog(
@@ -239,13 +292,43 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                 ),
               const SizedBox(height: 12),
               Text(
-                l10n.appUpdateCurrentVersion(
-                  widget.update.currentDisplayLabel,
-                ),
+                l10n.appUpdateCurrentVersion(widget.update.currentDisplayLabel),
               ),
               Text(
                 l10n.appUpdateLatestVersion(widget.update.latestDisplayLabel),
               ),
+              if (isIpa) ...[
+                const SizedBox(height: 12),
+                Text(l10n.appUpdateIpaInstructions),
+                Wrap(
+                  children: [
+                    TextButton.icon(
+                      onPressed: _installing
+                          ? null
+                          : () => _openIpa(_IpaAction.download),
+                      icon: const Icon(Icons.download_outlined),
+                      label: Text(l10n.appUpdateDownloadIpa),
+                    ),
+                    IconButton(
+                      tooltip: l10n.appUpdateCopyDownloadLink,
+                      onPressed: _installing
+                          ? null
+                          : () => _openIpa(_IpaAction.copy),
+                      icon: const Icon(Icons.copy_outlined),
+                    ),
+                  ],
+                ),
+                if (!_installing && _statusMessage.isNotEmpty)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _statusMessage,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
               if (_installing) ...[
                 const SizedBox(height: 16),
                 LinearProgressIndicator(value: _progress),
@@ -269,20 +352,28 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _installing
-              ? null
-              : () => _copyLink(widget.update.downloadUrl),
-          child: Text(
-            canInstallInApp
-                ? l10n.appUpdateCopyDownloadLink
-                : l10n.appUpdateDownloadLink,
+        if (!isIpa)
+          TextButton(
+            onPressed: _installing
+                ? null
+                : () => _copyLink(widget.update.downloadUrl),
+            child: Text(
+              canInstallInApp
+                  ? l10n.appUpdateCopyDownloadLink
+                  : l10n.appUpdateDownloadLink,
+            ),
           ),
-        ),
         TextButton(
-          onPressed: _installing ? null : () => Navigator.of(context).pop(),
+          onPressed: _installing && !isIpa
+              ? null
+              : () => Navigator.of(context).pop(),
           child: Text(canInstallInApp ? l10n.commonLater : l10n.commonClose),
         ),
+        if (isIpa)
+          FilledButton(
+            onPressed: _installing ? null : () => _openIpa(_IpaAction.lcSign),
+            child: Text(l10n.appUpdateLcSignImport),
+          ),
         if (canInstallInApp)
           FilledButton(
             onPressed: _installing ? null : _installUpdate,

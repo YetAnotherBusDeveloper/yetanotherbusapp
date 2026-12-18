@@ -1,11 +1,15 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
+import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+
+import 'support/ios_nightly_fixture.dart' as ios;
 
 void main() {
   List<Map<String, String>> nightlyAssets(String sha, String downloadUrl) => [
@@ -23,6 +27,178 @@ void main() {
       'browser_download_url': downloadUrl,
     },
   ];
+
+  group('iOS Nightly', () {
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    });
+
+    Future<AppUpdateCheckResult> check(Object releases) => ios
+        .service(() async => releases)
+        .checkForUpdates(AppUpdateChannel.nightly);
+
+    test(
+      'skips unrelated prereleases before the official rolling entry',
+      () async {
+        const legacySha = 'cccccccccccccccccccccccccccccccccccccccc';
+        final legacy = {
+          ...ios.release,
+          'tag_name': 'nightly-$legacySha',
+          'body': 'legacy',
+          'assets': nightlyAssets(legacySha, 'https://example.com/legacy.apk'),
+        };
+        for (final unrelated in [
+          legacy,
+          {...ios.release, 'draft': true},
+          {...ios.release, 'body': null},
+          {...ios.release, 'body': 1},
+        ]) {
+          expect((await check([unrelated])).hasUpdate, isFalse);
+          final result = await check([unrelated, ios.release]);
+          expect(result.update?.downloadUrl, ios.ipaUrl);
+        }
+        // Do not try another release when the selected rolling entry lacks an IPA.
+        final missing = await check([
+          {...legacy, 'body': ios.release['body']},
+          ios.release,
+        ]);
+        expect(missing.status, AppUpdateStatus.unavailable);
+
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final android = await check([legacy, ios.release]);
+        expect(android.update?.latestVersionLabel, legacySha);
+      },
+    );
+
+    test(
+      'hands off the exact official IPA, encoded once, never an APK',
+      () async {
+        final result = await check([
+          {
+            ...ios.release,
+            'assets': [
+              ...nightlyAssets(ios.latestSha, 'https://example.com'),
+              ios.ipa,
+            ],
+          },
+        ]);
+        expect(result.update?.downloadUrl, ios.ipaUrl);
+        expect(result.update?.packageFormat, AppUpdatePackageFormat.ipa);
+        final uri = result.update?.lcSignImportUri;
+        expect(
+          uri.toString(),
+          'loadcontroller://import?url=${Uri.encodeComponent(ios.ipaUrl)}',
+        );
+        expect(uri?.queryParameters, {'url': ios.ipaUrl});
+        for (final platform in [
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        ]) {
+          debugDefaultTargetPlatformOverride = platform;
+          final install = await createAppUpdateInstaller().installUpdate(
+            result.update!,
+          );
+          expect(install.status, AppUpdateInstallStatus.unsupported);
+          if (platform == TargetPlatform.iOS) continue;
+          expect(result.update?.lcSignImportUri, isNull);
+          expect((await check([ios.release])).hasUpdate, isFalse);
+          final mixed = await check([
+            {
+              ...ios.release,
+              'assets': [
+                ios.ipa,
+                ...nightlyAssets(ios.latestSha, 'https://example.com/other'),
+              ],
+            },
+          ]);
+          expect(mixed.update?.downloadUrl, 'https://example.com/other');
+          expect(mixed.update?.lcSignImportUri, isNull);
+        }
+      },
+    );
+
+    test(
+      'fails closed on missing, stale, duplicate, or unfinished assets',
+      () async {
+        for (final assets in [
+          [],
+          nightlyAssets(ios.latestSha, 'https://example.com/android.apk'),
+          [ios.ipa, ios.ipa],
+          [
+            {...ios.ipa, 'state': 'starter'},
+          ],
+          [
+            {...ios.ipa, 'size': 0},
+          ],
+          [
+            {...ios.ipa, 'size': '1234'},
+          ],
+          [
+            {...ios.ipa, 'name': 'YABus-nightly-${ios.currentSha}.ipa'},
+          ],
+          [
+            {...ios.ipa, 'name': '${ios.ipaName}.zip'},
+          ],
+          for (final url in [
+            '',
+            ios.ipaUrl.replaceFirst('https:', 'http:'),
+            ios.ipaUrl.replaceFirst('github.com', 'github.com.example.net'),
+            ios.ipaUrl.replaceFirst('github.com', 'github.com@other.invalid'),
+            ios.ipaUrl.replaceFirst('YetAnotherBusDeveloper', 'someone-else'),
+            ios.ipaUrl.replaceFirst(ios.latestSha, ios.currentSha),
+            '${ios.ipaUrl}?url=https://other.invalid',
+            '${ios.ipaUrl}#redirect',
+            'loadcontroller://import?url=${ios.ipaUrl}',
+          ])
+            [
+              {...ios.ipa, 'browser_download_url': url},
+            ],
+        ]) {
+          final result = await check([
+            {...ios.release, 'assets': assets},
+            ios.release, // Never fall through to an older matching entry.
+          ]);
+          expect(result.status, AppUpdateStatus.unavailable, reason: '$assets');
+          expect(result.update, isNull);
+        }
+      },
+    );
+
+    test(
+      'requires the live rolling release and handles bad API responses',
+      () async {
+        for (final data in [
+          [
+            {...ios.release, 'draft': true},
+          ],
+          [
+            {...ios.release, 'body': 'unrelated prerelease'},
+          ],
+          [
+            {...ios.release, 'prerelease': false},
+          ],
+          [
+            {...ios.release, 'tag_name': 'nightly-bbbbbbb'},
+          ],
+          [
+            {...ios.release, 'assets': 'missing'},
+          ],
+          {'message': 'not a release'},
+        ]) {
+          expect((await check(data)).status, AppUpdateStatus.unavailable);
+        }
+        final current = await check([
+          {...ios.release, 'tag_name': 'nightly-${ios.currentSha}'},
+        ]);
+        expect(current.status, AppUpdateStatus.upToDate);
+        expect(current.update, isNull);
+      },
+    );
+  });
 
   test(
     'nightly compares normalized full SHAs and uses its release asset',

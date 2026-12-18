@@ -1881,6 +1881,36 @@ abstract class AppLocalizations {
   /// **'Download link'**
   String get appUpdateDownloadLink;
 
+  /// No description provided for @appUpdateLcSignImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Import into LCSign'**
+  String get appUpdateLcSignImport;
+
+  /// No description provided for @appUpdateDownloadIpa.
+  ///
+  /// In en, this message translates to:
+  /// **'Download IPA'**
+  String get appUpdateDownloadIpa;
+
+  /// No description provided for @appUpdateIpaInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'This IPA is unsigned. Sign and install it in LCSign with your own valid certificate and provisioning profile.'**
+  String get appUpdateIpaInstructions;
+
+  /// No description provided for @appUpdateLcSignFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open LCSign. You can download the IPA and import it manually.'**
+  String get appUpdateLcSignFailed;
+
+  /// No description provided for @appUpdateIpaUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm this is still the latest IPA. Check for updates again.'**
+  String get appUpdateIpaUnavailable;
+
   /// No description provided for @appUpdateCopyDownloadLink.
   ///
   /// In en, this message translates to:

@@ -42,7 +42,8 @@ class IoAppUpdateInstaller extends AppUpdateInstaller {
     AppUpdateInfo update, {
     AppUpdateInstallProgressCallback? onProgress,
   }) async {
-    if (!supportsInAppInstall) {
+    if (!supportsInAppInstall ||
+        update.packageFormat == AppUpdatePackageFormat.ipa) {
       return const AppUpdateInstallResult(
         status: AppUpdateInstallStatus.unsupported,
         message: '這個平台不支援 app 內安裝更新。',
@@ -214,6 +215,7 @@ class IoAppUpdateInstaller extends AppUpdateInstaller {
       AppUpdatePackageFormat.deb => '.deb',
       AppUpdatePackageFormat.appImage => '.appimage',
       AppUpdatePackageFormat.apk => '.apk',
+      AppUpdatePackageFormat.ipa => '.ipa',
       AppUpdatePackageFormat.zip => '.zip',
     };
 
