@@ -4,6 +4,7 @@ import 'announcement_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account_sync_models.dart';
+import 'app_launch_service.dart';
 import 'models.dart';
 
 class StorageService {
@@ -436,7 +437,12 @@ class StorageService {
 
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return AccountSyncLocalState.fromJson(decoded);
+      return AccountSyncLocalState.fromJson(
+        decoded,
+        currentInstallation: decoded['foreground_trip_installation'] is String
+            ? await AppLaunchService.instance.foregroundTripInstallation()
+            : null,
+      );
     } catch (_) {
       return AccountSyncLocalState.empty();
     }

@@ -21,6 +21,8 @@ import 'app_launch_service.dart';
 import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
+import 'announcement_push_service.dart';
+import 'remote_trip_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
@@ -283,6 +285,8 @@ class AppController extends ChangeNotifier {
   String? get announcementsError => _announcementsError;
   String? get accountSyncError => _accountSyncError;
   bool get accountSyncEnabled => _accountSyncLocalState.syncEnabled == true;
+  bool get foregroundTripPromptsEnabled =>
+      isAuthenticated && _accountSyncLocalState.foregroundTripPromptsEnabled;
   bool get routeHistorySyncEnabled =>
       _accountSyncLocalState.routeHistorySyncEnabled;
   bool get routeHistoryDeletionPending =>
@@ -412,6 +416,13 @@ class AppController extends ChangeNotifier {
         await authService.initialize();
         _authSession = authService.session;
         await _loadAccountSyncLocalState();
+        if (_authSession != null) {
+          // The FCM token may have been registered before the stored session
+          // was restored; bind it to the account now.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
+        }
       case AppLocalData.favorites:
         final groups = await storage.loadFavoriteGroups();
         final (kinds, modifiedAt) = await (
@@ -575,6 +586,12 @@ class AppController extends ChangeNotifier {
         _authSession = authService.session;
         if (_authSession != null) {
           await _loadAccountSyncLocalState();
+          // Signed in natively (Google): the FCM token registered before
+          // there was a session is bound to the account now, as after the
+          // browser callback.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
           try {
             _authAccount = await authService.fetchAccount();
           } on AuthTokenExpiredException {
@@ -616,6 +633,7 @@ class AppController extends ChangeNotifier {
     );
     _authSession = authService.session;
     await _loadAccountSyncLocalState();
+    unawaited(AnnouncementPushService.instance.syncAccountPushRegistration());
     try {
       _authAccount = await authService.fetchAccount();
     } on AuthTokenExpiredException {
@@ -756,6 +774,8 @@ class AppController extends ChangeNotifier {
     _authBusy = true;
     notifyListeners();
     try {
+      // Stop reminders / remote trip requests reaching this device.
+      await RemoteTripService.instance.unregisterPush();
       await authService.logout();
       await _restoreDeviceLocalRouteHistory();
       _authSession = null;
@@ -817,7 +837,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _loadAccountSyncLocalState() async {
-    final accountId = _authSession?.accountId.trim() ?? '';
+    final session = _authSession;
+    final accountId = session?.accountId.trim() ?? '';
     if (accountId.isEmpty) {
       _accountSyncLocalState = AccountSyncLocalState.empty();
       _selectionHistoryClearedAtMs = null;
@@ -825,7 +846,9 @@ class AppController extends ChangeNotifier {
       _accountSyncError = null;
       return;
     }
-    _accountSyncLocalState = await storage.loadAccountSyncLocalState(accountId);
+    final local = await storage.loadAccountSyncLocalState(accountId);
+    if (_authSession != session) return;
+    _accountSyncLocalState = local;
     _selectionHistoryClearedAtMs =
         _accountSyncLocalState.routeHistorySelectionHistoryClearedAtMs;
     _accountSyncSummary = null;
@@ -913,6 +936,24 @@ class AppController extends ChangeNotifier {
     // The plan was made from the merged history, other devices' routes and
     // all. Those are not this device's to be reminded of any more.
     await _refreshSmartRoutePlan();
+  }
+
+  Future<void> setForegroundTripPromptsEnabled(bool enabled) async {
+    final session = _authSession;
+    if (session == null || !session.isAuthenticated) return;
+    await ensureAccountReady();
+    if (_disposed || _authSession != session) return;
+    final installation = enabled
+        ? await AppLaunchService.instance.foregroundTripInstallation(
+            create: true,
+          )
+        : null;
+    if (_disposed || _authSession != session) return;
+    _accountSyncLocalState = _accountSyncLocalState.copyWith(
+      foregroundTripInstallation: installation,
+    );
+    await _saveAccountSyncLocalState();
+    if (!_disposed && _authSession == session) notifyListeners();
   }
 
   Future<void> setAccountSyncEnabled(

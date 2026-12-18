@@ -60,6 +60,24 @@ class LiveActivityDisplayState {
   }
 }
 
+/// The route a Live Activity was started for.
+@immutable
+class LiveActivityRoute {
+  const LiveActivityRoute({
+    required this.routeName,
+    required this.pathName,
+    required this.routeKey,
+    required this.provider,
+    required this.pathId,
+  });
+
+  final String routeName;
+  final String pathName;
+  final int routeKey;
+  final String provider;
+  final int pathId;
+}
+
 class LiveActivityService {
   LiveActivityService._();
 
@@ -71,8 +89,13 @@ class LiveActivityService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static String? _activeActivityId;
+  static LiveActivityRoute? _activeRoute;
 
   static bool get isActive => _activeActivityId != null;
+
+  /// The route the active Live Activity shows; null when none is active.
+  static LiveActivityRoute? get activeRoute =>
+      _activeActivityId == null ? null : _activeRoute;
 
   /// The identifier of the most recently started Live Activity, if any.
   ///
@@ -113,6 +136,15 @@ class LiveActivityService {
         arguments,
       );
       _activeActivityId = result;
+      _activeRoute = result == null
+          ? null
+          : LiveActivityRoute(
+              routeName: routeName,
+              pathName: pathName,
+              routeKey: routeKey,
+              provider: provider,
+              pathId: pathId,
+            );
       return result != null;
     } on PlatformException {
       _activeActivityId = null;

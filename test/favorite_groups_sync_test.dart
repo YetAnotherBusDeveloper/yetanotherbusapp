@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/core/account_sync_models.dart';
@@ -24,6 +25,63 @@ void main() {
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('cloud preferences never grant foreground trip consent', () async {
+    const launch = MethodChannel('tw.avianjay.taiwanbus.flutter/app_launch');
+    const installation = '27345438-5a96-4b75-8985-ea06ed684be1';
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(launch, (call) async {
+      return call.method == 'foregroundTripInstallation' ? installation : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(launch, null));
+    const build = AppBuildInfo(
+      version: '1.0.0',
+      buildNumber: '1',
+      gitSha: 'test',
+      defaultUpdateChannel: AppUpdateChannel.release,
+    );
+    final sync = _RoundTripPreferences();
+    final controller = AppController(
+      repository: BusRepository(),
+      storage: StorageService(),
+      analytics: await AppAnalytics.initialize(),
+      buildInfo: build,
+      appUpdateService: AppUpdateService(buildInfo: build),
+      appUpdateInstaller: createAppUpdateInstaller(),
+      authService: _FakeAuthService(),
+      accountSyncService: sync,
+    );
+    addTearDown(controller.dispose);
+    await controller.completeAuthCallback(
+      const AppLaunchAction(
+        target: AppLaunchTarget.authCallback,
+        authToken: 'test-token',
+        authAccountId: 'test-account',
+        authDeviceId: 'test-device',
+      ),
+    );
+    expect(controller.foregroundTripPromptsEnabled, isFalse);
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    await controller.setForegroundTripPromptsEnabled(true);
+    await controller.syncAccountNamespace(AccountSyncNamespace.preferences);
+    expect(controller.foregroundTripPromptsEnabled, isTrue);
+    final saved = sync.preferencePayload!;
+    expect((saved['usage'] as Map)['enableRouteBackgroundMonitor'], isTrue);
+    expect(saved.toString(), isNot(contains('foregroundTripPromptsEnabled')));
+    expect(saved.toString(), isNot(contains('foreground_trip_installation')));
+    expect(saved.toString(), isNot(contains(installation)));
+    expect(
+      saved.toString(),
+      isNot(contains('foreground_trip_prompts_enabled')),
+    );
+
+    // The local choice must win even when restoring a backup made while enabled.
+    await controller.setForegroundTripPromptsEnabled(false);
+    await controller.restoreAccountNamespace(AccountSyncNamespace.preferences);
+    expect(controller.settings.enableRouteBackgroundMonitor, isTrue);
+    expect(controller.foregroundTripPromptsEnabled, isFalse);
   });
 
   test('account sync preserves a newly created empty favorite group', () async {
@@ -655,6 +713,15 @@ class _FakeAuthService extends AuthService {
       device: null,
       identities: [],
     );
+  }
+}
+
+class _RoundTripPreferences extends _FakeAccountSyncService {
+  @override
+  Future<AccountSyncDocument> fetchDocument(
+    AccountSyncNamespace namespace,
+  ) async {
+    return _document(namespace, payload: preferencePayload!);
   }
 }
 

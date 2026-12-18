@@ -281,6 +281,25 @@ class YABusTests: XCTestCase {
     XCTAssertTrue(bridge1 === bridge2)
   }
 
+  func testForegroundTripMarkerDoesNotMigrateWithPreferences() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? files.removeItem(at: root) }
+    let first = root.appendingPathComponent("first", isDirectory: true)
+    let other = root.appendingPathComponent("other", isDirectory: true)
+    XCTAssertNil(AppLaunchBridge.foregroundTripInstallation(create: false, in: first))
+    XCTAssertFalse(files.fileExists(atPath: first.path))
+    let saved = try XCTUnwrap(AppLaunchBridge.foregroundTripInstallation(create: true, in: first))
+    XCTAssertNotNil(UUID(uuidString: saved))
+    let directory = first.appendingPathComponent("ForegroundTrips", isDirectory: true)
+    let attributes = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    XCTAssertEqual(attributes.isExcludedFromBackup, true)
+    XCTAssertEqual(AppLaunchBridge.foregroundTripInstallation(create: false, in: first), saved)
+    XCTAssertNil(AppLaunchBridge.foregroundTripInstallation(create: false, in: other))
+    let fresh = try XCTUnwrap(AppLaunchBridge.foregroundTripInstallation(create: true, in: other))
+    XCTAssertNotEqual(fresh, saved)
+  }
+
   func testStationWidgetDeepLinkCreatesStationLaunchTarget() throws {
     let url = try XCTUnwrap(
       URL(string: "yabus://station?provider=tpe&stationId=TPE-STATION-1")

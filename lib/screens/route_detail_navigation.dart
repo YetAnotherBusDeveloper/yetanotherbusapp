@@ -2,7 +2,29 @@ import 'package:flutter/material.dart';
 
 import '../core/app_routes.dart';
 import '../core/models.dart';
+import '../core/remote_trip_service.dart';
 import 'route_detail_screen.dart';
+
+/// A stop reminder opens a view of that stop, not a request for tracking.
+Route<void>? buildArrivalReminderRoute(String location) {
+  final intent = parseAppRoute(location);
+  final provider = intent.provider;
+  final routeKey = intent.routeKey;
+  if (intent.kind != AppRouteKind.routeDetail ||
+      provider == null ||
+      routeKey == null) {
+    return null;
+  }
+  return buildRouteDetailRoute(
+    routeKey: routeKey,
+    provider: provider,
+    routeIdHint: intent.routeId,
+    initialPathId: intent.pathId,
+    initialStopId: intent.stopId,
+    suppressAutoDestinationSelection: true,
+    fromArrivalReminder: true,
+  );
+}
 
 Route<void> buildRouteDetailRoute({
   required int routeKey,
@@ -18,6 +40,8 @@ Route<void> buildRouteDetailRoute({
   Future<List<CancelledDeparture>>? initialCancelledDeparturesFuture,
   bool suppressAutoDestinationSelection = false,
   bool updateSearchHistoryOnDestinationChange = false,
+  RemoteTripLaunch? remoteTrip,
+  bool fromArrivalReminder = false,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(
@@ -46,6 +70,8 @@ Route<void> buildRouteDetailRoute({
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange:
           updateSearchHistoryOnDestinationChange,
+      remoteTrip: remoteTrip,
+      fromArrivalReminder: fromArrivalReminder,
     ),
   );
 }

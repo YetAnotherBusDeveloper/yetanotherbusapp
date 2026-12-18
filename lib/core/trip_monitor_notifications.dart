@@ -13,14 +13,13 @@ class TripMonitorNotifications {
   static bool _initialized = false;
   static bool _initializationAttempted = false;
 
-  static Future<void> initialize() async {
-    if (_initialized || _initializationAttempted || kIsWeb) {
+  static Future<void> _initializeIOS() async {
+    if (_initialized || _initializationAttempted) {
       return;
     }
     _initializationAttempted = true;
 
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(),
     );
     try {
@@ -38,14 +37,17 @@ class TripMonitorNotifications {
       return platformNotifications.requestPermission();
     }
 
-    await initialize();
-    if (!_initialized) {
-      return false;
-    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
+        // Android trip notifications and permission already use the native
+        // service. Its permission check must not replace the app-wide local
+        // notification callback installed by AnnouncementPushService.
         return AndroidTripMonitor.requestNotificationPermission();
       case TargetPlatform.iOS:
+        await _initializeIOS();
+        if (!_initialized) {
+          return false;
+        }
         final implementation = _plugin
             .resolvePlatformSpecificImplementation<
               IOSFlutterLocalNotificationsPlugin
@@ -66,7 +68,8 @@ class TripMonitorNotifications {
     required String boardingStopName,
     String? destinationStopName,
   }) async {
-    final body = destinationStopName == null || destinationStopName.trim().isEmpty
+    final body =
+        destinationStopName == null || destinationStopName.trim().isEmpty
         ? '$boardingStopName 的公車已經到了，你有上車嗎？'
         : '$boardingStopName 的公車已經到了，你有上車嗎？已上車的話會繼續提醒你前往 $destinationStopName。';
 
@@ -80,7 +83,7 @@ class TripMonitorNotifications {
     }
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await initialize();
+      await _initializeIOS();
       if (!_initialized) {
         return;
       }
@@ -132,7 +135,11 @@ class TripMonitorNotifications {
       return;
     }
 
-    await initialize();
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+
+    await _initializeIOS();
     if (!_initialized) {
       return;
     }
