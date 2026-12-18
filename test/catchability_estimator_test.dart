@@ -24,8 +24,39 @@ void main() {
       )!;
 
       expect(result.status, CatchabilityStatus.possible);
-      expect(result.safetyBufferMinutes, 4);
+      // 2 minutes of realtime delay plus the 120 m of uncertainty walked at
+      // the same speed and route factor (about 2.2, so 3 minutes).
+      expect(result.safetyBufferMinutes, 5);
       expect(result.walkingMinutes, 6);
+    });
+
+    test('a coarse fix widens the margin by the walk it could hide', () {
+      // 500 m of uncertainty is the whole Nearby search radius: no advice.
+      expect(
+        estimateCatchability(
+          distanceMeters: 50,
+          etaSeconds: 6 * 60,
+          locationAccuracyMeters: 500,
+        ),
+        isNull,
+      );
+
+      // 300 m could hide a 5.4-minute walk, so a six-minute ETA to a stop
+      // 50 m away is no longer "likely".
+      final coarse = estimateCatchability(
+        distanceMeters: 50,
+        etaSeconds: 6 * 60,
+        locationAccuracyMeters: 300,
+      )!;
+      expect(coarse.status, CatchabilityStatus.possible);
+      expect(coarse.safetyBufferMinutes, 2 + 6);
+
+      final precise = estimateCatchability(
+        distanceMeters: 50,
+        etaSeconds: 6 * 60,
+        locationAccuracyMeters: 10,
+      )!;
+      expect(precise.status, CatchabilityStatus.likely);
     });
 
     test('recommends the next bus when walking takes too long', () {

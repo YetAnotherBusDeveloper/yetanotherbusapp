@@ -23,13 +23,21 @@ class CatchabilityAssessment {
   final int safetyBufferMinutes;
 }
 
+/// Location uncertainty at or beyond which no catchability advice is given.
+///
+/// This matches the Nearby search radius: with that much uncertainty the rider
+/// could be anywhere in the searched area, so any walking estimate is a guess.
+const maxCatchabilityLocationAccuracyMeters = 500.0;
+
 /// Estimates whether a person can walk to a nearby stop before a bus arrives,
 /// or returns null when there is nothing to estimate from.
 ///
 /// This intentionally uses conservative margins. The nearby-stop distance is a
 /// straight-line distance, so [walkingRouteFactor] approximates the extra
-/// distance of real streets. [dataDelayBufferMinutes] and the
-/// location-accuracy margin cover GPS error, crossings, and realtime delay.
+/// distance of real streets. [dataDelayBufferMinutes] covers crossings and
+/// realtime delay. Location uncertainty of 50 m or more is converted into the
+/// extra walk it could hide, using the same speed and route factor, and no
+/// estimate is given at [maxCatchabilityLocationAccuracyMeters] or beyond.
 CatchabilityAssessment? estimateCatchability({
   required double distanceMeters,
   required int? etaSeconds,
@@ -54,12 +62,13 @@ CatchabilityAssessment? estimateCatchability({
   }
 
   final accuracy = locationAccuracyMeters;
-  final accuracyBuffer = accuracy != null && accuracy.isFinite
-      ? accuracy >= 100
-            ? 2
-            : accuracy >= 50
-            ? 1
-            : 0
+  if (accuracy != null &&
+      accuracy.isFinite &&
+      accuracy >= maxCatchabilityLocationAccuracyMeters) {
+    return null;
+  }
+  final accuracyBuffer = accuracy != null && accuracy.isFinite && accuracy >= 50
+      ? (accuracy * walkingRouteFactor / walkingSpeedMetersPerMinute).ceil()
       : 0;
   final safetyBufferMinutes = dataDelayBufferMinutes + accuracyBuffer;
   final walkingSeconds =
