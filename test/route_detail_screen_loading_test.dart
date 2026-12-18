@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -159,6 +160,92 @@ class _BackgroundLocation extends _NoLocation {
       LocationPermission.always;
 }
 
+class _BoardingRide extends _BackgroundLocation {
+  final fixes = StreamController<Position>.broadcast();
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => null;
+
+  _BoardingRide({required this.etaOnly});
+  final bool etaOnly;
+  final start = DateTime.now().subtract(const Duration(seconds: 46));
+
+  Position fix(int second, double metres, {double speed = 0}) => Position(
+    latitude: 25 + 5 * .004 + metres / 111195,
+    longitude: 121,
+    timestamp: start.add(Duration(seconds: second)),
+    accuracy: 8,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: speed,
+    speedAccuracy: 1,
+  );
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => fix(0, 0);
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    // The production client replaces its foreground subscription when
+    // background permission is enabled. Each subscription has its own lifetime.
+    final stream = StreamController<Position>();
+    final subscription = fixes.stream.listen(stream.add);
+    stream.onCancel = () async {
+      unawaited(subscription.cancel());
+    };
+    addTearDown(stream.close);
+    return stream.stream;
+  }
+
+  RouteDetailData feed(int second, int? busStop) {
+    final detail = _detail(
+      name: '73',
+      spacedStops: true,
+      eta: 420,
+      updatedAt: start.add(Duration(seconds: second)),
+    );
+    BusVehicle bus(String id) =>
+        BusVehicle(id: id, type: '0', note: '', full: false, carOnStop: true);
+    final stops = detail.stopsByPath[1]!;
+    stops[0] = stops[0].copyWith(buses: [bus('TEST-F')]);
+    stops[5] = stops[5].copyWith(
+      etas: const [StopEta(sec: 420, vehicleId: 'TEST-F')],
+    );
+    if (busStop != null) {
+      stops[busStop - 1] = stops[busStop - 1].copyWith(
+        sec: 0,
+        // One provider has only an arrival report; the first ETA is F.
+        buses: etaOnly && second == 29 ? const [] : [bus('TEST-A')],
+        etas: [
+          if (etaOnly && second == 29)
+            const StopEta(sec: 420, vehicleId: 'TEST-F'),
+          const StopEta(sec: 0, vehicleId: 'TEST-A', isArriving: true),
+        ],
+      );
+    }
+    stops[8] = stops[8].copyWith(
+      etas: [
+        const StopEta(sec: 600, vehicleId: 'TEST-F'),
+        if (busStop != null) const StopEta(sec: 180, vehicleId: 'TEST-A'),
+      ],
+    );
+    // A vehicle in the other direction cannot establish boarding.
+    detail.stopsByPath[0]![6] = detail.stopsByPath[0]![6].copyWith(
+      buses: [bus('TEST-A')],
+    );
+    return detail;
+  }
+}
+
 RouteDetailData _detail({
   int? eta,
   String name = '測試路線',
@@ -168,6 +255,7 @@ RouteDetailData _detail({
   DateTime? updatedAt,
   List<String> family = const [],
   bool withBus = false,
+  bool spacedStops = false,
   String routeId = 'TPE500',
 }) => RouteDetailData(
   route: RouteSummary(
@@ -210,7 +298,7 @@ RouteDetailData _detail({
                 ? null
                 : '${path == 0 ? 'Outbound' : 'Inbound'} Stop $i',
             sequence: i,
-            lat: 25,
+            lat: spacedStops ? 25 + (i - 1) * .004 : 25,
             lon: 121,
             sec: eta,
             t: eta == null
@@ -427,6 +515,178 @@ void _screenTest(
 }
 
 void main() {
+  for (final (busFirst, etaOnly) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    _screenTest(
+      'iOS 73 boards at the first supported event, bus first=$busFirst, ETA only=$etaOnly',
+      (tester, repository) async {
+        tester.view.physicalSize = const Size(480, 1350);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final ride = _BoardingRide(etaOnly: etaOnly);
+        GeolocatorPlatform.instance = ride;
+        addTearDown(ride.fixes.close);
+        IOSFlutterLocalNotificationsPlugin.registerWith();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        const alerts = MethodChannel(
+          'dexterous.com/flutter/local_notifications',
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(alerts, null));
+        messenger.setMockMethodCallHandler(alerts, (call) async {
+          if (call.method == 'checkPermissions') {
+            return {'isEnabled': true, 'isAlertEnabled': true};
+          }
+          return true;
+        });
+        const activity = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/live_activity',
+        );
+        final payloads = <Map<Object?, Object?>>[];
+        var eventSecond = 0;
+        int? firstBoardedSecond;
+        messenger.setMockMethodCallHandler(activity, (call) async {
+          if (call.method == 'startLiveActivity' ||
+              call.method == 'updateLiveActivity') {
+            payloads.add(call.arguments as Map);
+            if (payloads.last['modeLabel'] == '已上車') {
+              firstBoardedSecond ??= eventSecond;
+            }
+          }
+          return call.method == 'startLiveActivity' ? 'ride-73' : true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(activity, null));
+        final controller = AppControllerScope.read(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        await controller.updateEnableRouteBackgroundMonitor(true);
+
+        Future<void> feed(int second, int? busStop) async {
+          eventSecond = second;
+          final request = repository.primaryRequests.last;
+          expect(request.isCompleted, isFalse);
+          request.complete(ride.feed(second, busStop));
+          await _frames(tester);
+          final family = repository.familyRequests.last;
+          if (!family.completer.isCompleted) {
+            family.completer.complete(family.selected);
+          }
+          await _frames(tester);
+        }
+
+        repository.topologyRequests.single.complete(
+          _detail(name: '73', spacedStops: true),
+        );
+        await feed(0, 6);
+        expect(ride.fixes.hasListener, isTrue);
+        expect(payloads.last['modeLabel'], '等待上車');
+        expect(payloads.last['displayStopId'], 6);
+        expect(payloads.last['vehicleId'], 'TEST-A');
+
+        await tester.tap(find.byTooltip('公車地圖'));
+        await _frames(tester, 8);
+        expect(find.byType(RouteBusMapSheet), findsOneWidget);
+        final before = payloads.length;
+        eventSecond = 10;
+        ride.fixes.add(ride.fix(10, 160, speed: 16));
+        await tester.pump();
+        // An already-subscribed fix isn't a reason to publish or poll again.
+        expect(payloads, hasLength(before));
+        final requestsBefore = repository.primaryRequests.length;
+        eventSecond = 16;
+        ride.fixes.add(ride.fix(16, 180));
+        await tester.pump();
+        expect(payloads, hasLength(before));
+        if (!busFirst) {
+          await tester.binding.handlePopRoute();
+          await _frames(tester, 8);
+        }
+        await tester.pump(const Duration(seconds: 16));
+        await feed(18, null);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        try {
+          expect(payloads.last['vehicleId'], 'TEST-F');
+          expect(payloads.last['modeLabel'], '等待上車');
+          expect(payloads.last['displayStopId'], 6);
+          expect(payloads.last['statusText'], contains('5 站'));
+          expect(payloads.last['etaSeconds'], inInclusiveRange(370, 420));
+
+          Future<void> arrive() async {
+            eventSecond = 30;
+            ride.fixes.add(ride.fix(30, 230, speed: busFirst ? -1 : 0));
+            await tester.pump();
+          }
+
+          await tester.pump(const Duration(seconds: 16));
+          if (busFirst) {
+            await feed(29, 7);
+            expect(payloads.last['modeLabel'], '等待上車');
+            await arrive();
+          } else {
+            await arrive();
+            expect(payloads.last['modeLabel'], '等待上車');
+            await feed(32, 7);
+          }
+          expect(repository.primaryRequests, hasLength(requestsBefore + 2));
+          final atEvidence = payloads.last;
+          // A repeat of the same fix must not be the event that boards us.
+          eventSecond = busFirst ? 31 : 33;
+          ride.fixes.add(ride.fix(30, 230));
+          await tester.pump();
+          // This later, fast fix can also convince the old detector. Keep it
+          // to distinguish a delayed confirmation from a permanent failure.
+          eventSecond = 46;
+          ride.fixes.add(ride.fix(46, 690, speed: 15));
+          await tester.pump();
+          expect(payloads.last['modeLabel'], '已上車');
+          expect(firstBoardedSecond, busFirst ? 30 : 32);
+          expect(atEvidence['modeLabel'], '已上車');
+          expect(atEvidence['vehicleId'], 'TEST-A');
+          expect(atEvidence['displayStopId'], 9);
+          expect(atEvidence['displayStopName'], '返程站9');
+          expect(atEvidence['statusText'], contains('2 站'));
+          expect(atEvidence['progressValue'], 7);
+          expect(atEvidence['progressTotal'], 9);
+          expect(atEvidence['etaSeconds'], inInclusiveRange(130, 180));
+          expect(payloads.last['statusText'], contains('1 站'));
+          expect(payloads.map((p) => p['alertKind']).nonNulls, [
+            'destination_imminent',
+            'destination_arriving',
+          ]);
+        } finally {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.hidden,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+        }
+        await feed(18, null);
+        if (busFirst) await tester.binding.handlePopRoute();
+        await _frames(tester, 8);
+        expect(find.byType(RouteBusMapSheet), findsNothing);
+        expect(payloads.last['modeLabel'], '已上車');
+        expect(payloads.last['displayStopId'], 9);
+        expect(payloads.last['vehicleId'], 'TEST-A');
+        expect(payloads.last['etaSeconds'], isNull);
+      },
+      initialStopId: 6,
+      initialDestinationStopId: 9,
+    );
+  }
+
   test('learned destination requires matching path and a later stop', () {
     final stops = _detail().stopsByPath[0]!;
     final matching = DestinationChoiceProfile(
