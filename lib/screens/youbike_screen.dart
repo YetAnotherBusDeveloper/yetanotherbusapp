@@ -9,6 +9,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 
 import '../app/bus_app.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/app_motion.dart';
 import '../core/debouncer.dart';
 import '../core/request_sequence.dart';
@@ -207,6 +208,9 @@ class _YouBikeScreenState extends State<YouBikeScreen>
           if (!mounted || !widget.isActive) {
             _refreshTimer?.cancel();
             _refreshTimer = null;
+            return;
+          }
+          if (appIsInBackground) {
             return;
           }
           unawaited(_loadNearby(_center));

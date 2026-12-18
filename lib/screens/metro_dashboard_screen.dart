@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/metro_direction.dart';
 import '../core/nearest_metro_station.dart';
 import '../core/request_sequence.dart';
@@ -385,6 +386,9 @@ class _MetroScreenState extends State<MetroScreen> {
           if (!mounted || !widget.isActive) {
             _refreshTimer?.cancel();
             _refreshTimer = null;
+            return;
+          }
+          if (appIsInBackground) {
             return;
           }
           unawaited(_loadLineEta(resetTimer: false));
