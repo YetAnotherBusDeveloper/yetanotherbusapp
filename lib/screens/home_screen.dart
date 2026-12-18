@@ -16,6 +16,7 @@ import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
@@ -633,6 +634,7 @@ class _NearbyFallbackData {
 class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
   Future<_SmartCardData?>? _future;
   String _reloadKey = '';
+  Object? _preparationError;
 
   @override
   void didChangeDependencies() {
@@ -647,21 +649,58 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
   }
 
   void _reloadIfNeeded() {
+    final ready =
+        widget.controller.recommendationDataReady &&
+        widget.controller.isDatabaseStateKnown(
+          widget.controller.settings.provider,
+        );
     final nextKey = [
       widget.controller.settings.provider.name,
       widget.controller.settings.enableSmartRecommendations,
       widget.controller.databaseReady,
-      widget.controller.smartRouteSignature,
+      ready,
+      if (ready) widget.controller.recommendationRevision,
     ].join('|');
     if (_reloadKey == nextKey) {
       return;
     }
     _reloadKey = nextKey;
+    _preparationError = null;
+    if (!ready) {
+      _future = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_prepareRecommendations());
+      });
+      return;
+    }
     _future = _loadSuggestion();
   }
 
+  Future<void> _prepareRecommendations() async {
+    try {
+      await widget.controller.ensureProviderDatabaseState(
+        widget.controller.settings.provider,
+      );
+      await widget.controller.ensureRecommendationDataReady();
+    } catch (error) {
+      if (mounted) setState(() => _preparationError = error);
+    }
+  }
+
   Future<void> _refresh() async {
+    try {
+      await widget.controller.ensureProviderDatabaseState(
+        widget.controller.settings.provider,
+      );
+      await widget.controller.ensureRecommendationDataReady();
+    } catch (error) {
+      if (mounted) setState(() => _preparationError = error);
+      return;
+    }
+    if (!mounted) return;
     setState(() {
+      _preparationError = null;
       _future = _loadSuggestion();
     });
   }
@@ -714,6 +753,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
     if (!controller.settings.enableSmartRecommendations) {
       return null;
     }
+    await controller.ensureProviderDatabaseState(controller.settings.provider);
     final positionFuture = _resolvePosition();
     Position? position;
 
@@ -842,7 +882,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: suggestion.recommendedStop?.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -892,7 +932,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: nearby.result.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -960,12 +1000,62 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
     );
   }
 
-  // ignore: unused_element
-  Widget _buildNeedDatabaseState(BuildContext context) {
+  Widget _buildEmptyState(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final needsDatabase = !kIsWeb && !widget.controller.databaseReady;
     return _SmartRecommendationShell(
       title: l10n.smartRecommendationsTitle,
-      child: Text(l10n.smartRecommendationsNeedDatabase),
+      trailing: IconButton(
+        tooltip: l10n.commonRefresh,
+        onPressed: _refresh,
+        icon: const Icon(Icons.refresh_rounded),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.smartRecommendationsEmpty),
+          if (needsDatabase) ...[
+            const SizedBox(height: 12),
+            Text(l10n.smartRecommendationsNeedDatabase),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      settings: const RouteSettings(name: AppRoutes.nearby),
+                      builder: (_) => const NearbyScreen(),
+                    ),
+                  );
+                  if (mounted) await _refresh();
+                },
+                icon: const Icon(Icons.near_me_outlined),
+                label: Text(l10n.homeNearbyTitle),
+              ),
+              if (needsDatabase)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        settings: const RouteSettings(
+                          name: AppRoutes.databaseSettings,
+                        ),
+                        builder: (_) => const DatabaseSettingsScreen(),
+                      ),
+                    );
+                    if (mounted) await _refresh();
+                  },
+                  icon: const Icon(Icons.storage_rounded),
+                  label: Text(l10n.databaseDownloadsTitle),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1259,8 +1349,14 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         final l10n = AppLocalizations.of(context);
         final Widget state;
         final String stateKey;
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
+        if ((!(controller.recommendationDataReady &&
+                    controller.isDatabaseStateKnown(
+                      controller.settings.provider,
+                    )) &&
+                !snapshot.hasError &&
+                _preparationError == null) ||
+            snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
           stateKey = 'loading';
           state = _SmartRecommendationShell(
             title: l10n.smartRecommendationsTitle,
@@ -1274,7 +1370,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
               ),
             ),
           );
-        } else if (snapshot.hasError) {
+        } else if (snapshot.hasError || _preparationError != null) {
           stateKey = 'error';
           state = _SmartRecommendationShell(
             title: l10n.smartRecommendationsTitle,
@@ -1287,7 +1383,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
           );
         } else if (snapshot.data == null) {
           stateKey = 'empty';
-          state = const SizedBox.shrink();
+          state = _buildEmptyState(context);
         } else if (snapshot.data!.suggestions.isNotEmpty) {
           stateKey = 'suggestions';
           state = _buildSuggestionListState(
@@ -1302,7 +1398,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
           );
         } else {
           stateKey = 'empty';
-          state = const SizedBox.shrink();
+          state = _buildEmptyState(context);
         }
 
         return AnimatedSwitcher(
@@ -1473,7 +1569,7 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
         stopName: selected.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, widget.controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(

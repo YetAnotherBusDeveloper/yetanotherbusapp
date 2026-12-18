@@ -17,12 +17,14 @@ class StorageService {
   static const _favoriteUsageProfilesKey = 'favorite_usage_profiles';
   static const _stopVisitProfilesKey = 'stop_visit_profiles';
   static const _destinationChoiceProfilesKey = 'destination_choice_profiles';
+  static const _smartRoutePlanKey = 'smart_route_plan';
   static const _announcementLocalStateKey = 'announcement_local_state';
   static const _settingsLastModifiedAtKey = 'app_settings_last_modified_at_ms';
   static const _favoritesLastModifiedAtKey =
       'favorite_groups_last_modified_at_ms';
   static const _accountSyncStateKeyPrefix = 'account_sync_state';
   static const _railOdSelectionKeyPrefix = 'rail_od_selection';
+  static const _backgroundColorCacheKey = 'background_color_cache';
 
   Future<void> migrateLegacyApiDataIfNeeded() async {
     final prefs = await SharedPreferences.getInstance();
@@ -60,6 +62,33 @@ class StorageService {
     await prefs.setInt(
       _settingsLastModifiedAtKey,
       modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  /// Persist repaired file paths without changing user modification metadata.
+  Future<void> saveNormalizedSettings(AppSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+  }
+
+  Future<int?> loadBackgroundColorCache(String? path) async {
+    if (path == null) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_backgroundColorCacheKey);
+    if (raw == null) return null;
+    try {
+      final cached = jsonDecode(raw) as Map<String, dynamic>;
+      return cached['path'] == path ? cached['color'] as int? : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveBackgroundColorCache(String path, int color) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _backgroundColorCacheKey,
+      jsonEncode({'path': path, 'color': color}),
     );
   }
 
@@ -311,6 +340,19 @@ class StorageService {
       _stopVisitProfilesKey,
       jsonEncode(profiles.map((entry) => entry.toJson()).toList()),
     );
+  }
+
+  /// The reminder plan is read by the Android background worker straight out
+  /// of the preferences file, under this key with the plugin's `flutter.`
+  /// prefix. Renaming it means renaming it there as well.
+  Future<void> saveSmartRoutePlan(Map<String, dynamic> plan) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_smartRoutePlanKey, jsonEncode(plan));
+  }
+
+  Future<void> clearSmartRoutePlan() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_smartRoutePlanKey);
   }
 
   Future<List<DestinationChoiceProfile>> loadDestinationChoiceProfiles() async {

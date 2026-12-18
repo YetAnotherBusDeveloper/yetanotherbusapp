@@ -17,6 +17,7 @@
  * Run after `flutter build web` and before deploying. `npm run deploy:web`
  * runs it automatically via the predeploy:web hook.
  */
+import './check-node-version.mjs';
 import { execSync } from 'node:child_process';
 import {
   existsSync,
@@ -108,7 +109,6 @@ writeFileSync(swPath, sw.replace(swPattern, `const BUILD_VERSION = '${buildVersi
 // ── Generate app shell manifest ─────────────────────────────────
 const appShellRoots = ['assets', 'canvaskit', 'icons', 'splash'];
 const appShellRootFiles = [
-  'index.html',
   'favicon.png',
   'flutter.js',
   'flutter_bootstrap.js',

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../core/app_routes.dart';
 import '../core/models.dart';
-import '../l10n/app_localizations.dart';
 import 'route_detail_screen.dart';
 
 Route<void> buildRouteDetailRoute({
@@ -49,20 +48,6 @@ Route<void> buildRouteDetailRoute({
           updateSearchHistoryOnDestinationChange,
     ),
   );
-}
-
-/// Shows a one-off notice when [recordRouteSelection] auto-adds a
-/// frequently-visited stop into the "常用" favorites group.
-void showAutoFavoritedSnackBar(BuildContext context, FavoriteStop favorite) {
-  final l10n = AppLocalizations.of(context);
-  final label = favorite.stopName?.trim().isNotEmpty == true
-      ? favorite.stopName!.trim()
-      : favorite.routeName?.trim().isNotEmpty == true
-      ? favorite.routeName!.trim()
-      : l10n.autoFavoriteFallback;
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(l10n.autoFavoriteAdded(label))));
 }
 
 Future<void> openRouteDetailPage(

@@ -6,33 +6,51 @@ import 'package:flutter/material.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/app_routes.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
+import '../core/refresh_backoff.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/local_data_gate.dart';
+import '../widgets/route_name_badge.dart';
 import 'favorite_groups_screen.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/app_content_transition.dart';
 import 'route_detail_navigation.dart';
 
-class FavoritesScreen extends StatefulWidget {
+class FavoritesScreen extends StatelessWidget {
   const FavoritesScreen({this.initialGroupName, super.key});
 
   final String? initialGroupName;
 
   @override
-  State<FavoritesScreen> createState() => _FavoritesScreenState();
+  Widget build(BuildContext context) => LocalDataGate(
+    domain: AppLocalData.favorites,
+    title: AppLocalizations.of(context).homeFavoritesTitle,
+    child: _FavoritesView(initialGroupName: initialGroupName),
+  );
 }
 
-class _FavoritesScreenState extends State<FavoritesScreen>
+class _FavoritesView extends StatefulWidget {
+  const _FavoritesView({this.initialGroupName});
+  final String? initialGroupName;
+
+  @override
+  State<_FavoritesView> createState() => _FavoritesScreenState();
+}
+
+class _FavoritesScreenState extends State<_FavoritesView>
     with TickerProviderStateMixin, RouteAware {
   TabController? _tabController;
   Timer? _countdownTimer;
+  final _refreshBackoff = RefreshBackoff();
   late final AnimationController _countdownProgressController;
   ModalRoute<dynamic>? _route;
   List<FavoriteResolvedItem> _items = const [];
@@ -218,6 +236,10 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
+        return;
+      }
+      if (appIsInBackground) {
+        // Nobody is watching the countdown; hold it until the app is back.
         return;
       }
       if (_remainingSeconds <= 0) {
@@ -425,9 +447,12 @@ class _FavoritesScreenState extends State<FavoritesScreen>
       });
 
       _startCountdown(
-        hasAnyLiveData
-            ? controller.settings.busUpdateTime
-            : controller.settings.busErrorUpdateTime,
+        _refreshBackoff.nextSeconds(
+          succeeded: failedRequestCount == 0,
+          normalSeconds: controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
       );
     } catch (error) {
       if (!mounted || requestId != _refreshRequestId) {
@@ -443,7 +468,14 @@ class _FavoritesScreenState extends State<FavoritesScreen>
             ? l10n.favoritesLoadFailed
             : l10n.favoritesUpdateFailedKeepingData;
       });
-      _startCountdown(controller.settings.busErrorUpdateTime);
+      _startCountdown(
+        _refreshBackoff.nextSeconds(
+          succeeded: false,
+          normalSeconds: controller.settings.busUpdateTime,
+          errorSeconds: controller.settings.busErrorUpdateTime,
+          retryAfter: controller.repository.realtimeRetryAfter,
+        ),
+      );
     }
   }
 
@@ -516,6 +548,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
         sec: payload.sec,
         msg: payload.msg,
         t: payload.t,
+        etaReferenceAt: payload.etaReferenceAt,
         buses: payload.buses,
         etas: payload.etas,
       ),
@@ -620,12 +653,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
       child: Card(
         child: ListTile(
           contentPadding: const EdgeInsets.all(14),
-          leading: CircleAvatar(
-            child: Text(
-              favorite.routeName.characters.take(2).toString(),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
+          leading: RouteNameBadge(name: favorite.routeName),
           title: Text(
             favorite.routeName,
             style: TextStyle(
@@ -1303,7 +1331,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
                 stopName: item.reference.stopName ?? item.stop.stopName,
               );
               if (context.mounted && autoFavorited != null) {
-                showAutoFavoritedSnackBar(context, autoFavorited);
+                showAutoFavoritedSnackBar(context, controller, autoFavorited);
               }
             }());
             await openRouteDetailPage(

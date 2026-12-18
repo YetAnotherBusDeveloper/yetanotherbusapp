@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/models.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
 
-class EtaBadge extends StatelessWidget {
+class EtaBadge extends StatefulWidget {
   const EtaBadge({
     required this.stop,
     required this.alwaysShowSeconds,
     this.size = 58,
     this.isLoading = false,
+    this.countDown = false,
+    this.now = DateTime.now,
     super.key,
   });
 
@@ -18,12 +22,74 @@ class EtaBadge extends StatelessWidget {
   final double size;
   final bool isLoading;
 
+  /// Opt in on surfaces without their own countdown, such as Nearby.
+  final bool countDown;
+  final DateTime Function() now;
+
+  @override
+  State<EtaBadge> createState() => _EtaBadgeState();
+}
+
+class _EtaBadgeState extends State<EtaBadge> {
+  Timer? _expiryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(EtaBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stop != widget.stop ||
+        oldWidget.countDown != widget.countDown ||
+        oldWidget.now != widget.now) {
+      _scheduleExpiry();
+    }
+  }
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    final now = widget.now();
+    final updatedAt = stopRealtimeUpdatedAt(widget.stop, now: now);
+    if (updatedAt == null) return;
+    final remaining = updatedAt.add(maxRealtimeStopAge).difference(now);
+    if (remaining.isNegative) return;
+    final expiry = remaining + const Duration(milliseconds: 1);
+    const second = Duration(seconds: 1);
+    final ticking =
+        widget.countDown &&
+        expiry > second &&
+        (widget.stop.msg?.trim().isEmpty ?? true) &&
+        (effectiveStopEtaSeconds(widget.stop, now: now) ?? 0) > 0;
+    // Ordinary badges retain the single expiry notification. Nearby also
+    // counts down locally until arrival so the adjacent advice stays in sync.
+    _expiryTimer = Timer(ticking ? second : expiry, () {
+      if (!mounted) return;
+      setState(() {});
+      if (ticking) _scheduleExpiry();
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final stop = widget.stop;
+    final alwaysShowSeconds = widget.alwaysShowSeconds;
+    final size = widget.size;
+    final isLoading = widget.isLoading;
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final now = widget.now();
     final eta = buildEtaPresentation(
       stop,
+      now: now,
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
@@ -34,35 +100,43 @@ class EtaBadge extends StatelessWidget {
     );
     final fontSize = size * 0.24;
 
-    return AnimatedContainer(
-      duration: AppMotion.duration(context),
-      curve: AppMotion.curve,
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: isLoading
-            ? theme.colorScheme.surfaceContainerHighest
-            : eta.backgroundColor,
-        borderRadius: BorderRadius.circular(size * 0.31),
-      ),
-      child: AnimatedSwitcher(
+    final updatedAt = stopRealtimeUpdatedAt(stop, now: now);
+    return Tooltip(
+      message: updatedAt == null
+          ? ''
+          : l10n.etaLastUpdated(
+              updatedAt.toLocal().toString().split('.').first,
+            ),
+      child: AnimatedContainer(
         duration: AppMotion.duration(context),
-        switchInCurve: AppMotion.curve,
-        switchOutCurve: AppMotion.curve,
-        child: Text(
-          key: ValueKey((isLoading, isLoading ? l10n.etaLoading : eta.text)),
-          isLoading ? l10n.etaLoading : eta.text,
-          textAlign: TextAlign.center,
-          softWrap: true,
-          maxLines: 2,
-          style: TextStyle(
-            color: isLoading
-                ? theme.colorScheme.onSurfaceVariant
-                : eta.foregroundColor,
-            fontWeight: FontWeight.w700,
-            fontSize: fontSize,
-            height: 1.1,
+        curve: AppMotion.curve,
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isLoading
+              ? theme.colorScheme.surfaceContainerHighest
+              : eta.backgroundColor,
+          borderRadius: BorderRadius.circular(size * 0.31),
+        ),
+        child: AnimatedSwitcher(
+          duration: AppMotion.duration(context),
+          switchInCurve: AppMotion.curve,
+          switchOutCurve: AppMotion.curve,
+          child: Text(
+            key: ValueKey((isLoading, isLoading ? l10n.etaLoading : eta.text)),
+            isLoading ? l10n.etaLoading : eta.text,
+            textAlign: TextAlign.center,
+            softWrap: true,
+            maxLines: 2,
+            style: TextStyle(
+              color: isLoading
+                  ? theme.colorScheme.onSurfaceVariant
+                  : eta.foregroundColor,
+              fontWeight: FontWeight.w700,
+              fontSize: fontSize,
+              height: 1.1,
+            ),
           ),
         ),
       ),

@@ -162,4 +162,28 @@ void main() {
       expect(find.byType(FilledButton), findsNothing);
     });
   });
+
+  group('TransitPanelButton', () {
+    testWidgets('keeps a long label on one line', (tester) async {
+      await _pump(
+        tester,
+        SizedBox(
+          width: 140,
+          child: TransitPanelButton(
+            icon: Icons.arrow_forward_rounded,
+            label: 'To Taipei Nangang Exhibition Center',
+            selected: true,
+            onPressed: () {},
+          ),
+        ),
+      );
+
+      final label = tester.widget<Text>(
+        find.text('To Taipei Nangang Exhibition Center'),
+      );
+      expect(label.maxLines, 1);
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

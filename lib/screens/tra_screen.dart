@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/rail_line_stations.dart';
 import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
@@ -320,6 +321,9 @@ class _TraScreenState extends State<TraScreen> {
         _cancelTimers();
         return;
       }
+      if (appIsInBackground) {
+        return;
+      }
       unawaited(_loadBoard());
     });
     // Pure repaint tick: whether a train has left changes with the clock, not
@@ -327,6 +331,9 @@ class _TraScreenState extends State<TraScreen> {
     _clockTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted || !widget.isActive) {
         _cancelTimers();
+        return;
+      }
+      if (appIsInBackground) {
         return;
       }
       setState(() => _now = DateTime.now());

@@ -36,6 +36,16 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 
 ## 功能特色
 
+### 路線與站名搜尋
+
+- 同一個搜尋框同時查路線與站名，不必切換模式；站名也能用英文、含數字的名稱查詢。
+- 支援中英文站名及「台／臺」寫法，例如「市政府」、「City Hall」、「台北車站」。
+- Web 版與尚未下載資料庫的裝置可直接使用線上站名搜尋；已有的離線資料仍優先使用。
+- 結果保留路線方向與符合的站牌，點選後直接開啟對應路線與站牌；不需要先授予定位權限。
+- 多地區的線上查詢合併成一次請求；部分地區失敗時保留可用結果並提供重試。
+
+線上站名搜尋需要後端提供 `GET /api/v1/stops/search`。發布此版本時應先更新 API Server。
+
 ### 即時公車動態
 
 - 查看公車目前位置
@@ -47,10 +57,23 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 - 快速查看常用公車
 - 個人化首頁
 
+### 捷運最近車站
+
+- 在捷運分頁點選「定位最近的車站」，跨系統尋找最近站點，自動選擇系統、路線與車站並開啟地圖及到站資訊。
+- 定位僅在點選後使用，距離在裝置端計算；若部分系統沒有可定位的站點或暫時無法取得資料，仍顯示可用結果並提示查詢範圍不完整。
+- 定位失敗時保留目前選擇，仍可手動切換系統與路線。
+
+### Android AI 助理整合
+
+- 透過 AppFunctions 提供本機收藏與分類查詢，以及開啟收藏路線、站點的操作。
+- 使用手機現有收藏，包含尚未同步的變更；Android 16+ 與助理支援程度依平台開放狀態而定。
+- 建置、工具清單與裝置驗證方式見 [APPFUNCTIONS.md](APPFUNCTIONS.md)。
+
 ### 地圖顯示
 
 - 顯示公車即時位置
 - 路線視覺化
+- Google Maps 與 OpenStreetMap 都能用兩指旋轉；旋轉後會出現指北針，點一下即轉回正北，公車方向箭頭仍指向實際行進方向
 
 ### 現代化介面
 
@@ -65,7 +88,12 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 
 ## 線上體驗
 
-https://busapp.avianjay.sbs/
+宣傳首頁：[bus.avianjay.sbs](https://bus.avianjay.sbs/)
+
+Flutter 網頁版：[busapp.avianjay.sbs](https://busapp.avianjay.sbs/)
+
+既有 PWA 可繼續從 `/` 或 `/app/` 啟動，`/app` 也可開啟網頁版。
+既有安裝會在連線取得新版 Service Worker 後換用新版離線快取。
 
 
 ## 下載
@@ -122,9 +150,10 @@ https://github.com/YetAnotherBusDeveloper/yetanotherbusapp/releases/latest
 
 ### Requirements
 
-- Flutter 3.x+
+- Flutter 3.44.0+（Android AppFunctions 的 AGP 9.1 建置需求）
 - Dart SDK
 - Android Studio / VS Code
+- Node.js 24.22.1（Web 工具；版本記錄於 `.node-version`）
 
 ### Clone
 
@@ -138,6 +167,15 @@ cd yetanotherbusapp
 ```bash
 flutter pub get
 ```
+
+Web 開發／部署工具先切換至 `.node-version` 指定的 Node.js，再執行 `npm ci`。
+支援的安全版本為 Node.js `22.23.4+`、`24.22.1+`、`26.12.1+`（各自的主版本），
+修補 [CVE-2026-111497 / HTTP2Shell](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases)。
+安裝、Web 開發與部署命令會拒絕舊版 Node.js；只更新 npm 套件無法修補 Node 內建的解碼器。
+App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 解碼器。
+`npm run serve:web` 改用 Flutter Web 開發伺服器（`http://127.0.0.1:8080`）。
+Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wrangler dev`
+執行本機 Worker；Wrangler 僅用於部署，由指定的安全版 Node.js 執行。
 
 ### Run
 
@@ -153,11 +191,37 @@ Android
 flutter build apk
 ```
 
+Android Discord 測試版可與商店版並存：
+
+```bash
+APP_ID_SUFFIX=.discordexp DISCORD_SDK_AAR=/path/to/discord.aar \
+  flutter build apk --dart-define=DISCORD_APP_ID=YOUR_DISCORD_APP_ID
+```
+
+並存版預設停用 Firebase。需要測試 Firebase 時，請為
+`tw.avianjay.taiwanbus.flutter.discordexp` 註冊 Android App，將對應的
+`google-services.json` 放入 `android/app/src/release/`，再以
+`-PfirebaseForSuffixedBuild=true` 執行 Gradle，或在本機 Gradle 使用者設定中
+設定 `firebaseForSuffixedBuild=true` 後執行上述 Flutter 指令。
+
 Web
 
 ```bash
 flutter build web
 ```
+
+本機預覽 Flutter Web、PWA 入口與深層連結。請先執行上方的 Web 建置，再執行：
+
+```bash
+npm ci
+npm run test:web
+npm run predeploy:web
+npm run verify:web
+npm run serve:web
+```
+
+宣傳首頁由 [BusAPI Server](https://github.com/YetAnotherBusDeveloper/busapiserver) 提供。
+上線順序為先更新 BusAPI Server 並確認宣傳首頁與素材可存取，接著發布 Flutter Web。
 
 Windows
 

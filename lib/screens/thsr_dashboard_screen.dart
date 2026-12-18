@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/rail_line_stations.dart';
 import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
@@ -118,6 +119,9 @@ class _ThsrScreenState extends State<ThsrScreen> {
         _clockTimer = null;
         return;
       }
+      if (appIsInBackground) {
+        return;
+      }
       setState(() => _now = DateTime.now());
     });
   }
@@ -228,6 +232,9 @@ class _ThsrScreenState extends State<ThsrScreen> {
           if (!mounted || !widget.isActive) {
             _seatRefreshTimer?.cancel();
             _seatRefreshTimer = null;
+            return;
+          }
+          if (appIsInBackground) {
             return;
           }
           unawaited(_loadSeats(resetTimer: false));

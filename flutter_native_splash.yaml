@@ -1,8 +1,8 @@
 flutter_native_splash:
   color: "#F5F7F2"
-  color_dark: "#111418"
-  image: assets/branding/icon.png
-  image_dark: assets/branding/icon.png
+  color_dark: "#F5F7F2"
+  image: assets/branding/icon-black.png
+  image_dark: assets/branding/icon-black.png
   info_plist_files:
     - ios/YABus/Info.plist
 
@@ -12,6 +12,7 @@ flutter_native_splash:
 
   android_12:
     color: "#F5F7F2"
-    color_dark: "#111418"
-    image: assets/branding/icon.png
-    image_dark: assets/branding/icon.png
+    color_dark: "#F5F7F2"
+    # Android masks this 1152px image to a 768px circle; use a padded icon.
+    image: assets/branding/icon-black-android12.png
+    image_dark: assets/branding/icon-black-android12.png

@@ -30,6 +30,7 @@ import 'haptic_feedback_service.dart';
 import 'ios_widget_integration.dart';
 import 'live_activity_service.dart';
 import 'models.dart';
+import 'smart_route_plan.dart';
 import 'smart_route_service.dart';
 import 'storage_service.dart';
 import 'wear_os_integration.dart';
@@ -56,6 +57,14 @@ class FavoriteGroupTypeMismatchException implements Exception {
   String toString() => '群組「$groupName」不接受 ${itemType.name} 收藏。';
 }
 
+enum AppLocalData {
+  account,
+  favorites,
+  routeHistory,
+  smartUsage,
+  announcements,
+}
+
 class AppController extends ChangeNotifier {
   AppController({
     required this.repository,
@@ -68,9 +77,13 @@ class AppController extends ChangeNotifier {
     required this.accountSyncService,
     AnnouncementService? announcementService,
     AnnouncementReactionService? announcementReactionService,
+    BackgroundImageStore? backgroundImageStore,
   }) : announcementService = announcementService ?? AnnouncementService(),
        announcementReactionService =
-           announcementReactionService ?? AnnouncementReactionService();
+           announcementReactionService ?? AnnouncementReactionService(),
+       _backgroundImageStore = backgroundImageStore ?? BackgroundImageStore() {
+    _lastRootSettings = _RootSettings.from(_settings);
+  }
 
   static const defaultFavoriteGroupName = '收藏';
   static const autoFavoriteGroupName = '常用';
@@ -89,7 +102,8 @@ class AppController extends ChangeNotifier {
   final AccountSyncService accountSyncService;
   final AnnouncementService announcementService;
   final AnnouncementReactionService announcementReactionService;
-  final BackgroundImageStore _backgroundImageStore = BackgroundImageStore();
+  final BackgroundImageStore _backgroundImageStore;
+  Future<void> _backgroundImageOperation = Future<void>.value();
 
   AppSettings _settings = AppSettings.defaults();
   AuthSession? _authSession;
@@ -106,6 +120,7 @@ class AppController extends ChangeNotifier {
   List<FavoriteUsageProfile> _favoriteUsageProfiles = const [];
   List<FavoriteUsageProfile> _stopVisitProfiles = const [];
   List<DestinationChoiceProfile> _destinationChoiceProfiles = const [];
+  int? _selectionHistoryClearedAtMs;
   int? _settingsLastModifiedAtMs;
   int? _favoriteGroupsLastModifiedAtMs;
   bool _initialized = false;
@@ -131,8 +146,45 @@ class AppController extends ChangeNotifier {
   int _lastWearSmartPushAtMs = 0;
   StreamSubscription<Map<String, Object?>>? _wearEventSubscription;
   final ValueNotifier<int> _rootRevision = ValueNotifier<int>(0);
-  late _RootSettings _lastRootSettings = _RootSettings.from(_settings);
+  late _RootSettings _lastRootSettings;
   bool _postFrameInitializationStarted = false;
+  bool _disposed = false;
+  Future<void>? _bootstrapFuture;
+  Future<void>? _backgroundNormalizationFuture;
+  final Set<AppLocalData> _readyLocalData = {};
+  final Map<AppLocalData, Future<void>> _localDataLoads = {};
+  final Map<AppLocalData, Object> _localDataErrors = {};
+  bool _pendingChangeDrivenAccountSync = false;
+  int _recommendationRevision = 0;
+  String? _cachedSmartRouteSignature;
+
+  /// Route ids already looked up for the reminder plan, by provider and
+  /// route key. They do not change, so one lookup per route is enough.
+  final Map<String, String> _smartRouteIds = <String, String>{};
+
+  /// The reminder plan being rebuilt, if one is, and whether what it is
+  /// built from has changed since that rebuild began.
+  Future<void>? _smartRoutePlanSync;
+  bool _smartRoutePlanStale = false;
+  Object? _lastRecommendationRoutes;
+  Object? _lastRecommendationFavorites;
+  Object? _lastRecommendationUsage;
+  final Map<BusProvider, Future<void>> _databaseStateLoads = {};
+  final Set<BusProvider> _knownDatabaseStates = {};
+
+  bool get favoritesReady => isLocalDataReady(AppLocalData.favorites);
+  bool get routeHistoryReady => isLocalDataReady(AppLocalData.routeHistory);
+  bool get accountReady => isLocalDataReady(AppLocalData.account);
+  bool get recommendationDataReady =>
+      favoritesReady &&
+      routeHistoryReady &&
+      isLocalDataReady(AppLocalData.smartUsage);
+  int get recommendationRevision => _recommendationRevision;
+  bool isLocalDataReady(AppLocalData domain) =>
+      _readyLocalData.contains(domain);
+  Object? localDataError(AppLocalData domain) => _localDataErrors[domain];
+  bool isDatabaseStateKnown(BusProvider provider) =>
+      _knownDatabaseStates.contains(provider);
 
   AppSettings get settings => _settings;
   ValueListenable<int> get rootRevision => _rootRevision;
@@ -157,36 +209,37 @@ class AppController extends ChangeNotifier {
     0,
     (total, entry) => total + entry.totalSelections,
   );
-  String get smartRouteSignature => _routeUsageProfiles
-      .map(
-        (entry) =>
-            '${entry.provider.name}:'
-            '${entry.routeKey}:'
-            '${entry.pathId}:'
-            '${entry.totalOpens}:'
-            '${entry.lastOpenedAtMs}:'
-            '${entry.totalSelections}:'
-            '${entry.lastSelectedAtMs}',
-      )
-      .followedBy(
-        _favoriteUsageProfiles.map(
-          (entry) =>
-              '${entry.provider.name}:'
-              '${entry.routeKey}:'
-              '${entry.pathId}:'
-              '${entry.stopId}:'
-              '${entry.totalSelectionsAt()}:'
-              '${entry.lastSelectedAtMsAt()}',
-        ),
-      )
-      .followedBy(
-        _favoriteGroups.entries.expand(
-          (entry) => entry.value.map(
-            (favorite) => '${entry.key}:${jsonEncode(favorite.toJson())}',
-          ),
-        ),
-      )
-      .join('|');
+  String get smartRouteSignature =>
+      _cachedSmartRouteSignature ??= _routeUsageProfiles
+          .map(
+            (entry) =>
+                '${entry.provider.name}:'
+                '${entry.routeKey}:'
+                '${entry.pathId}:'
+                '${entry.totalOpens}:'
+                '${entry.lastOpenedAtMs}:'
+                '${entry.totalSelections}:'
+                '${entry.lastSelectedAtMs}',
+          )
+          .followedBy(
+            _favoriteUsageProfiles.map(
+              (entry) =>
+                  '${entry.provider.name}:'
+                  '${entry.routeKey}:'
+                  '${entry.pathId}:'
+                  '${entry.stopId}:'
+                  '${entry.totalSelectionsAt()}:'
+                  '${entry.lastSelectedAtMsAt()}',
+            ),
+          )
+          .followedBy(
+            _favoriteGroups.entries.expand(
+              (entry) => entry.value.map(
+                (favorite) => '${entry.key}:${jsonEncode(favorite.toJson())}',
+              ),
+            ),
+          )
+          .join('|');
   bool get initialized => _initialized;
   bool get databaseReady => isDatabaseReady(_settings.provider);
   List<BusProvider> get selectedProviders =>
@@ -235,7 +288,9 @@ class AppController extends ChangeNotifier {
   bool get routeHistoryDeletionPending =>
       _accountSyncLocalState.routeHistoryDeletionPending;
   bool get shouldPromptToEnableAccountSync =>
-      isAuthenticated && _accountSyncLocalState.syncEnabled == null;
+      accountReady &&
+      isAuthenticated &&
+      _accountSyncLocalState.syncEnabled == null;
   DateTime? get settingsLastModifiedAt =>
       _dateTimeFromMs(_settingsLastModifiedAtMs);
   DateTime? get favoriteGroupsLastModifiedAt =>
@@ -285,55 +340,169 @@ class AppController extends ChangeNotifier {
     return !_settings.skipDownloadPromptProviders.contains(provider);
   }
 
-  Future<void> initialize() async {
-    await storage.migrateLegacyApiDataIfNeeded();
-    await authService.initialize();
-    _authSession = authService.session;
-    await _loadAccountSyncLocalState();
+  /// Only authoritative appearance and entry decisions belong before runApp.
+  Future<void> initializeForFirstFrame() =>
+      _bootstrapFuture ??= _loadBootstrap();
+
+  Future<void> _loadBootstrap() async {
     _settings = await storage.loadSettings();
     AppHaptics.setEnabled(_settings.enableHapticFeedback);
     _settingsLastModifiedAtMs = await storage.loadSettingsLastModifiedAtMs();
-    final normalizedBackgroundPaths = await _backgroundImageStore
-        .normalizeSettingsPaths(_settings.pageBackgroundImagePaths);
-    final normalizedBackgroundOpacities = Map<String, double>.from(
-      _settings.pageBackgroundImageOpacities,
-    )..removeWhere((key, _) => !normalizedBackgroundPaths.containsKey(key));
-    if (!mapEquals(
-          _settings.pageBackgroundImagePaths,
-          normalizedBackgroundPaths,
-        ) ||
-        !mapEquals(
-          _settings.pageBackgroundImageOpacities,
-          normalizedBackgroundOpacities,
-        )) {
-      _settings = _settings.copyWith(
-        pageBackgroundImagePaths: normalizedBackgroundPaths,
-        pageBackgroundImageOpacities: normalizedBackgroundOpacities,
-      );
-      await _persistSettings(modifiedAtMs: _settingsLastModifiedAtMs);
-    }
-    _announcementLocalState = await storage.loadAnnouncementLocalState();
-    _history = await storage.loadHistory();
-    _favoriteGroups = await storage.loadFavoriteGroups();
-    _favoriteGroupKinds = await storage.loadFavoriteGroupKinds(
-      _favoriteGroups.keys,
-    );
-    _favoriteGroupsLastModifiedAtMs = await storage
-        .loadFavoriteGroupsLastModifiedAtMs();
-    _routeUsageProfiles = await storage.loadRouteUsageProfiles();
-    _favoriteUsageProfiles = await storage.loadFavoriteUsageProfiles();
-    _stopVisitProfiles = await storage.loadStopVisitProfiles();
-    _destinationChoiceProfiles = await storage.loadDestinationChoiceProfiles();
+    if (_disposed) return;
     _initialized = true;
     notifyListeners();
   }
+
+  /// Eager initialization remains available for callers that need all data.
+  Future<void> initialize() async {
+    await initializeForFirstFrame();
+    await ensureLocalDataReady();
+    await _normalizeBackgroundSettings();
+  }
+
+  Future<void> ensureLocalDataReady({bool yieldBetweenBundles = false}) async {
+    // Yield between bundles so decoding does not monopolize the UI isolate.
+    for (final domain in AppLocalData.values) {
+      await ensureLocalData(domain);
+      if (yieldBetweenBundles) await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  Future<void> ensureFavoritesReady() =>
+      ensureLocalData(AppLocalData.favorites);
+  Future<void> ensureRouteHistoryReady() =>
+      ensureLocalData(AppLocalData.routeHistory);
+  Future<void> ensureAccountReady() => ensureLocalData(AppLocalData.account);
+  Future<void> ensureRecommendationDataReady() async {
+    await ensureFavoritesReady();
+    await ensureRouteHistoryReady();
+    await ensureLocalData(AppLocalData.smartUsage);
+  }
+
+  Future<void> ensureLocalData(AppLocalData domain) {
+    if (_disposed) {
+      return Future<void>.error(StateError('AppController disposed'));
+    }
+    if (isLocalDataReady(domain)) return Future<void>.value();
+    final pending = _localDataLoads[domain];
+    if (pending != null) return pending;
+    _localDataErrors.remove(domain);
+    final load = _loadLocalData(domain);
+    _localDataLoads[domain] = load;
+    unawaited(
+      load.then<void>(
+        (_) {
+          _localDataLoads.remove(domain);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          _localDataLoads.remove(domain);
+          _localDataErrors[domain] = error;
+          notifyListeners();
+        },
+      ),
+    );
+    return load;
+  }
+
+  Future<void> _loadLocalData(AppLocalData domain) async {
+    await initializeForFirstFrame();
+    if (_disposed) throw StateError('AppController disposed');
+    switch (domain) {
+      case AppLocalData.account:
+        await authService.initialize();
+        _authSession = authService.session;
+        await _loadAccountSyncLocalState();
+      case AppLocalData.favorites:
+        final groups = await storage.loadFavoriteGroups();
+        final (kinds, modifiedAt) = await (
+          storage.loadFavoriteGroupKinds(groups.keys),
+          storage.loadFavoriteGroupsLastModifiedAtMs(),
+        ).wait;
+        _favoriteGroups = groups;
+        _favoriteGroupKinds = kinds;
+        _favoriteGroupsLastModifiedAtMs = modifiedAt;
+      case AppLocalData.routeHistory:
+        await ensureAccountReady();
+        final history = await storage.loadHistory();
+        final routes = await storage.loadRouteUsageProfiles();
+        final destinations = await storage.loadDestinationChoiceProfiles();
+        _selectionHistoryClearedAtMs =
+            _accountSyncLocalState.routeHistorySelectionHistoryClearedAtMs;
+        _history = history;
+        _routeUsageProfiles = routes;
+        _destinationChoiceProfiles = destinations;
+        await _applySelectionHistoryClearToLoadedData();
+      case AppLocalData.smartUsage:
+        final favorites = await storage.loadFavoriteUsageProfiles();
+        final visits = await storage.loadStopVisitProfiles();
+        _favoriteUsageProfiles = favorites;
+        _stopVisitProfiles = visits;
+      case AppLocalData.announcements:
+        _announcementLocalState = await storage.loadAnnouncementLocalState();
+    }
+    if (_disposed) throw StateError('AppController disposed');
+    _readyLocalData.add(domain);
+    notifyListeners();
+    if (domain == AppLocalData.account && _pendingChangeDrivenAccountSync) {
+      _pendingChangeDrivenAccountSync = false;
+      _scheduleChangeDrivenAccountSync();
+    }
+  }
+
+  Future<void> _normalizeBackgroundSettings() =>
+      _backgroundNormalizationFuture ??= _runBackgroundImageOperation(() async {
+        while (!_disposed) {
+          final paths = Map<String, String>.from(
+            _settings.pageBackgroundImagePaths,
+          );
+          final normalized = await _backgroundImageStore.normalizeSettingsPaths(
+            paths,
+            cleanup: false,
+          );
+          // Remote settings may change paths while files are being imported.
+          if (!mapEquals(paths, _settings.pageBackgroundImagePaths)) continue;
+          final opacities = Map<String, double>.from(
+            _settings.pageBackgroundImageOpacities,
+          )..removeWhere((key, _) => !normalized.containsKey(key));
+          if (!mapEquals(paths, normalized) ||
+              !mapEquals(opacities, _settings.pageBackgroundImageOpacities)) {
+            _settings = _settings.copyWith(
+              pageBackgroundImagePaths: normalized,
+              pageBackgroundImageOpacities: opacities,
+            );
+            // Housekeeping is not a user change and must not trigger cloud sync.
+            await storage.saveNormalizedSettings(_settings);
+            notifyListeners();
+          }
+          return;
+        }
+      });
 
   Future<void> initializeAfterFirstFrame() async {
     if (!_initialized || _postFrameInitializationStarted) {
       return;
     }
     _postFrameInitializationStarted = true;
-
+    await Future<void>.delayed(Duration.zero);
+    // Database discovery and maintenance must not wait for Wear/network work.
+    unawaited(_runNonCriticalStartupTask(refreshDatabaseState));
+    unawaited(
+      _runNonCriticalStartupTask(() async {
+        await storage.migrateLegacyApiDataIfNeeded();
+        await _normalizeBackgroundSettings();
+        await _runBackgroundImageOperation(
+          () => _backgroundImageStore.cleanupUnusedImages(
+            _settings.pageBackgroundImagePaths.values,
+          ),
+        );
+      }),
+    );
+    await _runNonCriticalStartupTask(
+      () => ensureLocalDataReady(yieldBetweenBundles: true),
+    );
+    if (_disposed || _readyLocalData.length != AppLocalData.values.length) {
+      return;
+    }
     await _runNonCriticalStartupTask(
       () => AndroidHomeIntegration.updateFavoriteWidgetAutoRefreshMinutes(
         _settings.favoriteWidgetAutoRefreshMinutes,
@@ -352,12 +521,7 @@ class AppController extends ChangeNotifier {
       () => _syncWearOsSnapshot(requestRefresh: false),
     );
     _attachWearOsEventStream();
-    await _runNonCriticalStartupTask(
-      () => AndroidHomeIntegration.syncSmartRouteNotifications(
-        _settings.enableSmartRouteNotifications,
-      ),
-    );
-    await _runNonCriticalStartupTask(refreshDatabaseState);
+    await _runNonCriticalStartupTask(_syncSmartRouteNotifications);
     await _runNonCriticalStartupTask(
       () => desktopDiscordPresenceService.refresh(settings: _settings),
     );
@@ -378,14 +542,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _validatePersistedAuthSession() async {
-    if (_authSession == null) {
+    await ensureAccountReady();
+    final session = _authSession;
+    if (session == null) {
       return;
     }
     try {
-      _authAccount = await authService.fetchAccount();
+      final account = await authService.fetchAccount();
+      if (_disposed || _authSession != session) return;
+      _authAccount = account;
     } on AuthTokenExpiredException {
+      if (_disposed || _authSession != session) return;
       await _forceLocalLogout();
     } catch (_) {
+      if (_disposed || _authSession != session) return;
       // Network errors are non-fatal; keep the session for now.
       _authAccount = null;
     }
@@ -393,6 +563,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> startAuthLogin(String provider) async {
+    await ensureAccountReady();
     if (_authBusy) {
       return false;
     }
@@ -427,6 +598,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeAuthCallback(AppLaunchAction action) async {
+    await ensureAccountReady();
     if (action.authError?.isNotEmpty == true) {
       throw Exception(action.authError);
     }
@@ -459,6 +631,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshAuthAccount() async {
+    await ensureAccountReady();
+    final session = _authSession;
     if (_authSession == null) {
       _authAccount = null;
       notifyListeners();
@@ -471,8 +645,11 @@ class AppController extends ChangeNotifier {
     _authAccountLoading = true;
     notifyListeners();
     try {
-      _authAccount = await authService.fetchAccount();
+      final account = await authService.fetchAccount();
+      if (_disposed || _authSession != session) return;
+      _authAccount = account;
     } on AuthTokenExpiredException {
+      if (_disposed || _authSession != session) return;
       _authAccountLoading = false;
       await _forceLocalLogout();
       return;
@@ -483,6 +660,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> startAuthLink(String provider) async {
+    await ensureAccountReady();
     if (_authBusy || _authSession == null) {
       return false;
     }
@@ -504,6 +682,7 @@ class AppController extends ChangeNotifier {
   Future<AuthLinkCallbackResult> completeAuthLinkCallback(
     AppLaunchAction action,
   ) async {
+    await ensureAccountReady();
     if (action.authError?.isNotEmpty == true) {
       throw Exception(action.authError);
     }
@@ -536,6 +715,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> confirmPendingAccountMerge(String mergeToken) async {
+    await ensureAccountReady();
     if (_authBusy) {
       return;
     }
@@ -553,16 +733,23 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _reloadAuthAccount() async {
+    final session = _authSession;
     try {
-      _authAccount = await authService.fetchAccount();
+      final account = await authService.fetchAccount();
+      if (_disposed || _authSession != session) return;
+      _authAccount = account;
     } on AuthTokenExpiredException {
+      if (_disposed || _authSession != session) return;
       await _forceLocalLogout();
     } catch (_) {
+      if (_disposed || _authSession != session) return;
       _authAccount = null;
     }
   }
 
   Future<void> logoutAuth() async {
+    await ensureAccountReady();
+    await ensureRouteHistoryReady();
     if (_authBusy) {
       return;
     }
@@ -585,6 +772,7 @@ class AppController extends ChangeNotifier {
   /// Used when the server has already rejected the token (401/403), so
   /// there is no point in calling the server logout endpoint.
   Future<void> _forceLocalLogout() async {
+    await ensureRouteHistoryReady();
     await authService.logout();
     await _restoreDeviceLocalRouteHistory();
     _authSession = null;
@@ -623,19 +811,28 @@ class AppController extends ChangeNotifier {
     if (scheduleSync) {
       _scheduleChangeDrivenAccountSync();
     }
+    // A reminder with no stop of its own watches the route's favourite, so
+    // one that is gone must not be watched any more.
+    await _refreshSmartRoutePlan();
   }
 
   Future<void> _loadAccountSyncLocalState() async {
     final accountId = _authSession?.accountId.trim() ?? '';
     if (accountId.isEmpty) {
       _accountSyncLocalState = AccountSyncLocalState.empty();
+      _selectionHistoryClearedAtMs = null;
       _accountSyncSummary = null;
       _accountSyncError = null;
       return;
     }
     _accountSyncLocalState = await storage.loadAccountSyncLocalState(accountId);
+    _selectionHistoryClearedAtMs =
+        _accountSyncLocalState.routeHistorySelectionHistoryClearedAtMs;
     _accountSyncSummary = null;
     _accountSyncError = null;
+    if (routeHistoryReady) {
+      await _applySelectionHistoryClearToLoadedData();
+    }
   }
 
   Future<void> _saveAccountSyncLocalState() async {
@@ -648,8 +845,25 @@ class AppController extends ChangeNotifier {
 
   void _clearAccountSyncSessionData() {
     _accountSyncLocalState = AccountSyncLocalState.empty();
+    _selectionHistoryClearedAtMs = null;
     _accountSyncSummary = null;
     _accountSyncError = null;
+  }
+
+  Future<void> _applySelectionHistoryClearToLoadedData() async {
+    final clearedAtMs = _selectionHistoryClearedAtMs;
+    if (clearedAtMs == null) {
+      return;
+    }
+    _routeUsageProfiles = _routeUsageProfiles
+        .map((profile) => profile.clearStopUsageBefore(clearedAtMs))
+        .toList(growable: false);
+    _destinationChoiceProfiles = _destinationChoiceProfiles
+        .map((profile) => profile.clearSelectionsBefore(clearedAtMs))
+        .where((profile) => profile.selectionTimestampsMs.isNotEmpty)
+        .toList(growable: false);
+    await storage.saveRouteUsageProfiles(_routeUsageProfiles);
+    await storage.saveDestinationChoiceProfiles(_destinationChoiceProfiles);
   }
 
   Future<void> _restoreDeviceLocalRouteHistory() async {
@@ -657,23 +871,55 @@ class AppController extends ChangeNotifier {
     if (payload == null) {
       return;
     }
+    final payloadClearedAtMs = _selectionHistoryClearMarkerFromPayload(payload);
+    int? clearedAtMs = _selectionHistoryClearedAtMs;
+    if (payloadClearedAtMs != null &&
+        (clearedAtMs == null || payloadClearedAtMs > clearedAtMs)) {
+      clearedAtMs = payloadClearedAtMs;
+      _selectionHistoryClearedAtMs = clearedAtMs;
+      _accountSyncLocalState = _accountSyncLocalState.copyWith(
+        routeHistorySelectionHistoryClearedAtMs: clearedAtMs,
+      );
+      await _saveAccountSyncLocalState();
+    }
     _history = _historyFromRouteHistoryDevice(
       payload,
     ).take(_settings.maxHistory).toList(growable: false);
-    _routeUsageProfiles = _profilesFromRouteHistoryDevice(payload)
-      ..sort(_compareRouteUsageProfiles);
-    _destinationChoiceProfiles = _destinationChoicesFromRouteHistoryDevice(
-      payload,
-    );
+    _routeUsageProfiles =
+        _profilesFromRouteHistoryDevice(payload)
+            .map(
+              (profile) => clearedAtMs == null
+                  ? profile
+                  : profile.clearStopUsageBefore(clearedAtMs),
+            )
+            .toList()
+          ..sort(_compareRouteUsageProfiles);
+    _destinationChoiceProfiles =
+        _destinationChoicesFromRouteHistoryDevice(payload)
+            .map(
+              (profile) => clearedAtMs == null
+                  ? profile
+                  : profile.clearSelectionsBefore(clearedAtMs),
+            )
+            .where(
+              (profile) =>
+                  clearedAtMs == null ||
+                  profile.selectionTimestampsMs.isNotEmpty,
+            )
+            .toList();
     await storage.saveHistory(_history);
     await storage.saveRouteUsageProfiles(_routeUsageProfiles);
     await storage.saveDestinationChoiceProfiles(_destinationChoiceProfiles);
+    // The plan was made from the merged history, other devices' routes and
+    // all. Those are not this device's to be reminded of any more.
+    await _refreshSmartRoutePlan();
   }
 
   Future<void> setAccountSyncEnabled(
     bool enabled, {
     bool syncNow = true,
   }) async {
+    await ensureAccountReady();
     _accountSyncLocalState = _accountSyncLocalState.copyWith(
       syncEnabled: enabled,
     );
@@ -695,6 +941,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setRouteHistorySyncEnabled(bool enabled) async {
+    await ensureAccountReady();
+    await ensureRouteHistoryReady();
     if (isAuthenticated && (_authSession?.deviceId.trim().isEmpty ?? true)) {
       throw StateError('這個登入工作階段缺少裝置識別碼，無法更新路線紀錄同步。');
     }
@@ -754,6 +1002,10 @@ class AppController extends ChangeNotifier {
   }
 
   void _scheduleChangeDrivenAccountSync() {
+    if (!accountReady) {
+      _pendingChangeDrivenAccountSync = true;
+      return;
+    }
     if (!accountSyncEnabled || !isAuthenticated) {
       return;
     }
@@ -818,7 +1070,8 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> refreshAccountSyncStatus() {
+  Future<void> refreshAccountSyncStatus() async {
+    await ensureAccountReady();
     if (_authSession == null) {
       _clearAccountSyncSessionData();
       notifyListeners();
@@ -1105,9 +1358,9 @@ class AppController extends ChangeNotifier {
     await AndroidHomeIntegration.updateFavoriteWidgetAutoRefreshMinutes(
       _settings.favoriteWidgetAutoRefreshMinutes,
     );
-    await AndroidHomeIntegration.syncSmartRouteNotifications(
-      _settings.enableSmartRouteNotifications,
-    );
+    // Not allowed to fail the rest: applying a synced document still has its
+    // bookkeeping to do after this.
+    await _refreshSmartRoutePlan(evenIfDisabled: true);
     await desktopDiscordPresenceService.refresh(settings: _settings);
     await _syncWearOsSnapshot(requestRefresh: false);
   }
@@ -1129,6 +1382,7 @@ class AppController extends ChangeNotifier {
     bool selectAllIfEmpty = false,
     bool scheduleSync = true,
   }) async {
+    await ensureFavoritesReady();
     final availableIds = _availableWearFavoriteIds();
     final availableSet = availableIds.toSet();
     var nextIds = _settings.wearSelectedFavoriteIds
@@ -1312,6 +1566,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _syncWearOsSnapshot({bool requestRefresh = false}) async {
+    await ensureFavoritesReady();
+    if (_settings.wearSyncEnabled && _settings.wearSmartSuggestionsEnabled) {
+      await ensureRecommendationDataReady();
+    }
     await _normalizeWearSelectedFavoriteIds();
     final favorites = await _buildWearFavoritePayload();
 
@@ -1401,6 +1659,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _runAccountSyncOperation(Future<void> Function() action) async {
+    await ensureLocalDataReady();
     if (_accountSyncBusy) {
       throw StateError('同步進行中，請稍後再試。');
     }
@@ -1435,6 +1694,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshAnnouncements({bool force = false}) async {
+    await ensureLocalData(AppLocalData.announcements);
+    await ensureAccountReady();
     if (_announcementsLoading) {
       return;
     }
@@ -1479,6 +1740,7 @@ class AppController extends ChangeNotifier {
     String announcementId,
     String emoji,
   ) async {
+    await ensureAccountReady();
     if (!isAuthenticated) {
       return false;
     }
@@ -1594,6 +1856,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> markAnnouncementListViewed() async {
+    await ensureLocalData(AppLocalData.announcements);
     final nextState = announcementService.markListViewed(
       _announcementLocalState,
       _announcements,
@@ -1602,6 +1865,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> markAnnouncementPopupShown(AppAnnouncement announcement) async {
+    await ensureLocalData(AppLocalData.announcements);
     final nextState = announcementService.markPopupShown(
       _announcementLocalState,
       announcement,
@@ -1610,6 +1874,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> dismissAnnouncementPopup(AppAnnouncement announcement) async {
+    await ensureLocalData(AppLocalData.announcements);
     final nextState = announcementService.dismissPopup(
       _announcementLocalState,
       announcement,
@@ -1632,15 +1897,46 @@ class AppController extends ChangeNotifier {
     _checkingDatabase = true;
     notifyListeners();
     try {
-      final next = <BusProvider, bool>{};
-      for (final provider in BusProvider.values) {
-        next[provider] = await repository.databaseExists(provider);
-      }
-      _databaseReadyByProvider = next;
+      await ensureProviderDatabaseState(_settings.provider, force: true);
+      await Future.wait(
+        BusProvider.values
+            .where((provider) => provider != _settings.provider)
+            .map(
+              (provider) => ensureProviderDatabaseState(provider, force: true),
+            ),
+      );
     } finally {
       _checkingDatabase = false;
       notifyListeners();
     }
+  }
+
+  Future<void> ensureProviderDatabaseState(
+    BusProvider provider, {
+    bool force = false,
+  }) {
+    final pending = _databaseStateLoads[provider];
+    if (pending != null) return pending;
+    if (!force && _knownDatabaseStates.contains(provider)) {
+      return Future<void>.value();
+    }
+    final load = () async {
+      final exists = await repository.databaseExists(provider);
+      if (_disposed) return;
+      _databaseReadyByProvider[provider] = exists;
+      _knownDatabaseStates.add(provider);
+      if (provider == _settings.provider) notifyListeners();
+    }();
+    _databaseStateLoads[provider] = load;
+    unawaited(
+      load.then<void>(
+        (_) => _databaseStateLoads.remove(provider),
+        onError: (Object error, StackTrace stackTrace) {
+          _databaseStateLoads.remove(provider);
+        },
+      ),
+    );
+    return load;
   }
 
   Future<void> updateProvider(BusProvider provider) async {
@@ -1731,7 +2027,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateLanguage(AppLanguage language) async {
+  Future<void> updateLanguage(Locale? language) async {
     if (_settings.language == language) return;
     _settings = _settings.copyWith(language: language);
     notifyListeners();
@@ -1925,10 +2221,20 @@ class AppController extends ChangeNotifier {
     'settings',
   ];
 
+  Future<void> _runBackgroundImageOperation(Future<void> Function() operation) {
+    final result = _backgroundImageOperation.then((_) => operation());
+    // A failed operation must not poison subsequent background changes.
+    _backgroundImageOperation = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
+    return result;
+  }
+
   Future<void> _saveBackgroundImageSettings({
     required Map<String, String> paths,
     required Map<String, double> opacities,
-  }) async {
+  }) => _runBackgroundImageOperation(() async {
     final normalizedPaths = await _backgroundImageStore.normalizeSettingsPaths(
       paths,
     );
@@ -1939,7 +2245,7 @@ class AppController extends ChangeNotifier {
       pageBackgroundImageOpacities: normalizedOpacities,
     );
     await _persistSettings();
-  }
+  });
 
   Future<void> updateOverlayOpacity(double value) async {
     _settings = _settings.copyWith(overlayOpacity: value);
@@ -1986,8 +2292,157 @@ class AppController extends ChangeNotifier {
   Future<void> updateEnableSmartRouteNotifications(bool value) async {
     _settings = _settings.copyWith(enableSmartRouteNotifications: value);
     await _persistSettings();
-    await AndroidHomeIntegration.syncSmartRouteNotifications(value);
+    await _syncSmartRouteNotifications();
     notifyListeners();
+  }
+
+  /// Works out when a reminder is worth sending and hands that to the
+  /// platform, which only has to follow it.
+  ///
+  /// Called whenever something the plan is built from changes. Rebuilds run
+  /// one at a time, and one that finds its inputs changed while it was
+  /// waiting writes nothing: the rebuild queued behind it will. Otherwise a
+  /// rebuild started before the rider cleared their history could finish
+  /// after the clearing and write the old plan back.
+  ///
+  /// The returned future completes once a rebuild that started after this
+  /// call has finished.
+  Future<void> _syncSmartRouteNotifications() {
+    _smartRoutePlanStale = true;
+    // Started as a microtask so the drain is recorded before any of it runs:
+    // a drain that somehow finished at once would otherwise clear the field
+    // before it was set, and leave every later call waiting on a finished
+    // drain instead of starting a rebuild.
+    return _smartRoutePlanSync ??= Future<void>.microtask(
+      _drainSmartRoutePlanSyncs,
+    );
+  }
+
+  Future<void> _drainSmartRoutePlanSyncs() async {
+    try {
+      while (true) {
+        _smartRoutePlanStale = false;
+        try {
+          await _syncSmartRouteNotificationsOnce();
+        } catch (_) {
+          // A rebuild that has been overtaken does not get the last word,
+          // failure included: the one after it may well succeed.
+          if (!_smartRoutePlanStale) rethrow;
+        }
+        if (!_smartRoutePlanStale) return;
+      }
+    } finally {
+      // Cleared in the same step as the last check of the flag, so no call
+      // can join a drain that has already decided to stop.
+      _smartRoutePlanSync = null;
+    }
+  }
+
+  /// Rebuilds the reminder plan after a change made for some other reason —
+  /// favourites, a database, logging out, synced settings. That change has
+  /// already happened and is not to be reported as failed because the plan
+  /// could not follow it; a rebuild that fails leaves no plan rather than an
+  /// outdated one.
+  ///
+  /// With reminders off there is no plan to keep up to date, unless the
+  /// change may be the one that turned them off: [evenIfDisabled].
+  Future<void> _refreshSmartRoutePlan({bool evenIfDisabled = false}) async {
+    if (!evenIfDisabled && !_settings.enableSmartRouteNotifications) {
+      return;
+    }
+    try {
+      await _syncSmartRouteNotifications();
+    } catch (_) {
+      // See above.
+    }
+  }
+
+  /// The plan is written before the scheduler is told anything, because the
+  /// scheduler decides whether to run at all by looking for one.
+  Future<void> _syncSmartRouteNotificationsOnce() async {
+    final enabled = _settings.enableSmartRouteNotifications;
+    if (AndroidHomeIntegration.supportsSmartRouteNotifications) {
+      try {
+        if (enabled) {
+          await ensureRecommendationDataReady();
+          final now = DateTime.now();
+          await _resolveSmartRouteIds(now);
+          final reminders = await _loadSmartRouteReminders();
+          if (_smartRoutePlanStale) {
+            return;
+          }
+          // Read only now, after the last wait, so the plan is of what is
+          // current rather than of what was when this rebuild began.
+          final plan = SmartRoutePlanner.build(
+            profiles: _routeUsageProfiles,
+            routeIdOf: (profile) => _smartRouteIds[_smartRouteIdKey(profile)],
+            reminders: reminders,
+            favoriteProfiles: _favoriteUsageProfiles,
+            favorites: _favoriteGroups.values
+                .expand((group) => group)
+                .whereType<FavoriteStop>(),
+            now: now,
+          );
+          await storage.saveSmartRoutePlan(plan.toJson());
+        } else {
+          await storage.clearSmartRoutePlan();
+        }
+      } catch (_) {
+        // A plan that could not be brought up to date is one about routes,
+        // stops or a history that may no longer be the rider's. None at all
+        // is the safer thing to leave behind.
+        try {
+          await storage.clearSmartRoutePlan();
+          await AndroidHomeIntegration.syncSmartRouteNotifications(enabled);
+        } catch (_) {
+          // The error worth reporting is the first one.
+        }
+        rethrow;
+      }
+    }
+    if (_smartRoutePlanStale) {
+      return;
+    }
+    await AndroidHomeIntegration.syncSmartRouteNotifications(enabled);
+  }
+
+  /// The reminders the background check has shown, for anything that reads
+  /// a habit; see [SmartRouteReminder]. None where there is no such check.
+  Future<List<SmartRouteReminder>> _loadSmartRouteReminders() async =>
+      SmartRouteReminder.parseLog(
+        await AndroidHomeIntegration.loadSmartRouteReminderLog(),
+      );
+
+  static String _smartRouteIdKey(RouteUsageProfile profile) =>
+      '${profile.provider.name}:${profile.routeKey}';
+
+  /// Looks up the route ids the plan will need. Only the route key is kept
+  /// with the usage history, and the background worker cannot reverse it.
+  ///
+  /// A route that cannot be found is asked about again next time rather than
+  /// remembered as missing: its database may simply not be downloaded yet.
+  Future<void> _resolveSmartRouteIds(DateTime now) async {
+    final wanted = <BusProvider, Set<int>>{};
+    for (final profile in _routeUsageProfiles) {
+      if (!_smartRouteIds.containsKey(_smartRouteIdKey(profile)) &&
+          SmartRoutePlanner.isCandidate(profile, now)) {
+        (wanted[profile.provider] ??= <int>{}).add(profile.routeKey);
+      }
+    }
+    for (final entry in wanted.entries) {
+      try {
+        final routeIds = await repository.routeIdsForRouteKeys(
+          entry.key,
+          entry.value,
+        );
+        routeIds.forEach((routeKey, routeId) {
+          _smartRouteIds['${entry.key.name}:$routeKey'] = routeId;
+        });
+      } catch (_) {
+        // No database for that provider right now; its routes are left out
+        // of this plan and tried again with the next one.
+      }
+    }
   }
 
   Future<void> updateKeepScreenAwakeOnRouteDetail(bool value) async {
@@ -2033,6 +2488,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateMaxHistory(int value) async {
+    await ensureRouteHistoryReady();
     _settings = _settings.copyWith(maxHistory: value);
     _history = _history.take(value).toList();
     await _persistSettings();
@@ -2063,29 +2519,36 @@ class AppController extends ChangeNotifier {
   Future<void> updateDesktopDiscordPresenceEnabled(bool value) async {
     _settings = _settings.copyWith(desktopDiscordPresenceEnabled: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
+  }
+
+  Future<void> updateAndroidDiscordPresenceEnabled(bool value) async {
+    _settings = _settings.copyWith(androidDiscordPresenceEnabled: value);
+    await _persistSettings();
+    notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowProvider(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowProvider: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowScreen(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowScreen: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> updateDesktopDiscordShowRouteName(bool value) async {
     _settings = _settings.copyWith(desktopDiscordShowRouteName: value);
     await _persistSettings();
-    await desktopDiscordPresenceService.refresh(settings: _settings);
     notifyListeners();
+    await desktopDiscordPresenceService.refresh(settings: _settings);
   }
 
   Future<void> completeOnboarding() async {
@@ -2292,9 +2755,11 @@ class AppController extends ChangeNotifier {
     }
     _downloadingDatabase = true;
     notifyListeners();
+    var downloadedAny = false;
     try {
       for (final provider in targets) {
         await repository.downloadDatabase(provider);
+        downloadedAny = true;
         _databaseReadyByProvider = {
           ..._databaseReadyByProvider,
           provider: true,
@@ -2311,6 +2776,12 @@ class AppController extends ChangeNotifier {
     } finally {
       _downloadingDatabase = false;
       notifyListeners();
+      if (downloadedAny) {
+        // Routes that could not be named without the database were left out
+        // of the reminder plan. Nothing else would put them back before the
+        // app is next used, which for a reminder may be too late.
+        await _refreshSmartRoutePlan();
+      }
     }
   }
 
@@ -2331,6 +2802,7 @@ class AppController extends ChangeNotifier {
     BusProvider? provider,
   }) async {
     final targetProvider = provider ?? _settings.provider;
+    await ensureProviderDatabaseState(targetProvider);
     if (isDatabaseReady(targetProvider)) {
       return repository.searchRoutes(query, provider: targetProvider);
     }
@@ -2349,6 +2821,7 @@ class AppController extends ChangeNotifier {
 
     final results = <RouteSummary>[];
     for (final provider in searchProviders) {
+      await ensureProviderDatabaseState(provider);
       if (isDatabaseReady(provider)) {
         results.addAll(
           await repository.searchRoutes(query, provider: provider),
@@ -2366,17 +2839,78 @@ class AppController extends ChangeNotifier {
   Future<List<StopRouteSearchResult>> searchRoutesByStopAcrossSelected(
     String query,
   ) async {
+    if (kIsWeb) return searchRoutesByStopFromApi(query);
     final results = <StopRouteSearchResult>[];
+    final remoteProviders = <BusProvider>[];
     for (final provider in searchProviders) {
+      await ensureProviderDatabaseState(provider);
       if (!isDatabaseReady(provider)) {
+        remoteProviders.add(provider);
         continue;
       }
       results.addAll(
         await repository.searchRoutesByStopName(query, provider: provider),
       );
     }
+    if (remoteProviders.isNotEmpty) {
+      results.addAll(
+        await searchRoutesByStopFromApi(query, providers: remoteProviders),
+      );
+    }
     return results;
   }
+
+  /// Finds every route that serves a stop name regardless of which city
+  /// manages the route. Cities whose local database is ready are searched
+  /// locally; the rest (and the whole lookup on web) go through the API, so a
+  /// route from a neighbouring city is listed even when that city's data was
+  /// never downloaded. The [current] provider is searched first and its errors
+  /// propagate; failures for other cities are skipped.
+  Future<List<StopRouteSearchResult>> searchRoutesByStopAcrossAllProviders(
+    String query, {
+    required BusProvider current,
+  }) async {
+    if (kIsWeb) return searchRoutesByStopFromApi(query);
+    final results = <StopRouteSearchResult>[
+      ...await repository.searchRoutesByStopName(query, provider: current),
+    ];
+    final remoteProviders = <BusProvider>[];
+    for (final provider in BusProvider.values) {
+      if (provider == current) continue;
+      if (!provider.supportsLocalDatabase) {
+        // Intercity has no local database; it is only reachable via the API.
+        remoteProviders.add(provider);
+        continue;
+      }
+      try {
+        await ensureProviderDatabaseState(provider);
+        if (!isDatabaseReady(provider)) {
+          remoteProviders.add(provider);
+          continue;
+        }
+        results.addAll(
+          await repository.searchRoutesByStopName(query, provider: provider),
+        );
+      } catch (error) {
+        debugPrint('Stop route lookup skipped for ${provider.name}: $error');
+      }
+    }
+    if (remoteProviders.isNotEmpty) {
+      try {
+        results.addAll(
+          await searchRoutesByStopFromApi(query, providers: remoteProviders),
+        );
+      } catch (error) {
+        debugPrint('Stop route API lookup error: $error');
+      }
+    }
+    return results;
+  }
+
+  Future<List<StopRouteSearchResult>> searchRoutesByStopFromApi(
+    String query, {
+    Iterable<BusProvider>? providers,
+  }) => repository.searchRoutesByStopFromApi(query, providers: providers);
 
   Future<List<StopRouteSearchResult>> searchRoutesByStop(
     String query, {
@@ -2579,6 +3113,8 @@ class AppController extends ChangeNotifier {
     int? destinationStopId,
     String? destinationStopName,
   }) async {
+    await ensureRouteHistoryReady();
+    await ensureAccountReady();
     _history = _history
         .where(
           (entry) =>
@@ -2629,6 +3165,8 @@ class AppController extends ChangeNotifier {
     required int destinationStopId,
     required String destinationStopName,
   }) async {
+    await ensureRouteHistoryReady();
+    await ensureAccountReady();
     var index = _history.indexWhere(
       (entry) =>
           entry.provider == provider &&
@@ -2679,6 +3217,8 @@ class AppController extends ChangeNotifier {
     DateTime? selectedAt,
   }) async {
     final timestamp = selectedAt ?? DateTime.now();
+    await ensureRouteHistoryReady();
+    await ensureAccountReady();
     _destinationChoiceProfiles = _buildUpdatedDestinationChoiceProfiles(
       source: _destinationChoiceProfiles,
       provider: provider,
@@ -2779,6 +3319,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> clearHistory() async {
+    await ensureRouteHistoryReady();
+    await ensureAccountReady();
     _history = [];
     await storage.saveHistory(_history);
     await _updateRouteHistoryDevicePayload(history: const []);
@@ -2786,19 +3328,50 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> clearRouteUsageProfiles() async {
+    await ensureRouteHistoryReady();
+    await ensureLocalData(AppLocalData.smartUsage);
+    await ensureAccountReady();
     _routeUsageProfiles = const [];
     _favoriteUsageProfiles = const [];
     _stopVisitProfiles = const [];
     _destinationChoiceProfiles = const [];
-    await _persistSmartRouteProfiles();
-    await storage.saveDestinationChoiceProfiles(const []);
-    await _updateRouteHistoryDevicePayload(
-      profiles: const [],
-      destinationChoices: const [],
+    // Each step removes part of what was learned, so each is tried whatever
+    // becomes of the others; the first failure is reported once all have
+    // been. The reminder log goes before the plan is rebuilt, so the new
+    // plan is not made from it.
+    final failures = <(Object, StackTrace)>[];
+    Future<void> attempt(Future<void> Function() step) async {
+      try {
+        await step();
+      } catch (error, stackTrace) {
+        failures.add((error, stackTrace));
+      }
+    }
+
+    await attempt(() => storage.saveRouteUsageProfiles(const []));
+    await attempt(() => storage.saveFavoriteUsageProfiles(const []));
+    await attempt(() => storage.saveStopVisitProfiles(const []));
+    await attempt(() => storage.saveDestinationChoiceProfiles(const []));
+    await attempt(
+      () => _updateRouteHistoryDevicePayload(
+        profiles: const [],
+        destinationChoices: const [],
+      ),
     );
+    // Which routes a reminder went out for, and when, was learned too.
+    await attempt(AndroidHomeIntegration.forgetSmartRouteReminders);
+    await attempt(_syncSmartRouteNotifications);
+    unawaited(_pushSmartSuggestionToWearOsIfNeeded());
+    notifyListeners();
+    if (failures.isNotEmpty) {
+      Error.throwWithStackTrace(failures.first.$1, failures.first.$2);
+    }
   }
 
   Future<void> clearRouteSelectionHistory() async {
+    await ensureRouteHistoryReady();
+    await ensureLocalData(AppLocalData.smartUsage);
+    await ensureAccountReady();
     _routeUsageProfiles =
         _routeUsageProfiles
             .map((profile) => profile.clearSelections())
@@ -2808,6 +3381,15 @@ class AppController extends ChangeNotifier {
     _favoriteUsageProfiles = const [];
     _stopVisitProfiles = const [];
     _destinationChoiceProfiles = const [];
+    final clearedAtMs = math.max(
+      DateTime.now().millisecondsSinceEpoch,
+      (_selectionHistoryClearedAtMs ?? 0) + 1,
+    );
+    _selectionHistoryClearedAtMs = clearedAtMs;
+    _accountSyncLocalState = _accountSyncLocalState.copyWith(
+      routeHistorySelectionHistoryClearedAtMs: clearedAtMs,
+    );
+    await _saveAccountSyncLocalState();
     await _persistSmartRouteProfiles();
     await storage.saveDestinationChoiceProfiles(const []);
     final deviceProfiles = _profilesFromRouteHistoryDevice(
@@ -2816,6 +3398,7 @@ class AppController extends ChangeNotifier {
     await _updateRouteHistoryDevicePayload(
       profiles: deviceProfiles,
       destinationChoices: const [],
+      selectionHistoryClearedAtMs: clearedAtMs,
     );
   }
 
@@ -2831,6 +3414,10 @@ class AppController extends ChangeNotifier {
     String? stopName,
   }) async {
     final timestamp = selectedAt ?? DateTime.now();
+    await ensureRouteHistoryReady();
+    await ensureLocalData(AppLocalData.smartUsage);
+    await ensureFavoritesReady();
+    await ensureAccountReady();
     _routeUsageProfiles = _buildUpdatedRouteUsageProfiles(
       provider: provider,
       routeKey: routeKey,
@@ -2873,7 +3460,10 @@ class AppController extends ChangeNotifier {
       );
     }
 
-    await _persistSmartRouteProfiles();
+    await _persistSmartRouteProfiles(
+      favoriteUsageChanged: selectedFavorite != null,
+      stopVisitsChanged: pathId != null && stopId != null,
+    );
     await _recordSyncedRouteUsage(
       provider: provider,
       routeKey: routeKey,
@@ -2978,30 +3568,43 @@ class AppController extends ChangeNotifier {
         );
   }
 
+  /// Records that a route page was open long enough to count as a use.
+  ///
+  /// [stopId] is the stop the rider was looking at, if the page knew one. It
+  /// is what lets a reminder watch the right stop without the device's
+  /// location.
   Future<void> recordRouteVisit(
     RouteSummary route, {
     required BusProvider provider,
     DateTime? openedAt,
     int? pathId,
+    int? stopId,
   }) async {
     final timestamp = openedAt ?? DateTime.now();
+    await ensureRouteHistoryReady();
+    await ensureAccountReady();
     _routeUsageProfiles = _buildUpdatedRouteUsageProfiles(
       provider: provider,
       routeKey: route.routeKey,
       pathId: pathId,
-      record: (profile) =>
-          profile.recordOpen(timestamp, routeName: route.routeName),
-      create: () => RouteUsageProfile(
+      record: (profile) => profile.recordOpen(
+        timestamp,
+        routeName: route.routeName,
+        stopId: stopId,
+      ),
+      create: () => _newlyOpenedRouteProfile(
         provider: provider,
         routeKey: route.routeKey,
         pathId: pathId,
         routeName: route.routeName,
-        totalOpens: 1,
-        lastOpenedAtMs: timestamp.millisecondsSinceEpoch,
-        hourlyOpens: <int, int>{timestamp.hour: 1},
+        timestamp: timestamp,
+        stopId: stopId,
       ),
     );
-    await _persistSmartRouteProfiles();
+    await _persistSmartRouteProfiles(
+      favoriteUsageChanged: false,
+      stopVisitsChanged: false,
+    );
     await _recordSyncedRouteUsage(
       provider: provider,
       routeKey: route.routeKey,
@@ -3009,8 +3612,27 @@ class AppController extends ChangeNotifier {
       timestamp: timestamp,
       selection: false,
       pathId: pathId,
+      stopId: stopId,
     );
     await analytics.logRouteVisit(provider: provider, routeKey: route.routeKey);
+  }
+
+  RouteUsageProfile _newlyOpenedRouteProfile({
+    required BusProvider provider,
+    required int routeKey,
+    required int? pathId,
+    required String routeName,
+    required DateTime timestamp,
+    required int? stopId,
+  }) {
+    return RouteUsageProfile(
+      provider: provider,
+      routeKey: routeKey,
+      pathId: pathId,
+      routeName: routeName,
+      totalOpens: 0,
+      lastOpenedAtMs: 0,
+    ).recordOpen(timestamp, stopId: stopId);
   }
 
   List<RouteUsageProfile> _buildUpdatedRouteUsageProfiles({
@@ -3110,13 +3732,18 @@ class AppController extends ChangeNotifier {
     return right.lastSelectedAtMsAt().compareTo(left.lastSelectedAtMsAt());
   }
 
-  Future<void> _persistSmartRouteProfiles() async {
+  Future<void> _persistSmartRouteProfiles({
+    bool favoriteUsageChanged = true,
+    bool stopVisitsChanged = true,
+  }) async {
     await storage.saveRouteUsageProfiles(_routeUsageProfiles);
-    await storage.saveFavoriteUsageProfiles(_favoriteUsageProfiles);
-    await storage.saveStopVisitProfiles(_stopVisitProfiles);
-    await AndroidHomeIntegration.syncSmartRouteNotifications(
-      _settings.enableSmartRouteNotifications,
-    );
+    if (favoriteUsageChanged) {
+      await storage.saveFavoriteUsageProfiles(_favoriteUsageProfiles);
+    }
+    if (stopVisitsChanged) {
+      await storage.saveStopVisitProfiles(_stopVisitProfiles);
+    }
+    await _refreshSmartRoutePlan();
     unawaited(_pushSmartSuggestionToWearOsIfNeeded());
     notifyListeners();
   }
@@ -3128,6 +3755,7 @@ class AppController extends ChangeNotifier {
     if (!_settings.wearSyncEnabled || !_settings.wearSmartSuggestionsEnabled) {
       return;
     }
+    await ensureRecommendationDataReady();
     final signature = smartRouteSignature;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final signatureUnchanged = _lastWearSmartSignature == signature;
@@ -3154,6 +3782,8 @@ class AppController extends ChangeNotifier {
     DateTime? now,
     Position? position,
   }) async {
+    await ensureRecommendationDataReady();
+    await ensureProviderDatabaseState(_settings.provider);
     if (!_settings.enableSmartRecommendations ||
         !isDatabaseReady(_settings.provider) ||
         _routeUsageProfiles.isEmpty) {
@@ -3172,6 +3802,7 @@ class AppController extends ChangeNotifier {
           .expand((group) => group)
           .whereType<FavoriteStop>()
           .where((favorite) => favorite.provider == _settings.provider),
+      reminders: await _loadSmartRouteReminders(),
       now: now ?? DateTime.now(),
       position: position,
     );
@@ -3182,6 +3813,8 @@ class AppController extends ChangeNotifier {
     Position? position,
     int limit = 3,
   }) async {
+    await ensureRecommendationDataReady();
+    await ensureProviderDatabaseState(_settings.provider);
     if (!_settings.enableSmartRecommendations ||
         !isDatabaseReady(_settings.provider) ||
         _routeUsageProfiles.isEmpty) {
@@ -3200,6 +3833,7 @@ class AppController extends ChangeNotifier {
           .expand((group) => group)
           .whereType<FavoriteStop>()
           .where((favorite) => favorite.provider == _settings.provider),
+      reminders: await _loadSmartRouteReminders(),
       now: now ?? DateTime.now(),
       position: position,
       limit: limit,
@@ -3210,6 +3844,7 @@ class AppController extends ChangeNotifier {
     String name, {
     FavoriteGroupKind kind = FavoriteGroupKind.boarding,
   }) async {
+    await ensureFavoritesReady();
     final trimmed = name.trim();
     if (trimmed.isEmpty || _favoriteGroups.containsKey(trimmed)) {
       return;
@@ -3226,6 +3861,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> deleteFavoriteGroup(String name) async {
+    await ensureFavoritesReady();
     final next = {..._favoriteGroups};
     next.remove(name);
     _favoriteGroups = next;
@@ -3252,6 +3888,7 @@ class AppController extends ChangeNotifier {
     FavoriteItem favorite, {
     String? groupName,
   }) async {
+    await ensureFavoritesReady();
     var targetGroup = groupName?.trim() ?? '';
     if (targetGroup.isEmpty) {
       final compatible = _favoriteGroups.keys.where(
@@ -3338,6 +3975,7 @@ class AppController extends ChangeNotifier {
     int? destinationStopId,
     String? destinationStopName,
   }) async {
+    await ensureFavoritesReady();
     final currentGroup = _favoriteGroups[groupName];
     if (currentGroup == null || currentGroup.isEmpty) {
       return false;
@@ -3406,6 +4044,7 @@ class AppController extends ChangeNotifier {
     String groupName,
     FavoriteItem favorite,
   ) async {
+    await ensureFavoritesReady();
     final next = <String, List<FavoriteItem>>{
       for (final entry in _favoriteGroups.entries)
         entry.key: List<FavoriteItem>.from(entry.value),
@@ -3435,6 +4074,7 @@ class AppController extends ChangeNotifier {
     int oldIndex,
     int newIndex,
   ) async {
+    await ensureFavoritesReady();
     final current = _favoriteGroups[groupName];
     if (current == null || oldIndex < 0 || oldIndex >= current.length) {
       return;
@@ -3461,6 +4101,7 @@ class AppController extends ChangeNotifier {
   Future<List<FavoriteResolvedItem>> resolveFavoriteGroup(
     String groupName,
   ) async {
+    await ensureFavoritesReady();
     final items = await repository.resolveFavoriteGroup(
       favoritesInGroup(groupName).whereType<FavoriteStop>().toList(),
     );
@@ -3623,8 +4264,11 @@ class AppController extends ChangeNotifier {
     required List<RouteUsageProfile> profiles,
     required List<DestinationChoiceProfile> destinationChoices,
     int? modifiedAtMs,
+    int? selectionHistoryClearedAtMs,
   }) {
-    return {
+    final effectiveSelectionHistoryClearedAtMs =
+        selectionHistoryClearedAtMs ?? _selectionHistoryClearedAtMs;
+    final payload = <String, dynamic>{
       'modifiedAtMs': modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,
       'history': history.map((entry) => entry.toJson()).toList(growable: false),
       'routeUsageProfiles': profiles
@@ -3634,6 +4278,10 @@ class AppController extends ChangeNotifier {
           .map((profile) => profile.toJson())
           .toList(growable: false),
     };
+    if (effectiveSelectionHistoryClearedAtMs case final clearedAtMs?) {
+      payload['selectionHistoryClearedAtMs'] = clearedAtMs;
+    }
+    return payload;
   }
 
   List<SearchHistoryEntry> _historyFromRouteHistoryDevice(Object? value) {
@@ -3654,6 +4302,13 @@ class AppController extends ChangeNotifier {
       }
     }
     return entries;
+  }
+
+  int? _selectionHistoryClearMarkerFromPayload(Object? value) {
+    final payload = _stringMap(value);
+    final clearedAtMs = (payload?['selectionHistoryClearedAtMs'] as num?)
+        ?.toInt();
+    return clearedAtMs != null && clearedAtMs > 0 ? clearedAtMs : null;
   }
 
   List<RouteUsageProfile> _profilesFromRouteHistoryDevice(Object? value) {
@@ -3729,6 +4384,7 @@ class AppController extends ChangeNotifier {
     required DateTime timestamp,
     required bool selection,
     required int? pathId,
+    int? stopId,
   }) async {
     if (!_tracksDeviceRouteHistory) return;
     final current = _profilesFromRouteHistoryDevice(
@@ -3740,19 +4396,25 @@ class AppController extends ChangeNotifier {
       pathId: pathId,
       record: (profile) => selection
           ? profile.recordSelection(timestamp, routeName: routeName)
-          : profile.recordOpen(timestamp, routeName: routeName),
-      create: () => RouteUsageProfile(
-        provider: provider,
-        routeKey: routeKey,
-        pathId: pathId,
-        routeName: routeName.trim(),
-        totalOpens: selection ? 0 : 1,
-        lastOpenedAtMs: selection ? 0 : timestamp.millisecondsSinceEpoch,
-        hourlyOpens: selection ? const {} : {timestamp.hour: 1},
-        selectionTimestampsMs: selection
-            ? [timestamp.millisecondsSinceEpoch]
-            : const [],
-      ),
+          : profile.recordOpen(timestamp, routeName: routeName, stopId: stopId),
+      create: () => selection
+          ? RouteUsageProfile(
+              provider: provider,
+              routeKey: routeKey,
+              pathId: pathId,
+              routeName: routeName.trim(),
+              totalOpens: 0,
+              lastOpenedAtMs: 0,
+              selectionTimestampsMs: [timestamp.millisecondsSinceEpoch],
+            )
+          : _newlyOpenedRouteProfile(
+              provider: provider,
+              routeKey: routeKey,
+              pathId: pathId,
+              routeName: routeName.trim(),
+              timestamp: timestamp,
+              stopId: stopId,
+            ),
       source: current,
     );
     await _updateRouteHistoryDevicePayload(profiles: next);
@@ -3790,6 +4452,7 @@ class AppController extends ChangeNotifier {
     List<SearchHistoryEntry>? history,
     List<RouteUsageProfile>? profiles,
     List<DestinationChoiceProfile>? destinationChoices,
+    int? selectionHistoryClearedAtMs,
   }) async {
     if (!_tracksDeviceRouteHistory) return;
     final current = _accountSyncLocalState.routeHistoryDevicePayload;
@@ -3806,6 +4469,9 @@ class AppController extends ChangeNotifier {
             destinationChoices ??
             _destinationChoicesFromRouteHistoryDevice(current),
         modifiedAtMs: nowMs,
+        selectionHistoryClearedAtMs:
+            selectionHistoryClearedAtMs ??
+            _selectionHistoryClearMarkerFromPayload(current),
       ),
     );
     await _saveAccountSyncLocalState();
@@ -3839,6 +4505,34 @@ class AppController extends ChangeNotifier {
     }
     if (devices.isEmpty) return;
 
+    int? selectionHistoryClearedAtMs = _selectionHistoryClearedAtMs;
+    final localPayloadSelectionHistoryClearedAtMs =
+        _selectionHistoryClearMarkerFromPayload(
+          _accountSyncLocalState.routeHistoryDevicePayload,
+        );
+    final remoteOwnPayload = _stringMap(devices[deviceId]);
+    final remoteSelectionHistoryClearedAtMs =
+        _selectionHistoryClearMarkerFromPayload(remoteOwnPayload);
+    for (final candidate in [
+      localPayloadSelectionHistoryClearedAtMs,
+      remoteSelectionHistoryClearedAtMs,
+    ]) {
+      if (candidate != null &&
+          (selectionHistoryClearedAtMs == null ||
+              candidate > selectionHistoryClearedAtMs)) {
+        selectionHistoryClearedAtMs = candidate;
+      }
+    }
+    if (selectionHistoryClearedAtMs != null &&
+        (_selectionHistoryClearedAtMs == null ||
+            selectionHistoryClearedAtMs > _selectionHistoryClearedAtMs!)) {
+      _selectionHistoryClearedAtMs = selectionHistoryClearedAtMs;
+      _accountSyncLocalState = _accountSyncLocalState.copyWith(
+        routeHistorySelectionHistoryClearedAtMs: selectionHistoryClearedAtMs,
+      );
+      await _saveAccountSyncLocalState();
+    }
+
     final historyByRoute = <String, SearchHistoryEntry>{};
     final profileParts = <String, List<RouteUsageProfile>>{};
     final destinationChoiceParts = <String, List<DestinationChoiceProfile>>{};
@@ -3851,25 +4545,43 @@ class AppController extends ChangeNotifier {
         }
       }
       for (final profile in _profilesFromRouteHistoryDevice(devicePayload)) {
+        final effectiveProfile = selectionHistoryClearedAtMs == null
+            ? profile
+            : profile.clearStopUsageBefore(selectionHistoryClearedAtMs);
         final key =
-            '${profile.provider.name}:${profile.routeKey}:${profile.pathId}';
-        (profileParts[key] ??= []).add(profile);
+            '${effectiveProfile.provider.name}:${effectiveProfile.routeKey}:'
+            '${effectiveProfile.pathId}';
+        (profileParts[key] ??= []).add(effectiveProfile);
       }
       for (final profile in _destinationChoicesFromRouteHistoryDevice(
         devicePayload,
       )) {
+        final effectiveProfile = selectionHistoryClearedAtMs == null
+            ? profile
+            : profile.clearSelectionsBefore(selectionHistoryClearedAtMs);
+        if (selectionHistoryClearedAtMs != null &&
+            effectiveProfile.selectionTimestampsMs.isEmpty) {
+          continue;
+        }
         final key =
-            '${profile.provider.name}:${profile.routeKey}:'
-            '${profile.departurePathId}:${profile.boardingStopId}:'
-            '${profile.destinationPathId}:${profile.destinationStopId}';
-        (destinationChoiceParts[key] ??= []).add(profile);
+            '${effectiveProfile.provider.name}:${effectiveProfile.routeKey}:'
+            '${effectiveProfile.departurePathId}:${effectiveProfile.boardingStopId}:'
+            '${effectiveProfile.destinationPathId}:${effectiveProfile.destinationStopId}';
+        (destinationChoiceParts[key] ??= []).add(effectiveProfile);
       }
     }
 
     final ownPayload = _stringMap(devices[deviceId]);
     if (ownPayload != null) {
+      final effectiveOwnPayload = Map<String, dynamic>.from(ownPayload);
+      if (selectionHistoryClearedAtMs != null) {
+        // A response may echo an older copy of this device's bucket. Keep the
+        // local clear marker so a later merge cannot resurrect old stop ids.
+        effectiveOwnPayload['selectionHistoryClearedAtMs'] =
+            selectionHistoryClearedAtMs;
+      }
       _accountSyncLocalState = _accountSyncLocalState.copyWith(
-        routeHistoryDevicePayload: ownPayload,
+        routeHistoryDevicePayload: effectiveOwnPayload,
       );
     }
 
@@ -3922,6 +4634,8 @@ class AppController extends ChangeNotifier {
     var lastOpenedAtMs = 0;
     final hourlyOpens = <int, int>{};
     final selections = <int>[];
+    final visits = <RouteVisit>[];
+    int? legacyAsOfMs;
     for (final profile in profiles) {
       totalOpens += profile.totalOpens;
       if (profile.lastOpenedAtMs >= lastOpenedAtMs) {
@@ -3932,6 +4646,14 @@ class AppController extends ChangeNotifier {
         hourlyOpens[hour] = (hourlyOpens[hour] ?? 0) + count;
       });
       selections.addAll(profile.selectionTimestampsWithin());
+      visits.addAll(profile.visits);
+      // The counters are summed, so they are as recent as the most recent
+      // device that still relies on them.
+      final profileLegacyAsOfMs = profile.legacyAsOfMs;
+      if (profileLegacyAsOfMs != null &&
+          (legacyAsOfMs == null || profileLegacyAsOfMs > legacyAsOfMs)) {
+        legacyAsOfMs = profileLegacyAsOfMs;
+      }
     }
     selections.sort();
     return RouteUsageProfile(
@@ -3943,6 +4665,11 @@ class AppController extends ChangeNotifier {
       lastOpenedAtMs: lastOpenedAtMs,
       hourlyOpens: hourlyOpens,
       selectionTimestampsMs: selections,
+      visits: RouteUsageProfile.normalizeVisits(
+        visits,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
@@ -3989,6 +4716,7 @@ class AppController extends ChangeNotifier {
       _copyKnownKey(mobile, merged, 'wearSyncEnabled');
       _copyKnownKey(mobile, merged, 'wearSelectedFavoriteIds');
       _copyKnownKey(mobile, merged, 'wearSmartSuggestionsEnabled');
+      _copyKnownKey(mobile, merged, 'androidDiscordPresenceEnabled');
     }
     final desktop = _stringMap(platform?['desktop']);
     if (desktop != null) {
@@ -4064,6 +4792,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _cancelScheduledAccountSync();
     _wearEventSubscription?.cancel();
     _rootRevision.dispose();
@@ -4072,6 +4801,16 @@ class AppController extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    if (_disposed) return;
+    if (!identical(_lastRecommendationRoutes, _routeUsageProfiles) ||
+        !identical(_lastRecommendationFavorites, _favoriteGroups) ||
+        !identical(_lastRecommendationUsage, _favoriteUsageProfiles)) {
+      _lastRecommendationRoutes = _routeUsageProfiles;
+      _lastRecommendationFavorites = _favoriteGroups;
+      _lastRecommendationUsage = _favoriteUsageProfiles;
+      _recommendationRevision++;
+      _cachedSmartRouteSignature = null;
+    }
     final nextRootSettings = _RootSettings.from(_settings);
     if (nextRootSettings != _lastRootSettings) {
       _lastRootSettings = nextRootSettings;
@@ -4109,7 +4848,7 @@ class _RootSettings {
   }
 
   final ThemeMode themeMode;
-  final AppLanguage language;
+  final Locale? language;
   final double interfaceScale;
   final bool useAmoledDark;
   final AppColorSource colorSource;
@@ -4269,6 +5008,7 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
         'wearSyncEnabled': json['wearSyncEnabled'],
         'wearSelectedFavoriteIds': json['wearSelectedFavoriteIds'],
         'wearSmartSuggestionsEnabled': json['wearSmartSuggestionsEnabled'],
+        'androidDiscordPresenceEnabled': json['androidDiscordPresenceEnabled'],
       },
       'desktop': {
         'desktopDiscordPresenceEnabled': json['desktopDiscordPresenceEnabled'],

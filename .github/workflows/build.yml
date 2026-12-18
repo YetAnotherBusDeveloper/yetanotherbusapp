@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: 3.41.6
+  FLUTTER_VERSION: 3.44.0
   APP_REPO_OWNER: ${{ github.repository_owner }}
   APP_REPO_NAME: yetanotherbusapp
   APP_WORKFLOW_API_ID: build.yml
@@ -34,6 +34,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Set up patched Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Test Node.js runtime requirements
+        run: npm run test:node
+
+      - name: Test Web Worker and offline cache migration
+        run: npm run test:web
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -50,8 +61,8 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: Test route geometry on Web
-        run: flutter test --platform chrome test/route_path_points_test.dart
+      - name: Test route geometry and geolocation on Web
+        run: flutter test --platform chrome test/route_path_points_test.dart test/web/user_location_browser.dart
 
   build-android:
     name: Build Android APK
@@ -66,7 +77,10 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      - name: Cache Android dependencies
+        uses: ./.github/actions/android-dependencies
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -77,6 +91,33 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Install Android NDK
+        uses: ./.github/actions/install-android-ndk
+
+      - name: Fetch Discord Social SDK
+        id: discord_sdk
+        shell: bash
+        env:
+          DISCORD_SDK_AAR_URL: ${{ secrets.DISCORD_SDK_AAR_URL }}
+          DISCORD_APP_ID: ${{ secrets.DISCORD_APP_ID }}
+          # Update together with the URL secret when moving to a new SDK.
+          DISCORD_SDK_AAR_SHA256: ea4c080cc7c5ddeccab58f3bdf5682a3e18a7a84a815bb0f33609bfcafba3f99
+        run: |
+          # Discord's terms only let the SDK ship inside the built app, so it
+          # never enters this public repo. Without the secrets (forks, pull
+          # requests from forks) the APK builds without Android presence.
+          if [[ -z "$DISCORD_SDK_AAR_URL" || -z "$DISCORD_APP_ID" ]]; then
+            echo "Discord SDK secrets are missing; building without Discord presence on Android."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          aar="$RUNNER_TEMP/discord-sdk/discord_partner_sdk.aar"
+          mkdir -p "$(dirname "$aar")"
+          curl -fsSL --retry 3 -o "$aar" "$DISCORD_SDK_AAR_URL"
+          echo "$DISCORD_SDK_AAR_SHA256  $aar" | sha256sum -c -
+          echo "aar=$aar" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Prepare Android signing files
         shell: bash
@@ -109,6 +150,7 @@ jobs:
       - name: Build APK
         env:
           APP_GIT_SHA: ${{ github.sha }}
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
         run: >
           flutter build apk --release
           --dart-define=APP_GIT_SHA=${{ github.sha }}
@@ -120,6 +162,26 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=android-apk-release
+          --dart-define=DISCORD_APP_ID=${{ steps.discord_sdk.outputs.enabled == 'true' && secrets.DISCORD_APP_ID || '' }}
+
+      - name: Test Android widget ETA and rendering
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --tests 'tw.avianjay.taiwanbus.flutter.*Widget*Test'
+      - name: Test Android AppFunctions
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --tests '*YabusAppFunctionsTest' --console=plain
+
+      - name: Test Android trip notification updates
+        working-directory: android
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests '*TripNotificationTextTest'
+          --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
+          --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
+          --console=plain
+
+      - name: Verify packaged AppFunctions
+        run: python3 scripts/verify_appfunctions_apk.py build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
@@ -131,6 +193,7 @@ jobs:
         env:
           APP_GIT_SHA: ${{ github.sha }}
           APP_BUILD_AAB: "true"
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
         run: >
           flutter build appbundle --release
           --dart-define=APP_GIT_SHA=${{ github.sha }}
@@ -142,6 +205,7 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=android-aab-release
+          --dart-define=DISCORD_APP_ID=${{ steps.discord_sdk.outputs.enabled == 'true' && secrets.DISCORD_APP_ID || '' }}
           --dart-define=APP_BUILD_AAB=true
 
       - name: Upload Android AppBundle artifact
@@ -149,6 +213,13 @@ jobs:
         with:
           name: android-aab-release
           path: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Verify parallel-install Android resources
+        working-directory: android
+        env:
+          APP_ID_SUFFIX: .discordexp
+          DISCORD_SDK_AAR: ${{ steps.discord_sdk.outputs.aar }}
+        run: ./gradlew :app:processReleaseResources --console=plain
 
   build-wearos:
     name: Build Wear OS APK
@@ -165,6 +236,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Cache Android dependencies
+        uses: ./.github/actions/android-dependencies
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -174,6 +248,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Install Android NDK
+        uses: ./.github/actions/install-android-ndk
 
       - name: Prepare Wear OS signing files
         shell: bash
@@ -242,6 +319,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Set up patched Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -272,6 +354,11 @@ jobs:
           APP_BUILD_NUMBER: ${{ github.run_number }}
           APP_GIT_SHA: ${{ github.sha }}
         run: node scripts/stamp-web-build.mjs
+
+      - name: Verify Web routing with Wrangler
+        run: |
+          npm ci
+          npm run verify:web
 
       - name: Upload Web artifact
         uses: actions/upload-artifact@v6

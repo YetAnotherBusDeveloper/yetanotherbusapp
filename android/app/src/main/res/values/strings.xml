@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_functions_display_description">View saved bus routes and stops and open live arrival boards in YABus.</string>
+</resources>
