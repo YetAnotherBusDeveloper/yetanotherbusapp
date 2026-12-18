@@ -12,6 +12,7 @@ class EtaBadge extends StatefulWidget {
     required this.alwaysShowSeconds,
     this.size = 58,
     this.isLoading = false,
+    this.now = DateTime.now,
     super.key,
   });
 
@@ -19,6 +20,7 @@ class EtaBadge extends StatefulWidget {
   final bool alwaysShowSeconds;
   final double size;
   final bool isLoading;
+  final DateTime Function() now;
 
   @override
   State<EtaBadge> createState() => _EtaBadgeState();
@@ -36,16 +38,28 @@ class _EtaBadgeState extends State<EtaBadge> {
   @override
   void didUpdateWidget(EtaBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stop != widget.stop) _scheduleExpiry();
+    if (oldWidget.stop != widget.stop || oldWidget.now != widget.now) {
+      _scheduleExpiry();
+    }
   }
 
   void _scheduleExpiry() {
     _expiryTimer?.cancel();
-    final updatedAt = stopRealtimeUpdatedAt(widget.stop);
-    if (updatedAt == null) return;
-    final remaining = updatedAt
-        .add(maxRealtimeStopAge)
-        .difference(DateTime.now());
+    if (widget.stop.etaSnapshot.state != EtaSnapshotState.normal) return;
+    final now = widget.now();
+    // The tooltip prefers the source time, but either clock can expire
+    // the value. Wake once at the earlier deadline, even after arrival.
+    final source = realtimeSourceTime(updatedAt: widget.stop.t, now: now);
+    final reference = realtimeSourceTime(
+      etaReferenceAt: widget.stop.etaReferenceAt,
+      now: now,
+    );
+    final oldest =
+        source == null || (reference != null && reference.isBefore(source))
+        ? reference
+        : source;
+    if (oldest == null) return;
+    final remaining = oldest.add(maxRealtimeStopAge).difference(now);
     if (remaining.isNegative) return;
     // One expiry notification, not a per-stop polling loop. The stale state
     // must become visible even while the parent is waiting for network recovery.
@@ -68,8 +82,12 @@ class _EtaBadgeState extends State<EtaBadge> {
     final isLoading = widget.isLoading;
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final now = widget.now();
     final eta = buildEtaPresentation(
       stop,
+      now: now,
+      staleText: l10n.etaStale,
+      untimedText: l10n.etaTimeUnknown,
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
@@ -80,13 +98,40 @@ class _EtaBadgeState extends State<EtaBadge> {
     );
     final fontSize = size * 0.24;
 
-    final updatedAt = stopRealtimeUpdatedAt(stop);
+    final updatedAt = stopRealtimeUpdatedAt(stop, now: now);
+    final report = isLoading ? null : stop.etaSnapshot.report;
+    // The badge names the source of this ETA, not a diagnosis of why the
+    // server used it. eBus can also fill ordinary gaps in the TDX feed.
+    final (label, credit) = switch (report?.source) {
+      'taipei_opendata' => (
+        l10n.etaTaipeiShort,
+        report?.attribution ?? l10n.etaTaipeiSource,
+      ),
+      'ntpc_opendata' => (l10n.etaNewTaipeiShort, l10n.etaNewTaipeiSource),
+      'taichung_ebus' => (l10n.etaTaichungShort, l10n.etaTaichungSource),
+      _ => (null, null),
+    };
+    final text = isLoading ? l10n.etaLoading : eta.text;
+    final style = TextStyle(
+      color: isLoading
+          ? theme.colorScheme.onSurfaceVariant
+          : eta.foregroundColor,
+      fontWeight: FontWeight.w700,
+      fontSize: fontSize,
+      height: 1.1,
+    );
+    final untimed = stop.etaSnapshot.state == EtaSnapshotState.untimed;
+    // Keep a positive legacy value as a static, explicitly undated reading.
+    // Never format an untimed zero as an arrival.
+    final reading = !isLoading && untimed && (stop.sec ?? 0) > 0
+        ? l10n.etaSeconds(stop.sec!)
+        : null;
     return Tooltip(
-      message: updatedAt == null
-          ? ''
-          : l10n.etaLastUpdated(
-              updatedAt.toLocal().toString().split('.').first,
-            ),
+      message: [
+        ?credit,
+        if (updatedAt != null)
+          l10n.etaLastUpdated(updatedAt.toLocal().toString().split('.').first),
+      ].join('\n'),
       child: AnimatedContainer(
         duration: AppMotion.duration(context),
         curve: AppMotion.curve,
@@ -103,19 +148,23 @@ class _EtaBadgeState extends State<EtaBadge> {
           duration: AppMotion.duration(context),
           switchInCurve: AppMotion.curve,
           switchOutCurve: AppMotion.curve,
-          child: Text(
-            key: ValueKey((isLoading, isLoading ? l10n.etaLoading : eta.text)),
-            isLoading ? l10n.etaLoading : eta.text,
-            textAlign: TextAlign.center,
-            softWrap: true,
-            maxLines: 2,
-            style: TextStyle(
-              color: isLoading
-                  ? theme.colorScheme.onSurfaceVariant
-                  : eta.foregroundColor,
-              fontWeight: FontWeight.w700,
-              fontSize: fontSize,
-              height: 1.1,
+          child: FittedBox(
+            key: ValueKey((isLoading, text, reading, label)),
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: style,
+                ),
+                if (reading != null)
+                  Text(reading, style: style.copyWith(fontSize: size * .2)),
+                if (label != null)
+                  Text(label, style: style.copyWith(fontSize: size * .17)),
+              ],
             ),
           ),
         ),

@@ -438,9 +438,11 @@ void main() {
                         'stopid': 'A-SEED',
                         'eta': 120,
                         'message': '',
-                        'updated_at': 1000,
+                        'updated_at': DateTime.now().toIso8601String(),
                         'buses': <Object?>[],
-                        'etas': <Object?>[],
+                        'etas': [
+                          {'eta': 120, 'source': 'taipei_opendata'},
+                        ],
                       },
                     ],
                   },
@@ -474,6 +476,7 @@ void main() {
       expect(stationResponse.isCompleted, isFalse);
       expect(find.text('第一站'), findsOneWidget);
       expect(find.text('2分'), findsOneWidget);
+      expect(find.text('北市公運處'), findsOneWidget);
     } finally {
       if (!stationResponse.isCompleted) {
         stationResponse.complete(http.Response('{}', 404));

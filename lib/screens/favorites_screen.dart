@@ -383,8 +383,19 @@ class _FavoritesScreenState extends State<_FavoritesView>
         final routeId = routeIdByRequestKey[requestKey];
         final liveMap = routeId == null ? null : batchLiveMap[routeId];
         final payload = liveMap?['${item.stop.pathId}:${item.stop.stopId}'];
-        if (payload != null) {
-          return _applyLivePayload(item, payload);
+        if (liveMap != null) {
+          // A successful empty response clears the previous arrival.
+          return _applyLivePayload(
+            item,
+            payload ??
+                const LiveStopPayload(
+                  sec: null,
+                  msg: null,
+                  t: null,
+                  buses: [],
+                  etas: [],
+                ),
+          );
         }
 
         final previousItem =
@@ -393,7 +404,9 @@ class _FavoritesScreenState extends State<_FavoritesView>
           return FavoriteResolvedItem(
             reference: item.reference,
             route: item.route,
-            stop: previousItem.stop,
+            stop: previousItem.stop.copyWith(
+              etaSnapshot: previousItem.stop.etaSnapshot.asStale(),
+            ),
           );
         }
 
@@ -549,6 +562,8 @@ class _FavoritesScreenState extends State<_FavoritesView>
         msg: payload.msg,
         t: payload.t,
         etaReferenceAt: payload.etaReferenceAt,
+        etaReferenceIsReceipt: payload.etaReferenceIsReceipt,
+        etaSnapshot: payload.etaSnapshot,
         buses: payload.buses,
         etas: payload.etas,
       ),

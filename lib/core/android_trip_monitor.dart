@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'models.dart';
+import 'route_family.dart';
 
 enum AndroidBackgroundLocationPermissionRequestStatus {
   granted,
@@ -35,16 +36,21 @@ class TripMonitorStop {
     this.liveData,
   });
 
-  factory TripMonitorStop.fromStop(StopInfo stop) {
-    final now = DateTime.now();
+  factory TripMonitorStop.fromStop(StopInfo selected, {DateTime? at}) {
+    final now = at ?? DateTime.now();
+    final stop = _liveAtHandoff(selected, now);
     final fresh = !isStopRealtimeStale(stop, now: now);
+    // ETA calculation time identifies observations for the detector. Keep
+    // source age separately, so handing off the same stop cannot renew it.
+    int? sourceMillis(String? value) =>
+        realtimeSourceTime(updatedAt: value, now: now)?.millisecondsSinceEpoch;
     return TripMonitorStop(
-      stopId: stop.stopId,
-      rawStopId: stop.rawStopId,
-      stopName: stop.stopName,
-      sequence: stop.sequence,
-      lat: stop.lat,
-      lon: stop.lon,
+      stopId: selected.stopId,
+      rawStopId: selected.rawStopId,
+      stopName: selected.stopName,
+      sequence: selected.sequence,
+      lat: selected.lat,
+      lon: selected.lon,
       // What the route screen is showing, for the monitor to show too — and,
       // marked apart from it, what the backend observed and when. The screen
       // counts estimates down between refreshes and keeps the last ones up
@@ -53,29 +59,33 @@ class TripMonitorStop {
       // said (`observedEta`), once per observation (`observedAtMs`).
       liveData: {
         'eta': effectiveStopEtaSeconds(stop, now: now),
-        'observedEta': stop.sec,
-        'observedAtMs': stopRealtimeObservedAt(
-          stop,
-          now: now,
-        )?.millisecondsSinceEpoch,
-        // A stop merged from the routes of a family: what each of them
-        // observed. The soonest estimate above is the badge; these are what
-        // the feed said — an estimate, a bus arriving — each with the moment
-        // it said it.
-        if (stop.routeObservations.isNotEmpty)
+        'observedEta': fresh ? stop.sec : null,
+        if (fresh) 'updatedAtMs': ?sourceMillis(stop.t),
+        // A newer timestamp with no ETA is a departure on Android. A stale
+        // snapshot is not evidence that a previously arriving bus left.
+        'observedAtMs': fresh
+            ? stopRealtimeObservedAt(stop, now: now)?.millisecondsSinceEpoch
+            : null,
+        // Send timed samples from the original family, not just the badge
+        // candidates. A bare -1 must not replace a positive display ETA,
+        // but can finish a countdown the detector saw on that same route.
+        if (selected.routeObservations.isNotEmpty)
           'observations': [
-            for (final observation in stop.routeObservations)
-              {
-                'source': observation.routeId,
-                'eta': observation.sec,
-                'atMs': observation
-                    .observedAt(now: now)
-                    ?.millisecondsSinceEpoch,
-                'arriving': observation.isArriving,
-                'message': observation.msg,
-              },
+            for (final observation in selected.routeObservations)
+              if (!observation.isStaleAt(now))
+                {
+                  'source': observation.routeId,
+                  'updatedAtMs': ?sourceMillis(observation.updatedAt),
+                  'eta': observation.sec,
+                  'displayEta': ?observation.displaySecondsAt(now),
+                  'atMs': observation
+                      .observedAt(now: now)
+                      ?.millisecondsSinceEpoch,
+                  'arriving': observation.isArriving,
+                  'message': observation.msg,
+                },
           ],
-        'message': stop.msg,
+        'message': fresh ? stop.msg : null,
         'buses': [
           if (fresh)
             for (final bus in stop.buses) {'id': bus.id},
@@ -107,6 +117,42 @@ class TripMonitorStop {
               },
         ],
       },
+    );
+  }
+
+  // Android receives only fresh observations. If one expired since the
+  // screen merged them, Android cannot see the old winner or know to pick
+  // another one. Re-merge the matched reports at the same handoff instant,
+  // without carrying over a bus (or its clock) from the expired route.
+  static StopInfo _liveAtHandoff(StopInfo selected, DateTime now) {
+    final reports = selected.routeObservations;
+    if (selected.etaSnapshot.state != EtaSnapshotState.normal ||
+        !reports.any(
+          (report) => report.memberStop != null && report.isStaleAt(now),
+        )) {
+      return selected;
+    }
+    final current = [
+      for (final report in reports)
+        if (report.memberStop != null &&
+            report.routeId.trim().isNotEmpty &&
+            !report.isStaleAt(now) &&
+            report.observedAt(now: now) != null &&
+            // As in Android's forDisplay: -1 on its own can mean no service.
+            (report.sec == null ||
+                report.sec! >= 0 ||
+                (report.sec == -1 && report.isArriving)))
+          report,
+    ];
+    if (current.isEmpty) {
+      return selected.copyWith(etaSnapshot: selected.etaSnapshot.asStale());
+    }
+    return mergeRouteFamilyStopLiveData(
+      current.first.memberStop!,
+      [for (final report in current.skip(1)) report.memberStop!],
+      baseRouteId: current.first.routeId,
+      sharedRouteIds: [for (final report in current.skip(1)) report.routeId],
+      at: now,
     );
   }
 

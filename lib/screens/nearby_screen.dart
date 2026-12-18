@@ -260,14 +260,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (payload == null) {
       return item.stop;
     }
-    return item.stop.copyWith(
-      sec: payload.sec,
-      msg: payload.msg,
-      t: payload.t,
-      etaReferenceAt: payload.etaReferenceAt,
-      buses: payload.buses,
-      etas: payload.etas,
-    );
+    return payload.replaceRealtimeFor(item.stop);
   }
 
   // Returns the minute-of-day if the message starts with HH:MM, else null.
@@ -290,6 +283,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
 
   // Bucket 0: sec ETA  1: HH:MM message  2: other message  3: no data
   int _etaBucket(StopInfo stop) {
+    if (isStopRealtimeStale(stop)) return 3;
     if (stop.sec != null) {
       return 0;
     }

@@ -2211,6 +2211,7 @@ class StopEta {
     this.msg,
     this.vehicleId,
     this.source = 'tdx',
+    this.attribution,
     this.estimated = false,
     this.isArriving = false,
     this.etaReferenceAt,
@@ -2231,6 +2232,7 @@ class StopEta {
   /// stop is not that: every bus heading for it is listed, however far off.
   final bool isArriving;
   final String source;
+  final String? attribution;
   final bool estimated;
   final String? etaReferenceAt;
   final String? updatedAt;
@@ -2246,10 +2248,12 @@ class StopEta {
 class StopRouteObservation {
   const StopRouteObservation({
     required this.routeId,
+    this.memberStop,
     this.sec,
     this.msg,
     this.isArriving = false,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
     this.updatedAt,
   });
 
@@ -2257,17 +2261,46 @@ class StopRouteObservation {
   final int? sec;
   final String? msg;
 
+  /// The original report, before a family merge combines vehicles and their
+  /// clocks. Kept locally so a late handoff can drop an expired member even
+  /// when it was the first of two routes reporting the same plate.
+  final StopInfo? memberStop;
+
   /// That route's feed flags a vehicle as arriving at the stop.
   final bool isArriving;
   final String? etaReferenceAt;
+  final bool etaReferenceIsReceipt;
   final String? updatedAt;
+
+  bool isStaleAt(DateTime now) => _hasExpired(updatedAt, etaReferenceAt, now);
+
+  /// Keep the screen countdown separate from the unmodified detector sample.
+  int? displaySecondsAt(DateTime now) =>
+      _effectiveEtaSeconds(sec, updatedAt, etaReferenceAt, now);
 
   /// As [stopRealtimeObservedAt] is for a stop.
   DateTime? observedAt({DateTime? now}) {
     final clock = now ?? DateTime.now();
+    if (etaReferenceIsReceipt) {
+      return _parseStopRealtimeUpdatedAt(updatedAt, clock);
+    }
     return _parseStopRealtimeUpdatedAt(etaReferenceAt, clock) ??
         _parseStopRealtimeUpdatedAt(updatedAt, clock);
   }
+}
+
+enum EtaSnapshotState { normal, stale, untimed }
+
+/// Provenance of the badge value, not of every vehicle serving this stop.
+/// A route family may have several reports from different sources.
+class EtaSnapshot {
+  const EtaSnapshot({this.report, this.state = EtaSnapshotState.normal});
+
+  final StopEta? report;
+  final EtaSnapshotState state;
+
+  EtaSnapshot asStale() =>
+      EtaSnapshot(report: report, state: EtaSnapshotState.stale);
 }
 
 class StopInfo {
@@ -2285,6 +2318,8 @@ class StopInfo {
     this.msg,
     this.t,
     this.etaReferenceAt,
+    this.etaReferenceIsReceipt = false,
+    this.etaSnapshot = const EtaSnapshot(),
     this.buses = const [],
     this.etas = const [],
     this.routeObservations = const [],
@@ -2324,6 +2359,8 @@ class StopInfo {
 
   /// Time against which [sec] was calculated, distinct from source time [t].
   final String? etaReferenceAt;
+  final bool etaReferenceIsReceipt;
+  final EtaSnapshot etaSnapshot;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
 
@@ -2342,6 +2379,8 @@ class StopInfo {
     String? msg,
     String? t,
     String? etaReferenceAt,
+    bool? etaReferenceIsReceipt,
+    EtaSnapshot? etaSnapshot,
     List<BusVehicle>? buses,
     List<StopEta>? etas,
     List<StopRouteObservation>? routeObservations,
@@ -2360,6 +2399,9 @@ class StopInfo {
       msg: msg ?? this.msg,
       t: t ?? this.t,
       etaReferenceAt: etaReferenceAt ?? this.etaReferenceAt,
+      etaReferenceIsReceipt:
+          etaReferenceIsReceipt ?? this.etaReferenceIsReceipt,
+      etaSnapshot: etaSnapshot ?? this.etaSnapshot,
       buses: buses ?? this.buses,
       etas: etas ?? this.etas,
       routeObservations: routeObservations ?? this.routeObservations,
@@ -2593,6 +2635,8 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   final numericValue = int.tryParse(text);
   DateTime? parsed;
   if (numericValue != null) {
+    // Reject out-of-range epoch values rather than throwing during parsing.
+    if (numericValue > 8640000000000000) return null;
     if (numericValue > 1000000000000) {
       parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,
@@ -2645,11 +2689,24 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
-DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+/// Prefer the source observation over the ETA calculation time, both for
+/// a station result and for an incoming route snapshot.
+DateTime? realtimeSourceTime({
+  String? updatedAt,
+  String? etaReferenceAt,
+  DateTime? now,
+}) {
   final clock = now ?? DateTime.now();
-  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
-      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+  return _parseStopRealtimeUpdatedAt(updatedAt, clock) ??
+      _parseStopRealtimeUpdatedAt(etaReferenceAt, clock);
 }
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
+    realtimeSourceTime(
+      updatedAt: stop.t,
+      etaReferenceAt: stop.etaReferenceAt,
+      now: now,
+    );
 
 /// When the backend made the observation [stop]'s live data is from: the
 /// moment its estimates were worked out for, else the source's own timestamp.
@@ -2659,14 +2716,25 @@ DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
 /// is what tells a new observation from the old one shown again.
 DateTime? stopRealtimeObservedAt(StopInfo stop, {DateTime? now}) {
   final clock = now ?? DateTime.now();
+  // Receiving the same legacy snapshot again is not a new observation.
+  if (stop.etaReferenceIsReceipt) {
+    return _parseStopRealtimeUpdatedAt(stop.t, clock);
+  }
   return _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock) ??
       _parseStopRealtimeUpdatedAt(stop.t, clock);
 }
 
 bool isStopRealtimeStale(StopInfo stop, {DateTime? now}) {
+  // A failed refresh can make even a seconds-old response unfit for advice.
+  if (stop.etaSnapshot.state != EtaSnapshotState.normal) return true;
   final clock = now ?? DateTime.now();
-  final updatedAt = stopRealtimeUpdatedAt(stop, now: clock);
-  return updatedAt != null && clock.difference(updatedAt) > maxRealtimeStopAge;
+  return _hasExpired(stop.t, stop.etaReferenceAt, clock);
+}
+
+bool _hasExpired(String? source, String? reference, DateTime now) {
+  final cutoff = now.subtract(maxRealtimeStopAge);
+  return _parseStopRealtimeUpdatedAt(source, now)?.isBefore(cutoff) == true ||
+      _parseStopRealtimeUpdatedAt(reference, now)?.isBefore(cutoff) == true;
 }
 
 int? _effectiveEtaSeconds(
@@ -2675,15 +2743,14 @@ int? _effectiveEtaSeconds(
   String? referenceAtText,
   DateTime now,
 ) {
-  final sourceTime =
-      _parseStopRealtimeUpdatedAt(updatedAtText, now) ??
-      _parseStopRealtimeUpdatedAt(referenceAtText, now);
+  if (_hasExpired(updatedAtText, referenceAtText, now)) return null;
   if (seconds == null || seconds <= 0) {
     return seconds;
   }
 
   final updatedAt =
-      _parseStopRealtimeUpdatedAt(referenceAtText, now) ?? sourceTime;
+      _parseStopRealtimeUpdatedAt(referenceAtText, now) ??
+      _parseStopRealtimeUpdatedAt(updatedAtText, now);
   if (updatedAt == null) {
     return seconds;
   }
@@ -2693,16 +2760,11 @@ int? _effectiveEtaSeconds(
     return seconds;
   }
 
-  // Keep counting down only until the realtime data is considered stale, then
-  // freeze at the last believable value rather than blanking the ETA out.
-  final effectiveElapsed = math.min(
-    elapsedSeconds,
-    maxRealtimeStopAge.inSeconds,
-  );
-  return math.max(0, seconds - effectiveElapsed);
+  return math.max(0, seconds - elapsedSeconds);
 }
 
 int? effectiveStopEtaSeconds(StopInfo stop, {DateTime? now}) {
+  if (stop.etaSnapshot.state != EtaSnapshotState.normal) return null;
   return _effectiveEtaSeconds(
     stop.sec,
     stop.t,
@@ -2716,6 +2778,7 @@ int? effectiveStopEtaSecondsForVehicle(
   String? vehicleId, {
   DateTime? now,
 }) {
+  if (stop.etaSnapshot.state != EtaSnapshotState.normal) return null;
   final eta = stopEtaForVehicle(stop, vehicleId);
   if (eta == null) {
     return effectiveStopEtaSeconds(stop, now: now);
@@ -2728,8 +2791,18 @@ int? effectiveStopEtaSecondsForVehicle(
   );
 }
 
-String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
-  final etaMessage = stopEtaForVehicle(stop, vehicleId)?.msg?.trim();
+String? effectiveStopEtaMessageForVehicle(
+  StopInfo stop,
+  String? vehicleId, {
+  DateTime? now,
+}) {
+  final clock = now ?? DateTime.now();
+  if (isStopRealtimeStale(stop, now: clock)) return null;
+  final eta = stopEtaForVehicle(stop, vehicleId);
+  if (eta != null && _hasExpired(eta.updatedAt, eta.etaReferenceAt, clock)) {
+    return null;
+  }
+  final etaMessage = eta?.msg?.trim();
   if (etaMessage != null && etaMessage.isNotEmpty) {
     return etaMessage;
   }
@@ -2738,7 +2811,10 @@ String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
 
 EtaPresentation buildEtaPresentation(
   StopInfo stop, {
+  DateTime? now,
   required bool alwaysShowSeconds,
+  String staleText = '資料已過期',
+  String untimedText = '時間不明',
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
   String arrivingText = '進站中',
@@ -2748,6 +2824,15 @@ EtaPresentation buildEtaPresentation(
 }) {
   final isDark = brightness == Brightness.dark;
   final cs = colorScheme;
+  if (isStopRealtimeStale(stop, now: now)) {
+    return EtaPresentation(
+      text: stop.etaSnapshot.state == EtaSnapshotState.untimed
+          ? untimedText
+          : staleText,
+      backgroundColor: cs?.surfaceContainerHighest ?? const Color(0xFF364152),
+      foregroundColor: cs?.onSurfaceVariant ?? const Color(0xFFD8E2F1),
+    );
+  }
   final message = stop.msg?.trim() ?? '';
   if (message.isNotEmpty) {
     return EtaPresentation(
@@ -2761,7 +2846,7 @@ EtaPresentation buildEtaPresentation(
     );
   }
 
-  final seconds = effectiveStopEtaSeconds(stop);
+  final seconds = effectiveStopEtaSeconds(stop, now: now);
   if (seconds == null) {
     return EtaPresentation(
       text: '--',

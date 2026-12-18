@@ -2253,6 +2253,210 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun aMissingStopFeedCannotKeepAnExpiredEstimateInThePostedNotification() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 3,
+            "appInForeground" to false,
+        )
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val eta = java.util.concurrent.atomic.AtomicInteger(120)
+        backend = { path ->
+            when {
+                path.endsWith("/realtime/buses") -> "[]"
+                path.endsWith("/realtime") -> {
+                    requests.incrementAndGet()
+                    eta.get().takeIf { it >= 0 }?.let { stopFeed(it, "BUS-1") }
+                }
+                else -> null
+            }
+        }
+        fun postedText(): String {
+            refreshAndDeliverAlerts()
+            val posted = service.getSystemService(NotificationManager::class.java)
+                .activeNotifications.single { it.id == 6021 }.notification
+            return posted.extras.getString(Notification.EXTRA_TEXT).orEmpty()
+        }
+        service.onStartCommand(startIntent(trip), 0, 1)
+        assertTrue(postedText().contains("2 分"))
+        assertEquals(1, requests.get())
+        eta.set(-1)
+        ShadowSystemClock.advanceBy(89, TimeUnit.SECONDS)
+        assertTrue(postedText().contains("2 分"))
+        assertEquals(2, requests.get())
+        ShadowSystemClock.advanceBy(2, TimeUnit.SECONDS)
+        assertFalse(postedText().contains("2 分"))
+        ShadowSystemClock.advanceBy(5, TimeUnit.MINUTES)
+        assertFalse(postedText().contains("2 分"))
+        assertFalse(ride(service).hasBoarded)
+        assertTrue(requests.get() >= 3)
+        eta.set(240)
+        ShadowSystemClock.advanceBy(3, TimeUnit.MINUTES)
+        assertTrue(postedText().contains("4 分"))
+    }
+
+    private fun displayedStops(): Map<Int, LiveStopState> {
+        awaitQueuedRefreshes()
+        val session = ReflectionHelpers.getField<TrackingSession>(service, "session")
+        return ReflectionHelpers.callInstanceMethod(
+            service, "fetchLiveStopMap", ReflectionHelpers.ClassParameter.from(TrackingSession::class.java, session),
+        )
+    }
+
+    @Test
+    fun replayedSourceOnlyEstimateDoesNotGetAnotherNinetySeconds() =
+        expiredSourceCannotBeRenewedByAReference(null)
+
+    @Test
+    fun aNewCountdownReferenceCannotRenewExpiredSourceData() =
+        expiredSourceCannotBeRenewedByAReference(nowSeconds())
+
+    private fun expiredSourceCannotBeRenewedByAReference(reference: Long?) {
+        val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1)
+        val source = nowSeconds() - 120
+        backend = { path ->
+            if (path.endsWith("/realtime")) {
+                """{"paths":[{"pathid":0,"stops":[{"stopid":1,"eta":120,"updated_at":$source,"eta_reference_at":$reference}]}]}"""
+            } else "[]"
+        }
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        ShadowSystemClock.advanceBy(30, TimeUnit.SECONDS)
+        refreshAndDeliverAlerts()
+        val raw = ReflectionHelpers.getField<Map<Int, LiveStopState>>(service, "cachedLiveStops").getValue(1)
+        assertEquals("detector time is independent", reference?.times(1000L), raw.observedAtMs)
+        assertNull(displayedStops()[1])
+    }
+
+    @Test
+    fun aFreshVariantDoesNotRenewTheEarlierArrivalOrAnOldVehicle() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG1", "TXG2"), "boardingStopId" to 1,
+        )
+        val t = nowSeconds()
+        backend = familyStopFeed(main = 0 to t - 80, variant = 360 to t, mainArriving = "OLD-001")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertEquals(0, displayedStops().getValue(1).seconds)
+        ShadowSystemClock.advanceBy(15, TimeUnit.SECONDS)
+        val current = displayedStops().getValue(1)
+        assertEquals(360, current.seconds)
+        assertTrue(current.etaEntries.none { it.vehicleId == "OLD-001" })
+        assertFalse(current.vehicleIds.contains("OLD-001"))
+        assertEquals(0L, ride(service).boardingCheckId)
+    }
+
+    @Test
+    fun aFreshEarlierEstimateCannotReviveThePinnedBusOfAnExpiredRoute() {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG1", "familyRouteIds" to listOf("TXG1", "TXG2"), "boardingStopId" to 1,
+        )
+        val t = nowSeconds()
+        backend = familyStopFeed(main = 360 to t - 80, variant = 120 to t, mainArriving = "OLD-001")
+        service.onStartCommand(startIntent(trip), 0, 1)
+        refreshAndDeliverAlerts()
+        assertTrue(displayedStops().getValue(1).vehicleIds.contains("OLD-001"))
+        ShadowSystemClock.advanceBy(15, TimeUnit.SECONDS)
+        val current = displayedStops().getValue(1)
+        assertEquals(120, current.seconds)
+        assertTrue(current.etaEntries.none { it.vehicleId == "OLD-001" })
+        assertFalse(current.vehicleIds.contains("OLD-001"))
+        assertEquals(listOf("TXG2"), current.observations.map { it.source })
+    }
+
+    @Test
+    fun handingOffAStopDoesNotRenewTheSourceEvenBeforeTheFirstRefresh() {
+        val t = System.currentTimeMillis()
+        checkHandoff(appStop(121, t) + mapOf("updatedAtMs" to t - 81_000L), "2 分", "--")
+    }
+
+    @Test
+    fun handingOffSharedStopsExpiresOnlyTheOlderSource() {
+        val t = System.currentTimeMillis()
+        val live = appStop(121, t) + mapOf(
+            "observations" to listOf(
+                mapOf("source" to "TXG307", "eta" to 121, "atMs" to t, "updatedAtMs" to t - 81_000L),
+                mapOf("source" to "TXG3072", "eta" to 390, "atMs" to t - 45_000L, "displayEta" to 345),
+            ),
+        )
+        checkHandoff(live, "2 分", "5 分")
+    }
+
+    @Test
+    fun expiringASiblingCannotRestoreAnArrivalHiddenByTheScreen() =
+        checkHandoff(mergedHandoff(0, null), "--", "--")
+
+    @Test
+    fun expiringASiblingDoesNotUndoAnUnplatedCountdown() =
+        checkHandoff(mergedHandoff(121, 76), "1 分", "1 分")
+
+    @Test
+    fun anUnplatedRawEntryCannotOverrideTheDisplayedCountdown() {
+        val entry = mapOf("plate" to null, "eta" to 121, "observedEta" to 121, "routes" to listOf("TXG307"))
+        checkHandoff(mergedHandoff(121, 76) + mapOf("etas" to listOf(entry)), "1 分", "1 分")
+    }
+
+    @Test
+    fun expiringASiblingKeepsAnExplicitArrivalWithNoTime() =
+        checkHandoff(mergedHandoff(-1, -1), "進站中", "進站中")
+
+    // The old screen protocol omitted per-route display ETAs and source clocks.
+    private fun mergedHandoff(raw: Int, shown: Int?): Map<String, Any?> {
+        val now = System.currentTimeMillis()
+        val t = now - 45_000L
+        return mapOf(
+            "eta" to shown, "observedEta" to shown?.let { raw }, "observedAtMs" to shown?.let { t },
+            "observations" to listOf(
+                mapOf("source" to "TXG307", "eta" to raw, "atMs" to t, "arriving" to (raw <= 0)),
+                mapOf("source" to "TXG3072", "eta" to 360, "atMs" to now - 81_000L),
+            ),
+            "etas" to emptyList<Any>(), "buses" to emptyList<Any>(),
+        )
+    }
+
+    private fun checkHandoff(live: Map<String, Any?>, before: String, after: String) {
+        val trip = threeStopSession() + mapOf(
+            "routeId" to "TXG307", "boardingStopId" to 1, "destinationStopId" to 3,
+            "appInForeground" to false, "familyRouteIds" to listOf("TXG307", "TXG3072"),
+        )
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        backend = { path ->
+            if (path.endsWith("/realtime")) requests.incrementAndGet()
+            if (path.endsWith("/realtime/buses")) "[]" else null
+        }
+        val notifications = shadowOf(service.getSystemService(NotificationManager::class.java))
+        fun checkNotification(expected: String) {
+            refreshAndDeliverAlerts()
+            val text = notifications.getNotification(6021).extras.getString(Notification.EXTRA_TEXT).orEmpty()
+            val arriving = expected == "進站中"
+            assertEquals(text, arriving, notifications.getNotification(6022) != null)
+            assertEquals(arriving, ReflectionHelpers.getField<Boolean>(service, "boardingAlertSent"))
+            assertTrue(text, text.contains(expected))
+        }
+        service.onStartCommand(appUpdate(trip, live), 0, 1)
+        checkNotification(before)
+        ShadowSystemClock.advanceBy(12, TimeUnit.SECONDS)
+        checkNotification(after)
+        assertEquals(0, requests.get())
+        assertFalse(ride(service).hasBoarded)
+        assertEquals(0L, ride(service).boardingCheckId)
+    }
+
+    @Test
+    fun updatingTheBoardingStopCannotReviveAnotherStopsEstimate() {
+        val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1, "destinationStopId" to 2)
+        val t = System.currentTimeMillis() - 5_000L
+        service.onStartCommand(appUpdate(trip, appStop(120, t), nextStop = appStop(360, t - 75_000L)), 0, 1)
+        assertEquals(360, displayedStops()[2]?.seconds)
+
+        ShadowSystemClock.advanceBy(15, TimeUnit.SECONDS)
+        service.onStartCommand(appUpdate(trip, appStop(95, System.currentTimeMillis())), 0, 2)
+        val refreshed = displayedStops()
+        assertEquals(95, refreshed[1]?.seconds)
+        assertNull("the other stop was observed over 90 seconds ago", refreshed[2])
+        assertEquals(0L, ride(service).boardingCheckId)
+    }
+
+    @Test
     fun whatTheMonitorFetchedIsNotReplacedByAnEarlierObservationFromTheScreen() {
         val trip = threeStopSession() + mapOf("routeId" to "TXG1", "boardingStopId" to 1)
         val fetchedAt = nowSeconds() - 5

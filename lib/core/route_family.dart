@@ -47,8 +47,10 @@ StopInfo mergeRouteFamilyStopLiveData(
   List<StopInfo> sharedStops, {
   String? baseRouteId,
   List<String>? sharedRouteIds,
+  DateTime? at,
 }) {
   final allStops = <StopInfo>[baseStop, ...sharedStops];
+  final now = at ?? DateTime.now();
   final routeObservations = <String, StopRouteObservation>{};
   final routeIds =
       baseRouteId != null &&
@@ -59,6 +61,7 @@ StopInfo mergeRouteFamilyStopLiveData(
   if (routeIds != null) {
     for (var index = 0; index < allStops.length; index++) {
       final stop = allStops[index];
+      if (isStopRealtimeStale(stop, now: now)) continue;
       if (stop.sec == null && stop.etaReferenceAt == null && stop.t == null) {
         continue;
       }
@@ -66,10 +69,12 @@ StopInfo mergeRouteFamilyStopLiveData(
         routeIds[index],
         () => StopRouteObservation(
           routeId: routeIds[index],
+          memberStop: stop,
           sec: stop.sec,
           msg: stop.msg,
           isArriving: stop.etas.any((eta) => eta.isArriving),
           etaReferenceAt: stop.etaReferenceAt,
+          etaReferenceIsReceipt: stop.etaReferenceIsReceipt,
           updatedAt: stop.t,
         ),
       );
@@ -77,23 +82,38 @@ StopInfo mergeRouteFamilyStopLiveData(
   }
   final etaStops =
       allStops
-          .where((stop) => effectiveStopEtaSeconds(stop) != null)
+          .where((stop) => effectiveStopEtaSeconds(stop, now: now) != null)
           .toList(growable: false)
         ..sort(
           (left, right) => effectiveStopEtaSeconds(
             left,
-          )!.compareTo(effectiveStopEtaSeconds(right)!),
+            now: now,
+          )!.compareTo(effectiveStopEtaSeconds(right, now: now)!),
         );
   final primaryEtaStop = etaStops.isEmpty ? null : etaStops.first;
-  final primaryMessageStop = allStops.firstWhere(
-    (stop) => stop.msg?.trim().isNotEmpty == true,
-    orElse: () => baseStop,
-  );
+  // Keep a fresh service message on the badge even if another member has
+  // only an arrival flag. Its flag survives in the merged entries below.
+  // With neither an ETA nor a message, use the live member's clock.
+  final fresh = allStops.where((stop) => !isStopRealtimeStale(stop, now: now));
+  final primary =
+      primaryEtaStop ??
+      fresh.where((stop) => stop.msg?.trim().isNotEmpty == true).firstOrNull ??
+      fresh
+          .where(
+            (stop) =>
+                stop.etas.any((eta) => eta.isArriving) ||
+                stop.buses.any((bus) => bus.carOnStop),
+          )
+          .firstOrNull ??
+      fresh
+          .where((stop) => stop.buses.isNotEmpty || stop.etas.isNotEmpty)
+          .firstOrNull ??
+      baseStop;
   final busesById = <String, BusVehicle>{};
   final etasByKey = <String, StopEta>{};
   for (var index = 0; index < allStops.length; index++) {
     final stop = allStops[index];
-    if (isStopRealtimeStale(stop)) continue;
+    if (isStopRealtimeStale(stop, now: now)) continue;
     for (final bus in stop.buses) {
       busesById.putIfAbsent(
         bus.id.trim().isEmpty ? '${bus.source}:${busesById.length}' : bus.id,
@@ -113,6 +133,7 @@ StopInfo mergeRouteFamilyStopLiveData(
         msg: eta.msg,
         vehicleId: eta.vehicleId,
         source: eta.source,
+        attribution: eta.attribution,
         estimated: eta.estimated,
         isArriving: eta.isArriving,
         // One entry for a bus two routes say the same of, as the first of
@@ -138,10 +159,12 @@ StopInfo mergeRouteFamilyStopLiveData(
     sequence: baseStop.sequence,
     lon: baseStop.lon,
     lat: baseStop.lat,
-    sec: primaryEtaStop?.sec,
-    msg: primaryEtaStop == null ? primaryMessageStop.msg : null,
-    t: (primaryEtaStop ?? primaryMessageStop).t,
-    etaReferenceAt: (primaryEtaStop ?? primaryMessageStop).etaReferenceAt,
+    sec: primary.sec,
+    msg: primaryEtaStop == null ? primary.msg : null,
+    t: primary.t,
+    etaReferenceAt: primary.etaReferenceAt,
+    etaReferenceIsReceipt: primary.etaReferenceIsReceipt,
+    etaSnapshot: primary.etaSnapshot,
     buses: busesById.values.toList(growable: false),
     etas: etasByKey.values.toList(growable: false),
     routeObservations: routeObservations.values.toList(growable: false),

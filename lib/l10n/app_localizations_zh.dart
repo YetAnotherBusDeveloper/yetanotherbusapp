@@ -1360,6 +1360,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get etaStale => '資料已過期';
 
   @override
+  String get etaTimeUnknown => '時間不明';
+
+  @override
+  String get etaTaipeiShort => '北市公運處';
+
+  @override
+  String get etaNewTaipeiShort => '新北市府';
+
+  @override
+  String get etaTaichungShort => '中市 eBus';
+
+  @override
+  String get etaTaipeiSource => '臺北市公共運輸處';
+
+  @override
+  String get etaNewTaipeiSource => '新北市政府資料開放平臺';
+
+  @override
+  String get etaTaichungSource => '臺中市公車動態資訊系統（eBus）';
+
+  @override
   String etaLastUpdated(String time) {
     return '最後更新：$time';
   }
@@ -5022,6 +5043,27 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get etaStale => '資料已過期';
+
+  @override
+  String get etaTimeUnknown => '時間不明';
+
+  @override
+  String get etaTaipeiShort => '北市公運處';
+
+  @override
+  String get etaNewTaipeiShort => '新北市府';
+
+  @override
+  String get etaTaichungShort => '中市 eBus';
+
+  @override
+  String get etaTaipeiSource => '臺北市公共運輸處';
+
+  @override
+  String get etaNewTaipeiSource => '新北市政府資料開放平臺';
+
+  @override
+  String get etaTaichungSource => '臺中市公車動態資訊系統（eBus）';
 
   @override
   String etaLastUpdated(String time) {

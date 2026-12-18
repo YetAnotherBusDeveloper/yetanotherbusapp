@@ -166,7 +166,7 @@ void main() {
     expect(effectiveStopEtaSeconds(stop, now: now), 55);
   });
 
-  test('effective stop eta freezes stale timestamps including arrivals', () {
+  test('stale data keeps raw values but never signals an arrival', () {
     final now = DateTime(2026, 6, 9, 8, 0);
     final stop = StopInfo(
       routeKey: 1,
@@ -180,8 +180,13 @@ void main() {
       t: now.subtract(const Duration(minutes: 20)).toIso8601String(),
     );
 
-    expect(effectiveStopEtaSeconds(stop, now: now), 0);
-    expect(effectiveStopEtaSeconds(stop.copyWith(sec: 0), now: now), 0);
+    expect(stop.sec, 90);
+    expect(effectiveStopEtaSeconds(stop, now: now), isNull);
+    expect(effectiveStopEtaSeconds(stop.copyWith(sec: 0), now: now), isNull);
+    expect(
+      buildEtaPresentation(stop, now: now, alwaysShowSeconds: true).text,
+      '資料已過期',
+    );
   });
 
   test('server-adjusted ETA uses its calculation time, not source age', () {
@@ -204,8 +209,12 @@ void main() {
       75,
     );
     expect(
+      effectiveStopEtaSeconds(stop, now: now.add(const Duration(seconds: 55))),
+      30,
+    );
+    expect(
       effectiveStopEtaSeconds(stop, now: now.add(const Duration(seconds: 56))),
-      29,
+      isNull,
     );
   });
 
@@ -248,7 +257,18 @@ void main() {
 
     expect(effectiveStopEtaSecondsForVehicle(stop, 'EAL-5959', now: now), 270);
     expect(effectiveStopEtaMessageForVehicle(stop, 'EAL-5959'), isNull);
-    expect(effectiveStopEtaMessageForVehicle(stop, 'wrong-bus'), '即將進站');
+    expect(
+      effectiveStopEtaMessageForVehicle(stop, 'wrong-bus', now: now),
+      '即將進站',
+    );
+    expect(
+      effectiveStopEtaMessageForVehicle(
+        stop,
+        'wrong-bus',
+        now: now.add(const Duration(minutes: 2)),
+      ),
+      isNull,
+    );
   });
 
   test('backfill source no longer forces offline severity', () {
