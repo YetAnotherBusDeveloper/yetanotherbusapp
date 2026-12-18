@@ -39,7 +39,7 @@ class TransitPanelButton extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: Icon(icon),
-        label: Text(label),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
   }

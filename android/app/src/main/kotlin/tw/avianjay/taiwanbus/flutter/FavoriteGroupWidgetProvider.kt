@@ -129,7 +129,8 @@ object FavoriteGroupWidgetSupport {
         if (showLoading) {
             appWidgetIds.forEach { appWidgetId ->
                 runCatching {
-                    appWidgetManager.updateAppWidget(
+                    // Update only the status, keeping the previous arrivals visible.
+                    appWidgetManager.partiallyUpdateAppWidget(
                         appWidgetId,
                         buildLoadingRemoteViews(appContext, appWidgetId),
                     )
@@ -245,10 +246,11 @@ object FavoriteGroupWidgetSupport {
     }
 
     private fun buildLoadingRemoteViews(context: Context, appWidgetId: Int): RemoteViews {
-        val title = loadConfiguredGroup(context, appWidgetId) ?: "YABus"
-        return buildBaseRemoteViews(context, appWidgetId, title).apply {
-            setViewVisibility(R.id.favorite_widget_empty, View.VISIBLE)
-            setTextViewText(R.id.favorite_widget_empty, "更新中...")
+        return RemoteViews(context.packageName, R.layout.favorite_group_widget).apply {
+            setTextViewText(
+                R.id.favorite_widget_updated_at,
+                "${formatLastUpdated(context, loadLastUpdated(context, appWidgetId))} · 更新中...",
+            )
         }
     }
 
@@ -265,25 +267,36 @@ object FavoriteGroupWidgetSupport {
             return WidgetRenderResult(views, updateTimestamp = true)
         }
 
-        val boardingItems = items.filter { it.type == "boarding" }
+        val visibleItems = items.take(MAX_WIDGET_ITEMS)
+        val boardingItems = visibleItems.filter { it.type == "boarding" }
         val liveStopsByRoute = linkedMapOf<String, Map<String, WidgetLiveStop>>()
+        val failedRoutes = mutableSetOf<String>()
+        val failedStations = mutableSetOf<String>()
         var successfulFetches = 0
         boardingItems.associateBy(::routeRequestKey).forEach { (requestKey, item) ->
             val fetchResult = fetchLiveStopMap(context, item)
             if (fetchResult.success) {
                 successfulFetches += 1
+            } else {
+                failedRoutes += requestKey
             }
             liveStopsByRoute[requestKey] = fetchResult.liveStops
         }
         val stationArrivals = linkedMapOf<String, WidgetStationArrival?>()
-        items.filter { it.type == "station" }.forEach { item ->
+        visibleItems.filter { it.type == "station" }.associateBy(::stationRequestKey).forEach { (requestKey, item) ->
             val fetchResult = fetchStationArrival(item)
             if (fetchResult.success) successfulFetches += 1
-            stationArrivals[stationRequestKey(item)] = fetchResult.arrival
+            else failedStations += requestKey
+            stationArrivals[requestKey] = fetchResult.arrival
         }
 
         views.removeAllViews(R.id.favorite_widget_items_container)
-        items.take(MAX_WIDGET_ITEMS).forEach { item ->
+        visibleItems.forEach { item ->
+            val fetchFailed = when (item.type) {
+                "boarding" -> routeRequestKey(item) in failedRoutes
+                "station" -> stationRequestKey(item) in failedStations
+                else -> false
+            }
             val liveStop = if (item.type == "boarding") {
                 liveStopsByRoute[routeRequestKey(item)]?.get("${item.pathId}:${item.stopId}")
             } else {
@@ -293,7 +306,7 @@ object FavoriteGroupWidgetSupport {
             val itemViews = RemoteViews(context.packageName, R.layout.favorite_group_widget_item)
             itemViews.setTextViewText(
                 R.id.favorite_widget_item_eta,
-                formatEtaText(liveStop),
+                if (fetchFailed) "更新失敗" else widgetEtaText(liveStop?.sec, liveStop?.msg),
             )
             itemViews.setTextViewText(
                 R.id.favorite_widget_item_route,
@@ -308,7 +321,7 @@ object FavoriteGroupWidgetSupport {
                 when (item.type) {
                     "route" -> item.routeDescription.orEmpty().ifBlank { item.provider.uppercase() }
                     "station" -> stationArrival?.let { "${it.routeName} · ${it.sideLabel} 側" }
-                        ?: "目前沒有即將抵達班次"
+                        ?: if (fetchFailed) "無法取得班次，請重試" else "目前沒有即將抵達班次"
                     else -> item.stopName.ifBlank { "站牌 ${item.stopId}" }
                 },
             )
@@ -327,9 +340,15 @@ object FavoriteGroupWidgetSupport {
             views.addView(R.id.favorite_widget_items_container, itemViews)
         }
 
+        val hasFailures = failedRoutes.isNotEmpty() || failedStations.isNotEmpty()
+        if (hasFailures) {
+            views.setViewVisibility(R.id.favorite_widget_empty, View.VISIBLE)
+            views.setTextViewText(R.id.favorite_widget_empty, "部分資料更新失敗，請點右上角重試。")
+        }
         return WidgetRenderResult(
             views = views,
-            updateTimestamp = successfulFetches > 0,
+            // The timestamp describes the last complete refresh, not partial success.
+            updateTimestamp = successfulFetches > 0 && !hasFailures,
         )
     }
 
@@ -390,7 +409,8 @@ object FavoriteGroupWidgetSupport {
         )
     }
 
-    private fun createItemPendingIntent(
+    /** The tap intent for one widget row. Internal so a test can read it back. */
+    internal fun createItemPendingIntent(
         context: Context,
         item: FavoriteWidgetItem,
     ): PendingIntent {
@@ -409,9 +429,12 @@ object FavoriteGroupWidgetSupport {
                 routeKey = item.routeKey,
                 routeId = item.routeId,
                 pathId = item.pathId.takeIf { item.type == "boarding" },
-                stopId = item.stopId.takeIf { item.type == "boarding" },
+                // The full-width id, not the folded one: Flutter compares this
+                // against the ids its own stop models carry, and a folded
+                // 高雄 id matches nothing there.
+                stopId = item.launchStopId.takeIf { item.type == "boarding" },
                 destinationPathId = item.destinationPathId,
-                destinationStopId = item.destinationStopId,
+                destinationStopId = item.launchDestinationStopId,
             ).apply {
                 data = Uri.parse(
                     "yabus://route/${item.provider}/${item.routeKey}/${Uri.encode(item.routeId.orEmpty())}",
@@ -426,7 +449,7 @@ object FavoriteGroupWidgetSupport {
         )
     }
 
-    private fun loadFavoriteGroups(context: Context): Map<String, List<FavoriteWidgetItem>> {
+    internal fun loadFavoriteGroups(context: Context): Map<String, List<FavoriteWidgetItem>> {
         val preferences = context.getSharedPreferences(
             FLUTTER_PREFERENCES_NAME,
             Context.MODE_PRIVATE,
@@ -434,9 +457,14 @@ object FavoriteGroupWidgetSupport {
         val raw = runCatching {
             preferences.getString(FAVORITE_GROUPS_KEY, null)
                 ?: preferences.getString(FAVORITE_GROUPS_FALLBACK_KEY, null)
-        }.getOrNull() ?: return emptyMap()
+        }.getOrNull()
+        return parseFavoriteGroups(raw)
+    }
+
+    /** Reads the favourites Dart saved. Internal so a test can feed it a config. */
+    internal fun parseFavoriteGroups(raw: String?): Map<String, List<FavoriteWidgetItem>> {
         val root = try {
-            JSONObject(raw)
+            JSONObject(raw ?: return emptyMap())
         } catch (_: Exception) {
             return emptyMap()
         }
@@ -449,7 +477,13 @@ object FavoriteGroupWidgetSupport {
                 val item = groupArray.optJSONObject(index) ?: continue
                 val type = item.optString("type", "boarding").trim().ifEmpty { "boarding" }
                 val routeKey = item.optInt("routeKey", 0)
-                val stopId = item.optInt("stopId", 0)
+                // The config is written by Dart with the id as Dart holds it,
+                // which exceeds Int for 高雄. It is needed twice, as two
+                // different numbers: folded the way the live feed is, for the
+                // ETA lookup; and at full width, for the tap that launches
+                // back into Flutter.
+                val dartStopId = item.opt("stopId")
+                val stopId = foldStopId(dartStopId)
                 val routeId = item.optString("routeId", "").trim().takeIf { it.isNotEmpty() }
                 val stationId = item.optString("stationId", "").trim()
                 val valid = when (type) {
@@ -461,19 +495,15 @@ object FavoriteGroupWidgetSupport {
                 if (!valid) {
                     continue
                 }
-                val destinationStopId = item.optInt("destinationStopId", 0)
-                    .takeIf { it > 0 }
-                val destinationPathId = if (destinationStopId == null) {
-                    null
-                } else {
-                    item.optInt("destinationPathId", item.optInt("pathId", 0))
-                }
+                val dartDestinationStopId = item.opt("destinationStopId")
+                val hasDestination = foldStopId(dartDestinationStopId) > 0
                 groupItems += FavoriteWidgetItem(
                     type = type,
                     provider = item.optString("provider", "twn"),
                     routeKey = routeKey,
                     pathId = item.optInt("pathId", 0),
                     stopId = stopId,
+                    launchStopId = launchStopId(dartStopId).takeIf { stopId > 0 },
                     routeId = routeId,
                     routeName = item.optString("routeName", ""),
                     routeDescription = item.optString("routeDescription", "")
@@ -482,8 +512,13 @@ object FavoriteGroupWidgetSupport {
                     stopName = item.optString("stopName", ""),
                     stationId = stationId,
                     stationName = item.optString("stationName", ""),
-                    destinationPathId = destinationPathId,
-                    destinationStopId = destinationStopId,
+                    destinationPathId = if (hasDestination) {
+                        item.optInt("destinationPathId", item.optInt("pathId", 0))
+                    } else {
+                        null
+                    },
+                    launchDestinationStopId = launchStopId(dartDestinationStopId)
+                        .takeIf { hasDestination },
                     destinationStopName = item.optString("destinationStopName", "")
                         .trim()
                         .takeIf { it.isNotEmpty() },
@@ -690,21 +725,7 @@ object FavoriteGroupWidgetSupport {
         return result
     }
 
-    private fun parseStopId(raw: Any?): Int {
-        if (raw is Number) {
-            return raw.toInt()
-        }
-        val text = raw?.toString()?.trim().orEmpty()
-        val parsed = text.toIntOrNull()
-        if (parsed != null) {
-            return parsed
-        }
-        var hash = 17
-        for (char in text) {
-            hash = (hash * 31 + char.code) and 0x7fffffff
-        }
-        return hash
-    }
+    private fun parseStopId(raw: Any?): Int = foldStopId(raw)
 
     private fun toIntOrNull(raw: Any?): Int? {
         return when (raw) {
@@ -736,22 +757,6 @@ object FavoriteGroupWidgetSupport {
             }
         }
         return null
-    }
-
-    private fun formatEtaText(liveStop: WidgetLiveStop?): String {
-        liveStop ?: return "--"
-        val message = liveStop.msg?.trim().orEmpty()
-        if (message.isNotEmpty()) {
-            return message
-        }
-        val seconds = liveStop.sec ?: return "--"
-        if (seconds <= 0) {
-            return "進站中"
-        }
-        if (seconds < 60) {
-            return "即將進站"
-        }
-        return "${seconds / 60}分"
     }
 
     private fun formatLastUpdated(
@@ -807,7 +812,10 @@ data class FavoriteWidgetItem(
     val provider: String,
     val routeKey: Int,
     val pathId: Int,
+    /** Folded, as the live feeds are: only usable for looking up ETAs. */
     val stopId: Int,
+    /** Full-width, as Flutter holds it: what a tap is launched with. */
+    val launchStopId: Long?,
     val routeId: String?,
     val routeName: String,
     val routeDescription: String?,
@@ -815,7 +823,7 @@ data class FavoriteWidgetItem(
     val stationId: String,
     val stationName: String,
     val destinationPathId: Int?,
-    val destinationStopId: Int?,
+    val launchDestinationStopId: Long?,
     val destinationStopName: String?,
 ) {
     val identity: String

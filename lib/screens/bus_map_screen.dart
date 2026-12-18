@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
+import '../core/app_motion.dart';
 import '../core/app_route_observer.dart';
 import '../core/bus_map_filter.dart';
 import '../core/http_error_utils.dart';
@@ -18,9 +19,11 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/bus_map_geometry.dart';
 import '../widgets/bus_map_markers.dart';
 import '../widgets/bus_map_motion.dart';
+import '../widgets/map_compass.dart';
 import '../widgets/platform_map_provider.dart';
 import '../widgets/transit_station_name.dart';
 import 'route_detail_navigation.dart';
@@ -106,12 +109,14 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   LatLngBounds? _visibleBounds;
   late double _zoom = _openingZoom;
+  late final MapBearing _mapBearing;
 
   /// Ticks the bus animation without rebuilding the rest of the screen.
   ///
   /// A plain `setState` here rebuilt the selection sheet four times a second,
   /// which fought with the rider's drag.
   final ValueNotifier<int> _animationTick = ValueNotifier<int>(0);
+  int _snapshotGeneration = 0;
   String? _osmMarkerCacheKey;
   List<Marker> _cachedOsmMarkers = const [];
   final Map<String, gmaps.BitmapDescriptor> _googleClusterIcons =
@@ -129,6 +134,7 @@ class _BusMapScreenState extends State<BusMapScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refreshProgressController = AnimationController(vsync: this);
+    _mapBearing = MapBearing(vsync: this);
   }
 
   @override
@@ -170,6 +176,7 @@ class _BusMapScreenState extends State<BusMapScreen>
     _simulationTimer?.cancel();
     _refreshProgressController.dispose();
     _animationTick.dispose();
+    _mapBearing.dispose();
     _filterController.dispose();
     _googleMapController?.dispose();
     super.dispose();
@@ -238,13 +245,12 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   void _startSimulationTimer() {
     _simulationTimer?.cancel();
-    if (!_isActive) {
+    _simulationTimer = null;
+    if (!_isActive || _selectedGroupKey == null) {
       return;
     }
     _simulationTimer = Timer.periodic(_simulationTick, (_) {
-      if (!mounted ||
-          !_isActive ||
-          (_isClustered && _selectedGroupKey == null)) {
+      if (!mounted || !_isActive || _selectedGroupKey == null) {
         return;
       }
       _animationTick.value++;
@@ -374,6 +380,7 @@ class _BusMapScreenState extends State<BusMapScreen>
     };
 
     final selectedBusKey = _selectedBusKey;
+    _snapshotGeneration++;
     setState(() {
       _snapshot = snapshot;
       _busByKey = byKey;
@@ -381,6 +388,10 @@ class _BusMapScreenState extends State<BusMapScreen>
       if (selectedBusKey != null && !byKey.containsKey(selectedBusKey)) {
         // The bus finished its trip while we were watching it.
         _selectedBusKey = null;
+        _selectedGroupKey = null;
+        _selectedPathId = null;
+        _selectedGeometry = null;
+        _selectedStops = const [];
       }
     });
     _startSimulationTimer();
@@ -436,6 +447,7 @@ class _BusMapScreenState extends State<BusMapScreen>
       _selectedGeometry = null;
       _selectedStops = const [];
     });
+    _startSimulationTimer();
   }
 
   /// Load the line and the stops for the tapped bus's route.
@@ -564,7 +576,7 @@ class _BusMapScreenState extends State<BusMapScreen>
         stopName: stop?.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -703,15 +715,7 @@ class _BusMapScreenState extends State<BusMapScreen>
   /// The numbers are deliberately modest: every marker is a platform-channel
   /// update on Google Maps, and the app runs on phones where a few hundred of
   /// those drops frames.
-  int? get _markerLimit {
-    if (_zoom >= 15) {
-      return null;
-    }
-    if (_zoom >= 14) {
-      return 300;
-    }
-    return 150;
-  }
+  int get _markerLimit => busMarkerLimitForZoom(_zoom);
 
   bool _isWithinViewport(CityBus bus) {
     final bounds = _visibleBounds;
@@ -729,10 +733,10 @@ class _BusMapScreenState extends State<BusMapScreen>
   /// True when individual buses would be an unreadable smear.
   bool get _isClustered => _zoom < kBusClusterMaxZoom;
 
-  List<CityBus> _visibleBuses(Set<String> favoriteRouteIds) {
+  VisibleBusesResult _visibleBuses(Set<String> favoriteRouteIds) {
     final snapshot = _snapshot;
     if (snapshot == null) {
-      return const [];
+      return const VisibleBusesResult(buses: [], matchingCount: 0);
     }
     final bounds = _visibleBounds;
     return visibleBusesFor(
@@ -742,6 +746,7 @@ class _BusMapScreenState extends State<BusMapScreen>
       query: _nameFilter,
       visible: _isWithinViewport,
       selectedGroupKey: _selectedGroupKey,
+      selectedBusKey: _selectedBusKey,
       limit: _markerLimit,
       centerLat: bounds == null ? null : (bounds.north + bounds.south) / 2,
       centerLon: bounds == null ? null : (bounds.east + bounds.west) / 2,
@@ -753,9 +758,14 @@ class _BusMapScreenState extends State<BusMapScreen>
   /// The watched route is never clustered — the rider is following it — so it
   /// stays as real markers even while everything else collapses into bubbles.
   _BusMapDrawSet _drawSet(Set<String> favoriteRouteIds) {
-    final buses = _visibleBuses(favoriteRouteIds);
+    final result = _visibleBuses(favoriteRouteIds);
+    final buses = result.buses;
     if (!_isClustered) {
-      return _BusMapDrawSet(buses: buses, clusters: const []);
+      return _BusMapDrawSet(
+        buses: buses,
+        clusters: const [],
+        matchingBusCount: result.matchingCount,
+      );
     }
     final selectedGroupKey = _selectedGroupKey;
     final individual = <CityBus>[];
@@ -770,6 +780,7 @@ class _BusMapScreenState extends State<BusMapScreen>
     return _BusMapDrawSet(
       buses: individual,
       clusters: clusterBuses(clusterable, clusterCellDegrees(_zoom)),
+      matchingBusCount: result.matchingCount,
     );
   }
 
@@ -780,28 +791,12 @@ class _BusMapScreenState extends State<BusMapScreen>
     );
   }
 
-  int _matchingBusCount(Set<String> favoriteRouteIds) {
-    final snapshot = _snapshot;
-    if (snapshot == null) {
-      return 0;
-    }
-    final normalizedQuery = normalizeRouteQuery(_nameFilter);
-    return snapshot.buses
-        .where(
-          (bus) => busMatchesFilters(
-            snapshot,
-            bus,
-            favoritesOnly: _favoritesOnly,
-            favoriteRouteIds: favoriteRouteIds,
-            normalizedQuery: normalizedQuery,
-          ),
-        )
-        .length;
-  }
-
   /// Where to draw a bus right now.
   ///
   LatLng _pointFor(CityBus bus, DateTime now) {
+    if (_selectedGroupKey == null || bus.groupKey != _selectedGroupKey) {
+      return LatLng(bus.bus.lat, bus.bus.lon);
+    }
     final state = _busStates[bus.stateKey];
     if (state == null) {
       return LatLng(bus.bus.lat, bus.bus.lon);
@@ -813,6 +808,9 @@ class _BusMapScreenState extends State<BusMapScreen>
   }
 
   double _headingFor(CityBus bus, DateTime now) {
+    if (_selectedGroupKey == null || bus.groupKey != _selectedGroupKey) {
+      return normalizeHeading(bus.bus.azimuth) ?? kDefaultBusHeading;
+    }
     final state = _busStates[bus.stateKey];
     if (state == null) {
       return normalizeHeading(bus.bus.azimuth) ?? kDefaultBusHeading;
@@ -861,14 +859,7 @@ class _BusMapScreenState extends State<BusMapScreen>
 
     final map = _unsupported
         ? _buildUnsupportedNotice(theme)
-        : ValueListenableBuilder<int>(
-            valueListenable: _animationTick,
-            builder: (context, _, _) => _buildMap(
-              theme,
-              drawSet,
-              controller.settings.mobileMapProvider,
-            ),
-          );
+        : _buildMap(theme, drawSet, controller.settings.mobileMapProvider);
 
     final overlay = Stack(
       children: [
@@ -878,21 +869,49 @@ class _BusMapScreenState extends State<BusMapScreen>
             top: 12,
             left: 12,
             right: 12,
-            child: _buildStatusChips(theme, drawSet, favoriteRouteIds),
+            // The chips span the width, so the compass shares their row
+            // rather than landing on top of them.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildStatusChips(theme, drawSet)),
+                MapCompass(
+                  bearing: _mapBearing,
+                  onPressed: _turnMapNorth,
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                ),
+              ],
+            ),
           ),
-        if (!useSplitLayout && selectedBus != null)
+        if (!useSplitLayout)
           Positioned.fill(
-            child: _BusMapSelectionSheet(
-              snapshot: _snapshot!,
-              cityBus: selectedBus,
-              state: _busStates[selectedBus.stateKey],
-              stops: _selectedStops,
-              pathId: _selectedPathId,
-              onOpenDetail: () => unawaited(_openRouteDetail(selectedBus)),
-              onShowWholeRoute: _fitSelectedRoute,
-              onClose: _clearSelection,
-              onStopSelected: (stop) =>
-                  unawaited(_openRouteDetail(selectedBus, stop: stop)),
+            child: IgnorePointer(
+              ignoring: selectedBus == null,
+              child: AnimatedSwitcher(
+                key: const ValueKey('bus-map-selection-transition'),
+                duration: AppMotion.duration(context),
+                reverseDuration: AppMotion.duration(context, AppMotion.quick),
+                transitionBuilder: _buildSelectionTransition,
+                child: selectedBus == null || _snapshot == null
+                    ? const SizedBox.shrink(
+                        key: ValueKey('bus-map-no-selection'),
+                      )
+                    : _BusMapSelectionSheet(
+                        key: ValueKey(selectedBus.stateKey),
+                        snapshot: _snapshot!,
+                        cityBus: selectedBus,
+                        state: _busStates[selectedBus.stateKey],
+                        stops: _selectedStops,
+                        pathId: _selectedPathId,
+                        onOpenDetail: () =>
+                            unawaited(_openRouteDetail(selectedBus)),
+                        onShowWholeRoute: _fitSelectedRoute,
+                        onClose: _clearSelection,
+                        onStopSelected: (stop) => unawaited(
+                          _openRouteDetail(selectedBus, stop: stop),
+                        ),
+                      ),
+              ),
             ),
           ),
       ],
@@ -1022,15 +1041,11 @@ class _BusMapScreenState extends State<BusMapScreen>
     );
   }
 
-  Widget _buildStatusChips(
-    ThemeData theme,
-    _BusMapDrawSet drawSet,
-    Set<String> favoriteRouteIds,
-  ) {
+  Widget _buildStatusChips(ThemeData theme, _BusMapDrawSet drawSet) {
     final l10n = AppLocalizations.of(context);
     final shownCount = drawSet.buses.length + drawSet.clusteredBusCount;
     final snapshot = _snapshot;
-    final matching = _matchingBusCount(favoriteRouteIds);
+    final matching = drawSet.matchingBusCount;
     final chips = <Widget>[];
 
     if (_error != null) {
@@ -1150,39 +1165,47 @@ class _BusMapScreenState extends State<BusMapScreen>
   Widget _buildSidebar(ThemeData theme, CityBus? selectedBus) {
     final snapshot = _snapshot;
     final l10n = AppLocalizations.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (selectedBus != null && snapshot != null) ...[
-          _BusMapSelectionCard(
-            snapshot: snapshot,
-            cityBus: selectedBus,
-            state: _busStates[selectedBus.stateKey],
-            stops: _selectedStops,
-            pathId: _selectedPathId,
-            onOpenDetail: () => unawaited(_openRouteDetail(selectedBus)),
-            onShowWholeRoute: _fitSelectedRoute,
-            onClose: _clearSelection,
-          ),
-          const SizedBox(height: 16),
-          if (_selectedStops.isNotEmpty)
-            Text(l10n.busMapRouteStops, style: theme.textTheme.titleSmall),
-          for (final stop in _selectedStops)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Text('${stop.sequence}'),
-              title: TransitStationName(name: stop.transitName),
-              onTap: () => unawaited(_openRouteDetail(selectedBus, stop: stop)),
+    return AnimatedSwitcher(
+      key: const ValueKey('bus-map-sidebar-selection-transition'),
+      duration: AppMotion.duration(context),
+      reverseDuration: AppMotion.duration(context, AppMotion.quick),
+      transitionBuilder: _buildSelectionTransition,
+      child: ListView(
+        key: ValueKey(selectedBus?.stateKey ?? 'bus-map-no-selection'),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (selectedBus != null && snapshot != null) ...[
+            _BusMapSelectionCard(
+              snapshot: snapshot,
+              cityBus: selectedBus,
+              state: _busStates[selectedBus.stateKey],
+              stops: _selectedStops,
+              pathId: _selectedPathId,
+              onOpenDetail: () => unawaited(_openRouteDetail(selectedBus)),
+              onShowWholeRoute: _fitSelectedRoute,
+              onClose: _clearSelection,
             ),
-        ] else
-          Text(
-            l10n.busMapSelectionHint,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.outline,
+            const SizedBox(height: 16),
+            if (_selectedStops.isNotEmpty)
+              Text(l10n.busMapRouteStops, style: theme.textTheme.titleSmall),
+            for (final stop in _selectedStops)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Text('${stop.sequence}'),
+                title: TransitStationName(name: stop.transitName),
+                onTap: () =>
+                    unawaited(_openRouteDetail(selectedBus, stop: stop)),
+              ),
+          ] else
+            Text(
+              l10n.busMapSelectionHint,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.outline,
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1216,6 +1239,23 @@ class _BusMapScreenState extends State<BusMapScreen>
     }
   }
 
+  void _turnMapNorth() {
+    if (!useGoogleMapsProviderFor(
+      AppControllerScope.read(context).settings.mobileMapProvider,
+    )) {
+      _mapBearing.turnFlutterMapNorth(
+        _mapController,
+        duration: AppMotion.duration(context),
+      );
+      return;
+    }
+    final googleController = _googleMapController;
+    final northUp = _mapBearing.googleNorthUp;
+    if (googleController != null && northUp != null) {
+      unawaited(googleController.animateCamera(northUp));
+    }
+  }
+
   // -- map backends ---------------------------------------------------------
 
   Widget _buildMap(
@@ -1224,31 +1264,41 @@ class _BusMapScreenState extends State<BusMapScreen>
     MobileMapProvider mapProvider,
   ) {
     if (useGoogleMapsProviderFor(mapProvider)) {
-      return _buildGoogleMap(theme, drawSet);
+      // google_maps_flutter updates markers through widget configuration, so
+      // its map still needs the animation tick. The FlutterMap backend below
+      // can isolate ticks to one marker layer instead of rebuilding the map.
+      return ValueListenableBuilder<int>(
+        valueListenable: _animationTick,
+        builder: (context, _, _) => _buildGoogleMap(theme, drawSet),
+      );
     }
     return _buildFlutterMap(theme, drawSet);
   }
 
   Widget _buildFlutterMap(ThemeData theme, _BusMapDrawSet drawSet) {
     final buses = drawSet.buses;
-    final now = DateTime.now();
     final geometry = _selectedGeometry;
     return FlutterMap(
       mapController: _mapController,
       options: MapOptions(
         initialCenter: _providerCenter(_provider),
         initialZoom: _openingZoom,
-        interactionOptions: const InteractionOptions(
-          flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-        ),
+        interactionOptions: mapInteractionOptions,
         onTap: (_, _) {
           if (_selectedBusKey != null) {
             _clearSelection();
           }
         },
-        onMapReady: _syncFlutterMapViewport,
+        onMapReady: () {
+          _mapBearing.resetForNewMap();
+          _syncFlutterMapViewport();
+        },
         onMapEvent: (event) {
+          _mapBearing.followFlutterMap(event);
+          // A twist alone ends without a MoveEnd, yet it still changes
+          // which buses are on screen.
           if (event is MapEventMoveEnd ||
+              event is MapEventRotateEnd ||
               event is MapEventFlingAnimationEnd ||
               event is MapEventDoubleTapZoomEnd ||
               event is MapEventScrollWheelZoom) {
@@ -1258,9 +1308,9 @@ class _BusMapScreenState extends State<BusMapScreen>
       ),
       children: [
         TileLayer(
-          urlTemplate: mapTileUrlTemplate(theme.brightness),
-          subdomains: mapTileSubdomains(theme.brightness),
-          userAgentPackageName: 'tw.avianjay.taiwanbus.flutter',
+          urlTemplate: mapTileUrlTemplate(),
+          userAgentPackageName: mapTileUserAgent,
+          tileBuilder: mapTileBuilder(theme.brightness),
           tileProvider: widget.tileProvider,
         ),
         if (geometry != null && geometry.points.length >= 2)
@@ -1281,6 +1331,9 @@ class _BusMapScreenState extends State<BusMapScreen>
           ),
         if (_userLocation != null)
           MarkerLayer(
+            // Counter-rotates the markers, keeping them upright when the map is
+            // turned.
+            rotate: true,
             markers: [
               Marker(
                 point: _userLocation!,
@@ -1292,6 +1345,7 @@ class _BusMapScreenState extends State<BusMapScreen>
           ),
         if (_selectedStops.isNotEmpty)
           MarkerLayer(
+            rotate: true,
             markers: [
               for (final stop in _selectedStops)
                 if (toLatLngIfValid(stop.lat, stop.lon) case final point?)
@@ -1320,6 +1374,7 @@ class _BusMapScreenState extends State<BusMapScreen>
           ),
         if (drawSet.clusters.isNotEmpty)
           MarkerLayer(
+            rotate: true,
             markers: [
               for (final cluster in drawSet.clusters)
                 Marker(
@@ -1333,29 +1388,47 @@ class _BusMapScreenState extends State<BusMapScreen>
                 ),
             ],
           ),
-        MarkerLayer(markers: _osmBusMarkers(buses, now)),
+        // A selected route animates four times per second. Keep that hot
+        // rebuild below FlutterMap so tiles, route geometry, stop pins and
+        // clusters remain untouched between server snapshots.
+        ValueListenableBuilder<int>(
+          valueListenable: _animationTick,
+          builder: (context, _, _) => MarkerLayer(
+            key: const ValueKey('bus-map-moving-marker-layer'),
+            rotate: true,
+            markers: _osmBusMarkers(buses, DateTime.now()),
+          ),
+        ),
+        // Required by the OSM tile usage policy; kept last so nothing covers it.
+        mapTileAttribution(),
       ],
     );
   }
 
   /// Reuse stationary markers while rebuilding only buses that can move.
   List<Marker> _osmBusMarkers(List<CityBus> buses, DateTime now) {
-    final cacheKey = _staticMarkerCacheKey(buses);
+    final staticBuses = <CityBus>[];
+    final animatedBuses = <CityBus>[];
+    for (final bus in buses) {
+      (_isAnimatedBus(bus) ? animatedBuses : staticBuses).add(bus);
+    }
+    final cacheKey = _staticMarkerCacheKey(staticBuses);
     if (cacheKey != _osmMarkerCacheKey) {
       _osmMarkerCacheKey = cacheKey;
       _cachedOsmMarkers = [
-        for (final bus in buses)
-          if (!_isAnimatedBus(bus)) _osmBusMarker(bus, now),
+        for (final bus in staticBuses) _osmBusMarker(bus, now),
       ];
     }
     return [
       ..._cachedOsmMarkers,
-      for (final bus in buses)
-        if (_isAnimatedBus(bus)) _osmBusMarker(bus, now),
+      for (final bus in animatedBuses) _osmBusMarker(bus, now),
     ];
   }
 
   bool _isAnimatedBus(CityBus bus) {
+    if (_selectedGroupKey == null || bus.groupKey != _selectedGroupKey) {
+      return false;
+    }
     final state = _busStates[bus.stateKey];
     if (state == null || state.speedMps <= 0) {
       return false;
@@ -1387,17 +1460,25 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   /// Identifies a set of markers that does not move between animation ticks.
   String _staticMarkerCacheKey(List<CityBus> buses) {
-    return [
-      _snapshot?.updatedAt?.millisecondsSinceEpoch ?? 0,
-      buses.length,
-      _selectedGroupKey ?? '',
-      _selectedBusKey ?? '',
-      _favoritesOnly,
-      _nameFilter,
-      _zoom.toStringAsFixed(1),
-      _selectedGeometry?.points.length ?? 0,
-      Localizations.localeOf(context).toLanguageTag(),
-    ].join('|');
+    final bounds = _visibleBounds;
+    final viewportKey = bounds == null
+        ? 'uninitialized'
+        : [
+            bounds.south,
+            bounds.west,
+            bounds.north,
+            bounds.east,
+          ].map((coordinate) => coordinate.toStringAsFixed(6)).join(',');
+    return staticBusMarkerCacheKey(
+      visibleBusIds: buses.map((bus) => bus.stateKey),
+      dataGeneration: _snapshotGeneration,
+      viewportKey: viewportKey,
+      zoom: _zoom,
+      filterKey: '$_favoritesOnly|${normalizeRouteQuery(_nameFilter)}',
+      selectionKey:
+          '${_selectedGroupKey ?? ''}|${_selectedBusKey ?? ''}|${_selectedGeometry?.points.length ?? 0}',
+      locale: Localizations.localeOf(context).toLanguageTag(),
+    );
   }
 
   void _syncFlutterMapViewport() {
@@ -1417,7 +1498,7 @@ class _BusMapScreenState extends State<BusMapScreen>
 
   Widget _buildGoogleMap(ThemeData theme, _BusMapDrawSet drawSet) {
     final now = DateTime.now();
-    _ensureGoogleIcons(theme, drawSet, now);
+    _ensureGoogleIcons(theme, drawSet);
     final geometry = _selectedGeometry;
     final center = _providerCenter(_provider);
 
@@ -1429,7 +1510,8 @@ class _BusMapScreenState extends State<BusMapScreen>
       mapType: gmaps.MapType.normal,
       style: googleMapStyleForBrightness(theme.brightness),
       gestureRecognizers: buildGoogleMapGestureRecognizers(),
-      rotateGesturesEnabled: false,
+      // [MapCompass] stands in, where the status chips leave it room.
+      compassEnabled: false,
       myLocationButtonEnabled: false,
       mapToolbarEnabled: false,
       zoomControlsEnabled: false,
@@ -1445,6 +1527,7 @@ class _BusMapScreenState extends State<BusMapScreen>
       markers: _buildGoogleMarkers(theme, drawSet, now),
       onMapCreated: (controller) {
         _googleMapController = controller;
+        _mapBearing.resetForNewMap();
         unawaited(_syncGoogleViewport());
       },
       onTap: (_) {
@@ -1452,7 +1535,10 @@ class _BusMapScreenState extends State<BusMapScreen>
           _clearSelection();
         }
       },
-      onCameraMove: (position) => _zoom = position.zoom,
+      onCameraMove: (position) {
+        _zoom = position.zoom;
+        _mapBearing.followGoogleMap(position);
+      },
       onCameraIdle: () {
         if (_isMovingCameraProgrammatically) {
           return;
@@ -1575,27 +1661,27 @@ class _BusMapScreenState extends State<BusMapScreen>
     ).devicePixelRatio.clamp(1.0, 3.0).toDouble();
     for (final bus in buses) {
       final selected = bus.stateKey == _selectedBusKey;
-      final key = googleBusIconKey(
-        color: _colorFor(bus),
-        selected: selected,
-        pixelRatio: pixelRatio,
-        heading: _headingFor(bus, now),
-      );
-      final icon = _googleBusIcons[key];
+      final color = _colorFor(bus);
+      final position = toGoogleLatLng(_pointFor(bus, now));
+      final icon =
+          _googleBusIcons[googleBusIconKey(
+            color: color,
+            selected: selected,
+            pixelRatio: pixelRatio,
+          )];
       markers.add(
         gmaps.Marker(
           markerId: gmaps.MarkerId('bus:${bus.stateKey}'),
-          position: toGoogleLatLng(_pointFor(bus, now)),
+          position: position,
           consumeTapEvents: true,
           // Dimming with alpha rather than a second set of rasterised icons
           // keeps the bitmap cache to one entry per colour.
           alpha: _opacityFor(bus),
-          flat: true,
           anchor: icon == null ? const Offset(0.5, 1) : const Offset(0.5, 0.5),
           icon:
               icon ??
               gmaps.BitmapDescriptor.defaultMarkerWithHue(
-                googleMarkerHueForColor(_colorFor(bus)),
+                googleMarkerHueForColor(color),
               ),
           infoWindow: gmaps.InfoWindow(
             title: _localeNameFor(bus),
@@ -1605,15 +1691,37 @@ class _BusMapScreenState extends State<BusMapScreen>
           onTap: () => _selectBus(bus.stateKey),
         ),
       );
+      final pointer =
+          _googleBusIcons[googleBusHeadingIconKey(
+            color: color,
+            selected: selected,
+            pixelRatio: pixelRatio,
+          )];
+      // The pointer orbits the badge, so it waits for the badge's bitmap
+      // rather than circling the fallback pin.
+      if (icon != null && pointer != null) {
+        markers.add(
+          gmaps.Marker(
+            markerId: gmaps.MarkerId('bus-heading:${bus.stateKey}'),
+            position: position,
+            consumeTapEvents: true,
+            alpha: _opacityFor(bus),
+            // Flat, so the map keeps it pointing along the street however
+            // the camera turns.
+            flat: true,
+            rotation: normalizeMarkerHeading(_headingFor(bus, now)),
+            anchor: const Offset(0.5, 0.5),
+            icon: pointer,
+            zIndexInt: selected ? 3 : 2,
+            onTap: () => _selectBus(bus.stateKey),
+          ),
+        );
+      }
     }
     return markers;
   }
 
-  void _ensureGoogleIcons(
-    ThemeData theme,
-    _BusMapDrawSet drawSet,
-    DateTime now,
-  ) {
+  void _ensureGoogleIcons(ThemeData theme, _BusMapDrawSet drawSet) {
     final pixelRatio = MediaQuery.of(
       context,
     ).devicePixelRatio.clamp(1.0, 3.0).toDouble();
@@ -1639,27 +1747,35 @@ class _BusMapScreenState extends State<BusMapScreen>
     final buses = drawSet.buses;
     final requests = <GoogleBusIconRequest>[];
     for (final bus in buses) {
+      final color = _colorFor(bus);
       for (final selected in <bool>[false, bus.stateKey == _selectedBusKey]) {
-        final key = googleBusIconKey(
-          color: _colorFor(bus),
-          selected: selected,
-          pixelRatio: pixelRatio,
-          heading: _headingFor(bus, now),
-        );
-        if (_googleBusIcons.containsKey(key) ||
-            _pendingGoogleBusIconKeys.contains(key)) {
-          continue;
+        for (final headingPointer in const <bool>[false, true]) {
+          final key = headingPointer
+              ? googleBusHeadingIconKey(
+                  color: color,
+                  selected: selected,
+                  pixelRatio: pixelRatio,
+                )
+              : googleBusIconKey(
+                  color: color,
+                  selected: selected,
+                  pixelRatio: pixelRatio,
+                );
+          if (_googleBusIcons.containsKey(key) ||
+              _pendingGoogleBusIconKeys.contains(key)) {
+            continue;
+          }
+          _pendingGoogleBusIconKeys.add(key);
+          requests.add(
+            GoogleBusIconRequest(
+              key: key,
+              color: color,
+              selected: selected,
+              pixelRatio: pixelRatio,
+              headingPointer: headingPointer,
+            ),
+          );
         }
-        _pendingGoogleBusIconKeys.add(key);
-        requests.add(
-          GoogleBusIconRequest(
-            key: key,
-            color: _colorFor(bus),
-            selected: selected,
-            pixelRatio: pixelRatio,
-            heading: _headingFor(bus, now),
-          ),
-        );
       }
     }
     if (requests.isNotEmpty) {
@@ -1760,10 +1876,15 @@ class _BusMapScreenState extends State<BusMapScreen>
 /// Zoomed in these are all individual buses; zoomed out most of them collapse
 /// into [clusters] and only the watched route stays drawn bus by bus.
 class _BusMapDrawSet {
-  const _BusMapDrawSet({required this.buses, required this.clusters});
+  const _BusMapDrawSet({
+    required this.buses,
+    required this.clusters,
+    required this.matchingBusCount,
+  });
 
   final List<CityBus> buses;
   final List<BusCluster> clusters;
+  final int matchingBusCount;
 
   int get clusteredBusCount =>
       clusters.fold(0, (total, cluster) => total + cluster.count);
@@ -1927,6 +2048,7 @@ class _SheetSizes {
 
 class _BusMapSelectionSheet extends StatefulWidget {
   const _BusMapSelectionSheet({
+    super.key,
     required this.snapshot,
     required this.cityBus,
     required this.state,
@@ -2052,6 +2174,18 @@ class _BusMapSelectionSheetState extends State<_BusMapSelectionSheet> {
       },
     );
   }
+}
+
+Widget _buildSelectionTransition(Widget child, Animation<double> animation) {
+  final curvedAnimation = animation.drive(CurveTween(curve: AppMotion.curve));
+  return FadeTransition(
+    opacity: curvedAnimation,
+    child: ScaleTransition(
+      scale: Tween<double>(begin: 0.97, end: 1).animate(curvedAnimation),
+      alignment: Alignment.bottomCenter,
+      child: child,
+    ),
+  );
 }
 
 class _BusMapSelectionCard extends StatelessWidget {

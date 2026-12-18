@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import 'transit_name.dart';
 
 enum BusProvider {
@@ -155,13 +156,14 @@ ThemeMode themeModeFromString(String value) {
   );
 }
 
-enum AppLanguage { system, traditionalChinese, english }
+Locale? appLanguageFromString(Object? value) {
+  final tag = value?.toString();
+  if (tag == null || tag.isEmpty) return null;
 
-AppLanguage appLanguageFromString(Object? value) {
-  return AppLanguage.values.firstWhere(
-    (language) => language.name == value,
-    orElse: () => AppLanguage.system,
-  );
+  for (final locale in AppLocalizations.supportedLocales) {
+    if (locale.toLanguageTag() == tag) return locale;
+  }
+  return null;
 }
 
 double _interfaceScaleFromJson(Object? value) {
@@ -354,6 +356,7 @@ class AppSettings {
   static const minInterfaceScale = 0.8;
   static const maxInterfaceScale = 1.3;
   static const defaultInterfaceScale = 1.0;
+  static const _unsetLanguage = Object();
 
   const AppSettings({
     required this.provider,
@@ -390,6 +393,7 @@ class AppSettings {
     required this.appUpdateChannel,
     required this.appUpdateCheckMode,
     required this.desktopDiscordPresenceEnabled,
+    required this.androidDiscordPresenceEnabled,
     required this.desktopDiscordShowProvider,
     required this.desktopDiscordShowScreen,
     required this.desktopDiscordShowRouteName,
@@ -413,7 +417,7 @@ class AppSettings {
       skipDownloadPromptProviders: const [],
       readRouteAlerts: const [],
       themeMode: ThemeMode.system,
-      language: AppLanguage.system,
+      language: null,
       interfaceScale: defaultInterfaceScale,
       mobileMapProvider: MobileMapProvider.googleMaps,
       useAmoledDark: false,
@@ -451,6 +455,7 @@ class AppSettings {
                 ? AppUpdateCheckMode.off
                 : AppUpdateCheckMode.popup),
       desktopDiscordPresenceEnabled: true,
+      androidDiscordPresenceEnabled: false,
       desktopDiscordShowProvider: false,
       desktopDiscordShowScreen: true,
       desktopDiscordShowRouteName: false,
@@ -576,6 +581,8 @@ class AppSettings {
       ),
       desktopDiscordPresenceEnabled:
           json['desktopDiscordPresenceEnabled'] as bool? ?? true,
+      androidDiscordPresenceEnabled:
+          json['androidDiscordPresenceEnabled'] as bool? ?? false,
       desktopDiscordShowProvider:
           json['desktopDiscordShowProvider'] as bool? ?? false,
       desktopDiscordShowScreen:
@@ -604,7 +611,7 @@ class AppSettings {
   final List<BusProvider> skipDownloadPromptProviders;
   final List<ReadRouteAlert> readRouteAlerts;
   final ThemeMode themeMode;
-  final AppLanguage language;
+  final Locale? language;
   final double interfaceScale;
   final MobileMapProvider mobileMapProvider;
   final bool useAmoledDark;
@@ -633,6 +640,12 @@ class AppSettings {
   final AppUpdateChannel appUpdateChannel;
   final AppUpdateCheckMode appUpdateCheckMode;
   final bool desktopDiscordPresenceEnabled;
+
+  /// Separate from [desktopDiscordPresenceEnabled], which defaults on and is
+  /// already saved as true in Android users' settings although they never
+  /// saw it. On Android, presence passes what the user is viewing to another
+  /// app, so it waits for the user to turn it on.
+  final bool androidDiscordPresenceEnabled;
   final bool desktopDiscordShowProvider;
   final bool desktopDiscordShowScreen;
   final bool desktopDiscordShowRouteName;
@@ -648,7 +661,7 @@ class AppSettings {
     List<BusProvider>? skipDownloadPromptProviders,
     List<ReadRouteAlert>? readRouteAlerts,
     ThemeMode? themeMode,
-    AppLanguage? language,
+    Object? language = _unsetLanguage,
     double? interfaceScale,
     MobileMapProvider? mobileMapProvider,
     bool? useAmoledDark,
@@ -678,6 +691,7 @@ class AppSettings {
     AppUpdateChannel? appUpdateChannel,
     AppUpdateCheckMode? appUpdateCheckMode,
     bool? desktopDiscordPresenceEnabled,
+    bool? androidDiscordPresenceEnabled,
     bool? desktopDiscordShowProvider,
     bool? desktopDiscordShowScreen,
     bool? desktopDiscordShowRouteName,
@@ -694,7 +708,9 @@ class AppSettings {
           skipDownloadPromptProviders ?? this.skipDownloadPromptProviders,
       readRouteAlerts: readRouteAlerts ?? this.readRouteAlerts,
       themeMode: themeMode ?? this.themeMode,
-      language: language ?? this.language,
+      language: identical(language, _unsetLanguage)
+          ? this.language
+          : language as Locale?,
       interfaceScale: interfaceScale ?? this.interfaceScale,
       mobileMapProvider: mobileMapProvider ?? this.mobileMapProvider,
       useAmoledDark: useAmoledDark ?? this.useAmoledDark,
@@ -739,6 +755,8 @@ class AppSettings {
       appUpdateCheckMode: appUpdateCheckMode ?? this.appUpdateCheckMode,
       desktopDiscordPresenceEnabled:
           desktopDiscordPresenceEnabled ?? this.desktopDiscordPresenceEnabled,
+      androidDiscordPresenceEnabled:
+          androidDiscordPresenceEnabled ?? this.androidDiscordPresenceEnabled,
       desktopDiscordShowProvider:
           desktopDiscordShowProvider ?? this.desktopDiscordShowProvider,
       desktopDiscordShowScreen:
@@ -764,7 +782,7 @@ class AppSettings {
           .toList(),
       'read_alerts': readRouteAlerts.map((entry) => entry.toJson()).toList(),
       'themeMode': themeMode.name,
-      'language': language.name,
+      'language': language?.toLanguageTag(),
       'interfaceScale': interfaceScale,
       'mobileMapProvider': mobileMapProvider.name,
       'useAmoledDark': useAmoledDark,
@@ -794,6 +812,7 @@ class AppSettings {
       'appUpdateChannel': appUpdateChannel.name,
       'appUpdateCheckMode': appUpdateCheckMode.name,
       'desktopDiscordPresenceEnabled': desktopDiscordPresenceEnabled,
+      'androidDiscordPresenceEnabled': androidDiscordPresenceEnabled,
       'desktopDiscordShowProvider': desktopDiscordShowProvider,
       'desktopDiscordShowScreen': desktopDiscordShowScreen,
       'desktopDiscordShowRouteName': desktopDiscordShowRouteName,
@@ -812,10 +831,18 @@ class SearchHistoryEntry {
     required this.routeKey,
     required this.routeName,
     this.routeId,
-    this.pathId,
-    this.pathName,
+    int? departurePathId,
+    String? departurePathName,
+    int? pathId,
+    String? pathName,
+    this.boardingStopId,
+    this.boardingStopName,
+    this.destinationPathId,
+    this.destinationStopId,
+    this.destinationStopName,
     required this.timestampMs,
-  });
+  }) : departurePathId = departurePathId ?? pathId,
+       departurePathName = departurePathName ?? pathName;
 
   factory SearchHistoryEntry.fromJson(Map<String, dynamic> json) {
     return SearchHistoryEntry(
@@ -825,9 +852,25 @@ class SearchHistoryEntry {
       routeId: (json['routeId'] as String?)?.trim().isNotEmpty == true
           ? (json['routeId'] as String).trim()
           : null,
-      pathId: (json['pathId'] as num?)?.toInt(),
-      pathName: (json['pathName'] as String?)?.trim().isNotEmpty == true
+      departurePathId:
+          (json['departurePathId'] as num?)?.toInt() ??
+          (json['pathId'] as num?)?.toInt(),
+      departurePathName:
+          (json['departurePathName'] as String?)?.trim().isNotEmpty == true
+          ? (json['departurePathName'] as String).trim()
+          : (json['pathName'] as String?)?.trim().isNotEmpty == true
           ? (json['pathName'] as String).trim()
+          : null,
+      boardingStopId: (json['boardingStopId'] as num?)?.toInt(),
+      boardingStopName:
+          (json['boardingStopName'] as String?)?.trim().isNotEmpty == true
+          ? (json['boardingStopName'] as String).trim()
+          : null,
+      destinationPathId: (json['destinationPathId'] as num?)?.toInt(),
+      destinationStopId: (json['destinationStopId'] as num?)?.toInt(),
+      destinationStopName:
+          (json['destinationStopName'] as String?)?.trim().isNotEmpty == true
+          ? (json['destinationStopName'] as String).trim()
           : null,
       timestampMs: (json['timestampMs'] as num?)?.toInt() ?? 0,
     );
@@ -837,9 +880,17 @@ class SearchHistoryEntry {
   final int routeKey;
   final String routeName;
   final String? routeId;
-  final int? pathId;
-  final String? pathName;
+  final int? departurePathId;
+  final String? departurePathName;
+  final int? boardingStopId;
+  final String? boardingStopName;
+  final int? destinationPathId;
+  final int? destinationStopId;
+  final String? destinationStopName;
   final int timestampMs;
+
+  int? get pathId => departurePathId;
+  String? get pathName => departurePathName;
 
   Map<String, dynamic> toJson() {
     return {
@@ -847,11 +898,147 @@ class SearchHistoryEntry {
       'routeKey': routeKey,
       'routeName': routeName,
       if (routeId != null) 'routeId': routeId,
-      if (pathId != null) 'pathId': pathId,
-      if (pathName != null) 'pathName': pathName,
+      if (departurePathId != null) ...{
+        'departurePathId': departurePathId,
+        'pathId': departurePathId,
+      },
+      if (departurePathName != null) ...{
+        'departurePathName': departurePathName,
+        'pathName': departurePathName,
+      },
+      if (boardingStopId != null) 'boardingStopId': boardingStopId,
+      if (boardingStopName != null) 'boardingStopName': boardingStopName,
+      if (destinationPathId != null) 'destinationPathId': destinationPathId,
+      if (destinationStopId != null) 'destinationStopId': destinationStopId,
+      if (destinationStopName != null)
+        'destinationStopName': destinationStopName,
       'timestampMs': timestampMs,
     };
   }
+}
+
+class DestinationChoiceProfile {
+  static const Duration selectionHistoryRetention = Duration(days: 7);
+
+  const DestinationChoiceProfile({
+    required this.provider,
+    required this.routeKey,
+    required this.departurePathId,
+    required this.boardingStopId,
+    required this.destinationPathId,
+    required this.destinationStopId,
+    this.destinationStopName,
+    this.selectionTimestampsMs = const <int>[],
+  });
+
+  factory DestinationChoiceProfile.fromJson(Map<String, dynamic> json) {
+    return DestinationChoiceProfile(
+      provider: busProviderFromString(json['provider'] as String? ?? 'tpe'),
+      routeKey: (json['routeKey'] as num?)?.toInt() ?? 0,
+      departurePathId:
+          (json['departurePathId'] as num?)?.toInt() ??
+          (json['pathId'] as num?)?.toInt() ??
+          -1,
+      boardingStopId: (json['boardingStopId'] as num?)?.toInt() ?? 0,
+      destinationPathId: (json['destinationPathId'] as num?)?.toInt() ?? -1,
+      destinationStopId: (json['destinationStopId'] as num?)?.toInt() ?? 0,
+      destinationStopName:
+          (json['destinationStopName'] as String?)?.trim().isNotEmpty == true
+          ? (json['destinationStopName'] as String).trim()
+          : null,
+      selectionTimestampsMs: _decodeDestinationChoiceTimestamps(
+        json['selectionTimestampsMs'],
+      ),
+    );
+  }
+
+  final BusProvider provider;
+  final int routeKey;
+  final int departurePathId;
+  final int boardingStopId;
+  final int destinationPathId;
+  final int destinationStopId;
+  final String? destinationStopName;
+  final List<int> selectionTimestampsMs;
+
+  List<int> selectionTimestampsWithin({DateTime? now}) {
+    final cutoffMs = (now ?? DateTime.now())
+        .subtract(selectionHistoryRetention)
+        .millisecondsSinceEpoch;
+    return selectionTimestampsMs.where((value) => value >= cutoffMs).toList()
+      ..sort();
+  }
+
+  int selectionCount({DateTime? now}) =>
+      selectionTimestampsWithin(now: now).length;
+
+  int lastSelectedAtMs({DateTime? now}) {
+    final timestamps = selectionTimestampsWithin(now: now);
+    return timestamps.isEmpty ? 0 : timestamps.last;
+  }
+
+  DestinationChoiceProfile recordSelection(
+    DateTime selectedAt, {
+    String? destinationStopName,
+  }) {
+    return DestinationChoiceProfile(
+      provider: provider,
+      routeKey: routeKey,
+      departurePathId: departurePathId,
+      boardingStopId: boardingStopId,
+      destinationPathId: destinationPathId,
+      destinationStopId: destinationStopId,
+      destinationStopName: destinationStopName?.trim().isNotEmpty == true
+          ? destinationStopName!.trim()
+          : this.destinationStopName,
+      selectionTimestampsMs: <int>[
+        ...selectionTimestampsWithin(now: selectedAt),
+        selectedAt.millisecondsSinceEpoch,
+      ]..sort(),
+    );
+  }
+
+  /// Keeps the choice itself but forgets selections made at or before a local
+  /// history clear. An empty result is no longer a learned choice.
+  DestinationChoiceProfile clearSelectionsBefore(int clearedAtMs) {
+    return DestinationChoiceProfile(
+      provider: provider,
+      routeKey: routeKey,
+      departurePathId: departurePathId,
+      boardingStopId: boardingStopId,
+      destinationPathId: destinationPathId,
+      destinationStopId: destinationStopId,
+      destinationStopName: destinationStopName,
+      selectionTimestampsMs: [
+        for (final timestamp in selectionTimestampsMs)
+          if (timestamp > clearedAtMs) timestamp,
+      ],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'provider': provider.name,
+    'routeKey': routeKey,
+    'departurePathId': departurePathId,
+    'boardingStopId': boardingStopId,
+    'destinationPathId': destinationPathId,
+    'destinationStopId': destinationStopId,
+    if (destinationStopName != null) 'destinationStopName': destinationStopName,
+    'selectionTimestampsMs': selectionTimestampsWithin(),
+  };
+}
+
+List<int> _decodeDestinationChoiceTimestamps(Object? value) {
+  if (value is! List) return const <int>[];
+  final cutoffMs = DateTime.now()
+      .subtract(DestinationChoiceProfile.selectionHistoryRetention)
+      .millisecondsSinceEpoch;
+  return value
+      .whereType<num>()
+      .map((item) => item.toInt())
+      .where((item) => item >= cutoffMs)
+      .toList()
+    ..sort();
 }
 
 enum FavoriteItemType { route, station, boarding }
@@ -1200,8 +1387,48 @@ class FavoriteUsageProfile {
   }
 }
 
+/// One visit to a route page, kept with its time so a habit can be told apart
+/// from a burst: the hourly counters on [RouteUsageProfile] cannot say which
+/// day, or which weekday, an open happened on.
+class RouteVisit {
+  const RouteVisit({required this.atMs, this.stopId});
+
+  final int atMs;
+
+  /// The stop the rider was looking at, when the screen knew one. Lets the
+  /// usual boarding stop be learned without asking for the device's location.
+  final int? stopId;
+
+  static RouteVisit? fromJson(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final atMs = (raw['t'] as num?)?.toInt() ?? 0;
+    if (atMs <= 0) {
+      return null;
+    }
+    final stopId = (raw['s'] as num?)?.toInt();
+    return RouteVisit(
+      atMs: atMs,
+      stopId: stopId != null && stopId > 0 ? stopId : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {'t': atMs, if (stopId != null) 's': stopId};
+}
+
 class RouteUsageProfile {
   static const Duration selectionHistoryRetention = Duration(days: 7);
+
+  /// How far back visits are remembered. Long enough to hold eight samples of
+  /// a once-a-week trip, short enough that last semester's timetable is gone.
+  static const Duration visitHistoryRetention = Duration(days: 56);
+
+  /// Opens closer together than this are one visit: reopening a page while
+  /// waiting for a late bus is not several trips.
+  static const Duration visitMergeWindow = Duration(minutes: 20);
+
+  static const int maxVisits = 240;
 
   const RouteUsageProfile({
     required this.provider,
@@ -1215,6 +1442,8 @@ class RouteUsageProfile {
     this.hourlyOpens = const <int, int>{},
     Map<int, int> hourlySelections = const <int, int>{},
     this.selectionTimestampsMs = const <int>[],
+    this.visits = const <RouteVisit>[],
+    this.legacyAsOfMs,
   }) : _legacyTotalSelections = totalSelections,
        _legacyLastSelectedAtMs = lastSelectedAtMs,
        _legacyHourlySelections = hourlySelections;
@@ -1236,17 +1465,43 @@ class RouteUsageProfile {
       });
     }
 
+    final lastOpenedAtMs = (json['lastOpenedAtMs'] as num?)?.toInt() ?? 0;
+    final rawVisits = json['visits'];
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final List<RouteVisit> visits;
+    int? legacyAsOfMs;
+    if (rawVisits is List) {
+      visits = normalizeVisits(
+        rawVisits.map(RouteVisit.fromJson).whereType<RouteVisit>(),
+        nowMs: nowMs,
+      );
+      final storedLegacyAsOfMs = (json['legacyAsOfMs'] as num?)?.toInt() ?? 0;
+      legacyAsOfMs = storedLegacyAsOfMs > 0 ? storedLegacyAsOfMs : null;
+    } else {
+      // Written before visits were kept. The last open is the one visit whose
+      // time is known, and it also dates the hourly counters: everything in
+      // them happened no later than that.
+      visits = normalizeVisits([
+        if (lastOpenedAtMs > 0) RouteVisit(atMs: lastOpenedAtMs),
+      ], nowMs: nowMs);
+      legacyAsOfMs = lastOpenedAtMs > 0 && hourlyOpens.isNotEmpty
+          ? lastOpenedAtMs
+          : null;
+    }
+
     return RouteUsageProfile(
       provider: busProviderFromString(json['provider'] as String? ?? 'tpe'),
       routeKey: (json['routeKey'] as num?)?.toInt() ?? 0,
       pathId: (json['pathId'] as num?)?.toInt(),
       routeName: json['routeName'] as String? ?? '',
       totalOpens: (json['totalOpens'] as num?)?.toInt() ?? 0,
-      lastOpenedAtMs: (json['lastOpenedAtMs'] as num?)?.toInt() ?? 0,
+      lastOpenedAtMs: lastOpenedAtMs,
       hourlyOpens: hourlyOpens,
       selectionTimestampsMs: _decodeRecentSelectionTimestamps(
         json['selectionTimestampsMs'],
       ),
+      visits: visits,
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
@@ -1258,6 +1513,15 @@ class RouteUsageProfile {
   final int lastOpenedAtMs;
   final Map<int, int> hourlyOpens;
   final List<int> selectionTimestampsMs;
+
+  /// Recent visits, oldest first, one per [visitMergeWindow].
+  final List<RouteVisit> visits;
+
+  /// Set only on profiles that predate [visits]: the moment up to which
+  /// [hourlyOpens] is the sole record of when the route was used. Null means
+  /// every open this profile has seen is also in [visits], so the undated
+  /// counters add nothing.
+  final int? legacyAsOfMs;
   final int _legacyTotalSelections;
   final int _legacyLastSelectedAtMs;
   final Map<int, int> _legacyHourlySelections;
@@ -1286,7 +1550,52 @@ class RouteUsageProfile {
         (key, value) => MapEntry(key.toString(), value),
       ),
       'selectionTimestampsMs': prunedSelectionTimestamps,
+      // Always written, even when empty: its presence is what tells a reader
+      // this profile no longer needs seeding from the legacy counters.
+      'visits': visitsWithin().map((visit) => visit.toJson()).toList(),
+      if (legacyAsOfMs != null) 'legacyAsOfMs': legacyAsOfMs,
     };
+  }
+
+  List<RouteVisit> visitsWithin({DateTime? now}) {
+    if (visits.isEmpty) {
+      return const <RouteVisit>[];
+    }
+    return normalizeVisits(
+      visits,
+      nowMs: (now ?? DateTime.now()).millisecondsSinceEpoch,
+    );
+  }
+
+  /// Drops visits older than [visitHistoryRetention], orders the rest, and
+  /// folds any that fall inside one [visitMergeWindow] into the first of them.
+  static List<RouteVisit> normalizeVisits(
+    Iterable<RouteVisit> visits, {
+    required int nowMs,
+  }) {
+    final cutoffMs = nowMs - visitHistoryRetention.inMilliseconds;
+    final sorted = visits.where((visit) => visit.atMs >= cutoffMs).toList()
+      ..sort((left, right) => left.atMs.compareTo(right.atMs));
+    final merged = <RouteVisit>[];
+    for (final visit in sorted) {
+      if (merged.isNotEmpty &&
+          visit.atMs - merged.last.atMs < visitMergeWindow.inMilliseconds) {
+        // Same visit. Keep its first moment, but take the stop from whichever
+        // open knew it: a list tap names the stop before the page has loaded.
+        if (merged.last.stopId == null && visit.stopId != null) {
+          merged[merged.length - 1] = RouteVisit(
+            atMs: merged.last.atMs,
+            stopId: visit.stopId,
+          );
+        }
+        continue;
+      }
+      merged.add(visit);
+    }
+    if (merged.length > maxVisits) {
+      merged.removeRange(0, merged.length - maxVisits);
+    }
+    return merged;
   }
 
   int countAtHour(int hour) => hourlyOpens[hour] ?? 0;
@@ -1356,7 +1665,11 @@ class RouteUsageProfile {
 
   int get preferredHour => preferredHourAt();
 
-  RouteUsageProfile recordOpen(DateTime openedAt, {String? routeName}) {
+  RouteUsageProfile recordOpen(
+    DateTime openedAt, {
+    String? routeName,
+    int? stopId,
+  }) {
     final hour = openedAt.hour;
     final nextHourlyOpens = <int, int>{...hourlyOpens};
     nextHourlyOpens[hour] = (nextHourlyOpens[hour] ?? 0) + 1;
@@ -1371,6 +1684,14 @@ class RouteUsageProfile {
       lastOpenedAtMs: openedAt.millisecondsSinceEpoch,
       hourlyOpens: nextHourlyOpens,
       selectionTimestampsMs: selectionTimestampsMs,
+      visits: normalizeVisits([
+        ...visits,
+        RouteVisit(
+          atMs: openedAt.millisecondsSinceEpoch,
+          stopId: stopId != null && stopId > 0 ? stopId : null,
+        ),
+      ], nowMs: openedAt.millisecondsSinceEpoch),
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
@@ -1390,9 +1711,14 @@ class RouteUsageProfile {
       lastOpenedAtMs: lastOpenedAtMs,
       hourlyOpens: hourlyOpens,
       selectionTimestampsMs: nextSelectionTimestamps,
+      visits: visits,
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
+  /// Forgets the taps, and which stop each visit was at: clearing selection
+  /// history promises to clear stop usage too. When each visit was is kept,
+  /// along with the open counts it stands for.
   RouteUsageProfile clearSelections() {
     return RouteUsageProfile(
       provider: provider,
@@ -1402,6 +1728,36 @@ class RouteUsageProfile {
       totalOpens: totalOpens,
       lastOpenedAtMs: lastOpenedAtMs,
       hourlyOpens: hourlyOpens,
+      visits: [for (final visit in visits) RouteVisit(atMs: visit.atMs)],
+      legacyAsOfMs: legacyAsOfMs,
+    );
+  }
+
+  /// Removes selection and stop knowledge from data that existed when the
+  /// rider cleared selection history, while retaining the visits themselves
+  /// as route-open evidence. Data made afterwards still belongs to the new
+  /// history.
+  RouteUsageProfile clearStopUsageBefore(int clearedAtMs) {
+    return RouteUsageProfile(
+      provider: provider,
+      routeKey: routeKey,
+      pathId: pathId,
+      routeName: routeName,
+      totalOpens: totalOpens,
+      lastOpenedAtMs: lastOpenedAtMs,
+      hourlyOpens: hourlyOpens,
+      selectionTimestampsMs: [
+        for (final timestamp in selectionTimestampsMs)
+          if (timestamp > clearedAtMs) timestamp,
+      ],
+      visits: [
+        for (final visit in visits)
+          RouteVisit(
+            atMs: visit.atMs,
+            stopId: visit.atMs > clearedAtMs ? visit.stopId : null,
+          ),
+      ],
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
@@ -1415,6 +1771,8 @@ class RouteUsageProfile {
       lastOpenedAtMs: lastOpenedAtMs,
       hourlyOpens: hourlyOpens,
       selectionTimestampsMs: selectionTimestampsWithin(now: now),
+      visits: visits,
+      legacyAsOfMs: legacyAsOfMs,
     );
   }
 
@@ -1448,6 +1806,7 @@ class SmartRouteSuggestion {
     this.favorite,
     this.favoriteStop,
     this.favoritePath,
+    this.learnedStop,
   });
 
   final RouteUsageProfile profile;
@@ -1456,12 +1815,20 @@ class SmartRouteSuggestion {
   final RouteDetailData? detail;
   final StopInfo? nearestStop;
   final PathInfo? nearestPath;
+
+  /// Distance to the stop that is shown when it is not a favorite: the
+  /// [learnedStop] if there is one, otherwise the [nearestStop].
   final double? distanceMeters;
   final FavoriteStop? favorite;
   final StopInfo? favoriteStop;
   final PathInfo? favoritePath;
 
-  StopInfo? get recommendedStop => favoriteStop ?? nearestStop;
+  /// The stop this route is usually opened at around this time. Only set when
+  /// it should be shown ahead of [nearestStop] — that is, when the rider is
+  /// not already standing at some other stop of the route.
+  final StopInfo? learnedStop;
+
+  StopInfo? get recommendedStop => favoriteStop ?? learnedStop ?? nearestStop;
   PathInfo? get recommendedPath => favoritePath ?? nearestPath;
 }
 
@@ -1477,6 +1844,7 @@ class RouteSummary {
     required this.category,
     required this.sequence,
     required this.rtrip,
+    this.usesRouteIdAsName = false,
     this.routeNameEn,
     this.pathNameEn,
   });
@@ -1505,6 +1873,7 @@ class RouteSummary {
   final int routeKey;
   final String routeId;
   final String routeName;
+  final bool usesRouteIdAsName;
   final String officialRouteName;
   final String? routeNameEn;
   final String? pathNameEn;
@@ -1512,6 +1881,12 @@ class RouteSummary {
   final String category;
   final int sequence;
   final int rtrip;
+
+  /// Only names supplied by the provider participate in partial name matches.
+  String get searchableRouteName {
+    final name = routeName.trim();
+    return usesRouteIdAsName || name.isEmpty ? officialRouteName.trim() : name;
+  }
 
   TransitName get transitName =>
       TransitName(zh: routeName, en: routeNameEn, stableId: routeId);
@@ -1837,13 +2212,62 @@ class StopEta {
     this.vehicleId,
     this.source = 'tdx',
     this.estimated = false,
+    this.isArriving = false,
+    this.etaReferenceAt,
+    this.updatedAt,
+    this.routeIds = const [],
   });
 
   final int? sec;
   final String? msg;
   final String? vehicleId;
+
+  /// On a stop merged from the routes of a family: the routes that list this
+  /// vehicle, more than one where they list it alike. What is said of the bus
+  /// is as old as their observations.
+  final List<String> routeIds;
+
+  /// The feed flags this vehicle as arriving at the stop. Being listed for a
+  /// stop is not that: every bus heading for it is listed, however far off.
+  final bool isArriving;
   final String source;
   final bool estimated;
+  final String? etaReferenceAt;
+  final String? updatedAt;
+}
+
+/// What one route of a family observed of a stop the family shares: its
+/// estimate, whether it had a bus arriving, and the moment the backend worked
+/// that out for.
+///
+/// A merged stop shows the soonest estimate of them all. That is a badge, not
+/// an observation: the routes are observed at different moments, and one
+/// route's estimate says nothing of another's bus.
+class StopRouteObservation {
+  const StopRouteObservation({
+    required this.routeId,
+    this.sec,
+    this.msg,
+    this.isArriving = false,
+    this.etaReferenceAt,
+    this.updatedAt,
+  });
+
+  final String routeId;
+  final int? sec;
+  final String? msg;
+
+  /// That route's feed flags a vehicle as arriving at the stop.
+  final bool isArriving;
+  final String? etaReferenceAt;
+  final String? updatedAt;
+
+  /// As [stopRealtimeObservedAt] is for a stop.
+  DateTime? observedAt({DateTime? now}) {
+    final clock = now ?? DateTime.now();
+    return _parseStopRealtimeUpdatedAt(etaReferenceAt, clock) ??
+        _parseStopRealtimeUpdatedAt(updatedAt, clock);
+  }
 }
 
 class StopInfo {
@@ -1860,8 +2284,10 @@ class StopInfo {
     this.sec,
     this.msg,
     this.t,
+    this.etaReferenceAt,
     this.buses = const [],
     this.etas = const [],
+    this.routeObservations = const [],
   });
 
   factory StopInfo.fromMap(Map<String, Object?> map) {
@@ -1895,8 +2321,15 @@ class StopInfo {
   final int? sec;
   final String? msg;
   final String? t;
+
+  /// Time against which [sec] was calculated, distinct from source time [t].
+  final String? etaReferenceAt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
+
+  /// For a stop merged from the routes of a family: what each of them
+  /// observed. Empty for a stop of one route, whose own fields say it.
+  final List<StopRouteObservation> routeObservations;
 
   TransitName get transitName => TransitName(
     zh: stopName,
@@ -1908,8 +2341,10 @@ class StopInfo {
     int? sec,
     String? msg,
     String? t,
+    String? etaReferenceAt,
     List<BusVehicle>? buses,
     List<StopEta>? etas,
+    List<StopRouteObservation>? routeObservations,
   }) {
     return StopInfo(
       routeKey: routeKey,
@@ -1924,8 +2359,10 @@ class StopInfo {
       sec: sec ?? this.sec,
       msg: msg ?? this.msg,
       t: t ?? this.t,
+      etaReferenceAt: etaReferenceAt ?? this.etaReferenceAt,
       buses: buses ?? this.buses,
       etas: etas ?? this.etas,
+      routeObservations: routeObservations ?? this.routeObservations,
     );
   }
 }
@@ -1961,6 +2398,25 @@ class RouteDetailData {
   final Map<int, List<StopInfo>> stopsByPath;
   final bool hasLiveData;
   final List<String> familyRouteIds;
+}
+
+/// Whether a previous route detail can supply an ETA while a fresh request runs.
+/// Do not present a partial old snapshot as current when one of its ETA stops
+/// has already exceeded the realtime age limit.
+bool hasFreshRouteEta(RouteDetailData detail, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  var hasEta = false;
+  for (final stops in detail.stopsByPath.values) {
+    for (final stop in stops) {
+      if (stop.sec == null && (stop.msg?.trim().isNotEmpty != true)) continue;
+      final updatedAt = stopRealtimeUpdatedAt(stop, now: clock);
+      if (updatedAt == null || isStopRealtimeStale(stop, now: clock)) {
+        return false;
+      }
+      hasEta = true;
+    }
+  }
+  return hasEta;
 }
 
 class StopRouteSearchResult {
@@ -2023,11 +2479,13 @@ class StationPassbyData {
   StationRouteArrival? get nextArrival {
     StationRouteArrival? best;
     for (final arrival in routes) {
-      final seconds = arrival.result.matchedStop.sec;
+      final seconds = effectiveStopEtaSeconds(arrival.result.matchedStop);
       if (seconds == null || seconds < 0) {
         continue;
       }
-      final bestSeconds = best?.result.matchedStop.sec;
+      final bestSeconds = best == null
+          ? null
+          : effectiveStopEtaSeconds(best.result.matchedStop);
       if (bestSeconds == null || seconds < bestSeconds) {
         best = arrival;
       }
@@ -2133,22 +2591,22 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   }
 
   final numericValue = int.tryParse(text);
+  DateTime? parsed;
   if (numericValue != null) {
     if (numericValue > 1000000000000) {
-      return DateTime.fromMillisecondsSinceEpoch(
+      parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,
         isUtc: true,
       ).toLocal();
-    }
-    if (numericValue > 1000000000) {
-      return DateTime.fromMillisecondsSinceEpoch(
+    } else if (numericValue > 1000000000) {
+      parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue * 1000,
         isUtc: true,
       ).toLocal();
     }
   }
 
-  final parsed = DateTime.tryParse(text)?.toLocal();
+  parsed ??= DateTime.tryParse(text)?.toLocal();
   if (parsed == null || parsed.isAfter(now.add(const Duration(seconds: 15)))) {
     return null;
   }
@@ -2185,12 +2643,47 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
   return eta.estimated || isBackfillBusSource(eta.source);
 }
 
-int? _effectiveEtaSeconds(int? seconds, String? updatedAtText, DateTime now) {
+const maxRealtimeStopAge = Duration(seconds: 90);
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
+      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+}
+
+/// When the backend made the observation [stop]'s live data is from: the
+/// moment its estimates were worked out for, else the source's own timestamp.
+///
+/// A stop keeps its last live data while realtime is unavailable, and a
+/// placeholder has none, so this — not the moment the data is looked at —
+/// is what tells a new observation from the old one shown again.
+DateTime? stopRealtimeObservedAt(StopInfo stop, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  return _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock) ??
+      _parseStopRealtimeUpdatedAt(stop.t, clock);
+}
+
+bool isStopRealtimeStale(StopInfo stop, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  final updatedAt = stopRealtimeUpdatedAt(stop, now: clock);
+  return updatedAt != null && clock.difference(updatedAt) > maxRealtimeStopAge;
+}
+
+int? _effectiveEtaSeconds(
+  int? seconds,
+  String? updatedAtText,
+  String? referenceAtText,
+  DateTime now,
+) {
+  final sourceTime =
+      _parseStopRealtimeUpdatedAt(updatedAtText, now) ??
+      _parseStopRealtimeUpdatedAt(referenceAtText, now);
   if (seconds == null || seconds <= 0) {
     return seconds;
   }
 
-  final updatedAt = _parseStopRealtimeUpdatedAt(updatedAtText, now);
+  final updatedAt =
+      _parseStopRealtimeUpdatedAt(referenceAtText, now) ?? sourceTime;
   if (updatedAt == null) {
     return seconds;
   }
@@ -2200,16 +2693,22 @@ int? _effectiveEtaSeconds(int? seconds, String? updatedAtText, DateTime now) {
     return seconds;
   }
 
-  // Avoid turning very stale fallback data into fake arrivals.
-  if (elapsedSeconds > math.max(seconds + 120, 600)) {
-    return seconds;
-  }
-
-  return math.max(0, seconds - elapsedSeconds);
+  // Keep counting down only until the realtime data is considered stale, then
+  // freeze at the last believable value rather than blanking the ETA out.
+  final effectiveElapsed = math.min(
+    elapsedSeconds,
+    maxRealtimeStopAge.inSeconds,
+  );
+  return math.max(0, seconds - effectiveElapsed);
 }
 
 int? effectiveStopEtaSeconds(StopInfo stop, {DateTime? now}) {
-  return _effectiveEtaSeconds(stop.sec, stop.t, now ?? DateTime.now());
+  return _effectiveEtaSeconds(
+    stop.sec,
+    stop.t,
+    stop.etaReferenceAt,
+    now ?? DateTime.now(),
+  );
 }
 
 int? effectiveStopEtaSecondsForVehicle(
@@ -2221,7 +2720,12 @@ int? effectiveStopEtaSecondsForVehicle(
   if (eta == null) {
     return effectiveStopEtaSeconds(stop, now: now);
   }
-  return _effectiveEtaSeconds(eta.sec, stop.t, now ?? DateTime.now());
+  return _effectiveEtaSeconds(
+    eta.sec,
+    eta.updatedAt ?? stop.t,
+    eta.etaReferenceAt ?? stop.etaReferenceAt,
+    now ?? DateTime.now(),
+  );
 }
 
 String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
@@ -2349,28 +2853,76 @@ class RouteAlert {
     required this.endTime,
     required this.publishTime,
     required this.updatedTime,
+    this.source,
+    this.sourceUrl,
   });
 
   factory RouteAlert.fromJson(Map<String, dynamic> json) {
+    final rawSource = json['source'];
+    final source = rawSource is Map
+        ? _firstString(rawSource, const ['name', 'title', 'label'])
+        : _firstString(json, const ['source', 'source_name', 'provider']);
+    final sourceUrl = rawSource is Map
+        ? _firstString(rawSource, const ['url', 'uri', 'link'])
+        : _firstString(json, const [
+                'source_url',
+                'official_url',
+                'info_url',
+                'url',
+              ]) ??
+              (source != null && Uri.tryParse(source)?.hasScheme == true
+                  ? source
+                  : null);
     return RouteAlert(
       alertId: json['alert_id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
-      status: (json['status'] as num?)?.toInt(),
-      cause: (json['cause'] as num?)?.toInt(),
-      effect: (json['effect'] as num?)?.toInt(),
-      direction: (json['direction'] as num?)?.toInt(),
-      scope: json['scope']?.toString(),
+      status: _intValue(json['status']),
+      cause: _intValue(json['cause']),
+      effect: _intValue(json['effect']),
+      direction: _intValue(json['direction']),
+      scope: _scopeString(json['scope']),
       stopIds:
           (json['stop_ids'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const <String>[],
-      startTime: (json['start_time'] as num?)?.toInt(),
-      endTime: (json['end_time'] as num?)?.toInt(),
-      publishTime: (json['publish_time'] as num?)?.toInt(),
-      updatedTime: (json['updated_time'] as num?)?.toInt(),
+      startTime: _intValue(json['start_time']),
+      endTime: _intValue(json['end_time']),
+      publishTime: _intValue(json['publish_time']),
+      updatedTime: _intValue(json['updated_time']),
+      source: source,
+      sourceUrl: sourceUrl,
     );
+  }
+
+  static String? _firstString(Map<dynamic, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final value = json[key]?.toString().trim();
+      if (value != null && value.isNotEmpty) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  static int? _intValue(Object? value) {
+    if (value is num) {
+      return value.toInt();
+    }
+    return int.tryParse(value?.toString().trim() ?? '');
+  }
+
+  static String? _scopeString(Object? value) {
+    if (value is List) {
+      final values = value
+          .map((item) => item.toString().trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+      return values.isEmpty ? null : values.join('、');
+    }
+    final text = value?.toString().trim();
+    return text == null || text.isEmpty ? null : text;
   }
 
   final String alertId;
@@ -2386,6 +2938,8 @@ class RouteAlert {
   final int? endTime;
   final int? publishTime;
   final int? updatedTime;
+  final String? source;
+  final String? sourceUrl;
 
   String get statusText => switch (status) {
     0 => '全部營運停止',

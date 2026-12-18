@@ -29,6 +29,35 @@ struct BusArrivalAttributes: ActivityAttributes {
 }
 
 extension BusArrivalAttributes.ContentState {
+  var progressRemainingStops: Int? {
+    // A zero value means the live bus position was unavailable. The line
+    // indices can both point at the boarding stop as placeholders.
+    if progressValue == 0 {
+      return nil
+    }
+    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
+      return max(total - min(value, total), 0)
+    }
+    if let current = lineCurrentStopIndex, let target = lineHighlightedStopIndex,
+      lineStopNames.indices.contains(current), lineStopNames.indices.contains(target)
+    {
+      return max(target - current, 0)
+    }
+    return nil
+  }
+
+  var progressIsArriving: Bool {
+    if let message = etaMessage,
+      message.contains("進站") || message.contains("即將") || message.contains("到站")
+    {
+      return true
+    }
+    if let etaSeconds, etaSeconds <= 60 {
+      return true
+    }
+    return progressRemainingStops == 0
+  }
+
   var hasEtaMessage: Bool {
     guard let etaMessage else {
       return false

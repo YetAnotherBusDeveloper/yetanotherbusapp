@@ -1,4 +1,3 @@
-const DEFAULT_PUBLIC_BASE_URL = 'https://busapp.avianjay.sbs';
 const DEFAULT_APPLE_TEAM_ID = '2V25DVST23';
 const DEFAULT_IOS_BUNDLE_ID = 'tw.avianjay.taiwanbus.flutter';
 const DEFAULT_APP_CLIP_BUNDLE_ID = `${DEFAULT_IOS_BUNDLE_ID}.Clip`;

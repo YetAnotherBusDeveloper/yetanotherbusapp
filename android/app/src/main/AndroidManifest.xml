@@ -1,9 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- The trip monitor has to keep polling while the screen is off;
+         without this the CPU sleeps between location callbacks and the
+         refresh loop stops until the user next wakes the phone. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -11,10 +16,19 @@
     <uses-permission android:name="${installPackagesPermission}" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
     <uses-feature android:name="com.samsung.feature.nowbar" android:required="false" />
+    <!-- Discord Social SDK: only Rich Presence is used, so drop what its
+         voice chat and sign-in screen bring in. FOREGROUND_SERVICE stays;
+         the trip monitor needs it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" tools:node="remove" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH" tools:node="remove" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" tools:node="remove" />
 
     <application
-        android:label="YABus"
-        android:name="${applicationName}"
+        android:label="${appLabel}"
+        android:name=".YABusApplication"
         android:icon="@mipmap/ic_launcher">
         <meta-data
             android:name="com.samsung.android.support.ongoing_activity"
@@ -25,6 +39,22 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-4517104314307871~4314366323" />
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_INITIALIZATION"
+            android:value="true" />
+        <meta-data
+            android:name="com.google.android.gms.ads.flag.OPTIMIZE_AD_LOADING"
+            android:value="true" />
+        <!-- Keep other AndroidX initializers; WorkManager starts on first use,
+             including worker/widget-only launches without a Flutter activity. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -52,12 +82,22 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="yabus" />
             </intent-filter>
+            <!-- Keep the marketing home and /app/ in the browser; open only
+                 actual shared App destinations as Android App Links. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="busapp.avianjay.sbs" />
                 <data android:scheme="http" android:host="busapp.avianjay.sbs" />
+                <data android:pathPrefix="/route/" />
+                <data android:pathPrefix="/station/" />
+                <data android:path="/map" />
+                <data android:path="/search" />
+                <data android:path="/nearby" />
+                <data android:path="/favorites" />
+                <data android:path="/announcement" />
+                <data android:pathPrefix="/announcement/" />
             </intent-filter>
         </activity>
         <activity
@@ -81,6 +121,23 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/favorite_group_widget_info" />
         </receiver>
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/yabus_app_metadata" />
+        <service
+            android:name=".YabusAppFunctionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="yabus_app_functions.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".RouteTripMonitorService"
             android:exported="false"
@@ -107,6 +164,12 @@
                 <data android:scheme="wear" android:host="*" android:path="/wear/open_route" />
             </intent-filter>
         </service>
+        <service
+            android:name="com.discord.socialsdk.ForegroundService"
+            tools:node="remove" />
+        <activity
+            android:name="com.discord.socialsdk.AuthenticationActivity"
+            tools:node="remove" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

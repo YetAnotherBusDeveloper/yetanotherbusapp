@@ -7,17 +7,30 @@ import '../core/app_routes.dart';
 import '../core/account_sync_models.dart';
 import '../core/app_controller.dart';
 import '../core/auth_service.dart';
+import '../widgets/local_data_gate.dart';
+import '../widgets/settings_scaffold.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends StatelessWidget {
   const AccountScreen({super.key});
 
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  Widget build(BuildContext context) => LocalDataGate(
+    domain: AppLocalData.account,
+    title: AppLocalizations.of(context).accountTitle,
+    child: const _AccountView(),
+  );
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountView extends StatefulWidget {
+  const _AccountView();
+
+  @override
+  State<_AccountView> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<_AccountView> {
   bool _requestedInitialRefresh = false;
 
   @override
@@ -60,9 +73,7 @@ class _AccountScreenState extends State<AccountScreen> {
       // is 429?
       if (error.toString().contains('Too Many Requests') ||
           error.toString().contains('429')) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.errorRateLimited)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
         return;
       }
       messenger.showSnackBar(
@@ -92,9 +103,7 @@ class _AccountScreenState extends State<AccountScreen> {
       }
       if (error.toString().contains('Too Many Requests') ||
           error.toString().contains('429')) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.errorRateLimited)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
         return;
       }
       messenger.showSnackBar(
@@ -121,9 +130,7 @@ class _AccountScreenState extends State<AccountScreen> {
       }
       if (error.toString().contains('Too Many Requests') ||
           error.toString().contains('429')) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.errorRateLimited)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
         return;
       }
       messenger.showSnackBar(
@@ -159,17 +166,13 @@ class _AccountScreenState extends State<AccountScreen> {
       }
       if (error.toString().contains('Too Many Requests') ||
           error.toString().contains('429')) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.errorRateLimited)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
         return;
       }
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            l10n.accountSyncSettingsFailed(
-              localizedFriendlyError(l10n, error),
-            ),
+            l10n.accountSyncSettingsFailed(localizedFriendlyError(l10n, error)),
           ),
         ),
       );
@@ -243,9 +246,7 @@ class _AccountScreenState extends State<AccountScreen> {
       if (!mounted) {
         return;
       }
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.accountSyncComplete)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.accountSyncComplete)));
     } catch (error) {
       if (error is AccountSyncConflictException) {
         await _showSyncConflictDialog(controller, error);
@@ -256,9 +257,7 @@ class _AccountScreenState extends State<AccountScreen> {
       }
       if (error.toString().contains('Too Many Requests') ||
           error.toString().contains('429')) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.errorRateLimited)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
         return;
       }
       messenger.showSnackBar(
@@ -344,9 +343,7 @@ class _AccountScreenState extends State<AccountScreen> {
       if (!mounted) {
         return;
       }
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.accountSyncComplete)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.accountSyncComplete)));
     } catch (error) {
       if (!mounted) {
         return;
@@ -354,9 +351,7 @@ class _AccountScreenState extends State<AccountScreen> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            l10n.accountSyncConflictFailed(
-              localizedFriendlyError(l10n, error),
-            ),
+            l10n.accountSyncConflictFailed(localizedFriendlyError(l10n, error)),
           ),
         ),
       );
@@ -380,7 +375,7 @@ class _AccountScreenState extends State<AccountScreen> {
     final account = controller.authAccount;
     final l10n = AppLocalizations.of(context);
 
-    return Scaffold(
+    return SettingsScaffold(
       appBar: AppBar(title: Text(l10n.accountTitle)),
       body: Center(
         child: ConstrainedBox(
@@ -645,9 +640,7 @@ class _SyncCard extends StatelessWidget {
               title: Text(l10n.accountEnableCloudSync),
               subtitle: Text(
                 enabled
-                    ? l10n.accountLastSync(
-                        _formatDateTime(l10n, lastSyncAt),
-                      )
+                    ? l10n.accountLastSync(_formatDateTime(l10n, lastSyncAt))
                     : l10n.accountSyncDisabled,
               ),
             ),
@@ -776,9 +769,7 @@ class _ProviderTile extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(child: _providerIcon(provider)),
-      title: Text(
-        label.trim().isEmpty ? _providerName(l10n, provider) : label,
-      ),
+      title: Text(label.trim().isEmpty ? _providerName(l10n, provider) : label),
       subtitle: Text(
         detail.trim().isEmpty ? _providerName(l10n, provider) : detail,
       ),

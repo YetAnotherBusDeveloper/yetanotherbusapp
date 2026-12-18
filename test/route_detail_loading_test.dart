@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/route_search_ranking.dart';
 
 http.Response jsonResponse(Object value, [int status = 200]) => http.Response(
   jsonEncode(value),
@@ -95,6 +96,151 @@ void main() {
   });
 
   test(
+    'recent ETA remains available after the network cache expires',
+    () async {
+      final delayedRefresh = Completer<http.Response>();
+      var realtimeRequests = 0;
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/TXG500/stops')) {
+            return jsonResponse(stopsPayload('TXG500'));
+          }
+          if (request.url.path.endsWith('/TXG500/realtime')) {
+            expect(request.url.queryParameters['prefer_cached'], 'true');
+            realtimeRequests += 1;
+            return realtimeRequests == 1
+                ? jsonResponse(livePayload('TXG500', 120))
+                : delayedRefresh.future;
+          }
+          throw StateError('Unexpected request: ${request.url}');
+        }),
+      );
+
+      await repository.getCompleteBusInfo(
+        500,
+        provider: BusProvider.txg,
+        routeIdHint: 'TXG500',
+      );
+      expect(
+        repository
+            .getRecentRouteDetail(
+              500,
+              provider: BusProvider.txg,
+              routeIdHint: 'TXG500',
+            )!
+            .stopsByPath[0]!
+            .first
+            .sec,
+        120,
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      final refresh = repository.getCompleteBusInfo(
+        500,
+        provider: BusProvider.txg,
+        routeIdHint: 'TXG500',
+      );
+      await until(() => realtimeRequests == 2);
+      expect(
+        repository.getRecentRouteDetail(
+          500,
+          provider: BusProvider.txg,
+          routeIdHint: 'TXG500',
+        ),
+        isNotNull,
+      );
+      delayedRefresh.complete(http.Response('', 502));
+      expect((await refresh).hasLiveData, isFalse);
+      expect(
+        repository.getRecentRouteDetail(
+          500,
+          provider: BusProvider.txg,
+          routeIdHint: 'TXG500',
+        ),
+        isNotNull,
+      );
+    },
+  );
+
+  test('does not preview an ETA with an expired source timestamp', () async {
+    final payload = livePayload('TXG500', 120);
+    final path = (payload['paths'] as List).first as Map;
+    final stop = (path['stops'] as List).first as Map;
+    stop['updated_at'] = DateTime.now()
+        .subtract(const Duration(seconds: 95))
+        .toIso8601String();
+    final repository = BusRepository(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/TXG500/stops')) {
+          return jsonResponse(stopsPayload('TXG500'));
+        }
+        if (request.url.path.endsWith('/TXG500/realtime')) {
+          return jsonResponse(payload);
+        }
+        throw StateError('Unexpected request: ${request.url}');
+      }),
+    );
+
+    await repository.getCompleteBusInfo(
+      500,
+      provider: BusProvider.txg,
+      routeIdHint: 'TXG500',
+    );
+    expect(
+      repository.getRecentRouteDetail(
+        500,
+        provider: BusProvider.txg,
+        routeIdHint: 'TXG500',
+      ),
+      isNull,
+    );
+  });
+
+  test(
+    'partial cold ETA becomes a complete route snapshot on refresh',
+    () async {
+      var liveRequests = 0;
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/TXG500/stops')) {
+            return jsonResponse(stopsPayload('TXG500'));
+          }
+          if (request.url.path.endsWith('/TXG500/realtime')) {
+            expect(request.url.queryParameters['prefer_cached'], 'true');
+            liveRequests += 1;
+            if (liveRequests == 1) {
+              return jsonResponse({
+                ...livePayload('TXG500', 120),
+                'partial': true,
+              });
+            }
+            return jsonResponse(livePayload('TXG500', 60));
+          }
+          throw StateError('Unexpected request: ${request.url}');
+        }),
+      );
+
+      final first = await repository.getCompleteBusInfo(
+        500,
+        provider: BusProvider.txg,
+        routeIdHint: 'TXG500',
+      );
+      expect(first.stopsByPath[0]!.first.sec, 120);
+      expect(repository.isRouteRealtimePartial('TXG500'), isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      final complete = await repository.getCompleteBusInfo(
+        500,
+        provider: BusProvider.txg,
+        routeIdHint: 'TXG500',
+      );
+      expect(complete.stopsByPath[0]!.first.sec, 60);
+      expect(repository.isRouteRealtimePartial('TXG500'), isFalse);
+      expect(liveRequests, 2);
+    },
+  );
+
+  test(
     'stops and selected ETA render independently of slow family requests',
     () async {
       final stops = Completer<http.Response>();
@@ -156,6 +302,41 @@ void main() {
       expect(paths.length, before);
       expect(reopened.first.detail.stopsByPath[0]!.single.sec, isNull);
       expect(reopened.last.detail.stopsByPath[0]!.single.buses, hasLength(2));
+    },
+  );
+
+  test(
+    'stop-name search falls back to one API request without a local database',
+    () async {
+      var calls = 0;
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          calls++;
+          expect(request.url.path, '/api/v1/stops/search');
+          expect(request.url.queryParameters['cities'], 'Taichung');
+          return jsonResponse([
+            {
+              'routeid': 'TXG500',
+              'city_code': 'TXG',
+              'route_name': '500',
+              'pathid': 1,
+              'path_name': '返程',
+              'stopid': 'S1',
+              'stop_name': '市政府',
+              'seq': 2,
+              'lat': 24.1,
+              'lon': 120.65,
+            },
+          ]);
+        }),
+      );
+      final results = await repository.searchRoutesByStopName(
+        '市政府',
+        provider: BusProvider.txg,
+      );
+      expect(results.single.matchedStop.pathId, 1);
+      expect(results.single.matchedStop.rawStopId, 'S1');
+      expect(calls, 1);
     },
   );
 
@@ -266,17 +447,25 @@ void main() {
     'early realtime error is handled while stops are still loading',
     () async {
       final stops = Completer<http.Response>();
+      final stopsStarted = Completer<void>();
       final repository = BusRepository(
         client: MockClient((request) async {
-          if (request.url.path.endsWith('/stops')) return stops.future;
+          if (request.url.path.endsWith('/stops')) {
+            stopsStarted.complete();
+            return stops.future;
+          }
           if (request.url.path.endsWith('/realtime')) {
+            // A 429 gates *new* requests. This test covers a topology request
+            // already in flight when realtime fails, not one sent in cooldown.
+            await stopsStarted.future;
             return jsonResponse({}, 429);
           }
           return jsonResponse([]);
         }),
       );
       final work = watch(repository).toList();
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await stopsStarted.future;
+      await Future<void>.delayed(Duration.zero);
       stops.complete(jsonResponse(stopsPayload('TXG500')));
       final updates = await work;
       expect(updates.map((u) => u.phase), [
@@ -384,6 +573,128 @@ void main() {
 
     expect(routes.single.routeNameEn, 'Five Hundred');
     expect(routes.single.pathNameEn, 'Inbound / Outbound');
+  });
+
+  test('route search APIs exclude partial route ID-only matches', () async {
+    final repository = BusRepository(
+      client: MockClient(
+        (_) async => jsonResponse([
+          {
+            'routeid': 'TPE41001',
+            'route_name': '其他',
+            'pathid': 0,
+            'path_name': '去程',
+          },
+          {
+            'routeid': 'TPE100',
+            'route_name': '藍41',
+            'pathid': 0,
+            'path_name': '去程',
+          },
+          {
+            'routeid': 'TPE101',
+            'route_name': '41',
+            'pathid': 0,
+            'path_name': '去程',
+          },
+        ]),
+      ),
+    );
+
+    for (final search in [
+      repository.searchRoutesFromApi('41', provider: BusProvider.tpe),
+      repository.searchRoutesAcrossApi('41'),
+    ]) {
+      final matches = await search;
+      expect(matches.map((route) => route.routeName), ['41', '藍41']);
+    }
+    final exactId = await repository.searchRoutesFromApi(
+      'TPE41001',
+      provider: BusProvider.tpe,
+    );
+    expect(exactId.single.routeName, '其他');
+  });
+
+  test(
+    'search distinguishes display fallback IDs from supplied names',
+    () async {
+      final repository = BusRepository(
+        client: MockClient(
+          (_) async => jsonResponse([
+            {'routeid': 'TXG41', 'route_name': '  ', 'pathid': 0},
+            {'routeid': 'TXG41', 'pathid': 1},
+            {'routeid': 'TXG410', 'route_name': 'TXG410'},
+            {'routeid': 'TXG1', 'route_name': '藍41'},
+            {'routeid': 'TXG2', 'route_name_en': 'Blue 41'},
+          ]),
+        ),
+      );
+
+      for (final search in [
+        (String query) =>
+            repository.searchRoutesFromApi(query, provider: BusProvider.txg),
+        (String query) => repository.searchRoutesAcrossApi(query),
+      ]) {
+        final partial = await search('41');
+        expect(
+          partial.map((route) => route.routeId),
+          unorderedEquals(['TXG410', 'TXG1', 'TXG2']),
+        );
+        final results = await search('txg41');
+        final exact = results.singleWhere((route) => route.routeId == 'TXG41');
+        expect(exact.routeName, 'TXG41');
+        expect(routeSummaryMatchesQuery(exact, '41'), isFalse);
+      }
+    },
+  );
+
+  test('local route search excludes partial route ID-only matches', () async {
+    final folder = await Directory('${directory.path}/.yabus_backend').create();
+    final metadata = await openDatabase(
+      '${folder.path}/routes_metadata_v1.sqlite',
+    );
+    await metadata.execute(
+      'CREATE TABLE routes(routeid TEXT, name TEXT, name_en TEXT, path_name TEXT)',
+    );
+    await metadata.execute(
+      'CREATE TABLE paths(routeid TEXT, pathid INTEGER, name TEXT, name_en TEXT)',
+    );
+    for (final (id, name) in [
+      ('TXG41001', '其他'),
+      ('TXG100', '藍41'),
+      ('TXG101', '41'),
+    ]) {
+      await metadata.insert('routes', {
+        'routeid': id,
+        'name': name,
+        'name_en': '',
+        'path_name': '去程',
+      });
+      await metadata.insert('paths', {
+        'routeid': id,
+        'pathid': 0,
+        'name': '去程',
+        'name_en': '',
+      });
+    }
+    await metadata.close();
+
+    final repository = BusRepository();
+    final matches = await repository.searchRoutes(
+      '41',
+      provider: BusProvider.txg,
+    );
+    expect(matches.map((route) => route.routeName), ['41', '藍41']);
+    final exactId = await repository.searchRoutes(
+      'TXG41001',
+      provider: BusProvider.txg,
+    );
+    expect(exactId.single.routeName, '其他');
+    final lowercaseId = await repository.searchRoutes(
+      'txg41001',
+      provider: BusProvider.txg,
+    );
+    expect(lowercaseId.single.routeName, '其他');
   });
 
   test('nearby API parses stop, route and path English names', () async {

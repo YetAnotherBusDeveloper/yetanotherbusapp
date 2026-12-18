@@ -94,6 +94,15 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "getSmartRouteReminderLog" -> {
+                    result.success(SmartRouteNotificationSupport.loadReminderLog(this))
+                }
+
+                "forgetSmartRouteReminders" -> {
+                    SmartRouteNotificationSupport.forgetReminders(this)
+                    result.success(null)
+                }
+
                 "setApplicationInForeground" -> {
                     val appInForeground = call.argument<Boolean>("appInForeground") ?: false
                     AppRuntimeStateStore.setAppInForeground(this, appInForeground)
@@ -113,6 +122,26 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Tells Dart whether a trip is being tracked; Discord presence on
+        // Android shows only then.
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            TRIP_MONITOR_STATE_CHANNEL,
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                RouteTripMonitorService.trackingListener = { tracking ->
+                    mainHandler.post { events?.success(tracking) }
+                }
+                events?.success(RouteTripMonitorService.isTracking)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                RouteTripMonitorService.trackingListener = null
+            }
+        })
+
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             WEAR_OS_EVENTS_CHANNEL,
@@ -125,6 +154,17 @@ class MainActivity : FlutterActivity() {
                 WearEventBridge.detach()
             }
         })
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DISCORD_SOCIAL_SDK_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "init" -> result.success(initDiscordSocialSdk())
+                "isDiscordInstalled" -> result.success(isDiscordInstalled())
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -239,6 +279,45 @@ class MainActivity : FlutterActivity() {
         pendingNotificationPermissionResult = null
     }
 
+    // Loads the Discord Social SDK's native library and gives it this
+    // activity, which the SDK binds Discord's RPC service through. Dart then
+    // calls the C API over FFI. Reflection keeps builds without the AAR
+    // compiling.
+    private fun initDiscordSocialSdk(): Boolean {
+        if (!BuildConfig.HAS_DISCORD_SDK) {
+            return false
+        }
+        return runCatching {
+            Class.forName("com.discord.socialsdk.DiscordSocialSdkInit")
+                .getMethod("setEngineActivity", android.app.Activity::class.java)
+                .invoke(null, this)
+            true
+        }.getOrElse { error ->
+            android.util.Log.w("YABusDiscord", "Discord Social SDK init failed", error)
+            false
+        }
+    }
+
+    // Presence on Android only works through the Discord app. The SDK's
+    // manifest already declares the com.discord package query.
+    private fun isDiscordInstalled(): Boolean {
+        if (!BuildConfig.HAS_DISCORD_SDK) {
+            return false
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    DISCORD_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(DISCORD_PACKAGE, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     private fun canRequestPackageInstalls(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             packageManager.canRequestPackageInstalls()
@@ -306,7 +385,10 @@ class MainActivity : FlutterActivity() {
         val routeKey = call.argument<Int>("routeKey")
         val routeId = call.argument<String>("routeId")?.trim().orEmpty()
         val pathId = call.argument<Int>("pathId")
-        val stopId = call.argument<Int>("stopId")
+        // Stop ids can exceed Int (高雄's are 64-bit), and the channel decodes a
+        // Dart int to Integer or Long depending on its magnitude, so both are
+        // accepted rather than letting the larger ones read back as null.
+        val stopId = call.argument<Number>("stopId")?.toLong()
         val routeName = call.argument<String>("routeName")?.trim().orEmpty()
         val stopName = call.argument<String>("stopName")?.trim().orEmpty()
         val stationId = call.argument<String>("stationId")?.trim().orEmpty()
@@ -496,6 +578,11 @@ class MainActivity : FlutterActivity() {
             "tw.avianjay.taiwanbus.flutter/wear_os_events"
         private const val TRIP_MONITOR_CHANNEL =
             "tw.avianjay.taiwanbus.flutter/trip_monitor"
+        private const val DISCORD_SOCIAL_SDK_CHANNEL =
+            "tw.avianjay.taiwanbus.flutter/discord_social_sdk"
+        private const val DISCORD_PACKAGE = "com.discord"
+        private const val TRIP_MONITOR_STATE_CHANNEL =
+            "tw.avianjay.taiwanbus.flutter/trip_monitor_state"
         private const val REQUEST_CODE_BACKGROUND_LOCATION = 900
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 901
     }

@@ -3,6 +3,118 @@ import 'package:taiwanbus_flutter/core/account_sync_models.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
 void main() {
+  test(
+    'a local stop clear keeps route-open evidence but drops old stop ids',
+    () {
+      final clearedAt = DateTime(2026, 11, 20, 9).millisecondsSinceEpoch;
+      final profile = RouteUsageProfile(
+        provider: BusProvider.tpe,
+        routeKey: 500,
+        pathId: 0,
+        routeName: '500',
+        totalOpens: 2,
+        lastOpenedAtMs: clearedAt + 1,
+        selectionTimestampsMs: [clearedAt - 1, clearedAt + 1],
+        visits: [
+          RouteVisit(atMs: clearedAt - 1, stopId: 7),
+          RouteVisit(atMs: clearedAt + 1, stopId: 9),
+        ],
+      );
+
+      final cleared = profile.clearStopUsageBefore(clearedAt);
+
+      expect(cleared.visits.map((visit) => visit.atMs), [
+        clearedAt - 1,
+        clearedAt + 1,
+      ]);
+      expect(cleared.visits.map((visit) => visit.stopId), [null, 9]);
+      expect(cleared.selectionTimestampsMs, [clearedAt + 1]);
+      expect(cleared.totalOpens, profile.totalOpens);
+    },
+  );
+
+  test('a local clear drops old destination choice selections', () {
+    final clearedAt = DateTime(2026, 11, 20, 9).millisecondsSinceEpoch;
+    final profile = DestinationChoiceProfile(
+      provider: BusProvider.tpe,
+      routeKey: 500,
+      departurePathId: 0,
+      boardingStopId: 7,
+      destinationPathId: 0,
+      destinationStopId: 12,
+      selectionTimestampsMs: [clearedAt - 1, clearedAt + 1],
+    );
+
+    final cleared = profile.clearSelectionsBefore(clearedAt);
+
+    expect(cleared.selectionTimestampsMs, [clearedAt + 1]);
+    expect(cleared.destinationStopId, profile.destinationStopId);
+  });
+
+  test('search history round trips route stop and destination identity', () {
+    const entry = SearchHistoryEntry(
+      provider: BusProvider.nwt,
+      routeKey: 307,
+      routeName: '307',
+      routeId: 'NWT307',
+      departurePathId: 8,
+      departurePathName: '往板橋',
+      boardingStopId: 101,
+      boardingStopName: '起點',
+      destinationPathId: 8,
+      destinationStopId: 109,
+      destinationStopName: '終點',
+      timestampMs: 1234,
+    );
+
+    final restored = SearchHistoryEntry.fromJson(entry.toJson());
+
+    expect(restored.departurePathId, 8);
+    expect(restored.pathId, 8);
+    expect(restored.boardingStopId, 101);
+    expect(restored.boardingStopName, '起點');
+    expect(restored.destinationPathId, 8);
+    expect(restored.destinationStopId, 109);
+    expect(restored.destinationStopName, '終點');
+  });
+
+  test('search history accepts old path fields and missing v3 fields', () {
+    final restored = SearchHistoryEntry.fromJson(const {
+      'provider': 'tpe',
+      'routeKey': 12,
+      'routeName': '12',
+      'pathId': 1,
+      'pathName': '返程',
+      'timestampMs': 99,
+    });
+
+    expect(restored.departurePathId, 1);
+    expect(restored.departurePathName, '返程');
+    expect(restored.boardingStopId, isNull);
+    expect(restored.destinationStopId, isNull);
+  });
+
+  test(
+    'destination choices retain only selections from the last seven days',
+    () {
+      final now = DateTime.now();
+      final profile = DestinationChoiceProfile(
+        provider: BusProvider.tpe,
+        routeKey: 12,
+        departurePathId: 1,
+        boardingStopId: 100,
+        destinationPathId: 1,
+        destinationStopId: 200,
+        selectionTimestampsMs: [
+          now.subtract(const Duration(days: 8)).millisecondsSinceEpoch,
+          now.subtract(const Duration(days: 2)).millisecondsSinceEpoch,
+        ],
+      ).recordSelection(now);
+
+      expect(profile.selectionCount(now: now), 2);
+    },
+  );
+
   test('eta presentation keeps seconds when enabled', () {
     final stop = StopInfo(
       routeKey: 1,
@@ -54,7 +166,7 @@ void main() {
     expect(effectiveStopEtaSeconds(stop, now: now), 55);
   });
 
-  test('effective stop eta ignores stale timestamps', () {
+  test('effective stop eta freezes stale timestamps including arrivals', () {
     final now = DateTime(2026, 6, 9, 8, 0);
     final stop = StopInfo(
       routeKey: 1,
@@ -68,7 +180,33 @@ void main() {
       t: now.subtract(const Duration(minutes: 20)).toIso8601String(),
     );
 
-    expect(effectiveStopEtaSeconds(stop, now: now), 90);
+    expect(effectiveStopEtaSeconds(stop, now: now), 0);
+    expect(effectiveStopEtaSeconds(stop.copyWith(sec: 0), now: now), 0);
+  });
+
+  test('server-adjusted ETA uses its calculation time, not source age', () {
+    final now = DateTime(2026, 10, 10, 8, 0, 35);
+    final stop = StopInfo(
+      routeKey: 1,
+      pathId: 0,
+      stopId: 1,
+      stopName: 'Station',
+      sequence: 1,
+      lon: 121.5,
+      lat: 25,
+      sec: 85,
+      t: now.subtract(const Duration(seconds: 35)).toIso8601String(),
+      etaReferenceAt: now.toIso8601String(),
+    );
+    expect(effectiveStopEtaSeconds(stop, now: now), 85);
+    expect(
+      effectiveStopEtaSeconds(stop, now: now.add(const Duration(seconds: 10))),
+      75,
+    );
+    expect(
+      effectiveStopEtaSeconds(stop, now: now.add(const Duration(seconds: 56))),
+      29,
+    );
   });
 
   test('vehicle eta lookup normalizes plate ids', () {
@@ -208,6 +346,24 @@ void main() {
     );
   });
 
+  test('android discord presence stays off until the user turns it on', () {
+    // Android settings saved so far already hold the desktop toggle as true,
+    // although Android never showed it.
+    final saved = AppSettings.fromJson(const <String, dynamic>{
+      'desktopDiscordPresenceEnabled': true,
+    });
+    expect(saved.androidDiscordPresenceEnabled, isFalse);
+    expect(AppSettings.defaults().androidDiscordPresenceEnabled, isFalse);
+
+    final enabled = AppSettings.defaults().copyWith(
+      androidDiscordPresenceEnabled: true,
+    );
+    expect(
+      AppSettings.fromJson(enabled.toJson()).androidDiscordPresenceEnabled,
+      isTrue,
+    );
+  });
+
   test('app settings persist wear os sync preferences', () {
     final settings = AppSettings.defaults().copyWith(
       wearSyncEnabled: true,
@@ -331,6 +487,7 @@ void main() {
           syncEnabled: true,
           routeHistorySyncEnabled: true,
           routeHistoryModifiedAtMs: 1716000000100,
+          routeHistorySelectionHistoryClearedAtMs: 1716000000200,
           routeHistoryDevicePayload: const {
             'modifiedAtMs': 1716000000100,
             'history': <dynamic>[],
@@ -356,6 +513,7 @@ void main() {
     expect(restored.syncEnabled, isTrue);
     expect(restored.routeHistorySyncEnabled, isTrue);
     expect(restored.routeHistoryModifiedAtMs, 1716000000100);
+    expect(restored.routeHistorySelectionHistoryClearedAtMs, 1716000000200);
     expect(restored.routeHistoryDevicePayload?['history'], isEmpty);
     expect(restored.preferences.lastSyncedServerRevision, 4);
     expect(

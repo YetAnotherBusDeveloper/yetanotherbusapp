@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_motion.dart';
 import '../core/debouncer.dart';
 import '../core/rail_line_stations.dart';
 import '../core/transit_repository.dart';
@@ -190,17 +191,25 @@ class _RailStationPickerSheetState extends State<RailStationPickerSheet> {
     });
   }
 
+  void _animateStationWheelTo(int index) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _stationController.jumpToItem(index);
+      return;
+    }
+    _stationController.animateToItem(
+      index,
+      duration: AppMotion.standard,
+      curve: AppMotion.curve,
+    );
+  }
+
   /// Moves both wheels onto one station. Deliberately does not filter the wheel
   /// contents — a list that shrinks as you type is disorienting.
   void _jumpTo(int groupIndex, int stationIndex) {
     if (groupIndex == _groupIndex) {
       setState(() => _stationIndex = stationIndex);
       if (_stationController.hasClients) {
-        _stationController.animateToItem(
-          stationIndex,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOutCubic,
-        );
+        _animateStationWheelTo(stationIndex);
       }
       return;
     }
@@ -370,11 +379,7 @@ class _RailStationPickerSheetState extends State<RailStationPickerSheet> {
                 if (index == _stationIndex) {
                   _confirm();
                 } else if (_stationController.hasClients) {
-                  _stationController.animateToItem(
-                    index,
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                  );
+                  _animateStationWheelTo(index);
                 }
               },
             ),

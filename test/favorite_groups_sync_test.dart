@@ -264,6 +264,17 @@ void main() {
         selectedAt: DateTime.now(),
         pathId: 1,
       );
+      for (var index = 0; index < 3; index++) {
+        await controller.recordDestinationChoice(
+          provider: BusProvider.nwt,
+          routeKey: 12,
+          departurePathId: 0,
+          boardingStopId: 10,
+          destinationPathId: 0,
+          destinationStopId: 20,
+          destinationStopName: '終點',
+        );
+      }
       expect(
         controller.routeUsageProfiles.map((profile) => profile.pathId),
         containsAll(<int?>[0, 1]),
@@ -277,7 +288,7 @@ void main() {
               as Map;
       expect(
         (syncService.preferencePayload!['routeHistory'] as Map)['version'],
-        2,
+        3,
       );
       expect(
         enabledDevices.keys,
@@ -317,6 +328,11 @@ void main() {
         ownProfiles.map((profile) => (profile as Map)['pathId']),
         containsAll([0, 1]),
       );
+      final ownDestinationChoices =
+          (reenabledDevices['test-device'] as Map)['destinationChoiceProfiles']
+              as List;
+      expect(ownDestinationChoices, hasLength(1));
+      expect((ownDestinationChoices.single as Map)['destinationStopId'], 20);
 
       await controller.setAccountSyncEnabled(false);
       syncService.failPreferenceWrites = true;
@@ -346,6 +362,263 @@ void main() {
       expect(controller.history.map((entry) => entry.routeKey), [12]);
     },
   );
+
+  test(
+    'a local stop-history clear survives a later merge from another device',
+    () async {
+      final oldVisitAt = DateTime.now()
+          .subtract(const Duration(hours: 1))
+          .millisecondsSinceEpoch;
+      final remoteProfile = RouteUsageProfile(
+        provider: BusProvider.tpe,
+        routeKey: 500,
+        pathId: 0,
+        routeName: '500',
+        totalOpens: 1,
+        lastOpenedAtMs: oldVisitAt,
+        visits: [RouteVisit(atMs: oldVisitAt, stopId: 7)],
+      );
+      final syncService = _FakeAccountSyncService(
+        remotePreferences: {
+          'routeHistory': {
+            'version': 3,
+            'devices': {
+              'remote-device': {
+                'modifiedAtMs': 1,
+                'history': const [],
+                'routeUsageProfiles': [remoteProfile.toJson()],
+                'destinationChoiceProfiles': const [],
+              },
+            },
+          },
+        },
+      );
+      final buildInfo = AppBuildInfo(
+        version: '1.0.0',
+        buildNumber: '1',
+        gitSha: 'test',
+        defaultUpdateChannel: AppUpdateChannel.release,
+      );
+      final controller = AppController(
+        repository: BusRepository(),
+        storage: StorageService(),
+        analytics: await AppAnalytics.initialize(),
+        buildInfo: buildInfo,
+        appUpdateService: AppUpdateService(buildInfo: buildInfo),
+        appUpdateInstaller: createAppUpdateInstaller(),
+        authService: _FakeAuthService(),
+        accountSyncService: syncService,
+      );
+      addTearDown(controller.dispose);
+      await controller.completeAuthCallback(
+        const AppLaunchAction(
+          target: AppLaunchTarget.authCallback,
+          authToken: 'test-token',
+          authAccountId: 'test-account',
+          authDeviceId: 'test-device',
+          authRole: 'user',
+          authProvider: 'test',
+          authDisplayName: 'Test User',
+        ),
+      );
+
+      const route = RouteSummary(
+        sourceProvider: 'TPE',
+        hashMd5: '',
+        routeKey: 500,
+        routeId: 'TPE500',
+        routeName: '500',
+        officialRouteName: '500',
+        description: '',
+        category: '',
+        sequence: 0,
+        rtrip: 0,
+      );
+      await controller.setRouteHistorySyncEnabled(true);
+      await controller.recordRouteVisit(
+        route,
+        provider: BusProvider.tpe,
+        pathId: 0,
+        stopId: 7,
+        openedAt: DateTime.fromMillisecondsSinceEpoch(oldVisitAt),
+      );
+      await controller.clearRouteSelectionHistory();
+      await controller.setAccountSyncEnabled(true);
+
+      expect(
+        controller.routeUsageProfiles
+            .expand((profile) => profile.visits)
+            .where((visit) => visit.atMs <= oldVisitAt)
+            .map((visit) => visit.stopId),
+        everyElement(isNull),
+      );
+      // The clear is local policy, not a request to erase the other device's
+      // cloud bucket.
+      final sentDevices =
+          (syncService.preferencePayload!['routeHistory'] as Map)['devices']
+              as Map;
+      final sentRemote = sentDevices['remote-device'] as Map;
+      final sentVisit =
+          ((sentRemote['routeUsageProfiles'] as List).single as Map)['visits']
+              as List;
+      expect((sentVisit.single as Map)['s'], 7);
+    },
+  );
+
+  test(
+    'a clear before first sync tombstones old destination choices',
+    () async {
+      final oldSelectionAt = DateTime.now()
+          .subtract(const Duration(hours: 1))
+          .millisecondsSinceEpoch;
+      final remoteChoice = DestinationChoiceProfile(
+        provider: BusProvider.tpe,
+        routeKey: 500,
+        departurePathId: 0,
+        boardingStopId: 7,
+        destinationPathId: 0,
+        destinationStopId: 12,
+        selectionTimestampsMs: [oldSelectionAt],
+      );
+      final syncService = _FakeAccountSyncService(
+        remotePreferences: {
+          'routeHistory': {
+            'version': 3,
+            'devices': {
+              'remote-device': {
+                'modifiedAtMs': 1,
+                'history': const [],
+                'routeUsageProfiles': const [],
+                'destinationChoiceProfiles': [remoteChoice.toJson()],
+              },
+            },
+          },
+        },
+      );
+      final storage = StorageService();
+      final buildInfo = AppBuildInfo(
+        version: '1.0.0',
+        buildNumber: '1',
+        gitSha: 'test',
+        defaultUpdateChannel: AppUpdateChannel.release,
+      );
+      final controller = AppController(
+        repository: BusRepository(),
+        storage: storage,
+        analytics: await AppAnalytics.initialize(),
+        buildInfo: buildInfo,
+        appUpdateService: AppUpdateService(buildInfo: buildInfo),
+        appUpdateInstaller: createAppUpdateInstaller(),
+        authService: _FakeAuthService(),
+        accountSyncService: syncService,
+      );
+      addTearDown(controller.dispose);
+      await controller.completeAuthCallback(
+        const AppLaunchAction(
+          target: AppLaunchTarget.authCallback,
+          authToken: 'test-token',
+          authAccountId: 'test-account',
+          authDeviceId: 'test-device',
+          authRole: 'user',
+          authProvider: 'test',
+          authDisplayName: 'Test User',
+        ),
+      );
+
+      await controller.clearRouteSelectionHistory();
+      await controller.setRouteHistorySyncEnabled(true);
+      await controller.setAccountSyncEnabled(true);
+
+      expect(controller.destinationChoiceProfiles, isEmpty);
+      final devices =
+          (syncService.preferencePayload!['routeHistory'] as Map)['devices']
+              as Map;
+      expect(
+        (devices['test-device'] as Map)['selectionHistoryClearedAtMs'],
+        isNotNull,
+      );
+      // The local tombstone filters the imported result; it does not erase the
+      // other device's cloud bucket from the document.
+      expect(
+        ((devices['remote-device'] as Map)['destinationChoiceProfiles']
+            as List),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('logout restore applies the local clear tombstone', () async {
+    final oldAt = DateTime.now()
+        .subtract(const Duration(hours: 1))
+        .millisecondsSinceEpoch;
+    final clearedAt = DateTime.now().millisecondsSinceEpoch;
+    final routeProfile = RouteUsageProfile(
+      provider: BusProvider.tpe,
+      routeKey: 500,
+      pathId: 0,
+      routeName: '500',
+      totalOpens: 1,
+      lastOpenedAtMs: oldAt,
+      visits: [RouteVisit(atMs: oldAt, stopId: 7)],
+    );
+    final destinationProfile = DestinationChoiceProfile(
+      provider: BusProvider.tpe,
+      routeKey: 500,
+      departurePathId: 0,
+      boardingStopId: 7,
+      destinationPathId: 0,
+      destinationStopId: 12,
+      selectionTimestampsMs: [oldAt],
+    );
+    final storage = StorageService();
+    await storage.saveAccountSyncLocalState(
+      'test-account',
+      AccountSyncLocalState.empty().copyWith(
+        routeHistorySyncEnabled: true,
+        routeHistoryModifiedAtMs: clearedAt,
+        routeHistoryDevicePayload: {
+          'modifiedAtMs': clearedAt,
+          'selectionHistoryClearedAtMs': clearedAt,
+          'history': const [],
+          'routeUsageProfiles': [routeProfile.toJson()],
+          'destinationChoiceProfiles': [destinationProfile.toJson()],
+        },
+      ),
+    );
+    final buildInfo = AppBuildInfo(
+      version: '1.0.0',
+      buildNumber: '1',
+      gitSha: 'test',
+      defaultUpdateChannel: AppUpdateChannel.release,
+    );
+    final controller = AppController(
+      repository: BusRepository(),
+      storage: storage,
+      analytics: await AppAnalytics.initialize(),
+      buildInfo: buildInfo,
+      appUpdateService: AppUpdateService(buildInfo: buildInfo),
+      appUpdateInstaller: createAppUpdateInstaller(),
+      authService: _FakeAuthService(),
+      accountSyncService: _FakeAccountSyncService(),
+    );
+    addTearDown(controller.dispose);
+    await controller.completeAuthCallback(
+      const AppLaunchAction(
+        target: AppLaunchTarget.authCallback,
+        authToken: 'test-token',
+        authAccountId: 'test-account',
+        authDeviceId: 'test-device',
+        authRole: 'user',
+        authProvider: 'test',
+        authDisplayName: 'Test User',
+      ),
+    );
+
+    await controller.logoutAuth();
+
+    expect(controller.routeUsageProfiles.single.visits.single.stopId, isNull);
+    expect(controller.destinationChoiceProfiles, isEmpty);
+  });
 }
 
 class _FakeAuthService extends AuthService {

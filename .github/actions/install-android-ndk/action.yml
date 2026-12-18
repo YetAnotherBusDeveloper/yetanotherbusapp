@@ -1,0 +1,37 @@
+name: Install Android NDK
+description: Install the Flutter Android toolchain's NDK before running Gradle
+
+runs:
+  using: composite
+  steps:
+    - name: Install NDK with retries
+      shell: bash
+      run: |
+        # Match flutter.ndkVersion in the workflows' pinned Flutter SDK.
+        ndk_version='28.2.13676358'
+        ndk_package="ndk;$ndk_version"
+        sdk_root="${ANDROID_HOME:?Android SDK is required}"
+        sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+        ndk_dir="$sdk_root/ndk/$ndk_version"
+
+        ndk_installed() {
+          [[ -x "$ndk_dir/ndk-build" ]] &&
+            grep -Eq "^Pkg\.Revision[[:space:]]*=[[:space:]]*${ndk_version//./\\.}[[:space:]]*$" "$ndk_dir/source.properties"
+        }
+
+        if ndk_installed; then
+          exit 0
+        fi
+
+        for attempt in 1 2 3; do
+          if "$sdkmanager" --sdk_root="$sdk_root" --install "$ndk_package" && ndk_installed; then
+            exit 0
+          fi
+          if (( attempt < 3 )); then
+            echo "::warning::Could not install $ndk_package (attempt $attempt/3); retrying."
+            sleep "$((attempt * 10))"
+          fi
+        done
+
+        echo "::error::Could not install $ndk_package after three attempts."
+        exit 1

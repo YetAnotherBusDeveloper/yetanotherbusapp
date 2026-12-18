@@ -9,13 +9,14 @@ import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/app_routes.dart';
 import '../core/app_controller.dart';
+import '../core/last_bus_message.dart';
 import '../core/models.dart';
 import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
-import '../core/smart_route_service.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
@@ -633,6 +634,7 @@ class _NearbyFallbackData {
 class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
   Future<_SmartCardData?>? _future;
   String _reloadKey = '';
+  Object? _preparationError;
 
   @override
   void didChangeDependencies() {
@@ -647,21 +649,58 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
   }
 
   void _reloadIfNeeded() {
+    final ready =
+        widget.controller.recommendationDataReady &&
+        widget.controller.isDatabaseStateKnown(
+          widget.controller.settings.provider,
+        );
     final nextKey = [
       widget.controller.settings.provider.name,
       widget.controller.settings.enableSmartRecommendations,
       widget.controller.databaseReady,
-      widget.controller.smartRouteSignature,
+      ready,
+      if (ready) widget.controller.recommendationRevision,
     ].join('|');
     if (_reloadKey == nextKey) {
       return;
     }
     _reloadKey = nextKey;
+    _preparationError = null;
+    if (!ready) {
+      _future = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_prepareRecommendations());
+      });
+      return;
+    }
     _future = _loadSuggestion();
   }
 
+  Future<void> _prepareRecommendations() async {
+    try {
+      await widget.controller.ensureProviderDatabaseState(
+        widget.controller.settings.provider,
+      );
+      await widget.controller.ensureRecommendationDataReady();
+    } catch (error) {
+      if (mounted) setState(() => _preparationError = error);
+    }
+  }
+
   Future<void> _refresh() async {
+    try {
+      await widget.controller.ensureProviderDatabaseState(
+        widget.controller.settings.provider,
+      );
+      await widget.controller.ensureRecommendationDataReady();
+    } catch (error) {
+      if (mounted) setState(() => _preparationError = error);
+      return;
+    }
+    if (!mounted) return;
     setState(() {
+      _preparationError = null;
       _future = _loadSuggestion();
     });
   }
@@ -714,41 +753,20 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
     if (!controller.settings.enableSmartRecommendations) {
       return null;
     }
+    await controller.ensureProviderDatabaseState(controller.settings.provider);
     final positionFuture = _resolvePosition();
     Position? position;
 
     // Smart route suggestions require local database for usage profiles.
     // On web (or when DB not ready), skip to nearby fallback if location is available.
     if (controller.databaseReady && controller.routeUsageProfiles.isNotEmpty) {
+      position = await positionFuture;
       final baseSuggestions = await controller.getSmartRouteSuggestions(
+        position: position,
         limit: widget.maxSuggestions,
       );
       if (baseSuggestions.isNotEmpty) {
-        final allHaveFavoriteStops = baseSuggestions.every(
-          (suggestion) => suggestion.favoriteStop != null,
-        );
-        if (!allHaveFavoriteStops) {
-          position = await positionFuture;
-        }
-        final suggestions = position == null
-            ? baseSuggestions
-            : baseSuggestions
-                  .map((suggestion) {
-                    final detail = suggestion.detail;
-                    if (detail == null) {
-                      return suggestion;
-                    }
-                    return SmartRouteService.buildSuggestion(
-                      profile: suggestion.profile,
-                      score: suggestion.score,
-                      reason: suggestion.reason,
-                      detail: detail,
-                      favorite: suggestion.favorite,
-                      position: position,
-                    );
-                  })
-                  .toList(growable: false);
-        return _SmartCardData.recommended(suggestions);
+        return _SmartCardData.recommended(baseSuggestions);
       }
     }
 
@@ -762,43 +780,60 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
       final nearbyStops = await controller.getNearbyStops(
         latitude: position.latitude,
         longitude: position.longitude,
-        limit: widget.maxSuggestions,
+        limit: widget.maxSuggestions < 20 ? 20 : widget.maxSuggestions,
       );
       if (nearbyStops.isEmpty) {
         return null;
       }
 
-      final nearbyResults = await Future.wait(
-        nearbyStops.take(widget.maxSuggestions).map((nearest) async {
-          try {
-            final routeProvider = busProviderFromString(
-              nearest.route.sourceProvider,
-            );
-            final detail = await controller.getPrimaryRouteDetail(
-              nearest.route.routeKey,
-              provider: routeProvider,
-              routeIdHint: nearest.route.routeId,
-              routeNameHint: nearest.route.routeName,
-            );
-            final liveStop = _findStopInDetail(
-              detail,
-              pathId: nearest.stop.pathId,
-              stopId: nearest.stop.stopId,
-            );
-            return _NearbyFallbackData(
+      final nearbyList = <_NearbyFallbackData>[];
+      final seen = <String>{};
+      for (final nearest in nearbyStops) {
+        final identity = [
+          nearest.route.sourceProvider,
+          nearest.route.routeId,
+          nearest.route.routeKey,
+          nearest.stop.pathId,
+          nearest.stop.stopId,
+        ].join(':');
+        if (!seen.add(identity)) {
+          continue;
+        }
+        try {
+          final routeProvider = busProviderFromString(
+            nearest.route.sourceProvider,
+          );
+          final detail = await controller.getPrimaryRouteDetail(
+            nearest.route.routeKey,
+            provider: routeProvider,
+            routeIdHint: nearest.route.routeId,
+            routeNameHint: nearest.route.routeName,
+          );
+          final liveStop = _findStopInDetail(
+            detail,
+            pathId: nearest.stop.pathId,
+            stopId: nearest.stop.stopId,
+          );
+          final stop = liveStop ?? nearest.stop;
+          if (isLastBusMessage(stop.msg) ||
+              stop.etas.any((eta) => isLastBusMessage(eta.msg))) {
+            continue;
+          }
+          nearbyList.add(
+            _NearbyFallbackData(
               result: nearest,
               detail: detail,
               liveStop: liveStop,
               path: _findPath(detail, nearest.stop.pathId),
-            );
-          } catch (_) {
-            return null;
+            ),
+          );
+          if (nearbyList.length == widget.maxSuggestions) {
+            break;
           }
-        }),
-      );
-      final nearbyList = nearbyResults.whereType<_NearbyFallbackData>().toList(
-        growable: false,
-      );
+        } catch (_) {
+          // Try the next nearby route when one candidate cannot be resolved.
+        }
+      }
       if (nearbyList.isEmpty) {
         return null;
       }
@@ -847,7 +882,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: suggestion.recommendedStop?.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -897,7 +932,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         stopName: nearby.result.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(
@@ -965,12 +1000,62 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
     );
   }
 
-  // ignore: unused_element
-  Widget _buildNeedDatabaseState(BuildContext context) {
+  Widget _buildEmptyState(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final needsDatabase = !kIsWeb && !widget.controller.databaseReady;
     return _SmartRecommendationShell(
       title: l10n.smartRecommendationsTitle,
-      child: Text(l10n.smartRecommendationsNeedDatabase),
+      trailing: IconButton(
+        tooltip: l10n.commonRefresh,
+        onPressed: _refresh,
+        icon: const Icon(Icons.refresh_rounded),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.smartRecommendationsEmpty),
+          if (needsDatabase) ...[
+            const SizedBox(height: 12),
+            Text(l10n.smartRecommendationsNeedDatabase),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      settings: const RouteSettings(name: AppRoutes.nearby),
+                      builder: (_) => const NearbyScreen(),
+                    ),
+                  );
+                  if (mounted) await _refresh();
+                },
+                icon: const Icon(Icons.near_me_outlined),
+                label: Text(l10n.homeNearbyTitle),
+              ),
+              if (needsDatabase)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        settings: const RouteSettings(
+                          name: AppRoutes.databaseSettings,
+                        ),
+                        builder: (_) => const DatabaseSettingsScreen(),
+                      ),
+                    );
+                    if (mounted) await _refresh();
+                  },
+                  icon: const Icon(Icons.storage_rounded),
+                  label: Text(l10n.databaseDownloadsTitle),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1264,8 +1349,14 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
         final l10n = AppLocalizations.of(context);
         final Widget state;
         final String stateKey;
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
+        if ((!(controller.recommendationDataReady &&
+                    controller.isDatabaseStateKnown(
+                      controller.settings.provider,
+                    )) &&
+                !snapshot.hasError &&
+                _preparationError == null) ||
+            snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
           stateKey = 'loading';
           state = _SmartRecommendationShell(
             title: l10n.smartRecommendationsTitle,
@@ -1279,7 +1370,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
               ),
             ),
           );
-        } else if (snapshot.hasError) {
+        } else if (snapshot.hasError || _preparationError != null) {
           stateKey = 'error';
           state = _SmartRecommendationShell(
             title: l10n.smartRecommendationsTitle,
@@ -1292,7 +1383,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
           );
         } else if (snapshot.data == null) {
           stateKey = 'empty';
-          state = const SizedBox.shrink();
+          state = _buildEmptyState(context);
         } else if (snapshot.data!.suggestions.isNotEmpty) {
           stateKey = 'suggestions';
           state = _buildSuggestionListState(
@@ -1307,7 +1398,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
           );
         } else {
           stateKey = 'empty';
-          state = const SizedBox.shrink();
+          state = _buildEmptyState(context);
         }
 
         return AnimatedSwitcher(
@@ -1478,7 +1569,7 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
         stopName: selected.stop.stopName,
       );
       if (mounted && autoFavorited != null) {
-        showAutoFavoritedSnackBar(context, autoFavorited);
+        showAutoFavoritedSnackBar(context, widget.controller, autoFavorited);
       }
     }());
     await openRouteDetailPage(

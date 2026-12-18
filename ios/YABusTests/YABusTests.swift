@@ -27,6 +27,51 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(attributes.pathId, 0)
   }
 
+  private func boardingProgress(
+    value: Int,
+    etaSeconds: Int? = nil,
+    etaMessage: String? = nil
+  ) -> BusArrivalAttributes.ContentState {
+    BusArrivalAttributes.ContentState(
+      displayStopId: 12,
+      displayStopName: "上車站",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: ["前一站", "上車站"],
+      lineCurrentStopIndex: 1,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "等待上車",
+      statusText: nil,
+      etaSeconds: etaSeconds,
+      etaMessage: etaMessage,
+      vehicleId: nil,
+      progressValue: value,
+      progressTotal: 2,
+      updatedAt: Date(timeIntervalSince1970: 0)
+    )
+  }
+
+  func testUnknownBoardingProgressDoesNotInferArrivalFromPlaceholderStops() {
+    let unavailable = boardingProgress(value: 0)
+    let lastBusLeft = boardingProgress(value: 0, etaMessage: "末班車已過")
+
+    XCTAssertNil(unavailable.progressRemainingStops)
+    XCTAssertFalse(unavailable.progressIsArriving)
+    XCTAssertNil(lastBusLeft.progressRemainingStops)
+    XCTAssertFalse(lastBusLeft.progressIsArriving)
+  }
+
+  func testArrivalCanComeFromEtaOrKnownProgress() {
+    let arrivingEta = boardingProgress(value: 0, etaSeconds: 35)
+    let busAtBoardingStop = boardingProgress(value: 2)
+
+    XCTAssertNil(arrivingEta.progressRemainingStops)
+    XCTAssertTrue(arrivingEta.progressIsArriving)
+    XCTAssertEqual(busAtBoardingStop.progressRemainingStops, 0)
+    XCTAssertTrue(busAtBoardingStop.progressIsArriving)
+  }
+
   func testContentStateRoundTrip() throws {
     let state = BusArrivalAttributes.ContentState(
       displayStopId: 100,
@@ -256,5 +301,19 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(payload["target"] as? String, "station_detail")
     XCTAssertEqual(payload["provider"] as? String, "tpe")
     XCTAssertEqual(payload["stationId"] as? String, "TPE-STATION-1")
+  }
+
+  func testLiveActivityDeepLinkPreservesSourceFlag() throws {
+    let url = try XCTUnwrap(
+      URL(string: "yabus://route?provider=txg&routeKey=300&pathId=1&stopId=42&source=live_activity")
+    )
+    let payload = try XCTUnwrap(AppLaunchBridge.shared.payloadForTesting(url: url))
+
+    XCTAssertEqual(payload["target"] as? String, "route_detail")
+    XCTAssertEqual(payload["provider"] as? String, "txg")
+    XCTAssertEqual(payload["routeKey"] as? Int, 300)
+    XCTAssertEqual(payload["pathId"] as? Int, 1)
+    XCTAssertEqual(payload["stopId"] as? Int, 42)
+    XCTAssertEqual(payload["source"] as? String, "live_activity")
   }
 }

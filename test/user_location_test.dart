@@ -27,6 +27,48 @@ class _HangingCurrentPosition extends GeolocatorPlatform {
       Completer<Position>().future;
 }
 
+class _DeniedPosition extends _HangingCurrentPosition {
+  _DeniedPosition(this.permission) : super(null);
+
+  final LocationPermission permission;
+
+  @override
+  Future<LocationPermission> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermission> requestPermission() async => permission;
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) {
+    throw StateError('Must not request a position without permission');
+  }
+}
+
+/// Browser first visit: permission reads as `denied` (prompt) and
+/// `requestPermission()` would block on a fix, so it must not be called.
+class _WebPrompt extends _HangingCurrentPosition {
+  _WebPrompt(this.result, {this.afterwards = LocationPermission.denied})
+    : super(null);
+
+  final Future<Position> Function() result;
+
+  /// What `checkPermission()` reports once the prompt has been answered.
+  final LocationPermission afterwards;
+  bool answered = false;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      answered ? afterwards : LocationPermission.denied;
+
+  @override
+  Future<LocationPermission> requestPermission() =>
+      throw StateError('Web must not call requestPermission');
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) =>
+      result();
+}
+
 Position _position() => Position(
   latitude: 25.033,
   longitude: 121.5654,
@@ -41,6 +83,34 @@ Position _position() => Position(
 );
 
 void main() {
+  for (final permission in [
+    LocationPermission.denied,
+    LocationPermission.deniedForever,
+  ]) {
+    test('reports $permission as a permission failure', () async {
+      final original = GeolocatorPlatform.instance;
+      GeolocatorPlatform.instance = _DeniedPosition(permission);
+      addTearDown(() => GeolocatorPlatform.instance = original);
+
+      await expectLater(
+        resolveUserPosition(),
+        throwsA(
+          isA<LocationFailure>()
+              .having(
+                (error) => error.permissionDenied,
+                'permissionDenied',
+                true,
+              )
+              .having(
+                (error) => error.deniedForever,
+                'deniedForever',
+                permission == LocationPermission.deniedForever,
+              ),
+        ),
+      );
+    });
+  }
+
   test('reports when the device location service is switched off', () async {
     final original = GeolocatorPlatform.instance;
     GeolocatorPlatform.instance = _HangingCurrentPosition(
@@ -95,4 +165,31 @@ void main() {
       );
     },
   );
+
+  group('web first visit', () {
+    for (final (after, forever) in [
+      (LocationPermission.deniedForever, true),
+      (LocationPermission.denied, false),
+    ]) {
+      test('a refused prompt reports the settled state ($after)', () async {
+        final original = GeolocatorPlatform.instance;
+        late _WebPrompt platform;
+        platform = _WebPrompt(() {
+          platform.answered = true;
+          throw const PermissionDeniedException('denied');
+        }, afterwards: after);
+        GeolocatorPlatform.instance = platform;
+        addTearDown(() => GeolocatorPlatform.instance = original);
+
+        await expectLater(
+          resolveUserPosition(webOverride: true),
+          throwsA(
+            isA<LocationFailure>()
+                .having((f) => f.permissionDenied, 'permissionDenied', true)
+                .having((f) => f.deniedForever, 'deniedForever', forever),
+          ),
+        );
+      });
+    }
+  });
 }
