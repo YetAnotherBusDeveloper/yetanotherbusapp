@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app/bus_app.dart';
+import '../core/announcement_push_service.dart';
 import '../widgets/app_content_transition.dart';
 // import '../core/announcement_models.dart';
 import '../core/app_routes.dart';
@@ -63,6 +64,9 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           appBar: AppBar(
             title: Text(l10n.announcementsTitle),
             actions: [
+              AnnouncementNotificationButton(
+                registration: AnnouncementPushService.instance.registration,
+              ),
               IconButton(
                 tooltip: l10n.commonRefresh,
                 onPressed: loading
@@ -223,6 +227,66 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
                     ),
                   ),
           ),
+        );
+      },
+    );
+  }
+}
+
+class AnnouncementNotificationButton extends StatelessWidget {
+  const AnnouncementNotificationButton({required this.registration, super.key});
+
+  final AnnouncementPushRegistration registration;
+
+  Future<void> _enable(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    if (registration.value == AnnouncementPushStatus.needsPermission) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.announcementEnableNotifications),
+          content: Text(l10n.announcementNotificationDescription),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l10n.commonNotNow),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.commonEnable),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    await registration.enable();
+    if (!context.mounted) return;
+    final message = switch (registration.value) {
+      AnnouncementPushStatus.enabled => l10n.announcementNotificationsEnabled,
+      AnnouncementPushStatus.needsPermission =>
+        l10n.announcementNotificationsDenied,
+      _ => l10n.tryAgainLater,
+    };
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ValueListenableBuilder<AnnouncementPushStatus>(
+      valueListenable: registration,
+      builder: (context, status, _) {
+        if (status != AnnouncementPushStatus.needsPermission &&
+            status != AnnouncementPushStatus.retry) {
+          return const SizedBox.shrink();
+        }
+        return IconButton(
+          tooltip: l10n.announcementEnableNotifications,
+          icon: const Icon(Icons.notifications_none_rounded),
+          onPressed: () => _enable(context),
         );
       },
     );

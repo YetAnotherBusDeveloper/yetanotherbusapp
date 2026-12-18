@@ -252,7 +252,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restartOnboardingDescription =>
-      'Run the first-time setup again to review features, location permissions and database selection. This closes Settings and returns to setup. It does not reset all your existing favorites and preferences.';
+      'Return to the welcome screen to adjust your region or location settings. Favorites and other preferences are kept.';
 
   @override
   String get languageSystem => 'Follow system';
@@ -508,7 +508,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String destinationValue(String destination) {
-    return 'Destination: $destination';
+    return 'Get off at: $destination';
   }
 
   @override
@@ -693,12 +693,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String favoriteDestinationSet(String stopName) {
-    return 'Destination set to $stopName';
+    return 'Saved $stopName as the stop to get off at for this favorite.';
   }
 
   @override
   String get favoriteDestinationCleared =>
-      'The destination was cleared for this favorite.';
+      'Removed the saved drop-off stop from this favorite.';
 
   @override
   String get favoritesFinishSorting => 'Finish sorting';
@@ -735,13 +735,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get favoriteDestinationSettings => 'Destination settings';
+  String get favoriteDestinationSettings => 'Change where to get off';
 
   @override
-  String get favoriteSetDestination => 'Set destination';
+  String get favoriteSetDestination => 'Get off at…';
 
   @override
-  String get favoriteClearDestination => 'Clear destination';
+  String get favoriteClearDestination => 'Clear drop-off stop';
 
   @override
   String get favoritesEmptyMessage => 'You have not saved any stops yet :(';
@@ -1303,18 +1303,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingSearchDescription =>
-      'Enter a bus name or number to open live stop information.';
+      'See when your bus arrives, even without location access.';
 
   @override
-  String get onboardingFavoritesTitle => 'Save stops';
-
-  @override
-  String get onboardingFavoritesDescription =>
-      'Organize regular stops into groups and return with one tap.';
-
-  @override
-  String get onboardingNearbyDescription =>
-      'Use location access to quickly find nearby stops.';
+  String get onboardingQuickStart => 'Search buses';
 
   @override
   String get onboardingLegalPrefix => 'By continuing, you agree to our ';
@@ -1326,7 +1318,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingLegalSuffix => '.';
 
   @override
-  String get onboardingStart => 'Start setup';
+  String get onboardingStart => 'More options';
 
   @override
   String get onboardingLocationTitle => 'Location access';
@@ -2042,15 +2034,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get routeDetailBackgroundPromptTitle =>
-      'Enable background trip alerts?';
+      'Turn on background trip alerts?';
 
   @override
   String get routeDetailBackgroundPromptMessage =>
-      'YABus can keep tracking this route in the background and alert you as you approach your destination.';
+      'YABus uses your location to follow this trip. Choose where to get off and allow notifications and background location for an alert as you approach.';
 
   @override
   String get routeDetailBackgroundNotificationPermission =>
-      'Background trip alerts need notification permission to appear.';
+      'Allow notifications in system settings to receive background trip alerts.';
 
   @override
   String get routeDetailOppoPromptTitle => 'Notice';
@@ -2122,20 +2114,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeDetailEnableAction => 'Turn on';
 
   @override
-  String get routeDetailDestinationPromptTitle => 'Set a destination alert?';
+  String get routeDetailDestinationPromptTitle => 'Where are you getting off?';
 
   @override
   String get routeDetailDestinationPromptMessage =>
-      'Choose where you plan to get off and YABus will alert you as you approach.';
+      'With background trip alerts on, you can get a reminder as you approach your stop.';
 
   @override
-  String get routeDetailSetBoardingStop => 'Board here';
+  String get routeDetailSetBoardingStop => 'Get on at…';
 
   @override
   String get routeDetailChangeBoardingStop => 'Change boarding';
 
   @override
-  String get routeDetailSetDestinationAlert => 'Set destination';
+  String get routeDetailSetDestinationAlert => 'Get off at…';
+
+  @override
+  String get routeDetailDestinationOnlyHint =>
+      'Your stop will be marked on this route.';
+
+  @override
+  String get routeDetailEnableTripAlerts => 'Turn on background trip alerts';
+
+  @override
+  String get routeDetailCheckAlertPermissions => 'Check alert permissions';
+
+  @override
+  String get routeDetailEnableAlertAction => 'Enable alerts';
 
   @override
   String get routeDetailBlockedDestination => 'Already set as the destination';
@@ -2154,7 +2159,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String routeDetailDestinationSet(String stopName) {
-    return 'Destination alert set to $stopName.';
+    return 'Get off at $stopName.';
   }
 
   @override
@@ -2192,12 +2197,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String routeDetailBoardingStopValue(String stopName) {
-    return 'Boarding stop: $stopName';
+    return 'Get on at: $stopName';
   }
 
   @override
   String routeDetailDestinationValue(String stopName) {
-    return 'Destination: $stopName';
+    return 'Get off at: $stopName';
   }
 
   @override
@@ -2277,16 +2282,15 @@ class AppLocalizationsEn extends AppLocalizations {
     String group,
     String destination,
   ) {
-    return 'Added to $group; destination: $destination';
+    return 'Added to $group. Get off at: $destination';
   }
 
   @override
-  String get routeDetailFavoriteDestinationTitle =>
-      'Set a destination for this favorite?';
+  String get routeDetailFavoriteDestinationTitle => 'Save where to get off?';
 
   @override
   String get routeDetailFavoriteDestinationMessage =>
-      'When you open it from Favorites or a widget, its destination alert will be applied automatically.';
+      'This stop will be selected next time you open the favorite or widget. Saving it does not turn on alerts.';
 
   @override
   String get routeDetailNoSelectableStops =>
@@ -2301,7 +2305,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The route shortcut request was sent.';
 
   @override
-  String get routeDetailDestinationCleared => 'Destination alert cleared.';
+  String get routeDetailDestinationCleared => 'Drop-off stop cleared.';
 
   @override
   String get routeDetailGoogleMapsFailed => 'Could not open Google Maps.';
@@ -2326,7 +2330,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get routeDetailBackgroundDrawerMessage =>
-      'Manage background tracking and destination alerts here.';
+      'Check where to get on and off, or pause alerts for this trip.';
 
   @override
   String get routeDetailPauseBackground => 'Pause background trip alerts';
@@ -2349,11 +2353,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get routeDetailBoardingStopHint =>
-      'If location is unavailable, you can choose a boarding stop manually.';
+      'Choose where you will board. No location permission needed.';
 
   @override
   String get routeDetailDestinationHint =>
-      'Choose a stop for the destination alert.';
+      'With background alerts, notifications and location enabled, you can get a reminder as you approach your stop.';
 
   @override
   String get routeDetailClearManualBoarding => 'Clear manual boarding stop';
@@ -2370,7 +2374,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Automatically follow the nearest stop to your current location.';
 
   @override
-  String get routeDetailClearDestinationAlert => 'Clear destination alert';
+  String get routeDetailClearDestinationAlert => 'Clear drop-off stop';
 
   @override
   String get routeDetailVehicleBackfill => 'Backfilled location';
@@ -2639,7 +2643,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relatedRoutesTitle => 'Routes serving this stop';
 
   @override
-  String get stopActionSetDestination => 'Set as destination alert';
+  String get stopActionSetDestination => 'Get off here';
 
   @override
   String get stopActionSchedule => 'Departures / arrivals at this stop';
@@ -2673,6 +2677,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get announcementSound => 'Notification sound';
+
+  @override
+  String get announcementEnableNotifications =>
+      'Enable announcement notifications';
+
+  @override
+  String get announcementNotificationDescription =>
+      'Get notified when YABus posts an announcement. You can still read announcements here without notifications.';
+
+  @override
+  String get announcementNotificationsEnabled =>
+      'Announcement notifications are on.';
+
+  @override
+  String get announcementNotificationsDenied =>
+      'Notifications are off. If blocked, allow them in your device or browser settings.';
 
   @override
   String get announcementReaction => 'React';

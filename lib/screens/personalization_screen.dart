@@ -58,7 +58,10 @@ String _localizedPageLabel(AppLocalizations l10n, String pageKey) =>
 Future<String?> _pickBackgroundImageValue(ImagePicker picker) async {
   // Keep the original file. Passing resize/quality options makes some platform
   // pickers transcode animated GIFs into a single static frame.
-  final image = await picker.pickImage(source: ImageSource.gallery);
+  final image = await picker.pickImage(
+    source: ImageSource.gallery,
+    requestFullMetadata: false,
+  );
   if (image == null) {
     return null;
   }

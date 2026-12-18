@@ -15,6 +15,7 @@ import '../core/app_update_service.dart';
 import '../core/app_routes.dart';
 import '../core/app_controller.dart';
 import '../core/models.dart';
+import '../core/trip_monitor_notifications.dart';
 import '../core/wear_os_integration.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
@@ -1027,8 +1028,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       : l10n.backgroundTripDescriptionCompact,
                 ),
                 value: controller.settings.enableRouteBackgroundMonitor,
-                onChanged: (value) {
-                  controller.updateEnableRouteBackgroundMonitor(value);
+                onChanged: (value) async {
+                  if (value &&
+                      !await TripMonitorNotifications.requestPermission()) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            l10n.routeDetailBackgroundNotificationPermission,
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  if (!context.mounted) return;
+                  await controller.updateEnableRouteBackgroundMonitor(value);
                 },
               ),
             if (isAndroid) ...[

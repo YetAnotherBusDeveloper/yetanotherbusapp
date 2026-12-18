@@ -1,18 +1,22 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
-import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/app_routes.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_content_transition.dart';
+import '../widgets/app_dropdown.dart';
 
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key});
+  const OnboardingScreen({required this.onQuickStart, super.key});
+
+  final Future<void> Function() onQuickStart;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -23,9 +27,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final PageController _pageController = PageController();
   int _stepIndex = 0;
-  bool _requestingPermission = false;
-  bool _resolvingLocation = false;
+  Object? _locationAttempt;
+  // The welcome preview and guided setup share one system prompt. Always
+  // re-check permission so an external grant/revocation still takes effect.
+  bool _askedForPermission = false;
   bool _manualProviderSelection = false;
+  bool _starting = false;
+  BusProvider? _pendingProvider;
   String? _permissionMessage;
   BusProvider? _suggestedProvider;
 
@@ -51,118 +59,201 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     await _goToStep(_stepIndex + 1);
   }
 
-  Future<void> _applySuggestedProvider(
+  Future<void> _selectRegion(
     AppController controller,
-    Position position,
+    BusProvider region,
   ) async {
-    final suggested = nearestBusProvider(
-      latitude: position.latitude,
-      longitude: position.longitude,
-    );
-    _suggestedProvider = suggested;
-    final hasExactSuggestedSelection =
-        controller.settings.provider == suggested &&
-        controller.selectedProviders.length == 1 &&
-        controller.selectedProviders.first == suggested;
-    if (_manualProviderSelection || hasExactSuggestedSelection) {
-      return;
+    if (controller.settings.provider == region) return;
+    // Replace the single default, but never discard a multi-region selection
+    // when the welcome screen is reopened from Settings.
+    if (controller.selectedProviders.length == 1) {
+      await controller.updateSelectedProviders([region]);
+    } else {
+      await controller.updateProvider(region);
     }
-    await controller.updateSelectedProviders([suggested]);
   }
 
-  Future<Position?> _resolveCurrentPosition() async {
+  Future<void> _start({required bool quick}) async {
+    if (_starting) return;
+    setState(() {
+      _locationAttempt = null;
+      _permissionMessage = null;
+      _starting = true;
+    });
     try {
-      final lastKnown = await Geolocator.getLastKnownPosition();
-      try {
-        return await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
-          ),
-        );
-      } catch (_) {
-        return lastKnown;
+      final region = _pendingProvider;
+      if (region != null) {
+        await _selectRegion(AppControllerScope.read(context), region);
+        if (!mounted) return;
+        _pendingProvider = null;
       }
-    } catch (_) {
-      return null;
+      if (quick) {
+        await widget.onQuickStart();
+      } else {
+        await _nextStep();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(localizedFriendlyError(l10n, error))),
+      );
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
   }
 
-  Future<void> _requestLocationPermissionAndContinue() async {
+  Future<Position?> _resolveCurrentPosition({
+    required bool allowCached,
+    required bool Function() current,
+  }) async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+    } on PermissionDeniedException {
+      return null;
+    } catch (_) {
+      if (!allowCached || !current()) return null;
+      try {
+        return await Geolocator.getLastKnownPosition();
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  /// Keep the optional city preview separate from the guided setup. The
+  /// preview doesn't save a region, advance onboarding or open search.
+  Future<bool> _confirmRegionLookup(AppLocalizations l10n) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            title: Text(l10n.onboardingLocationTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${l10n.busMapYourLocation} → ${l10n.databaseDefaultRegionLabel}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Text(l10n.onboardingSearchDescription),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(l10n.commonCancel),
+              ),
+              FilledButton(
+                key: const ValueKey('welcome-location-confirm'),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l10n.railUseCurrentLocation),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _locateRegion({required bool preview}) async {
+    if (_locationAttempt != null || _starting) return;
     final controller = AppControllerScope.read(context);
     final l10n = AppLocalizations.of(context);
+    // Manual edits and navigation take precedence, even if another fix
+    // starts before this one completes.
+    final attempt = Object();
+    bool current() =>
+        mounted &&
+        _locationAttempt == attempt &&
+        ModalRoute.of(context)?.isCurrent != false;
     setState(() {
-      _requestingPermission = true;
-      _resolvingLocation = false;
+      _locationAttempt = attempt;
       _permissionMessage = null;
     });
 
     try {
+      if (preview && !await _confirmRegionLookup(l10n)) return;
+      if (!current()) return;
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!current()) return;
+      if (!serviceEnabled) {
+        _permissionMessage = l10n.onboardingLocationServiceDisabled;
+        return;
+      }
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
+      if (!current()) return;
+      if (permission == LocationPermission.denied && !_askedForPermission) {
+        _askedForPermission = true;
         permission = await Geolocator.requestPermission();
+        if (!current()) return;
+      }
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        _permissionMessage = l10n.onboardingLocationPermissionDenied;
+        return;
       }
 
-      if (!serviceEnabled) {
-        setState(() {
-          _permissionMessage = l10n.onboardingLocationServiceDisabled;
-        });
-      } else if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever ||
-          permission == LocationPermission.unableToDetermine) {
-        setState(() {
-          _permissionMessage = l10n.onboardingLocationPermissionDenied;
-        });
-      } else {
-        setState(() {
-          _resolvingLocation = true;
-        });
-        final position = await _resolveCurrentPosition();
-        if (!mounted) {
-          return;
-        }
-        if (position == null) {
-          setState(() {
-            _permissionMessage = l10n.onboardingLocationUnavailable;
-          });
-        } else {
-          await _applySuggestedProvider(controller, position);
-          if (!mounted) {
-            return;
-          }
-          setState(() {
-            _permissionMessage = l10n.onboardingProviderSelected(
-              controller.settings.provider.label,
-            );
-          });
-        }
+      final position = await _resolveCurrentPosition(
+        allowCached: !preview,
+        current: current,
+      );
+      if (!current()) return;
+      if (position == null ||
+          !position.latitude.isFinite ||
+          !position.longitude.isFinite ||
+          position.latitude.abs() > 90 ||
+          position.longitude.abs() > 180 ||
+          DateTime.now().difference(position.timestamp).abs() >
+              const Duration(minutes: 10)) {
+        _permissionMessage = l10n.onboardingLocationUnavailable;
+        return;
       }
+      final suggested = nearestBusProvider(
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      _suggestedProvider = suggested;
+      if (preview) {
+        _pendingProvider = suggested;
+        _manualProviderSelection = false;
+        return;
+      }
+      if (!_manualProviderSelection) {
+        await _selectRegion(controller, suggested);
+        if (!current()) return;
+      }
+      await _nextStep();
     } catch (error) {
-      setState(() {
+      if (current()) {
         _permissionMessage = l10n.onboardingLocationFailed(
           localizedFriendlyError(l10n, error),
         );
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _requestingPermission = false;
-          _resolvingLocation = false;
-        });
       }
-    }
-
-    if (mounted && _stepIndex == 1) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      await _nextStep();
+    } finally {
+      if (mounted && _locationAttempt == attempt) {
+        setState(() => _locationAttempt = null);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final controller = AppControllerScope.of(context);
     final colorScheme = Theme.of(context).colorScheme;
+    final suggestion = _suggestedProvider;
+    final locationMessage =
+        _permissionMessage ??
+        (!_manualProviderSelection && suggestion != null
+            ? l10n.onboardingNearestSuggestion(suggestion.label)
+            : null);
 
     return Scaffold(
       body: SafeArea(
@@ -173,30 +264,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Column(
                 children: [
-                  Row(
-                    children: List.generate(_effectiveStepCount, (index) {
-                      final active = index <= _stepIndex;
-                      return Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            right: index == _effectiveStepCount - 1 ? 0 : 8,
-                          ),
-                          child: AnimatedContainer(
-                            duration: AppMotion.duration(context),
-                            curve: AppMotion.curve,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? colorScheme.primary
-                                  : colorScheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(999),
+                  if (_stepIndex > 0 && _hasDatabaseStep) ...[
+                    Row(
+                      children: List.generate(_stepCount - 1, (index) {
+                        final active = index < _stepIndex;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              right: index == _stepCount - 2 ? 0 : 8,
+                            ),
+                            child: AnimatedContainer(
+                              duration: AppMotion.duration(context),
+                              curve: AppMotion.curve,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? colorScheme.primary
+                                    : colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 18),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 18),
+                  ],
                   Expanded(
                     child: AppContentTransition(
                       state: _stepIndex,
@@ -209,15 +302,39 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           });
                         },
                         children: [
-                          _IntroStep(onNext: _nextStep),
+                          _IntroStep(
+                            provider:
+                                _pendingProvider ??
+                                controller.settings.provider,
+                            busy: _starting,
+                            locating: _locationAttempt != null,
+                            locationMessage: locationMessage,
+                            onLocate: () => _locateRegion(preview: true),
+                            onOpenLegal: (route) {
+                              setState(() => _locationAttempt = null);
+                              Navigator.of(context).pushNamed(route);
+                            },
+                            onRegionChanged: (region) {
+                              setState(() {
+                                _locationAttempt = null;
+                                _permissionMessage = null;
+                                _manualProviderSelection = true;
+                                _pendingProvider = region;
+                              });
+                            },
+                            onQuickStart: () => _start(quick: true),
+                            onSetup: () => _start(quick: false),
+                          ),
                           _PermissionStep(
-                            requestingPermission: _requestingPermission,
-                            resolvingLocation: _resolvingLocation,
+                            busy: _locationAttempt != null,
                             permissionMessage: _permissionMessage,
-                            onRequestPermission:
-                                _requestLocationPermissionAndContinue,
+                            onRequestPermission: () =>
+                                _locateRegion(preview: false),
                             onSkip: _nextStep,
-                            onBack: () => _goToStep(_stepIndex - 1),
+                            onBack: () {
+                              _permissionMessage = null;
+                              return _goToStep(_stepIndex - 1);
+                            },
                           ),
                           if (_hasDatabaseStep)
                             _DatabaseStep(
@@ -252,9 +369,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _IntroStep extends StatelessWidget {
-  const _IntroStep({required this.onNext});
+  const _IntroStep({
+    required this.provider,
+    required this.busy,
+    required this.locating,
+    required this.locationMessage,
+    required this.onLocate,
+    required this.onOpenLegal,
+    required this.onRegionChanged,
+    required this.onQuickStart,
+    required this.onSetup,
+  });
 
-  final Future<void> Function() onNext;
+  final BusProvider provider;
+  final bool busy;
+  final bool locating;
+  final String? locationMessage;
+  final VoidCallback onLocate;
+  final ValueChanged<String> onOpenLegal;
+  final ValueChanged<BusProvider> onRegionChanged;
+  final VoidCallback onQuickStart;
+  final VoidCallback onSetup;
 
   Widget _buildLegalLink(
     BuildContext context, {
@@ -263,7 +398,7 @@ class _IntroStep extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     return TextButton(
-      onPressed: () => Navigator.of(context).pushNamed(routeName),
+      onPressed: () => onOpenLegal(routeName),
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         minimumSize: Size.zero,
@@ -283,119 +418,156 @@ class _IntroStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
-    return _OnboardingStepLayout(
-      content: [
-        const SizedBox(height: 12),
-        Container(
-          width: 84,
-          height: 84,
-          decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Icon(
-            Icons.directions_bus_rounded,
-            size: 44,
-            color: colorScheme.onPrimaryContainer,
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          l10n.onboardingWelcome,
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
-        const SizedBox(height: 24),
-        _OnboardingFeature(
-          icon: Icons.search_rounded,
-          title: l10n.homeSearchTitle,
-          subtitle: l10n.onboardingSearchDescription,
-        ),
-        const SizedBox(height: 12),
-        _OnboardingFeature(
-          icon: Icons.favorite_outline_rounded,
-          title: l10n.onboardingFavoritesTitle,
-          subtitle: l10n.onboardingFavoritesDescription,
-        ),
-        const SizedBox(height: 12),
-        _OnboardingFeature(
-          icon: Icons.near_me_outlined,
-          title: l10n.nearbyTitle,
-          subtitle: l10n.onboardingNearbyDescription,
-        ),
-      ],
-      footer: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Center(
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  l10n.onboardingLegalPrefix,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+    final compact = MediaQuery.sizeOf(context).height < 630;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 408),
+          child: Column(
+            children: [
+              SvgPicture.asset(
+                'assets/branding/YABus-black.svg',
+                width: compact ? 136 : 168,
+                semanticsLabel: l10n.onboardingWelcome,
+                colorFilter: ColorFilter.mode(
+                  colors.onSurface,
+                  BlendMode.srcIn,
+                ),
+              ),
+              SizedBox(height: compact ? 12 : 18),
+              Text(
+                l10n.onboardingSearchDescription,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              SizedBox(height: compact ? 24 : 36),
+              if (!kIsWeb) ...[
+                AppDropdownFormField<BusProvider>(
+                  key: ValueKey(provider),
+                  initialValue: provider,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.place_outlined),
+                    labelText: l10n.databaseDefaultRegionLabel,
                   ),
-                  textAlign: TextAlign.center,
+                  items: [
+                    for (final region in downloadableBusProviders())
+                      DropdownMenuItem(
+                        value: region,
+                        child: Text(region.label),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (region) {
+                          if (region != null) onRegionChanged(region);
+                        },
                 ),
-                _buildLegalLink(
-                  context,
-                  label: l10n.termsOfService,
-                  routeName: AppRoutes.termsOfService,
-                ),
-                Text(
-                  l10n.onboardingLegalAnd,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    key: const ValueKey('welcome-location'),
+                    onPressed: busy || locating ? null : onLocate,
+                    icon: const Icon(Icons.my_location_rounded, size: 18),
+                    label: Text(
+                      locating
+                          ? l10n.onboardingProcessing
+                          : l10n.railUseCurrentLocation,
+                    ),
                   ),
-                  textAlign: TextAlign.center,
                 ),
-                _buildLegalLink(
-                  context,
-                  label: l10n.privacyPolicy,
-                  routeName: AppRoutes.privacyPolicy,
-                ),
-                Text(
-                  l10n.onboardingLegalSuffix,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                if (locationMessage != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      locationMessage!,
+                      style: theme.textTheme.bodyMedium,
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                  textAlign: TextAlign.center,
-                ),
+                const SizedBox(height: 8),
               ],
-            ),
+              FilledButton.icon(
+                onPressed: busy ? null : onQuickStart,
+                icon: const Icon(Icons.search_rounded),
+                label: Text(l10n.onboardingQuickStart),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 54),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  textStyle: theme.textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: busy ? null : onSetup,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.onSurfaceVariant,
+                ),
+                child: Text(l10n.onboardingStart),
+              ),
+              SizedBox(height: compact ? 12 : 28),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    l10n.onboardingLegalPrefix,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  _buildLegalLink(
+                    context,
+                    label: l10n.termsOfService,
+                    routeName: AppRoutes.termsOfService,
+                  ),
+                  Text(
+                    l10n.onboardingLegalAnd,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  _buildLegalLink(
+                    context,
+                    label: l10n.privacyPolicy,
+                    routeName: AppRoutes.privacyPolicy,
+                  ),
+                  Text(
+                    l10n.onboardingLegalSuffix,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: onNext,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(double.infinity, 52),
-            ),
-            child: Text(l10n.onboardingStart),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
 class _PermissionStep extends StatelessWidget {
   const _PermissionStep({
-    required this.requestingPermission,
-    required this.resolvingLocation,
+    required this.busy,
     required this.permissionMessage,
     required this.onRequestPermission,
     required this.onSkip,
     required this.onBack,
   });
 
-  final bool requestingPermission;
-  final bool resolvingLocation;
+  final bool busy;
   final String? permissionMessage;
   final Future<void> Function() onRequestPermission;
   final Future<void> Function() onSkip;
@@ -403,7 +575,6 @@ class _PermissionStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final busy = requestingPermission || resolvingLocation;
     final l10n = AppLocalizations.of(context);
     return _OnboardingStepLayout(
       content: [
@@ -438,7 +609,7 @@ class _PermissionStep extends StatelessWidget {
       footer: [
         _OnboardingButtonRow(
           leading: OutlinedButton(
-            onPressed: onBack,
+            onPressed: busy ? null : onBack,
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(double.infinity, 52),
             ),
@@ -462,7 +633,9 @@ class _PermissionStep extends StatelessWidget {
             style: TextButton.styleFrom(
               minimumSize: const Size(double.infinity, 48),
             ),
-            child: Text(l10n.onboardingChooseManually),
+            child: Text(
+              kIsWeb ? l10n.commonLater : l10n.onboardingChooseManually,
+            ),
           ),
         ),
       ],
@@ -499,7 +672,42 @@ class _DatabaseStep extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 600;
-        return Padding(
+        // In short landscape windows, a pinned footer leaves no usable
+        // height for the region list. Scroll everything as one page instead.
+        final scrollPage = constraints.maxHeight < 420;
+        final chips = Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: downloadableBusProviders().map((item) {
+              return FilterChip(
+                label: Text(item.label),
+                selected: selectedProviders.contains(item),
+                onSelected: (selected) {
+                  onProviderToggled(item, selected);
+                },
+                avatar: controller.isDatabaseReady(item)
+                    ? const Icon(Icons.download_done_rounded, size: 18)
+                    : const Icon(Icons.cloud_outlined, size: 18),
+              );
+            }).toList(),
+          ),
+        );
+        final regions = DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: scrollPage
+              ? chips
+              : SingleChildScrollView(
+                  primary: false,
+                  physics: const ClampingScrollPhysics(),
+                  child: chips,
+                ),
+        );
+        final page = Padding(
           padding: EdgeInsets.only(bottom: compact ? 12 : 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -526,38 +734,15 @@ class _DatabaseStep extends StatelessWidget {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: theme.colorScheme.outlineVariant),
-                  ),
-                  child: SingleChildScrollView(
-                    primary: false,
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: downloadableBusProviders().map((item) {
-                        return FilterChip(
-                          label: Text(item.label),
-                          selected: selectedProviders.contains(item),
-                          onSelected: (selected) {
-                            onProviderToggled(item, selected);
-                          },
-                          avatar: controller.isDatabaseReady(item)
-                              ? const Icon(
-                                  Icons.download_done_rounded,
-                                  size: 18,
-                                )
-                              : const Icon(Icons.cloud_outlined, size: 18),
-                        );
-                      }).toList(),
-                    ),
+              if (scrollPage)
+                regions
+              else
+                Expanded(
+                  child: SizedBox(
+                    height: kMinInteractiveDimension,
+                    child: regions,
                   ),
                 ),
-              ),
               if (suggestedProvider != null) ...[
                 SizedBox(height: compact ? 8 : 12),
                 Text(
@@ -667,6 +852,16 @@ class _DatabaseStep extends StatelessWidget {
             ],
           ),
         );
+        if (scrollPage) {
+          return SingleChildScrollView(primary: false, child: page);
+        }
+        // Extra lines from larger text or a suggested region can still leave
+        // no room for the list. Keep at least one tap target visible and let
+        // the whole page scroll only if its contents no longer fit.
+        return CustomScrollView(
+          primary: false,
+          slivers: [SliverFillRemaining(hasScrollBody: false, child: page)],
+        );
       },
     );
   }
@@ -738,43 +933,6 @@ class _OnboardingButtonRow extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(child: trailing),
       ],
-    );
-  }
-}
-
-class _OnboardingFeature extends StatelessWidget {
-  const _OnboardingFeature({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(icon),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(subtitle),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

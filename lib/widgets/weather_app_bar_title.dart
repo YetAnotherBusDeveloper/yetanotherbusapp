@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
+import '../core/passive_location.dart';
 import '../core/weather_service.dart';
 import '../l10n/app_localizations.dart';
 
@@ -102,14 +103,7 @@ Future<Position?> resolvePassivePosition() async {
     return null;
   }
 
-  LocationPermission permission;
-  try {
-    permission = await Geolocator.checkPermission();
-  } catch (_) {
-    return null;
-  }
-  if (permission == LocationPermission.denied ||
-      permission == LocationPermission.deniedForever) {
+  if (!await hasPassiveLocationAccess()) {
     return null;
   }
 
@@ -272,6 +266,12 @@ class _WeatherChipHostState extends State<_WeatherChipHost>
       final resolve = widget.locationOverride ?? resolvePassivePosition;
       final position = await resolve();
       if (position == null) {
+        if (mounted && _position != null) {
+          setState(() {
+            _position = null;
+            _snapshot = null;
+          });
+        }
         return;
       }
       // Handed to the weather screen on tap so it skips its own lookup.

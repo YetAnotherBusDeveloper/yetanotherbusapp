@@ -152,6 +152,32 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun permissionRevocationStopsTrackingWithoutForgettingAnArrival() {
+        fun stopIntent(preservePause: Boolean): Intent {
+            RouteTripMonitorService.stop(service, preservePause = preservePause)
+            return shadowOf(service.application).nextStartedService
+        }
+        service.onStartCommand(startIntent(), 0, 1)
+        service.onStartCommand(stopIntent(preservePause = true), 0, 2)
+        assertStoppedWithoutNotification()
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+
+        // The service can pause before the screen receives its pause reply.
+        service.onStartCommand(startIntent(), 0, 3)
+        service.onStartCommand(command("PAUSE_TRIP_MONITOR").putExtra("pause_reason", "arrived"), 0, 4)
+        val saved = AppRuntimeStateStore.loadPausedTripMonitor(service)
+        assertNotNull(saved)
+        service.onStartCommand(stopIntent(preservePause = true), 0, 5)
+        assertEquals(saved, AppRuntimeStateStore.loadPausedTripMonitor(service))
+        service.onStartCommand(startIntent(), 0, 6)
+        assertStoppedWithoutNotification()
+
+        // Explicit opt-out retains its existing behavior.
+        service.onStartCommand(stopIntent(preservePause = false), 0, 7)
+        assertNull(AppRuntimeStateStore.loadPausedTripMonitor(service))
+    }
+
+    @Test
     fun aPauseFromTheDayBeforeDoesNotHoldOffTheSameTrip() {
         val session = RouteTripMonitorService.parseSessionPayload(sessionPayload())!!
         AppRuntimeStateStore.savePausedTripMonitor(service, session, "arrived")

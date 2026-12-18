@@ -11,6 +11,7 @@ import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
+import '../core/passive_location.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
@@ -33,6 +34,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  final _keypadScroll = ScrollController();
 
   Timer? _debounce;
   bool _isLoading = false;
@@ -108,6 +110,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce?.cancel();
     _controller.dispose();
     _searchFocusNode.dispose();
+    _keypadScroll.dispose();
     super.dispose();
   }
 
@@ -434,26 +437,22 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<Position?> _resolveSearchPosition() async {
+  Future<Position?> _resolveSearchPosition({bool useCached = false}) async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
+      if (!await Geolocator.isLocationServiceEnabled() ||
+          !await hasPassiveLocationAccess()) {
+        _lastResolvedSearchPosition = null;
         return null;
       }
+      if (useCached && _lastResolvedSearchPosition != null) {
+        return _lastResolvedSearchPosition;
+      }
 
-      final permission = await Geolocator.checkPermission();
       Position? lastKnown;
       try {
         lastKnown = await Geolocator.getLastKnownPosition();
       } catch (_) {
         lastKnown = null;
-      }
-
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (lastKnown != null) {
-          _lastResolvedSearchPosition = lastKnown;
-        }
-        return lastKnown;
       }
 
       try {
@@ -465,13 +464,15 @@ class _SearchScreenState extends State<SearchScreen> {
         );
         _lastResolvedSearchPosition = currentPosition;
         return currentPosition;
+      } on PermissionDeniedException {
+        _lastResolvedSearchPosition = null;
+        return null;
       } catch (_) {
-        if (lastKnown != null) {
-          _lastResolvedSearchPosition = lastKnown;
-        }
+        _lastResolvedSearchPosition = lastKnown;
         return lastKnown;
       }
     } catch (_) {
+      _lastResolvedSearchPosition = null;
       return null;
     }
   }
@@ -993,8 +994,7 @@ class _SearchScreenState extends State<SearchScreen> {
       suppressAutoDestinationSelection: fallbackSuppressAutoDestination,
     );
 
-    final position =
-        _lastResolvedSearchPosition ?? await _resolveSearchPosition();
+    final position = await _resolveSearchPosition(useCached: true);
     if (position == null) {
       return fallback;
     }
@@ -1195,6 +1195,7 @@ class _SearchScreenState extends State<SearchScreen> {
     bool suppressAutoDestinationSelection = false,
     RouteSummary? route,
     bool saveHistory = false,
+    SearchHistoryEntry? reopenedEntry,
     String source = 'search_result',
   }) async {
     unawaited(AppHaptics.selectionClick());
@@ -1223,7 +1224,9 @@ class _SearchScreenState extends State<SearchScreen> {
                 date: DateTime.now(),
               )
               .catchError((_) => const <CancelledDeparture>[]);
-    unawaited(() async {
+    // Keep navigation independent of the topology and history writes. Only
+    // an explicit stop confirmation needs to await the exact opened entry.
+    final historyEntry = () async {
       if (saveHistory && route != null) {
         String? pathName;
         String? boardingStopName;
@@ -1254,7 +1257,7 @@ class _SearchScreenState extends State<SearchScreen> {
             }
           }
         }
-        await busController.addHistoryEntry(
+        return busController.addHistoryEntry(
           route,
           provider: provider,
           pathId: initialPathId,
@@ -1266,6 +1269,10 @@ class _SearchScreenState extends State<SearchScreen> {
           destinationStopName: destinationStopName,
         );
       }
+      return reopenedEntry;
+    }();
+    unawaited(() async {
+      await historyEntry;
       final autoFavorited = await busController.recordRouteSelection(
         provider: provider,
         routeKey: routeKey,
@@ -1293,6 +1300,7 @@ class _SearchScreenState extends State<SearchScreen> {
       initialCancelledDeparturesFuture: initialCancelledDeparturesFuture,
       suppressAutoDestinationSelection: suppressAutoDestinationSelection,
       updateSearchHistoryOnDestinationChange: true,
+      searchHistoryEntry: historyEntry,
     );
   }
 
@@ -1372,6 +1380,30 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  // AppBar is a PreferredSizeWidget. Reserve the actual line height after
+  // accounting for the buttons rather than forcing the title onto one line.
+  double _titleHeight(BuildContext context, String title) {
+    final leading = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
+    final width =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal -
+        (leading ? kToolbarHeight : 0) -
+        2 * NavigationToolbar.kMiddleSpacing;
+    final theme = Theme.of(context);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: title,
+        style: theme.appBarTheme.titleTextStyle ?? theme.textTheme.titleLarge,
+      ),
+      textDirection: Directionality.of(context),
+      locale: Localizations.localeOf(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width.clamp(1.0, double.infinity));
+    final height = painter.height;
+    painter.dispose();
+    return height < kToolbarHeight ? kToolbarHeight : height;
+  }
+
   @override
   Widget build(BuildContext context) {
     final busController = AppControllerScope.of(context);
@@ -1394,51 +1426,21 @@ class _SearchScreenState extends State<SearchScreen> {
       pageKey: 'search',
       child: Scaffold(
         backgroundColor: hasSearchBackgroundImage ? Colors.transparent : null,
-        appBar: AppBar(title: Text(l10n.searchTitle)),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _searchFocusNode,
-                    onChanged: _onQueryChanged,
-                    onTap: _onSearchFieldTap,
-                    readOnly: _supportsRouteKeypad && !_isUsingNativeKeyboard,
-                    showCursor: true,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: _submitNativeSearch,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: l10n.searchHint,
-                      suffixIcon: _buildSearchSuffix(),
-                    ),
-                  ),
-                ),
-                if (_hasPartialStopResults && _results.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(l10n.searchPartialResults)),
-                        TextButton(
-                          onPressed: _isLoading
-                              ? null
-                              : () => unawaited(_search(_controller.text)),
-                          child: Text(l10n.commonRetry),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_isResolvingStopDistances) ...[
-                  const LinearProgressIndicator(),
-                  const SizedBox(height: 12),
-                ],
-                Expanded(
-                  child: AppContentTransition(
+        appBar: AppBar(
+          toolbarHeight: _titleHeight(context, l10n.searchTitle),
+          title: Text(
+            l10n.searchTitle,
+            softWrap: true,
+            overflow: TextOverflow.visible,
+          ),
+        ),
+        body: LayoutBuilder(
+          builder: (context, bounds) => Column(
+            children: [
+              Expanded(
+                child: _SearchPanel(
+                  header: _buildSearchHeader(l10n),
+                  results: AppContentTransition(
                     state: resultState,
                     child: resultState == 'results'
                         ? ListView.builder(
@@ -1482,6 +1484,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                         initialDestinationStopId:
                                             entry.destinationStopId,
                                         source: 'search_history',
+                                        reopenedEntry: entry,
                                       ),
                                     );
                                   },
@@ -1525,27 +1528,126 @@ class _SearchScreenState extends State<SearchScreen> {
                           ),
                   ),
                 ),
-              ],
+              ),
+              _buildKeypad(bounds.maxHeight),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchHeader(AppLocalizations l10n) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: TextField(
+            controller: _controller,
+            focusNode: _searchFocusNode,
+            onChanged: _onQueryChanged,
+            onTap: _onSearchFieldTap,
+            readOnly: _supportsRouteKeypad && !_isUsingNativeKeyboard,
+            showCursor: true,
+            textInputAction: TextInputAction.search,
+            onSubmitted: _submitNativeSearch,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: l10n.searchHint,
+              hintMaxLines: 6,
+              maintainHintSize: false,
+              suffixIcon: _buildSearchSuffix(),
             ),
           ),
         ),
-        bottomNavigationBar: AnimatedSize(
-          duration: AppMotion.duration(context),
-          curve: AppMotion.curve,
-          alignment: Alignment.bottomCenter,
-          child:
-              _supportsRouteKeypad &&
-                  _isRouteKeypadVisible &&
-                  !_isUsingNativeKeyboard
-              ? RouteSearchKeypad(
-                  controller: _controller,
-                  onChanged: _onQueryChanged,
-                  onRequestTextInput: _requestNativeKeyboard,
-                  onCollapse: _collapseRouteKeypad,
-                  availableRouteNames: _availableRouteNames,
-                )
-              : const SizedBox.shrink(),
-        ),
+        if (_hasPartialStopResults && _results.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Expanded(child: Text(l10n.searchPartialResults)),
+                TextButton(
+                  onPressed: _isLoading
+                      ? null
+                      : () => unawaited(_search(_controller.text)),
+                  child: Text(l10n.commonRetry),
+                ),
+              ],
+            ),
+          ),
+        if (_isResolvingStopDistances) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildKeypad(double availableHeight) {
+    final visible =
+        _supportsRouteKeypad &&
+        _isRouteKeypadVisible &&
+        !_isUsingNativeKeyboard;
+    // Leave space for results even on short displays. Keep full-size buttons
+    // and their positions stable when a wrapped hint is replaced by text.
+    // Allow for the field, one result, their padding and text scaling.
+    // At short heights divide space equally so neither pane disappears.
+    final searchSpace = (96 + 4 * MediaQuery.textScalerOf(context).scale(16))
+        .clamp(0.0, availableHeight / 2);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: availableHeight - searchSpace),
+      child: AnimatedSize(
+        duration: AppMotion.duration(context),
+        curve: AppMotion.curve,
+        alignment: Alignment.bottomCenter,
+        child: visible
+            ? Scrollbar(
+                controller: _keypadScroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _keypadScroll,
+                  child: RouteSearchKeypad(
+                    controller: _controller,
+                    onChanged: _onQueryChanged,
+                    onRequestTextInput: _requestNativeKeyboard,
+                    onCollapse: _collapseRouteKeypad,
+                    availableRouteNames: _availableRouteNames,
+                  ),
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+class _SearchPanel extends StatelessWidget {
+  const _SearchPanel({required this.header, required this.results});
+  final Widget header;
+  final Widget results;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          // Measure after the keyboard's current animation frame. Preserve a
+          // tappable result if the search hint or retry message wraps.
+          final reserve = (bounds.maxHeight * .45).clamp(0.0, 112.0);
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: bounds.maxHeight - reserve,
+                ),
+                child: SingleChildScrollView(primary: false, child: header),
+              ),
+              Expanded(child: results),
+            ],
+          );
+        },
       ),
     );
   }
