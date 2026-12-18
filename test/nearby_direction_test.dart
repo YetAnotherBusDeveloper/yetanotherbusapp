@@ -401,9 +401,10 @@ void main() {
     }
   });
 
-  testWidgets('seed ETAs render before station-group completion finishes', (
-    tester,
-  ) async {
+  Future<void> compareWhileLoading(
+    WidgetTester tester, {
+    required bool sameStop,
+  }) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final stationResponse = Completer<http.Response>();
     final client = MockClient((request) async {
@@ -415,7 +416,7 @@ void main() {
               routeName: '307',
               stopId: 'A-SEED',
               stopName: '第一站',
-              distance: 10,
+              distance: 20,
             ),
           ]),
           200,
@@ -436,9 +437,11 @@ void main() {
                     'stops': [
                       {
                         'stopid': 'A-SEED',
-                        'eta': 120,
+                        'eta': 630,
                         'message': '',
-                        'updated_at': 1000,
+                        'updated_at': DateTime.now()
+                            .subtract(const Duration(seconds: 15))
+                            .toIso8601String(),
                         'buses': <Object?>[],
                         'etas': <Object?>[],
                       },
@@ -469,11 +472,80 @@ void main() {
           ),
         ),
       );
-      await _pumpUntilFound(tester, find.text('2分'));
-
+      await _pumpUntilFound(tester, find.textContaining('預估來得及'));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(stationResponse.isCompleted, isFalse);
       expect(find.text('第一站'), findsOneWidget);
-      expect(find.text('2分'), findsOneWidget);
+      expect(find.text('10分'), findsOneWidget);
+      // Fixed coordinates and a synthetic bike pair. No live map requests.
+      await http.runWithClient(
+        () => tester.tap(find.byTooltip('比較步行與 YouBike')),
+        () => MockClient(
+          (request) async => http.Response(
+            jsonEncode([
+              // The first pickup is a closer match, but its stock is stale.
+              {
+                'station_uid': 'old-bike',
+                'name': 'Old pickup',
+                'lat': _latitude,
+                'lon': _longitude,
+                'available_rent': 1,
+                'available_rent_general': 1,
+                'service_status': 1,
+                'update_time': '2020-01-01T12:00:00+08:00',
+              },
+              for (final i in [0, 1])
+                {
+                  'station_uid': 'bike-$i',
+                  'name': 'Bike $i',
+                  'lat': _latitude + (i == 0 ? -0.0001 : 0.0001),
+                  'lon': _longitude,
+                  'available_rent': 1 - i,
+                  'available_rent_general': 1 - i,
+                  'available_return': i,
+                  'service_status': 1,
+                  'update_time': DateTime.now().toUtc().toIso8601String(),
+                },
+            ]),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final dialog = find.byType(AlertDialog);
+      Finder advice(String text) =>
+          find.descendant(of: dialog, matching: find.textContaining(text));
+      expect(advice('預估來得及'), findsNWidgets(2));
+
+      final station = _stationPayload(
+        stationId: 'STATION-A',
+        stopName: '第一站',
+        representativeStopId: 'A-SEED',
+        routePrefix: 'A',
+        routeCount: 1,
+      );
+      final side = (station['sides'] as List).single as Map;
+      final route = (side['routes'] as List).single as Map;
+      route['routeid'] = 'TPEA001';
+      route['stopid'] = sameStop ? 'A-SEED' : 'OTHER-PLATFORM';
+      route['eta'] = 0;
+      route['updated_at'] = DateTime.now().toIso8601String();
+      stationResponse.complete(
+        http.Response(
+          jsonEncode(station),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      await _pumpUntilFound(tester, find.text('A1'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('公車可能已進站或離站'), findsOneWidget);
+      expect(advice('公車可能已進站或離站'), sameStop ? findsNWidgets(2) : findsNothing);
+      expect(advice('預估來得及'), findsNothing);
+      expect(advice('Old pickup'), findsNothing);
+      expect(advice('借車: Bike 0'), findsOneWidget);
     } finally {
       if (!stationResponse.isCompleted) {
         stationResponse.complete(http.Response('{}', 404));
@@ -481,7 +553,16 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       debugDefaultTargetPlatformOverride = null;
     }
-  });
+  }
+
+  testWidgets(
+    'seed ETAs render before station completion and the open comparison updates',
+    (tester) => compareWhileLoading(tester, sameStop: true),
+  );
+  testWidgets(
+    'an open comparison cannot borrow another platform’s ETA',
+    (tester) => compareWhileLoading(tester, sameStop: false),
+  );
 
   testWidgets('completes every route in each stop group selected by 20 seeds', (
     tester,
