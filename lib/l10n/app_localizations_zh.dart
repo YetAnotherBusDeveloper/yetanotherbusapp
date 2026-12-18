@@ -1205,6 +1205,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingAllowContinue => '授權並繼續';
 
   @override
+  String get onboardingContinue => '繼續';
+
+  @override
   String get onboardingChooseManually => '手動選擇資料庫';
 
   @override
@@ -3047,6 +3050,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get accountProviderGoogle => 'Google';
+
+  @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => '使用 Apple 登入';
+
+  @override
+  String get accountDeleteTitle => '刪除帳號';
+
+  @override
+  String get accountDeleteDescription => '永久刪除這個帳號，以及存在雲端上的帳號資料。';
+
+  @override
+  String get accountDeleteConfirmTitle => '要刪除帳號嗎？';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      '雲端同步的收藏與偏好設定、意見回饋、公告表情回應、AI 收藏授權，以及所有裝置的登入狀態都會永久刪除，無法復原。\n\n這台裝置上的本機資料會保留。';
+
+  @override
+  String get accountDeleteConfirmAction => '永久刪除';
+
+  @override
+  String get accountDeleted => '帳號已刪除。';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return '無法刪除帳號：$error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
 
   @override
   String get accountProviderOAuth => 'OAuth';
@@ -4869,6 +4905,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingAllowContinue => '授權並繼續';
 
   @override
+  String get onboardingContinue => '繼續';
+
+  @override
   String get onboardingChooseManually => '手動選擇資料庫';
 
   @override
@@ -6711,6 +6750,39 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get accountProviderGoogle => 'Google';
+
+  @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => '使用 Apple 登入';
+
+  @override
+  String get accountDeleteTitle => '刪除帳號';
+
+  @override
+  String get accountDeleteDescription => '永久刪除這個帳號，以及存在雲端上的帳號資料。';
+
+  @override
+  String get accountDeleteConfirmTitle => '要刪除帳號嗎？';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      '雲端同步的收藏與偏好設定、意見回饋、公告表情回應、AI 收藏授權，以及所有裝置的登入狀態都會永久刪除，無法復原。\n\n這台裝置上的本機資料會保留。';
+
+  @override
+  String get accountDeleteConfirmAction => '永久刪除';
+
+  @override
+  String get accountDeleted => '帳號已刪除。';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return '無法刪除帳號：$error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
 
   @override
   String get accountProviderOAuth => 'OAuth';

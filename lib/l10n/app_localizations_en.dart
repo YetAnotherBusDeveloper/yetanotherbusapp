@@ -1350,6 +1350,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingAllowContinue => 'Allow and continue';
 
   @override
+  String get onboardingContinue => 'Continue';
+
+  @override
   String get onboardingChooseManually => 'Select databases manually';
 
   @override
@@ -3353,6 +3356,41 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get accountProviderGoogle => 'Google';
+
+  @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => 'Sign in with Apple';
+
+  @override
+  String get accountDeleteTitle => 'Delete account';
+
+  @override
+  String get accountDeleteDescription =>
+      'Permanently delete this account and the data stored with it in the cloud.';
+
+  @override
+  String get accountDeleteConfirmTitle => 'Delete your account?';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      'Your synced favorites and preferences, feedback, announcement reactions, AI favorites access and every signed-in device will be permanently deleted. This cannot be undone.\n\nData stored on this device is kept.';
+
+  @override
+  String get accountDeleteConfirmAction => 'Delete permanently';
+
+  @override
+  String get accountDeleted => 'Your account has been deleted.';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return 'Could not delete the account: $error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain =>
+      'Your sign-in has expired. Sign in again to delete the account.';
 
   @override
   String get accountProviderOAuth => 'OAuth';

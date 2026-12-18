@@ -1,6 +1,7 @@
 import Flutter
 import GoogleMaps
 import UIKit
+import flutter_local_notifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,6 +9,12 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    if #available(iOS 10.0, *) {
+      UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
+    }
     GMSServices.provideAPIKey("AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8")
     if let registrar = registrar(forPlugin: "YABusHostBridges") {
       configureBridges(messenger: registrar.messenger())

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
+import '../core/app_build_info.dart';
 import '../core/app_motion.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
@@ -450,21 +451,32 @@ class _PermissionStep extends StatelessWidget {
               minimumSize: const Size(double.infinity, 52),
             ),
             child: Text(
-              busy ? l10n.onboardingProcessing : l10n.onboardingAllowContinue,
+              busy
+                  ? l10n.onboardingProcessing
+                  : AppBuildInfo.isAppStoreBuild
+                  ? l10n.onboardingContinue
+                  : l10n.onboardingAllowContinue,
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: TextButton(
-            onPressed: busy ? null : onSkip,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48),
+        // App Review (5.1.1(iv)) wants the screen before a system permission
+        // prompt to offer a single, neutrally worded action that opens the
+        // prompt, with nothing that skips it. App Store builds drop the skip
+        // button: whatever the user answers, onboarding moves on to the
+        // database picker, where regions can still be chosen by hand.
+        if (!AppBuildInfo.isAppStoreBuild) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: busy ? null : onSkip,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              child: Text(l10n.onboardingChooseManually),
             ),
-            child: Text(l10n.onboardingChooseManually),
           ),
-        ),
+        ],
       ],
     );
   }

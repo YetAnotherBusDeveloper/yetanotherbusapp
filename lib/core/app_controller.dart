@@ -273,6 +273,9 @@ class AppController extends ChangeNotifier {
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
+
+  /// Whether this build offers Sign in with Apple (App Store builds on iOS).
+  bool get supportsAppleSignIn => authService.supportsAppleSignIn;
   bool get authAccountLoading => _authAccountLoading;
   bool get accountSyncBusy => _accountSyncBusy;
   bool get announcementsLoading => _announcementsLoading;
@@ -686,24 +689,62 @@ class AppController extends ChangeNotifier {
     if (action.authError?.isNotEmpty == true) {
       throw Exception(action.authError);
     }
-    final status = (action.authLinkStatus ?? '').trim().toLowerCase();
-    final provider = (action.authProvider ?? '').trim();
-    switch (status) {
+    return _authLinkResult(
+      status: action.authLinkStatus ?? '',
+      provider: (action.authProvider ?? '').trim(),
+      mergeToken: action.authMergeToken ?? '',
+    );
+  }
+
+  /// Links the user's Apple ID through the native sheet. Returns null when
+  /// another auth action is running or nobody is signed in.
+  Future<AuthLinkCallbackResult?> linkAppleAccount() async {
+    await ensureAccountReady();
+    if (_authBusy || _authSession == null) {
+      return null;
+    }
+    _authBusy = true;
+    notifyListeners();
+    try {
+      final result = await authService.linkApple();
+      return await _authLinkResult(
+        status: result.status,
+        provider: 'apple',
+        mergeToken: result.mergeToken,
+      );
+    } on AuthTokenExpiredException {
+      await _forceLocalLogout();
+      rethrow;
+    } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AuthLinkCallbackResult> _authLinkResult({
+    required String status,
+    required String provider,
+    required String mergeToken,
+  }) async {
+    final normalizedStatus = status.trim().toLowerCase();
+    switch (normalizedStatus) {
       case 'linked':
       case 'already_linked':
         await _reloadAuthAccount();
         return AuthLinkCallbackResult(
-          outcome: status == 'linked'
+          outcome: normalizedStatus == 'linked'
               ? AuthLinkOutcome.linked
               : AuthLinkOutcome.alreadyLinked,
           provider: provider,
         );
       case 'merge_required':
-        final mergeToken = (action.authMergeToken ?? '').trim();
-        if (mergeToken.isEmpty) {
+        final cleanedMergeToken = mergeToken.trim();
+        if (cleanedMergeToken.isEmpty) {
           throw Exception('連結回調缺少合併憑證。');
         }
-        final preview = await authService.fetchPendingAccountMerge(mergeToken);
+        final preview = await authService.fetchPendingAccountMerge(
+          cleanedMergeToken,
+        );
         return AuthLinkCallbackResult(
           outcome: AuthLinkOutcome.mergeRequired,
           provider: provider,
@@ -758,6 +799,36 @@ class AppController extends ChangeNotifier {
     try {
       await authService.logout();
       await _restoreDeviceLocalRouteHistory();
+      _authSession = null;
+      _authAccount = null;
+      _cancelScheduledAccountSync();
+      _clearAccountSyncSessionData();
+    } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Permanently deletes the signed-in account on the server. Data kept on
+  /// this device stays; only what belonged to the account is cleared.
+  Future<void> deleteAuthAccount() async {
+    await ensureAccountReady();
+    await ensureRouteHistoryReady();
+    final session = _authSession;
+    if (_authBusy || session == null) {
+      return;
+    }
+    _authBusy = true;
+    notifyListeners();
+    try {
+      try {
+        await authService.deleteAccount();
+      } on AuthTokenExpiredException {
+        await _forceLocalLogout();
+        rethrow;
+      }
+      await _restoreDeviceLocalRouteHistory();
+      await storage.clearAccountSyncLocalState(session.accountId);
       _authSession = null;
       _authAccount = null;
       _cancelScheduledAccountSync();
@@ -2652,6 +2723,12 @@ class AppController extends ChangeNotifier {
         message: 'Google Play 版本由商店自動更新。',
       );
     }
+    if (AppBuildInfo.isAppStoreBuild) {
+      return const AppUpdateCheckResult(
+        status: AppUpdateStatus.unavailable,
+        message: 'App Store 版本由商店自動更新。',
+      );
+    }
     if (_checkingAppUpdate) {
       return _lastAppUpdateResult ??
           const AppUpdateCheckResult(
@@ -2679,7 +2756,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<AppUpdateCheckResult?> maybeCheckForAppUpdateOnLaunch() async {
-    if (kIsWeb || AppBuildInfo.isAabBuild) {
+    if (kIsWeb || AppBuildInfo.isStoreBuild) {
       return null;
     }
     if (_startupAppUpdateChecked ||

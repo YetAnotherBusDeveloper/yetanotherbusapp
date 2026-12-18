@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
@@ -7,6 +8,8 @@ import '../core/app_routes.dart';
 import '../core/account_sync_models.dart';
 import '../core/app_controller.dart';
 import '../core/auth_service.dart';
+import '../core/auth_token_store.dart';
+import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/settings_scaffold.dart';
 import '../l10n/app_localizations.dart';
@@ -67,7 +70,7 @@ class _AccountScreenState extends State<_AccountView> {
         SnackBar(content: Text(l10n.accountLoginPageOpenFailed)),
       );
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || error is AuthCancelledException) {
         return;
       }
       // is 429?
@@ -110,6 +113,98 @@ class _AccountScreenState extends State<_AccountView> {
         SnackBar(
           content: Text(
             l10n.accountLinkFailed(localizedFriendlyError(l10n, error)),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _linkApple(AppController controller) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = AppLocalizations.of(context);
+    try {
+      final result = await controller.linkAppleAccount();
+      if (!mounted || result == null) {
+        return;
+      }
+      await presentAuthLinkResult(
+        context,
+        controller,
+        result,
+        messenger: messenger,
+      );
+    } catch (error) {
+      if (!mounted || error is AuthCancelledException) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.accountLinkFailed(localizedFriendlyError(l10n, error)),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteAccount(AppController controller) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          icon: const Icon(Icons.delete_forever_rounded),
+          title: Text(l10n.accountDeleteConfirmTitle),
+          content: Text(l10n.accountDeleteConfirmMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.commonCancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colorScheme.error,
+                foregroundColor: colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.accountDeleteConfirmAction),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await controller.deleteAuthAccount();
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(SnackBar(content: Text(l10n.accountDeleted)));
+    } on AuthTokenExpiredException {
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.accountDeleteSignInAgain)),
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (error.toString().contains('Too Many Requests') ||
+          error.toString().contains('429')) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.errorRateLimited)));
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.accountDeleteFailed(localizedFriendlyError(l10n, error)),
           ),
         ),
       );
@@ -394,6 +489,9 @@ class _AccountScreenState extends State<_AccountView> {
                   title: l10n.accountSignIn,
                   description: l10n.accountSignInDescription,
                   busy: controller.authBusy,
+                  onApple: controller.supportsAppleSignIn
+                      ? () => _startAuthLogin(controller, 'apple')
+                      : null,
                   onDiscord: () => _startAuthLogin(controller, 'discord'),
                   onGoogle: () => _startAuthLogin(controller, 'google'),
                 ),
@@ -403,6 +501,9 @@ class _AccountScreenState extends State<_AccountView> {
                   session: session,
                   loading: controller.authAccountLoading,
                   busy: controller.authBusy,
+                  onAppleLink: controller.supportsAppleSignIn
+                      ? () => _linkApple(controller)
+                      : null,
                   onDiscordLink: () => _startAuthLink(controller, 'discord'),
                   onGoogleLink: () => _startAuthLink(controller, 'google'),
                 ),
@@ -437,11 +538,39 @@ class _AccountScreenState extends State<_AccountView> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                _DeleteAccountCard(
+                  busy: controller.authBusy,
+                  onDelete: () => _deleteAccount(controller),
+                ),
               ],
               const AdBannerWidget(minimumDensity: 4, isInline: true),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _DeleteAccountCard extends StatelessWidget {
+  const _DeleteAccountCard({required this.busy, required this.onDelete});
+
+  final bool busy;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final error = Theme.of(context).colorScheme.error;
+    return Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
+        leading: Icon(Icons.delete_forever_rounded, color: error),
+        title: Text(l10n.accountDeleteTitle, style: TextStyle(color: error)),
+        subtitle: Text(l10n.accountDeleteDescription),
+        enabled: !busy,
+        onTap: onDelete,
       ),
     );
   }
@@ -521,6 +650,7 @@ class _LinkedProvidersCard extends StatelessWidget {
     required this.session,
     required this.loading,
     required this.busy,
+    required this.onAppleLink,
     required this.onDiscordLink,
     required this.onGoogleLink,
   });
@@ -529,6 +659,9 @@ class _LinkedProvidersCard extends StatelessWidget {
   final AuthSession? session;
   final bool loading;
   final bool busy;
+
+  /// Null when this build does not offer Sign in with Apple.
+  final VoidCallback? onAppleLink;
   final VoidCallback onDiscordLink;
   final VoidCallback onGoogleLink;
 
@@ -572,6 +705,14 @@ class _LinkedProvidersCard extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
+                  if (onAppleLink != null && !(account?.hasApple ?? false))
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : onAppleLink,
+                      icon: const FaIcon(FontAwesomeIcons.apple, size: 16),
+                      label: Text(
+                        l10n.accountLinkProvider(l10n.accountProviderApple),
+                      ),
+                    ),
                   if (!(account?.hasDiscord ?? false)) ...[
                     OutlinedButton.icon(
                       onPressed: busy ? null : onDiscordLink,
@@ -683,6 +824,7 @@ class _AuthActionsCard extends StatelessWidget {
     required this.title,
     required this.description,
     required this.busy,
+    required this.onApple,
     required this.onDiscord,
     required this.onGoogle,
   });
@@ -690,6 +832,9 @@ class _AuthActionsCard extends StatelessWidget {
   final String title;
   final String description;
   final bool busy;
+
+  /// Null when this build does not offer Sign in with Apple.
+  final VoidCallback? onApple;
   final VoidCallback onDiscord;
   final VoidCallback onGoogle;
 
@@ -707,6 +852,20 @@ class _AuthActionsCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(description),
             const SizedBox(height: 14),
+            if (onApple != null) ...[
+              // Apple's own button keeps the look its guidelines ask for;
+              // it comes first so it is at least as prominent as the others.
+              SignInWithAppleButton(
+                onPressed: busy ? null : onApple,
+                text: l10n.accountSignInWithApple,
+                height: 44,
+                style: theme.brightness == Brightness.dark
+                    ? SignInWithAppleButtonStyle.white
+                    : SignInWithAppleButtonStyle.black,
+                borderRadius: const BorderRadius.all(Radius.circular(22)),
+              ),
+              const SizedBox(height: 12),
+            ],
             Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -783,6 +942,8 @@ Widget _providerIcon(String provider) {
       return const FaIcon(FontAwesomeIcons.discord, size: 18);
     case 'google':
       return const FaIcon(FontAwesomeIcons.google, size: 18);
+    case 'apple':
+      return const FaIcon(FontAwesomeIcons.apple, size: 18);
     default:
       return const Icon(Icons.link_rounded, size: 18);
   }
@@ -794,6 +955,8 @@ String _providerName(AppLocalizations l10n, String provider) {
       return l10n.accountProviderDiscord;
     case 'google':
       return l10n.accountProviderGoogle;
+    case 'apple':
+      return l10n.accountProviderApple;
     default:
       return provider.trim().isEmpty ? l10n.accountProviderOAuth : provider;
   }

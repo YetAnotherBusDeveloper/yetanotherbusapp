@@ -2,15 +2,18 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api_http.dart';
 import 'api_config.dart';
 import 'api_user_agent.dart';
+import 'app_build_info.dart';
 import 'auth_token_store.dart';
 import 'http_error_utils.dart';
 
@@ -114,6 +117,8 @@ class AuthAccount {
       identities.any((identity) => identity.provider == 'discord');
   bool get hasGoogle =>
       identities.any((identity) => identity.provider == 'google');
+  bool get hasApple =>
+      identities.any((identity) => identity.provider == 'apple');
 
   String get displayName {
     for (final identity in identities) {
@@ -224,7 +229,99 @@ class AuthLinkCallbackResult {
   final AccountMergePreview? mergePreview;
 }
 
+/// Thrown when the user closes a native sign-in sheet without signing in.
+class AuthCancelledException implements Exception {
+  const AuthCancelledException();
+
+  @override
+  String toString() => 'AuthCancelledException';
+}
+
+/// What the native Sign in with Apple sheet returns, minus the raw nonce.
+class AppleSignInCredential {
+  const AppleSignInCredential({
+    required this.identityToken,
+    required this.authorizationCode,
+    this.givenName,
+    this.familyName,
+  });
+
+  final String identityToken;
+  final String authorizationCode;
+
+  /// Apple shares the name only the first time someone signs in to the app.
+  final String? givenName;
+  final String? familyName;
+
+  String get displayName => appleDisplayName(givenName, familyName);
+}
+
+/// Shows the Sign in with Apple sheet. [hashedNonce] is the SHA-256 of the
+/// nonce the server later checks against the identity token.
+typedef AppleCredentialRequest =
+    Future<AppleSignInCredential> Function({required String hashedNonce});
+
+/// Joins Apple's name parts the way the name is usually written: family name
+/// first without a space for CJK names, given name first otherwise.
+String appleDisplayName(String? givenName, String? familyName) {
+  final given = givenName?.trim() ?? '';
+  final family = familyName?.trim() ?? '';
+  if (given.isEmpty || family.isEmpty) {
+    return given.isEmpty ? family : given;
+  }
+  final cjk = RegExp(r'[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]');
+  return cjk.hasMatch('$family$given') ? '$family$given' : '$given $family';
+}
+
+Future<AppleSignInCredential> _requestAppleCredentialFromSystem({
+  required String hashedNonce,
+}) async {
+  final AuthorizationCredentialAppleID credential;
+  try {
+    credential = await SignInWithApple.getAppleIDCredential(
+      scopes: const [
+        AppleIDAuthorizationScopes.email,
+        AppleIDAuthorizationScopes.fullName,
+      ],
+      nonce: hashedNonce,
+    );
+  } on SignInWithAppleAuthorizationException catch (error) {
+    if (error.code == AuthorizationErrorCode.canceled) {
+      throw const AuthCancelledException();
+    }
+    rethrow;
+  }
+  final identityToken = credential.identityToken?.trim() ?? '';
+  if (identityToken.isEmpty) {
+    throw Exception('Sign in with Apple did not return an identity token.');
+  }
+  return AppleSignInCredential(
+    identityToken: identityToken,
+    authorizationCode: credential.authorizationCode,
+    givenName: credential.givenName,
+    familyName: credential.familyName,
+  );
+}
+
 class AuthService {
+  AuthService({
+    AppleCredentialRequest? appleCredentialRequest,
+    bool? supportsAppleSignIn,
+  }) : _appleCredentialRequest =
+           appleCredentialRequest ?? _requestAppleCredentialFromSystem,
+       supportsAppleSignIn = supportsAppleSignIn ?? _defaultSupportsAppleSignIn;
+
+  /// Sign in with Apple is offered in the App Store build on iOS, where App
+  /// Review requires it next to Google and Discord (guideline 4.8). Sideloaded
+  /// builds are re-signed under another bundle id, which the server rejects.
+  static bool get _defaultSupportsAppleSignIn =>
+      AppBuildInfo.isAppStoreBuild &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  final AppleCredentialRequest _appleCredentialRequest;
+  final bool supportsAppleSignIn;
+
   static const _deviceKeyKey = 'auth_device_key';
   static const _tokenKey = 'auth_token';
   static const _accountIdKey = 'auth_account_id';
@@ -262,6 +359,10 @@ class AuthService {
 
   Future<bool> startLogin(String provider) async {
     final normalizedProvider = provider.trim().toLowerCase();
+    if (normalizedProvider == 'apple' && supportsAppleSignIn) {
+      await _startNativeAppleLogin();
+      return true;
+    }
     if (normalizedProvider != 'discord' && normalizedProvider != 'google') {
       throw ArgumentError('Unsupported auth provider: $provider');
     }
@@ -289,9 +390,21 @@ class AuthService {
 
     final prefs = await SharedPreferences.getInstance();
     final deviceKey = await _ensureDeviceKey(prefs);
-    final account = await GoogleSignIn.instance.authenticate(
-      scopeHint: const ['openid', 'email', 'profile'],
-    );
+    final GoogleSignInAccount account;
+    try {
+      account = await GoogleSignIn.instance.authenticate(
+        scopeHint: const ['openid', 'email', 'profile'],
+      );
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        debugPrint(
+          'Google Sign-In returned ${error.code.name} on '
+          '${defaultTargetPlatform.name}.',
+        );
+        throw const AuthCancelledException();
+      }
+      rethrow;
+    }
     final idToken = account.authentication.idToken?.trim();
     if (idToken == null || idToken.isEmpty) {
       throw Exception('Google Sign-In did not return an ID token.');
@@ -330,6 +443,91 @@ class AuthService {
     );
   }
 
+  Future<void> _startNativeAppleLogin() async {
+    final prefs = await SharedPreferences.getInstance();
+    final deviceKey = await _ensureDeviceKey(prefs);
+    final credential = await _requestAppleCredential();
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/apple-native'),
+      headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
+      body: jsonEncode({
+        ...credential.body,
+        'device_key': deviceKey,
+        'device_name': _buildDeviceName(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_authErrorMessage(response, 'Sign in with Apple failed'));
+    }
+
+    final decoded = apiDecodeJsonResponse(response);
+    if (decoded is! Map) {
+      throw const FormatException(
+        'Native login response was not a JSON object.',
+      );
+    }
+    final payload = _stringKeyedMap(decoded);
+    final displayName = '${payload['display_name'] ?? ''}'.trim();
+    await completeCallback(
+      token: '${payload['token'] ?? ''}',
+      accountId: '${payload['account_id'] ?? ''}',
+      deviceId: '${payload['device_id'] ?? ''}',
+      role: '${payload['role'] ?? 'user'}',
+      provider: '${payload['provider'] ?? 'apple'}',
+      displayName: displayName.isEmpty
+          ? credential.credential.displayName
+          : displayName,
+    );
+  }
+
+  /// Links the Apple ID to the signed-in account. Returns the server's link
+  /// status (`linked`, `already_linked` or `merge_required`) and, for the
+  /// last one, the token to preview and confirm the merge.
+  Future<({String status, String mergeToken})> linkApple() async {
+    final token = _session?.token ?? AuthTokenStore.token;
+    if (token == null || token.trim().isEmpty) {
+      throw StateError('Authentication required.');
+    }
+    final credential = await _requestAppleCredential();
+    final response = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/link/apple'),
+      headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
+      body: jsonEncode(credential.body),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const AuthTokenExpiredException();
+    }
+    if (response.statusCode != 200) {
+      throw Exception(_authErrorMessage(response, 'Could not link Apple ID'));
+    }
+    final decoded = apiDecodeJsonResponse(response);
+    if (decoded is! Map) {
+      throw const FormatException('Link response was not a JSON object.');
+    }
+    final payload = _stringKeyedMap(decoded);
+    return (
+      status: '${payload['status'] ?? ''}'.trim(),
+      mergeToken: '${payload['merge_token'] ?? ''}'.trim(),
+    );
+  }
+
+  Future<({AppleSignInCredential credential, Map<String, String> body})>
+  _requestAppleCredential() async {
+    final rawNonce = generateNonce();
+    final credential = await _appleCredentialRequest(
+      hashedNonce: sha256.convert(utf8.encode(rawNonce)).toString(),
+    );
+    return (
+      credential: credential,
+      body: {
+        'identity_token': credential.identityToken,
+        'nonce': rawNonce,
+        'authorization_code': credential.authorizationCode,
+        'display_name': credential.displayName,
+      },
+    );
+  }
+
   Future<void> _startBrowserGoogleLoginFallback() async {
     final opened = await _startBrowserLogin('google');
     if (!opened) {
@@ -360,22 +558,54 @@ class AuthService {
     );
   }
 
-  Future<void> _ensureGoogleSignInInitialized() {
-    if (_googleSignInInitializeFuture != null) {
-      return _googleSignInInitializeFuture!;
-    }
-
+  @visibleForTesting
+  static ({String? clientId, String? serverClientId})
+  resolveGoogleSignInInitParams({
+    required bool isWeb,
+    required TargetPlatform platform,
+    required String iosClientIdOverride,
+    required String webClientIdOverride,
+  }) {
     String? emptyToNull(String value) {
       final cleaned = value.trim();
       return cleaned.isEmpty ? null : cleaned;
     }
 
-    final clientId = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
-        ? emptyToNull(ApiConfig.googleIosClientId)
-        : null;
-    final serverClientId = emptyToNull(ApiConfig.googleWebClientId);
+    final webOverride = emptyToNull(webClientIdOverride);
+    if (isWeb || platform != TargetPlatform.iOS) {
+      return (clientId: null, serverClientId: webOverride);
+    }
+
+    final iosOverride = emptyToNull(iosClientIdOverride);
+    if (iosOverride == null && webOverride == null) {
+      return (clientId: null, serverClientId: null);
+    }
+
+    // google_sign_in_ios ignores serverClientId when clientId is null, and
+    // drops Info.plist's GIDServerClientID when only clientId is supplied.
+    // Pass the effective pair together whenever either override is set.
+    return (
+      clientId: iosOverride ?? ApiConfig.defaultGoogleIosClientId,
+      serverClientId: webOverride ?? ApiConfig.defaultGoogleWebClientId,
+    );
+  }
+
+  Future<void> _ensureGoogleSignInInitialized() {
+    if (_googleSignInInitializeFuture != null) {
+      return _googleSignInInitializeFuture!;
+    }
+
+    final params = resolveGoogleSignInInitParams(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+      iosClientIdOverride: ApiConfig.googleIosClientId,
+      webClientIdOverride: ApiConfig.googleWebClientId,
+    );
     _googleSignInInitializeFuture = GoogleSignIn.instance
-        .initialize(clientId: clientId, serverClientId: serverClientId)
+        .initialize(
+          clientId: params.clientId,
+          serverClientId: params.serverClientId,
+        )
         .then((_) {
           _googleSignInInitialized = true;
         });
@@ -574,7 +804,31 @@ class AuthService {
         // Local logout should still succeed if the network is unavailable.
       }
     }
+    await _clearLocalSession();
+  }
 
+  /// Permanently deletes the account on the server, then signs out locally.
+  Future<void> deleteAccount() async {
+    final token = _session?.token ?? AuthTokenStore.token;
+    if (token == null || token.trim().isEmpty) {
+      throw StateError('Authentication required.');
+    }
+    final response = await http.delete(
+      Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/account'),
+      headers: ApiUserAgent.applyTo(apiJsonHeaders),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const AuthTokenExpiredException();
+    }
+    if (response.statusCode != 200) {
+      throw Exception(
+        _authErrorMessage(response, 'Could not delete the account'),
+      );
+    }
+    await _clearLocalSession();
+  }
+
+  Future<void> _clearLocalSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_accountIdKey);

@@ -453,6 +453,11 @@ class StorageService {
     );
   }
 
+  Future<void> clearAccountSyncLocalState(String accountId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_accountSyncStateKey(accountId));
+  }
+
   String _accountSyncStateKey(String accountId) {
     return '$_accountSyncStateKeyPrefix:${accountId.trim()}';
   }

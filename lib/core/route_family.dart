@@ -66,6 +66,7 @@ StopInfo mergeRouteFamilyStopLiveData(
         routeIds[index],
         () => StopRouteObservation(
           routeId: routeIds[index],
+          memberStop: stop,
           sec: stop.sec,
           msg: stop.msg,
           isArriving: stop.etas.any((eta) => eta.isArriving),

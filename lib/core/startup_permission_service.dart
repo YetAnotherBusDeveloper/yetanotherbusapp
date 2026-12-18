@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_build_info.dart';
+
 class StartupPermissionService {
   StartupPermissionService._();
 
@@ -25,14 +27,20 @@ class StartupPermissionService {
     _requestInProgress = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final requestedPhotos = await _requestIfNeeded(
-        prefs: prefs,
-        preferenceKey: _photosPromptAttemptedKey,
-        permission: Permission.photos,
-        isSatisfied: _photosPermissionSatisfied,
-      );
-      if (requestedPhotos) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+      // App Review rejects a photo library prompt at launch that is unrelated
+      // to what the user is doing (5.1.1). Choosing a background image goes
+      // through the system photo picker, which needs no permission, so App
+      // Store builds skip this prompt.
+      if (!AppBuildInfo.isAppStoreBuild) {
+        final requestedPhotos = await _requestIfNeeded(
+          prefs: prefs,
+          preferenceKey: _photosPromptAttemptedKey,
+          permission: Permission.photos,
+          isSatisfied: _photosPermissionSatisfied,
+        );
+        if (requestedPhotos) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
       }
       await _requestIfNeeded(
         prefs: prefs,
