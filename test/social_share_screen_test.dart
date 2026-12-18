@@ -12,6 +12,11 @@ import 'package:taiwanbus_flutter/screens/social_screen.dart';
 class _SignedInController extends ChangeNotifier implements AppController {
   String accountId = 'original-rider';
 
+  void switchAccount(String id) {
+    accountId = id;
+    notifyListeners();
+  }
+
   @override
   bool get isAuthenticated => true;
 
@@ -81,6 +86,7 @@ void main() {
   late List<MethodCall> calls;
   late List<String> copied;
   String? response;
+  var shareFails = false;
 
   Future<void> pumpScreen(WidgetTester tester) async {
     controller = _SignedInController();
@@ -94,8 +100,12 @@ void main() {
     calls = [];
     copied = [];
     response = 'completed';
+    shareFails = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (shareFails) {
+        throw PlatformException(code: 'launch_failed', message: 'no handler');
+      }
       return response;
     });
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -178,6 +188,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
     expect(copied, isEmpty);
+  });
+
+  testWidgets('a share sheet that throws still offers an explicit copy', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    shareFails = true;
+    await _tap(tester, '分享動態');
+    await tester.pumpAndSettle();
+
+    final text = (calls.single.arguments as Map)['text'] as String;
+    expect(find.textContaining('無法開啟分享'), findsOneWidget);
+    expect(copied, isEmpty);
+    await tester.tap(find.text('複製動態'));
+    await tester.pumpAndSettle();
+    expect(copied, [text]);
+  });
+
+  testWidgets('switching accounts clears the previous rider\'s draft', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, '想說什麼？（選填）'),
+      'meet at exit 2',
+    );
+    await _tap(tester, '附上目前位置');
+    controller.switchAccount('new-rider');
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('meet at exit 2'), findsNothing);
+    await _tap(tester, '分享動態');
+    await tester.pumpAndSettle();
+    final text = (calls.single.arguments as Map)['text'] as String;
+    expect(text, isNot(contains('meet at exit 2')));
+    expect(location.requested, isFalse);
   });
 
   testWidgets(

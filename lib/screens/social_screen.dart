@@ -27,6 +27,27 @@ class _SocialScreenState extends State<SocialScreen> {
   LocationSharePrecision _precision = LocationSharePrecision.approximate;
   bool _includeLocation = false;
   bool _sharing = false;
+  String? _accountId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Sign-in can replace the account in place. Never let the next rider see
+    // or share the previous rider's draft.
+    final accountId = AppControllerScope.of(context).authSession?.accountId;
+    if (_accountId != null && accountId != _accountId) {
+      _resetDraft();
+    }
+    _accountId = accountId;
+  }
+
+  void _resetDraft() {
+    _noteController.clear();
+    _activity = SocialShareActivity.waiting;
+    _duration = SocialShareDuration.oneHour;
+    _precision = LocationSharePrecision.approximate;
+    _includeLocation = false;
+  }
 
   @override
   void dispose() {
@@ -65,6 +86,11 @@ class _SocialScreenState extends State<SocialScreen> {
     }
   }
 
+  SnackBarAction _copyAction(String accountId, String text) => SnackBarAction(
+    label: '複製動態',
+    onPressed: () => unawaited(_copyUpdate(accountId, text)),
+  );
+
   Future<void> _shareUpdate() async {
     if (_sharing) {
       return;
@@ -97,13 +123,25 @@ class _SocialScreenState extends State<SocialScreen> {
         position: position,
         precision: precision,
       );
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          text: shareText,
-          subject: 'YetAnotherBusApp 動態分享',
-          sharePositionOrigin: _shareOrigin(),
-        ),
-      );
+      final ShareResult result;
+      try {
+        result = await SharePlus.instance.share(
+          ShareParams(
+            text: shareText,
+            subject: 'YetAnotherBusApp 動態分享',
+            sharePositionOrigin: _shareOrigin(),
+          ),
+        );
+      } catch (error) {
+        // Some platforms throw instead of reporting `unavailable`, e.g. Linux
+        // without a mail handler. The update is ready, so offer to copy it.
+        if (!_stillSharingAs(session.accountId)) return;
+        _showMessage(
+          '無法開啟分享：${friendlyErrorMessage(error)}',
+          action: _copyAction(session.accountId, shareText),
+        );
+        return;
+      }
 
       if (!_stillSharingAs(session.accountId)) return;
       if (result.status == ShareResultStatus.unavailable) {
@@ -111,11 +149,7 @@ class _SocialScreenState extends State<SocialScreen> {
         // result. Never put a rider's location on the clipboard implicitly.
         _showMessage(
           '系統未回報分享結果。',
-          action: SnackBarAction(
-            label: '複製動態',
-            onPressed: () =>
-                unawaited(_copyUpdate(session.accountId, shareText)),
-          ),
+          action: _copyAction(session.accountId, shareText),
         );
       } else if (result.status == ShareResultStatus.success) {
         _showMessage('已開啟分享面板。');
