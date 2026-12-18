@@ -3115,6 +3115,126 @@ abstract class AppLocalizations {
     int returns,
   );
 
+  /// No description provided for @busPkTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare routes'**
+  String get busPkTitle;
+
+  /// No description provided for @busPkButtonTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare routes'**
+  String get busPkButtonTooltip;
+
+  /// No description provided for @busPkPickerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a route to compare'**
+  String get busPkPickerTitle;
+
+  /// No description provided for @busPkPickerSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a route number or name'**
+  String get busPkPickerSearchHint;
+
+  /// No description provided for @busPkPickerFavoritesSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite routes'**
+  String get busPkPickerFavoritesSection;
+
+  /// No description provided for @busPkPickerRecentSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent routes'**
+  String get busPkPickerRecentSection;
+
+  /// No description provided for @busPkPickerEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for another route to compare arrival times at shared stops.'**
+  String get busPkPickerEmpty;
+
+  /// No description provided for @busPkPickerNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching routes found'**
+  String get busPkPickerNoResults;
+
+  /// No description provided for @busPkSwapRoutesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap routes'**
+  String get busPkSwapRoutesTooltip;
+
+  /// No description provided for @busPkRefreshTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh now'**
+  String get busPkRefreshTooltip;
+
+  /// No description provided for @busPkChangeRouteTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Change route'**
+  String get busPkChangeRouteTooltip;
+
+  /// No description provided for @busPkCommonStopsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 common stop} other{{count} common stops}}'**
+  String busPkCommonStopsCount(int count);
+
+  /// No description provided for @busPkFasterBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Faster'**
+  String get busPkFasterBadge;
+
+  /// No description provided for @busPkTieBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Tie'**
+  String get busPkTieBadge;
+
+  /// No description provided for @busPkNoCommonStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No common stops in these directions'**
+  String get busPkNoCommonStopsTitle;
+
+  /// No description provided for @busPkNoCommonStopsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Try switching the direction of either route or picking another route.'**
+  String get busPkNoCommonStopsSubtitle;
+
+  /// No description provided for @busPkSwitchBestDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to direction with {count, plural, =1{1 common stop} other{{count} common stops}}'**
+  String busPkSwitchBestDirection(int count);
+
+  /// No description provided for @busPkNearbyStopNote.
+  ///
+  /// In en, this message translates to:
+  /// **'{route}: {stop} · {distance}'**
+  String busPkNearbyStopNote(String route, String stop, String distance);
+
+  /// No description provided for @busPkLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading route data...'**
+  String get busPkLoading;
+
+  /// No description provided for @busPkLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load route data'**
+  String get busPkLoadFailed;
+
   /// No description provided for @routeDetailTitle.
   ///
   /// In en, this message translates to:

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -24,6 +25,7 @@ import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/bus_pk_screen.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
 import 'package:taiwanbus_flutter/widgets/eta_accuracy_sheet.dart';
 import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
@@ -157,6 +159,36 @@ class _BackgroundLocation extends _NoLocation {
   @override
   Future<LocationPermission> checkPermission() async =>
       LocationPermission.always;
+}
+
+class _AtFirstStop extends _BackgroundLocation {
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => Position(
+    latitude: 25,
+    longitude: 121,
+    timestamp: DateTime.now(),
+    accuracy: 3,
+    altitude: 0,
+    altitudeAccuracy: 0,
+    heading: 0,
+    headingAccuracy: 0,
+    speed: 0,
+    speedAccuracy: 0,
+  );
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async => (await getLastKnownPosition())!;
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      const Stream.empty();
 }
 
 RouteDetailData _detail({
@@ -374,6 +406,7 @@ void _screenTest(
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
   int? initialDestinationStopId,
+  Widget? home,
   RouteEtaAccuracy? Function()? etaAccuracy,
 }) {
   testWidgets(name, (tester) async {
@@ -394,22 +427,24 @@ void _screenTest(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             navigatorObservers: [appRouteObserver],
-            home: RouteDetailScreen(
-              routeKey: 500,
-              provider: BusProvider.tpe,
-              routeIdHint: 'TPE500',
-              routeNameHint: '標題提示',
-              initialPathId: 1,
-              initialStopId: initialStopId,
-              initialDestinationPathId: initialDestinationStopId == null
-                  ? null
-                  : 1,
-              initialDestinationStopId: initialDestinationStopId,
-              initialTopologyFuture: initialTopology == null
-                  ? null
-                  : Future<RouteDetailData?>.value(initialTopology()),
-              suppressAutoDestinationSelection: true,
-            ),
+            home:
+                home ??
+                RouteDetailScreen(
+                  routeKey: 500,
+                  provider: BusProvider.tpe,
+                  routeIdHint: 'TPE500',
+                  routeNameHint: '標題提示',
+                  initialPathId: 1,
+                  initialStopId: initialStopId,
+                  initialDestinationPathId: initialDestinationStopId == null
+                      ? null
+                      : 1,
+                  initialDestinationStopId: initialDestinationStopId,
+                  initialTopologyFuture: initialTopology == null
+                      ? null
+                      : Future<RouteDetailData?>.value(initialTopology()),
+                  suppressAutoDestinationSelection: true,
+                ),
           ),
         ),
       );
@@ -427,6 +462,160 @@ void _screenTest(
 }
 
 void main() {
+  for (final scenario in [
+    (width: 320.0, scale: 1.0, locale: const Locale('zh', 'TW')),
+    (width: 360.0, scale: 1.0, locale: const Locale('en')),
+    (width: 390.0, scale: 1.0, locale: const Locale('zh', 'TW')),
+    (width: 320.0, scale: 1.6, locale: const Locale('en')),
+    (width: 360.0, scale: 2.0, locale: const Locale('zh', 'TW')),
+  ]) {
+    _screenTest(
+      'route comparison entry is labelled and usable at $scenario',
+      (tester, repository) async {
+        tester.view.physicalSize = Size(scenario.width, 720);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scenario.scale;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        GeolocatorPlatform.instance = _AtFirstStop();
+        const trip = MethodChannel(
+          'tw.avianjay.taiwanbus.flutter/trip_monitor',
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          trip,
+          (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(trip, null));
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        final controller = AppControllerScope.read(navigator.context);
+        await controller.updateEnableRouteBackgroundMonitor(true);
+        await controller.addFavoriteItem(
+          const FavoriteRoute(
+            provider: BusProvider.tpe,
+            routeKey: 702,
+            routeId: 'TPE702',
+            routeName: '702',
+          ),
+          groupName: 'routes',
+        );
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => const RouteDetailScreen(
+                routeKey: 500,
+                provider: BusProvider.tpe,
+                routeIdHint: 'TPE500',
+                initialPathId: 1,
+                suppressAutoDestinationSelection: true,
+              ),
+            ),
+          ),
+        );
+        await _frames(tester);
+        final detail = _detail(
+          eta: 300,
+          name: scenario.scale > 1 ? '285 直達車經過長名稱測試站' : '285',
+          nameEn: scenario.scale > 1
+              ? '285 Express via a long station name'
+              : null,
+        );
+        repository.topologyRequests.single.complete(detail);
+        repository.primaryRequests.single.complete(detail);
+        await _frames(tester, 8);
+        final family = repository.familyRequests.single;
+        family.completer.complete(family.selected);
+        await _frames(tester);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(RouteDetailScreen)),
+        );
+        final button = find.byKey(const ValueKey('route-detail-pk-button'));
+        final label = find.descendant(
+          of: button,
+          matching: find.text(l10n.busPkTitle),
+        );
+        expect(label, findsOneWidget);
+        expect(find.bySemanticsLabel(l10n.busPkButtonTooltip), findsOneWidget);
+        expect(find.byType(BackButton), findsOneWidget);
+        if (scenario.scale == 1) {
+          final title = find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('285'),
+          );
+          expect(
+            tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+            isFalse,
+          );
+        }
+        for (final action in [
+          button,
+          for (final tooltip in [
+            l10n.routeMapTitle,
+            l10n.routeDetailJumpToNearestStop,
+            l10n.routeDetailBackgroundDrawerTitle,
+            l10n.routeDetailScheduleTooltip,
+          ])
+            find
+                .ancestor(
+                  of: find.byTooltip(tooltip),
+                  matching: find.byType(IconButton),
+                )
+                .first,
+        ]) {
+          expect(action.hitTestable(), findsOneWidget);
+          expect(tester.getSize(action).shortestSide, greaterThanOrEqualTo(48));
+        }
+        final tabs = find.byType(Tab);
+        expect(tabs, findsNWidgets(2));
+        expect(
+          tester.getRect(button).overlaps(tester.getRect(find.byType(TabBar))),
+          isFalse,
+        );
+        final visibleLabels = find
+            .text(l10n.busPkButtonTooltip)
+            .evaluate()
+            .length;
+        final hold = await tester.startGesture(tester.getCenter(button));
+        await tester.pump(const Duration(milliseconds: 800));
+        expect(
+          find.text(l10n.busPkButtonTooltip),
+          findsNWidgets(visibleLabels),
+        );
+        await hold.cancel();
+        await _frames(tester);
+        expect(find.byType(BottomSheet), findsNothing);
+        await tester.tap(tabs.first);
+        await _frames(tester);
+        expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+        expect(tester.takeException(), isNull);
+
+        if (scenario.width != 390) return;
+        Focus.of(tester.element(label)).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await _frames(tester);
+        expect(find.text(l10n.busPkPickerTitle), findsOneWidget);
+        navigator.pop();
+        await _frames(tester);
+        expect(find.byType(BusPkScreen), findsNothing);
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await _frames(tester);
+        await tester.tap(find.text('702').last);
+        await _frames(tester);
+        final screen = tester.widget<BusPkScreen>(find.byType(BusPkScreen));
+        expect(screen.initialRouteA.routeId, 'TPE500');
+        expect(screen.initialRouteB.routeId, 'TPE702');
+        expect(screen.initialPathIdA, 0);
+        expect(tester.takeException(), isNull);
+      },
+      locale: scenario.locale,
+      home: const SizedBox.shrink(),
+    );
+  }
+
   test('learned destination requires matching path and a later stop', () {
     final stops = _detail().stopsByPath[0]!;
     final matching = DestinationChoiceProfile(

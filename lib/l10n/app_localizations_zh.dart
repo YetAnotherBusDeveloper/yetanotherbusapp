@@ -1757,6 +1757,72 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get busPkTitle => '路線比較';
+
+  @override
+  String get busPkButtonTooltip => '比較路線';
+
+  @override
+  String get busPkPickerTitle => '選擇要比較的路線';
+
+  @override
+  String get busPkPickerSearchHint => '輸入路線編號或名稱';
+
+  @override
+  String get busPkPickerFavoritesSection => '常用路線';
+
+  @override
+  String get busPkPickerRecentSection => '最近查詢';
+
+  @override
+  String get busPkPickerEmpty => '搜尋另一條路線，比較共同站點的到站時間。';
+
+  @override
+  String get busPkPickerNoResults => '找不到符合的路線';
+
+  @override
+  String get busPkSwapRoutesTooltip => '交換路線';
+
+  @override
+  String get busPkRefreshTooltip => '立即重新整理';
+
+  @override
+  String get busPkChangeRouteTooltip => '更換路線';
+
+  @override
+  String busPkCommonStopsCount(int count) {
+    return '共 $count 個共同站點';
+  }
+
+  @override
+  String get busPkFasterBadge => '較快';
+
+  @override
+  String get busPkTieBadge => '平手';
+
+  @override
+  String get busPkNoCommonStopsTitle => '這個方向沒有共同站點';
+
+  @override
+  String get busPkNoCommonStopsSubtitle => '試著切換任一條路線的方向，或改選其他路線。';
+
+  @override
+  String busPkSwitchBestDirection(int count) {
+    return '切換至有 $count 個共同站點的方向';
+  }
+
+  @override
+  String busPkNearbyStopNote(String route, String stop, String distance) {
+    return '$route：$stop・$distance';
+  }
+
+  @override
+  String get busPkLoading => '載入路線資料中...';
+
+  @override
+  String get busPkLoadFailed => '載入路線資料失敗';
+
+  @override
   String get routeDetailTitle => '公車資訊';
 
   @override
@@ -5419,6 +5485,72 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   ) {
     return '$distance・可借 $rent・可還 $returns';
   }
+
+  @override
+  String get busPkTitle => '路線比較';
+
+  @override
+  String get busPkButtonTooltip => '比較路線';
+
+  @override
+  String get busPkPickerTitle => '選擇要比較的路線';
+
+  @override
+  String get busPkPickerSearchHint => '輸入路線編號或名稱';
+
+  @override
+  String get busPkPickerFavoritesSection => '常用路線';
+
+  @override
+  String get busPkPickerRecentSection => '最近查詢';
+
+  @override
+  String get busPkPickerEmpty => '搜尋另一條路線，比較共同站點的到站時間。';
+
+  @override
+  String get busPkPickerNoResults => '找不到符合的路線';
+
+  @override
+  String get busPkSwapRoutesTooltip => '交換路線';
+
+  @override
+  String get busPkRefreshTooltip => '立即重新整理';
+
+  @override
+  String get busPkChangeRouteTooltip => '更換路線';
+
+  @override
+  String busPkCommonStopsCount(int count) {
+    return '共 $count 個共同站點';
+  }
+
+  @override
+  String get busPkFasterBadge => '較快';
+
+  @override
+  String get busPkTieBadge => '平手';
+
+  @override
+  String get busPkNoCommonStopsTitle => '這個方向沒有共同站點';
+
+  @override
+  String get busPkNoCommonStopsSubtitle => '試著切換任一條路線的方向，或改選其他路線。';
+
+  @override
+  String busPkSwitchBestDirection(int count) {
+    return '切換至有 $count 個共同站點的方向';
+  }
+
+  @override
+  String busPkNearbyStopNote(String route, String stop, String distance) {
+    return '$route：$stop・$distance';
+  }
+
+  @override
+  String get busPkLoading => '載入路線資料中...';
+
+  @override
+  String get busPkLoadFailed => '載入路線資料失敗';
 
   @override
   String get routeDetailTitle => '公車資訊';

@@ -36,6 +36,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/bus_pk_route_picker_sheet.dart';
 import '../widgets/cat_state_card.dart';
 import '../widgets/eta_accuracy_sheet.dart';
 import '../widgets/eta_badge.dart';
@@ -44,6 +45,7 @@ import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
 import '../widgets/stop_transfer_sheet.dart';
 import '../widgets/transit_station_name.dart';
+import 'bus_pk_screen.dart';
 import 'favorite_groups_screen.dart';
 
 @visibleForTesting
@@ -4433,58 +4435,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  Future<String?> _selectFavoriteGroup(FavoriteItemType itemType) async {
-    final controller = AppControllerScope.read(context);
-    await controller.ensureFavoritesReady();
-    if (!mounted) return null;
-    final compatible = controller.compatibleFavoriteGroupNames(itemType);
-    String? selected;
-    if (compatible.isEmpty) {
-      selected = '__new__';
-    } else if (compatible.length == 1) {
-      selected = compatible.single;
-    } else {
-      selected = await _showGroupPicker(compatible);
-    }
-    if (!mounted || selected == null) {
-      return null;
-    }
-    if (selected != '__new__') {
-      return selected;
-    }
-
-    final draft = await showFavoriteGroupDialog(
-      context,
-      initialKind: switch (itemType) {
-        FavoriteItemType.route => FavoriteGroupKind.route,
-        FavoriteItemType.station => FavoriteGroupKind.station,
-        FavoriteItemType.boarding => FavoriteGroupKind.boarding,
-      },
-      compatibleItemType: itemType,
-    );
-    if (!mounted || draft == null) {
-      return null;
-    }
-    if (controller.favoriteGroups.containsKey(draft.name)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context).routeDetailFavoriteGroupDuplicate,
-          ),
-        ),
-      );
-      return null;
-    }
-    await controller.addFavoriteGroup(draft.name, kind: draft.kind);
-    return draft.name;
-  }
-
   Future<void> _handleRouteFavorite() async {
     final route = _detail?.route;
     if (route == null || route.routeId.trim().isEmpty) {
       return;
     }
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.route);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.route,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -4573,7 +4532,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
       return;
     }
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.station);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.station,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -4614,7 +4576,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _handleFavorite(StopInfo stop) async {
     final controller = AppControllerScope.read(context);
-    final groupName = await _selectFavoriteGroup(FavoriteItemType.boarding);
+    final groupName = await selectFavoriteGroup(
+      context,
+      FavoriteItemType.boarding,
+    );
     if (!mounted || groupName == null) {
       return;
     }
@@ -5550,31 +5515,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           ],
         ),
       ),
-    );
-  }
-
-  Future<String?> _showGroupPicker(List<String> groups) {
-    return showDialog<String>(
-      context: context,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context);
-        return SimpleDialog(
-          title: Text(l10n.routeDetailSelectFavoriteGroup),
-          children: [
-            ...groups.map(
-              (group) => SimpleDialogOption(
-                onPressed: () => Navigator.of(context).pop(group),
-                child: Text(group),
-              ),
-            ),
-            const Divider(height: 1),
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop('__new__'),
-              child: Text(l10n.routeDetailNewGroup),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -6886,6 +6826,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 constraints.maxWidth / math.min(detail.paths.length, 2) -
                     tabHorizontalPadding * 2,
               );
+              // Direction labels can contain a second line in other locales.
+              final scaler = MediaQuery.textScalerOf(context);
+              final locale = Localizations.localeOf(context).toLanguageTag();
+              final bilingual = detail.paths.any(
+                (path) =>
+                    path.transitName.foreignSecondaryForLocale(locale) != null,
+              );
+              final tabHeight = math.max(
+                kMinInteractiveDimension,
+                scaler.scale(14) * 1.5 +
+                    (bilingual ? scaler.scale(11) * 1.2 : 0) +
+                    4,
+              );
               return TabBar(
                 controller: _tabController,
                 isScrollable: true,
@@ -6896,6 +6849,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 tabs: detail.paths
                     .map(
                       (path) => Tab(
+                        height: tabHeight,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(maxWidth: maxLabelWidth),
                           child: TransitStationName(
@@ -7211,6 +7165,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     null => null,
   };
 
+  Future<void> _openBusPk(RouteDetailData detail, int? currentPathId) async {
+    final routeA = BusPkRouteTarget(
+      provider: widget.provider,
+      routeKey: detail.route.routeKey,
+      routeId: detail.route.routeId.trim().isEmpty
+          ? widget.routeIdHint
+          : detail.route.routeId.trim(),
+      routeName: detail.route.routeName.trim().isEmpty
+          ? (widget.routeNameHint ?? '')
+          : detail.route.routeName,
+      description: detail.route.description.trim().isEmpty
+          ? null
+          : detail.route.description.trim(),
+    );
+    final routeB = await showBusPkRoutePickerSheet(
+      context,
+      excludeRoute: routeA,
+    );
+    if (!mounted || routeB == null) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/bus-pk'),
+        builder: (_) => BusPkScreen(
+          initialRouteA: routeA,
+          initialRouteB: routeB,
+          initialPathIdA: currentPathId,
+          initialDetailA: detail,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
@@ -7243,6 +7231,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 alpha: (theme.appBarTheme.backgroundColor?.a ?? 1.0),
               )
             : theme.colorScheme.surface);
+    // A back button and all four actions leave very little room for the route.
+    final compactToolbar =
+        !isWideLayout &&
+        currentNearestStopId != null &&
+        canOpenBackgroundTripMonitorDrawer;
+    final toolbarButtonStyle = IconButton.styleFrom(
+      minimumSize: const Size.square(kMinInteractiveDimension),
+      visualDensity: VisualDensity.standard,
+    );
     final bottomBarColor = baseBottomBarColor.a < 0.92
         ? baseBottomBarColor.withValues(alpha: 0.92)
         : baseBottomBarColor;
@@ -7258,7 +7255,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? _buildBackgroundTripMonitorDrawer(context)
             : null,
         appBar: AppBar(
-          actionsPadding: const EdgeInsetsDirectional.only(end: 12),
+          leadingWidth: compactToolbar ? kMinInteractiveDimension : null,
+          titleSpacing: compactToolbar ? 4 : null,
+          actionsPadding: EdgeInsetsDirectional.only(
+            end: compactToolbar ? 4 : 12,
+          ),
           title: Text(
             detail?.route.transitName.displayForLocale(
                   Localizations.localeOf(context).toLanguageTag(),
@@ -7267,11 +7268,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 l10n.routeDetailTitle,
             maxLines: 1,
             softWrap: false,
-            overflow: TextOverflow.ellipsis,
+            overflow: compactToolbar
+                ? TextOverflow.fade
+                : TextOverflow.ellipsis,
           ),
           actions: [
             if (detail != null && currentPathId != null)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () {
                   if (isWideLayout) {
                     setState(() {
@@ -7292,6 +7296,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             if (currentPathId != null && currentNearestStopId != null)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () => unawaited(
                   _scrollToStop(currentPathId, currentNearestStopId),
                 ),
@@ -7300,6 +7305,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             if (canOpenBackgroundTripMonitorDrawer)
               IconButton(
+                style: toolbarButtonStyle,
                 onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
                 tooltip: l10n.routeDetailBackgroundDrawerTitle,
                 icon: Icon(
@@ -7309,6 +7315,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
               ),
             IconButton(
+              style: toolbarButtonStyle,
               onPressed: detail == null
                   ? null
                   : () async {
@@ -7357,26 +7364,50 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             children: [
               _buildBottomProgressIndicator(),
               Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset + 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: _remainingSeconds,
-                    builder: (context, remainingSeconds, child) {
-                      return Text(
-                        _localizedStatus(l10n) ??
-                            (remainingSeconds > 0
-                                ? l10n.routeMapRefreshCountdown(
-                                    remainingSeconds,
-                                  )
-                                : l10n.routeDetailStatusRefreshing),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                padding: EdgeInsets.fromLTRB(16, 4, 8, bottomInset + 4),
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: 8,
+                  children: [
+                    ValueListenableBuilder<int>(
+                      valueListenable: _remainingSeconds,
+                      builder: (context, remainingSeconds, child) {
+                        return Text(
+                          _localizedStatus(l10n) ??
+                              (remainingSeconds > 0
+                                  ? l10n.routeMapRefreshCountdown(
+                                      remainingSeconds,
+                                    )
+                                  : l10n.routeDetailStatusRefreshing),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        );
+                      },
+                    ),
+                    if (detail != null)
+                      TextButton.icon(
+                        key: const ValueKey<String>('route-detail-pk-button'),
+                        onPressed: () =>
+                            unawaited(_openBusPk(detail, currentPathId)),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size.square(
+                            kMinInteractiveDimension,
+                          ),
+                          visualDensity: VisualDensity.standard,
                         ),
-                      );
-                    },
-                  ),
+                        icon: const Icon(
+                          Icons.compare_arrows_rounded,
+                          size: 20,
+                        ),
+                        label: Text(
+                          l10n.busPkTitle,
+                          semanticsLabel: l10n.busPkButtonTooltip,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],

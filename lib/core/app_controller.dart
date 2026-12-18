@@ -104,6 +104,7 @@ class AppController extends ChangeNotifier {
   final AnnouncementReactionService announcementReactionService;
   final BackgroundImageStore _backgroundImageStore;
   Future<void> _backgroundImageOperation = Future<void>.value();
+  Future<void> _favoriteEdit = Future<void>.value();
 
   AppSettings _settings = AppSettings.defaults();
   AuthSession? _authSession;
@@ -796,24 +797,71 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  // Serialize read/modify/write, not just the host calls: a stop saved during
+  // restore must see the restored kinds, and a rejected edit must never become
+  // the starting point of a later one. Widget refreshes stay outside the lock.
+  Future<T> _editFavorites<T>(Future<T> Function() edit) {
+    final result = _favoriteEdit.then((_) async {
+      await ensureFavoritesReady();
+      final before = _favoriteGroups;
+      final value = await edit();
+      return (value, changed: !identical(before, _favoriteGroups));
+    });
+    _favoriteEdit = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
+    return result.then<T>((outcome) async {
+      if (outcome.changed) {
+        await _refreshSmartRoutePlan();
+        await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
+        await AndroidHomeIntegration.refreshFavoriteWidgets();
+        await _syncWearOsSnapshot(requestRefresh: false);
+      }
+      return outcome.$1;
+    });
+  }
+
   Future<void> _persistFavoriteGroups({
+    required Map<String, List<FavoriteItem>> nextGroups,
+    Map<String, FavoriteGroupKind>? nextKinds,
     int? modifiedAtMs,
     bool scheduleSync = true,
   }) async {
-    final effectiveModifiedAtMs =
-        modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch;
-    await storage.saveFavoriteGroups(
-      _favoriteGroups,
-      modifiedAtMs: effectiveModifiedAtMs,
-    );
-    await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
-    _favoriteGroupsLastModifiedAtMs = effectiveModifiedAtMs;
-    if (scheduleSync) {
-      _scheduleChangeDrivenAccountSync();
+    final stamp =
+        modifiedAtMs ??
+        math.max(
+          DateTime.now().millisecondsSinceEpoch,
+          (_favoriteGroupsLastModifiedAtMs ?? 0) + 1,
+        );
+    // Stage new group types first, but retain removed types until the group
+    // list commits. A restart between writes must not reclassify survivors.
+    final stagedKinds = nextKinds == null
+        ? _favoriteGroupKinds
+        : {..._favoriteGroupKinds, ...nextKinds};
+    final stagedChanges = !mapEquals(stagedKinds, _favoriteGroupKinds);
+    if (stagedChanges) await storage.saveFavoriteGroupKinds(stagedKinds);
+    try {
+      await storage.saveFavoriteGroups(nextGroups, modifiedAtMs: stamp);
+    } catch (_) {
+      if (stagedChanges) {
+        await storage.saveFavoriteGroupKinds(_favoriteGroupKinds);
+      }
+      rethrow;
     }
-    // A reminder with no stop of its own watches the route's favourite, so
-    // one that is gone must not be watched any more.
-    await _refreshSmartRoutePlan();
+    if (nextKinds != null && stagedKinds.length != nextKinds.length) {
+      try {
+        await storage.saveFavoriteGroupKinds(nextKinds);
+      } catch (_) {
+        // The loader ignores orphan types; a failed cleanup must not report
+        // a committed deletion as failed. Reusing a name writes its new type.
+      }
+    }
+    // Do not expose optimistic stars or mark an uncommitted edit as synced.
+    _favoriteGroups = nextGroups;
+    if (nextKinds != null) _favoriteGroupKinds = nextKinds;
+    _favoriteGroupsLastModifiedAtMs = stamp;
+    if (scheduleSync) _scheduleChangeDrivenAccountSync();
   }
 
   Future<void> _loadAccountSyncLocalState() async {
@@ -1132,6 +1180,7 @@ class AppController extends ChangeNotifier {
   Future<void> _syncFavoritesWithSmartStrategy({
     required AccountSyncConflictPolicy preferredConflictPolicy,
   }) async {
+    await _favoriteEdit;
     final namespace = AccountSyncNamespace.favorites;
     final status = accountSyncStatusFor(namespace);
     final hasLocalFavoriteGroups = _favoriteGroups.isNotEmpty;
@@ -1227,6 +1276,7 @@ class AppController extends ChangeNotifier {
         namespace == AccountSyncNamespace.preferences
         ? _accountSyncLocalState.routeHistoryModifiedAtMs
         : null;
+    final favoritesAtRequest = _favoriteGroups;
     final result = await accountSyncService.upsertDocument(
       namespace: namespace,
       payload: _buildSyncPayload(namespace),
@@ -1243,6 +1293,7 @@ class AppController extends ChangeNotifier {
       await _applyRemoteDocument(
         namespace,
         document,
+        favoritesAtRequest: favoritesAtRequest,
         syncedLocalModifiedAtMs: localModifiedAtMs,
         routeHistoryModifiedAtMsAtRequest: routeHistoryModifiedAtMsAtStart,
       );
@@ -1260,17 +1311,23 @@ class AppController extends ChangeNotifier {
       throw const AuthTokenExpiredException('登入後才能同步帳號資料。');
     }
 
+    final favoritesAtRequest = _favoriteGroups;
     final document = await accountSyncService.fetchDocument(namespace);
     if (!document.hasData || document.payload == null) {
       throw Exception('${namespace.label} 尚未有可用的雲端備份。');
     }
 
-    await _applyRemoteDocument(namespace, document);
+    await _applyRemoteDocument(
+      namespace,
+      document,
+      favoritesAtRequest: favoritesAtRequest,
+    );
   }
 
   Future<void> _applyRemoteDocument(
     AccountSyncNamespace namespace,
     AccountSyncDocument document, {
+    required Map<String, List<FavoriteItem>> favoritesAtRequest,
     int? syncedLocalModifiedAtMs,
     int? routeHistoryModifiedAtMsAtRequest,
   }) async {
@@ -1280,18 +1337,24 @@ class AppController extends ChangeNotifier {
 
     switch (namespace) {
       case AccountSyncNamespace.favorites:
-        _favoriteGroups = _favoriteGroupsFromSyncPayload(document.payload);
-        _favoriteGroupKinds = _favoriteGroupKindsFromSyncPayload(
-          document.payload,
-          _favoriteGroups.keys,
-        );
-        await _persistFavoriteGroups(
-          modifiedAtMs: updatedAtMs,
-          scheduleSync: false,
-        );
-        await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-        await AndroidHomeIntegration.refreshFavoriteWidgets();
-        await _syncWearOsSnapshot(requestRefresh: false);
+        await _editFavorites(() {
+          // The network request is not part of the local write queue. Never
+          // replace a newer committed edit with a delayed response.
+          if (!identical(favoritesAtRequest, _favoriteGroups)) {
+            _scheduleChangeDrivenAccountSync();
+            throw StateError('同步期間我的最愛已變更，請重試。');
+          }
+          final groups = _favoriteGroupsFromSyncPayload(document.payload);
+          return _persistFavoriteGroups(
+            nextGroups: groups,
+            nextKinds: _favoriteGroupKindsFromSyncPayload(
+              document.payload,
+              groups.keys,
+            ),
+            modifiedAtMs: syncedLocalModifiedAtMs ?? updatedAtMs,
+            scheduleSync: false,
+          );
+        });
       case AccountSyncNamespace.preferences:
         _settings = _settingsFromSyncPayload(document.payload);
         await _persistSettings(
@@ -2931,11 +2994,13 @@ class AppController extends ChangeNotifier {
     BusProvider? provider,
     String? routeIdHint,
     String? routeNameHint,
+    bool includeFamily = true,
   }) => repository.watchRouteDetail(
     routeKey,
     provider: provider ?? _settings.provider,
     routeIdHint: routeIdHint,
     routeNameHint: routeNameHint,
+    includeFamily: includeFamily,
   );
 
   Future<RouteDetailData> getRouteDetail(
@@ -3843,37 +3908,28 @@ class AppController extends ChangeNotifier {
   Future<void> addFavoriteGroup(
     String name, {
     FavoriteGroupKind kind = FavoriteGroupKind.boarding,
-  }) async {
-    await ensureFavoritesReady();
+  }) => _editFavorites(() async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || _favoriteGroups.containsKey(trimmed)) {
       return;
     }
 
-    _favoriteGroups = {..._favoriteGroups, trimmed: <FavoriteItem>[]};
-    _favoriteGroupKinds = {..._favoriteGroupKinds, trimmed: kind};
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups, trimmed: <FavoriteItem>[]},
+      nextKinds: {..._favoriteGroupKinds, trimmed: kind},
+    );
     await analytics.logFavoriteGroupCreated(groupCount: _favoriteGroups.length);
     notifyListeners();
-  }
+  });
 
-  Future<void> deleteFavoriteGroup(String name) async {
-    await ensureFavoritesReady();
-    final next = {..._favoriteGroups};
-    next.remove(name);
-    _favoriteGroups = next;
-    final nextKinds = {..._favoriteGroupKinds}..remove(name);
-    _favoriteGroupKinds = nextKinds;
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
+  Future<void> deleteFavoriteGroup(String name) => _editFavorites(() async {
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups}..remove(name),
+      nextKinds: {..._favoriteGroupKinds}..remove(name),
+    );
     await analytics.logFavoriteGroupDeleted(groupCount: _favoriteGroups.length);
     notifyListeners();
-  }
+  });
 
   Future<String> addFavoriteStop(FavoriteStop favorite, {String? groupName}) =>
       addFavoriteItem(favorite, groupName: groupName);
@@ -3887,8 +3943,7 @@ class AppController extends ChangeNotifier {
   Future<String> addFavoriteItem(
     FavoriteItem favorite, {
     String? groupName,
-  }) async {
-    await ensureFavoritesReady();
+  }) => _editFavorites(() async {
     var targetGroup = groupName?.trim() ?? '';
     if (targetGroup.isEmpty) {
       final compatible = _favoriteGroups.keys.where(
@@ -3903,14 +3958,8 @@ class AppController extends ChangeNotifier {
       }
     }
 
-    if (!_favoriteGroups.containsKey(targetGroup)) {
-      _favoriteGroups = {..._favoriteGroups, targetGroup: <FavoriteItem>[]};
-      _favoriteGroupKinds = {
-        ..._favoriteGroupKinds,
-        targetGroup: _groupKindForItemType(favorite.type),
-      };
-    }
-    if (!favoriteGroupKind(targetGroup).accepts(favorite)) {
+    final newGroup = !_favoriteGroups.containsKey(targetGroup);
+    if (!newGroup && !favoriteGroupKind(targetGroup).accepts(favorite)) {
       throw FavoriteGroupTypeMismatchException(targetGroup, favorite.type);
     }
 
@@ -3947,11 +3996,15 @@ class AppController extends ChangeNotifier {
       );
     }
 
-    _favoriteGroups = next;
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
+    await _persistFavoriteGroups(
+      nextGroups: next,
+      nextKinds: newGroup
+          ? {
+              ..._favoriteGroupKinds,
+              targetGroup: _groupKindForItemType(favorite.type),
+            }
+          : null,
+    );
     final savedFavorite = next[targetGroup]!.firstWhere(
       (item) => item.sameAs(favorite),
       orElse: () => favorite,
@@ -3966,7 +4019,7 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     return targetGroup;
-  }
+  });
 
   Future<bool> updateFavoriteDestination(
     String groupName,
@@ -3974,8 +4027,7 @@ class AppController extends ChangeNotifier {
     int? destinationPathId,
     int? destinationStopId,
     String? destinationStopName,
-  }) async {
-    await ensureFavoritesReady();
+  }) => _editFavorites(() async {
     final currentGroup = _favoriteGroups[groupName];
     if (currentGroup == null || currentGroup.isEmpty) {
       return false;
@@ -4028,42 +4080,33 @@ class AppController extends ChangeNotifier {
       return false;
     }
 
-    _favoriteGroups = {..._favoriteGroups, groupName: updatedGroup};
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups, groupName: updatedGroup},
+    );
     notifyListeners();
     return true;
-  }
+  });
 
   Future<void> removeFavoriteStop(String groupName, FavoriteStop favorite) =>
       removeFavoriteItem(groupName, favorite);
 
-  Future<void> removeFavoriteItem(
-    String groupName,
-    FavoriteItem favorite,
-  ) async {
-    await ensureFavoritesReady();
-    final next = <String, List<FavoriteItem>>{
-      for (final entry in _favoriteGroups.entries)
-        entry.key: List<FavoriteItem>.from(entry.value),
-    };
-    next[groupName]?.removeWhere((item) => item.sameAs(favorite));
-    _favoriteGroups = next;
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
-    if (favorite is FavoriteStop) {
-      await analytics.logFavoriteStopRemoved(
-        provider: favorite.provider,
-        routeKey: favorite.routeKey,
-        hadDestination: favorite.destinationStopId != null,
-      );
-    }
-    notifyListeners();
-  }
+  Future<void> removeFavoriteItem(String groupName, FavoriteItem favorite) =>
+      _editFavorites(() async {
+        final next = <String, List<FavoriteItem>>{
+          for (final entry in _favoriteGroups.entries)
+            entry.key: List<FavoriteItem>.from(entry.value),
+        };
+        next[groupName]?.removeWhere((item) => item.sameAs(favorite));
+        await _persistFavoriteGroups(nextGroups: next);
+        if (favorite is FavoriteStop) {
+          await analytics.logFavoriteStopRemoved(
+            provider: favorite.provider,
+            routeKey: favorite.routeKey,
+            hadDestination: favorite.destinationStopId != null,
+          );
+        }
+        notifyListeners();
+      });
 
   /// Moves the favorite at [oldIndex] so that it ends up at [newIndex].
   ///
@@ -4073,8 +4116,7 @@ class AppController extends ChangeNotifier {
     String groupName,
     int oldIndex,
     int newIndex,
-  ) async {
-    await ensureFavoritesReady();
+  ) => _editFavorites(() async {
     final current = _favoriteGroups[groupName];
     if (current == null || oldIndex < 0 || oldIndex >= current.length) {
       return;
@@ -4086,13 +4128,11 @@ class AppController extends ChangeNotifier {
 
     final updatedGroup = List<FavoriteItem>.from(current);
     updatedGroup.insert(targetIndex, updatedGroup.removeAt(oldIndex));
-    _favoriteGroups = {..._favoriteGroups, groupName: updatedGroup};
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups, groupName: updatedGroup},
+    );
     notifyListeners();
-  }
+  });
 
   List<FavoriteItem> favoritesInGroup(String groupName) {
     return List.unmodifiable(_favoriteGroups[groupName] ?? const []);
@@ -4112,7 +4152,7 @@ class AppController extends ChangeNotifier {
   Future<void> _persistFavoriteMetadata(
     String groupName,
     List<FavoriteResolvedItem> items,
-  ) async {
+  ) => _editFavorites(() async {
     final current = _favoriteGroups[groupName];
     if (current == null || current.isEmpty || items.isEmpty) {
       return;
@@ -4179,12 +4219,10 @@ class AppController extends ChangeNotifier {
       return;
     }
 
-    _favoriteGroups = {..._favoriteGroups, groupName: updatedGroup};
-    await _persistFavoriteGroups();
-    await IOSWidgetIntegration.syncFavoriteGroups(_favoriteGroups);
-    await AndroidHomeIntegration.refreshFavoriteWidgets();
-    await _syncWearOsSnapshot(requestRefresh: false);
-  }
+    await _persistFavoriteGroups(
+      nextGroups: {..._favoriteGroups, groupName: updatedGroup},
+    );
+  });
 
   int? _localModifiedAtMsForNamespace(AccountSyncNamespace namespace) {
     return switch (namespace) {

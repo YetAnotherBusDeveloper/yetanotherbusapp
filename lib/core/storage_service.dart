@@ -192,6 +192,8 @@ class StorageService {
     }
   }
 
+  int _favoriteCommit = 0;
+
   Future<void> saveFavoriteGroups(
     Map<String, List<FavoriteItem>> favoriteGroups, {
     int? modifiedAtMs,
@@ -201,11 +203,40 @@ class StorageService {
       (key, value) =>
           MapEntry(key, value.map((item) => item.toJson()).toList()),
     );
-    await prefs.setString(_favoritesKey, jsonEncode(payload));
-    await prefs.setInt(
-      _favoritesLastModifiedAtKey,
-      modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,
-    );
+    final encoded = jsonEncode(payload);
+    await _writeFavoriteJson(prefs, _favoritesKey, encoded);
+    // Only a completed write supersedes the clock. The legacy preferences
+    // cache can already contain a newer pending edit that the host rejects.
+    final committed = ++_favoriteCommit;
+    final stamp = modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (await prefs.setInt(_favoritesLastModifiedAtKey, stamp)) return;
+      } catch (_) {
+        // Keep the committed data even if this advisory clock is unavailable.
+      }
+      if (committed != _favoriteCommit ||
+          prefs.getInt(_favoritesLastModifiedAtKey) != stamp) {
+        return;
+      }
+    }
+  }
+
+  Future<void> _writeFavoriteJson(
+    SharedPreferences prefs,
+    String key,
+    String encoded,
+  ) async {
+    try {
+      if (!await prefs.setString(key, encoded)) {
+        throw StateError('Failed to save favorite groups');
+      }
+    } catch (_) {
+      // SharedPreferences caches values before the host accepts them. Don't
+      // reload over a later edit that has already superseded this one.
+      if (prefs.getString(key) == encoded) await prefs.reload();
+      rethrow;
+    }
   }
 
   Future<Map<String, FavoriteGroupKind>> loadFavoriteGroupKinds(
@@ -231,7 +262,8 @@ class StorageService {
     Map<String, FavoriteGroupKind> groupKinds,
   ) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    await _writeFavoriteJson(
+      prefs,
       _favoriteGroupKindsKey,
       jsonEncode(groupKinds.map((key, value) => MapEntry(key, value.name))),
     );
