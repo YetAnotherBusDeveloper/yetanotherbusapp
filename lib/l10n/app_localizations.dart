@@ -2775,6 +2775,102 @@ abstract class AppLocalizations {
   /// **'Details are not available for this route right now.'**
   String get busMapRouteDetailUnavailable;
 
+  /// No description provided for @plateSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate search'**
+  String get plateSearchTitle;
+
+  /// No description provided for @plateSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate number, e.g. KKA-1234'**
+  String get plateSearchHint;
+
+  /// No description provided for @plateSearchPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter all or part of a plate. Case, hyphens and spaces are ignored. Tap the region above to switch cities or search intercity buses.'**
+  String get plateSearchPrompt;
+
+  /// No description provided for @plateSearchNoResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching bus in this region. It may be out of service.'**
+  String get plateSearchNoResults;
+
+  /// No description provided for @plateSearchPartialFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Some cities could not be loaded, so results may be incomplete.'**
+  String get plateSearchPartialFailure;
+
+  /// No description provided for @plateSearchLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load bus data. Check your connection and try again.'**
+  String get plateSearchLoadFailed;
+
+  /// No description provided for @plateSearchStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Last known position, not live'**
+  String get plateSearchStale;
+
+  /// No description provided for @plateSearchReported.
+  ///
+  /// In en, this message translates to:
+  /// **'Last report'**
+  String get plateSearchReported;
+
+  /// No description provided for @plateSearchNoReportTime.
+  ///
+  /// In en, this message translates to:
+  /// **'No report time'**
+  String get plateSearchNoReportTime;
+
+  /// No description provided for @plateSearchNoFeed.
+  ///
+  /// In en, this message translates to:
+  /// **'No bus feed for this region. Switch regions to try another.'**
+  String get plateSearchNoFeed;
+
+  /// No description provided for @plateSearchDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Route operators and next stop'**
+  String get plateSearchDetails;
+
+  /// No description provided for @plateSearchNextStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Next reported stop (estimate): {stop}'**
+  String plateSearchNextStop(String stop);
+
+  /// No description provided for @plateSearchNoNextStop.
+  ///
+  /// In en, this message translates to:
+  /// **'No reliable next stop for this bus.'**
+  String get plateSearchNoNextStop;
+
+  /// No description provided for @plateSearchOperators.
+  ///
+  /// In en, this message translates to:
+  /// **'Route operators: {operators}'**
+  String plateSearchOperators(String operators);
+
+  /// No description provided for @plateSearchNoOperators.
+  ///
+  /// In en, this message translates to:
+  /// **'No route operator data.'**
+  String get plateSearchNoOperators;
+
+  /// No description provided for @plateSearchViewOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Show on map'**
+  String get plateSearchViewOnMap;
+
   /// No description provided for @busMapSwitchedRegion.
   ///
   /// In en, this message translates to:

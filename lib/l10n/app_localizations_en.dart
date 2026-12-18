@@ -1734,6 +1734,63 @@ class AppLocalizationsEn extends AppLocalizations {
       'Details are not available for this route right now.';
 
   @override
+  String get plateSearchTitle => 'Plate search';
+
+  @override
+  String get plateSearchHint => 'Plate number, e.g. KKA-1234';
+
+  @override
+  String get plateSearchPrompt =>
+      'Enter all or part of a plate. Case, hyphens and spaces are ignored. Tap the region above to switch cities or search intercity buses.';
+
+  @override
+  String get plateSearchNoResults =>
+      'No matching bus in this region. It may be out of service.';
+
+  @override
+  String get plateSearchPartialFailure =>
+      'Some cities could not be loaded, so results may be incomplete.';
+
+  @override
+  String get plateSearchLoadFailed =>
+      'Could not load bus data. Check your connection and try again.';
+
+  @override
+  String get plateSearchStale => 'Last known position, not live';
+
+  @override
+  String get plateSearchReported => 'Last report';
+
+  @override
+  String get plateSearchNoReportTime => 'No report time';
+
+  @override
+  String get plateSearchNoFeed =>
+      'No bus feed for this region. Switch regions to try another.';
+
+  @override
+  String get plateSearchDetails => 'Route operators and next stop';
+
+  @override
+  String plateSearchNextStop(String stop) {
+    return 'Next reported stop (estimate): $stop';
+  }
+
+  @override
+  String get plateSearchNoNextStop => 'No reliable next stop for this bus.';
+
+  @override
+  String plateSearchOperators(String operators) {
+    return 'Route operators: $operators';
+  }
+
+  @override
+  String get plateSearchNoOperators => 'No route operator data.';
+
+  @override
+  String get plateSearchViewOnMap => 'Show on map';
+
+  @override
   String busMapSwitchedRegion(String region) {
     return 'Switched to $region';
   }
