@@ -4011,6 +4011,30 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String etaPlanningMedian(int arrivals, int minutes) {
+    return 'At opening, the median error from $arrivals arrivals in this direction and range suggests about $minutes min until arrival.';
+  }
+
+  @override
+  String etaPlanningReady(int minutes) {
+    return 'To allow for early buses, aim to be at the stop within $minutes min of opening this panel.';
+  }
+
+  @override
+  String get etaPlanningReadyNow =>
+      'An early bus could be close. Be ready at the stop now.';
+
+  @override
+  String etaRevisionEarlier(int minutes) {
+    return 'Same bus: ETA moved about $minutes min earlier since the last update.';
+  }
+
+  @override
+  String etaRevisionLater(int minutes) {
+    return 'Same bus: ETA moved about $minutes min later since the last update.';
+  }
+
+  @override
   String etaAccuracyBandLabel(int min, int max) {
     return '$min–$max min';
   }

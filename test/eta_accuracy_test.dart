@@ -8,6 +8,7 @@ import 'package:taiwanbus_flutter/core/api_http.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/eta_accuracy.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/route_family.dart';
 
 Map<String, Object?> _band(
   int min,
@@ -278,6 +279,186 @@ void main() {
     });
   });
 
+  group('arrival planning', () {
+    final path = _path([
+      _band(60, 180, arrivals: 29),
+      _band(180, 300, arrivals: 30, p10: -200, p50: -30, p90: 20),
+      _band(300, 600, p10: 20, p50: 90, p90: 120),
+    ]);
+
+    test('only offers the exact reliable band', () {
+      for (final seconds in [null, 0, 59, 60, 179, 600]) {
+        expect(path.planningWindow(seconds), isNull);
+      }
+      expect(path.planningWindow(180), (
+        arrivals: 30,
+        medianSeconds: 150,
+        readySeconds: 0,
+      ));
+    });
+
+    test('does not suggest waiting past the live prediction', () {
+      expect(path.planningWindow(360), (
+        arrivals: 100,
+        medianSeconds: 450,
+        readySeconds: 360,
+      ));
+      expect(
+        _path([_band(60, 180, p10: -120, p50: -100)]).planningWindow(90),
+        isNull,
+      );
+    });
+  });
+
+  group('same vehicle prediction revisions', () {
+    final now = DateTime(2026, 11, 30, 8);
+    StopInfo bus(
+      int sec, {
+      int age = 0,
+      String id = 'KKA-1234',
+      String source = 'tdx',
+      bool estimated = false,
+      bool arriving = false,
+    }) {
+      return _stop(
+        sec: sec,
+        at: now.subtract(Duration(seconds: age)),
+      ).copyWith(
+        etas: [
+          StopEta(
+            sec: sec,
+            vehicleId: id,
+            source: source,
+            estimated: estimated,
+            isArriving: arriving,
+          ),
+        ],
+      );
+    }
+
+    final before = bus(450, age: 30);
+    int? change(StopInfo after) => etaRevisionMinutes(before, after, now: now);
+
+    test(
+      'compares arrival times, not countdowns; both signs at exactly two minutes',
+      () {
+        expect(change(bus(420)), isNull);
+        expect(change(bus(301)), isNull);
+        expect(change(bus(300, id: ' kka-1234 ')), -2);
+        expect(change(bus(539)), isNull);
+        expect(change(bus(540)), 2);
+      },
+    );
+    test(
+      'ignores another vehicle, a mixed source, missing identity and tied vehicles',
+      () {
+        for (final after in [
+          bus(270, id: 'KKA-5678'),
+          bus(270, id: ' '),
+          bus(270, source: 'city'),
+          bus(270, source: backfillBusesDataSource),
+          bus(270, estimated: true),
+          bus(270, arriving: true),
+          bus(270).copyWith(msg: '末班駛離'),
+          bus(270).copyWith(
+            etas: [
+              ...bus(270).etas,
+              ...bus(270, id: 'KKA-5678').etas,
+            ],
+          ),
+          bus(270).copyWith(
+            routeObservations: [const StopRouteObservation(routeId: 'A')],
+          ),
+        ]) {
+          expect(change(after), isNull);
+        }
+      },
+    );
+    test(
+      'requires a fresh, new source timestamp, not a reissued countdown',
+      () {
+        expect(change(bus(270, age: 30)), isNull);
+        expect(change(bus(270, age: 31)), isNull);
+        expect(change(bus(270).copyWith(t: 'invalid')), isNull);
+        expect(
+          change(
+            bus(270).copyWith(
+              etaReferenceAt: now
+                  .subtract(const Duration(minutes: 4))
+                  .toIso8601String(),
+            ),
+          ),
+          isNull,
+        );
+        expect(
+          etaRevisionMinutes(bus(450, age: 91), bus(180), now: now),
+          isNull,
+        );
+        expect(
+          etaRevisionMinutes(bus(15, age: 20), bus(180), now: now),
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'does not combine a new route, stop or direction with previous readings',
+      () {
+        for (final ids in [(2, 0, 1), (1, 1, 1), (1, 0, 2)]) {
+          final live = bus(250);
+          final other = StopInfo(
+            routeKey: ids.$1,
+            pathId: ids.$2,
+            stopId: ids.$3,
+            stopName: live.stopName,
+            lon: 121,
+            lat: 25,
+            sequence: 1,
+            sec: live.sec,
+            etas: live.etas,
+            t: live.t,
+          );
+          expect(change(other), isNull);
+        }
+      },
+    );
+
+    test(
+      'no current-band advice for undated, synthetic, or already arriving data',
+      () {
+        for (final stop in [
+          _stop(sec: 270),
+          bus(270, estimated: true),
+          bus(270, arriving: true),
+          bus(270, source: backfillBusesDataSource),
+          bus(270).copyWith(
+            routeObservations: [
+              StopRouteObservation(
+                routeId: 'A',
+                sec: 270,
+                updatedAt: now.toIso8601String(),
+                isArriving: true,
+              ),
+            ],
+          ),
+          bus(270).copyWith(
+            buses: [
+              const BusVehicle(
+                id: 'KKA-1234',
+                type: '0',
+                note: '',
+                full: false,
+                carOnStop: true,
+              ),
+            ],
+          ),
+        ]) {
+          expect(etaAccuracyShownSeconds(stop, routeId: 'A', now: now), isNull);
+        }
+      },
+    );
+  });
+
   group('shown ETA', () {
     final now = DateTime(2026, 11, 30, 8);
 
@@ -325,6 +506,38 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('only a vehicle at this route’s stop rules out planning', () {
+      final clock = DateTime.now();
+      final boarding = _stop(sec: 400, at: clock).copyWith(
+        buses: const [
+          BusVehicle(
+            id: 'TEST',
+            type: '0',
+            note: '',
+            full: false,
+            carOnStop: true,
+          ),
+        ],
+      );
+      final waiting = _stop(sec: 360, at: clock);
+      for (final selected in [true, false]) {
+        final merged = mergeRouteFamilyStopLiveData(
+          selected ? boarding : waiting,
+          [selected ? waiting : boarding],
+          baseRouteId: 'A',
+          sharedRouteIds: const ['B'],
+        );
+        expect(
+          etaAccuracyShownSeconds(merged, routeId: 'A', now: clock),
+          selected ? isNull : 360,
+        );
+        expect(
+          etaAccuracyShownSeconds(merged, routeId: 'B', now: clock),
+          selected ? 360 : isNull,
+        );
+      }
     });
 
     test('on a family stop is what the route itself observed', () {

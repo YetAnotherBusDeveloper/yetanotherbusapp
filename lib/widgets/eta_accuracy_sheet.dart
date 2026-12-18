@@ -55,8 +55,31 @@ Future<void> showEtaAccuracySheet(
   required String subtitle,
   required PathEtaAccuracy path,
   required int windowDays,
-  int? shownSeconds,
+  int? Function(DateTime now)? shownSecondsAt,
 }) {
+  // Keep the opening estimate for the plan. Age only the "now" label until
+  // the source expires or no longer belongs to the same historical band.
+  final openedAt = DateTime.now();
+  final initial = shownSecondsAt?.call(openedAt);
+  final band = initial == null || initial < 60 ? null : path.bandFor(initial);
+  Stream<int?> minutes() async* {
+    if (band == null || !band.isReliable || shownSecondsAt == null) return;
+    const interval = Duration(seconds: 1);
+    await for (final tick in Stream.periodic(interval, (i) => i + 1)) {
+      // Route refreshes pause behind the sheet; also allow for missed ticks
+      // when the app returns from the background.
+      final tickAt = openedAt.add(interval * tick);
+      final now = DateTime.now();
+      final remaining = shownSecondsAt(now.isAfter(tickAt) ? now : tickAt);
+      if (remaining == null || remaining < 60 || !band.contains(remaining)) {
+        yield null;
+        return;
+      }
+      yield remaining ~/ 60;
+    }
+  }
+
+  final clock = minutes().distinct();
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -64,12 +87,17 @@ Future<void> showEtaAccuracySheet(
     builder: (sheetContext) => SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        child: EtaAccuracySheet(
-          title: title,
-          subtitle: subtitle,
-          path: path,
-          windowDays: windowDays,
-          shownSeconds: shownSeconds,
+        child: StreamBuilder<int?>(
+          stream: clock,
+          initialData: initial == null ? null : initial ~/ 60,
+          builder: (context, snapshot) => EtaAccuracySheet(
+            title: title,
+            subtitle: subtitle,
+            path: path,
+            windowDays: windowDays,
+            shownSeconds: snapshot.hasData ? initial : null,
+            currentMinutes: snapshot.data,
+          ),
         ),
       ),
     ),
@@ -85,6 +113,7 @@ class EtaAccuracySheet extends StatelessWidget {
     required this.path,
     required this.windowDays,
     this.shownSeconds,
+    this.currentMinutes,
     super.key,
   });
 
@@ -93,8 +122,9 @@ class EtaAccuracySheet extends StatelessWidget {
   final PathEtaAccuracy path;
   final int windowDays;
 
-  /// The ETA the tapped stop shows now, when it shows one.
+  /// The tapped stop's estimate when the panel opened, while still usable.
   final int? shownSeconds;
+  final int? currentMinutes;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +137,7 @@ class EtaAccuracySheet extends StatelessWidget {
     );
     final shown = shownSeconds;
     final headline = path.headlineBand(shown);
+    final plan = path.planningWindow(shown);
     // Under a minute the badge counts seconds; "now 0 min" would say nothing.
     final current = shown == null || shown < 60 ? null : path.bandFor(shown);
     final showsCurrent = current != null && identical(headline, current);
@@ -129,7 +160,7 @@ class EtaAccuracySheet extends StatelessWidget {
             showsCurrent
                 ? l10n.etaAccuracyShownBandNow(
                     formatEtaAccuracyBandLabel(l10n, headline),
-                    shown! ~/ 60,
+                    currentMinutes ?? shown! ~/ 60,
                   )
                 : l10n.etaAccuracyShownBand(
                     formatEtaAccuracyBandLabel(l10n, headline),
@@ -145,6 +176,26 @@ class EtaAccuracySheet extends StatelessWidget {
             key: const ValueKey('eta-accuracy-headline'),
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+        if (plan != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            l10n.etaPlanningMedian(
+              plan.arrivals,
+              math.max(1, (plan.medianSeconds / 60).round()),
+            ),
+            key: const ValueKey('eta-planning-median'),
+            style: muted,
+          ),
+          Text(
+            plan.readySeconds < 60
+                ? l10n.etaPlanningReadyNow
+                : l10n.etaPlanningReady(plan.readySeconds ~/ 60),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: cs.primary,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

@@ -131,6 +131,12 @@ class EtaAccuracyNotice {
   final EtaAccuracyBand band;
 }
 
+typedef EtaPlanningWindow = ({
+  int arrivals,
+  int medianSeconds,
+  int readySeconds,
+});
+
 class PathEtaAccuracy {
   const PathEtaAccuracy({
     required this.pathId,
@@ -153,6 +159,23 @@ class PathEtaAccuracy {
       }
     }
     return null;
+  }
+
+  /// Match only the rider's actual direction and ETA band, never a fallback
+  /// headline. The earlier tail is a planning margin, not a better live ETA.
+  /// Even when most buses were late, never suggest arriving after the feed.
+  EtaPlanningWindow? planningWindow(int? shownSeconds) {
+    if (shownSeconds == null || shownSeconds < 60) return null;
+    final current = bandFor(shownSeconds);
+    if (current == null || !current.isReliable) return null;
+    final median = shownSeconds + current.p50;
+    if (median <= 0) return null;
+    final ready = shownSeconds + current.p10;
+    return (
+      arrivals: current.arrivals,
+      medianSeconds: median,
+      readySeconds: ready.clamp(0, shownSeconds),
+    );
   }
 
   /// The band to lead with for a stop now showing [shownSeconds]: the band
@@ -326,7 +349,9 @@ int? etaAccuracyShownSeconds(
         break;
       }
     }
-    if (observation == null) {
+    if (observation == null ||
+        observation.isArriving ||
+        observation.carOnStop) {
       return null;
     }
     own = StopInfo(
@@ -341,15 +366,97 @@ int? etaAccuracyShownSeconds(
       msg: observation.msg,
       t: observation.updatedAt,
       etaReferenceAt: observation.etaReferenceAt,
+      etaReferenceIsReceipt: observation.etaReferenceIsReceipt,
     );
   }
   final clock = now ?? DateTime.now();
+  final observed = stopRealtimeObservedAt(own, now: clock, requireSource: true);
   if (own.msg?.trim().isNotEmpty == true ||
-      isStopRealtimeStale(own, now: clock)) {
+      own.buses.any((bus) => bus.carOnStop) ||
+      observed == null ||
+      clock.difference(observed) > maxRealtimeStopAge ||
+      isStopRealtimeStale(own, now: clock) ||
+      stop.etas.any(
+        (eta) =>
+            (eta.routeIds.isEmpty || eta.routeIds.contains(routeId)) &&
+            (eta.isArriving ||
+                (eta.sec == own.sec &&
+                    (eta.estimated ||
+                        eta.msg?.trim().isNotEmpty == true ||
+                        isBackfillBusSource(eta.source)))),
+      )) {
     return null;
   }
   final seconds = effectiveStopEtaSeconds(own, now: clock);
   return seconds != null && seconds > 0 ? seconds : null;
+}
+
+/// A movement in the prediction for the same bus, not the ordinary countdown.
+/// This deliberately needs no historical dataset, storage or additional API
+/// calls. The caller scopes consecutive observations to one route and stop.
+int? etaRevisionMinutes(StopInfo previous, StopInfo current, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
+  if (previous.routeKey != current.routeKey ||
+      previous.pathId != current.pathId ||
+      previous.stopId != current.stopId) {
+    return null;
+  }
+
+  ({String plate, String source, DateTime updated, DateTime arrival})? read(
+    StopInfo stop,
+  ) {
+    final seconds = stop.sec;
+    if (seconds == null ||
+        seconds <= 0 ||
+        stop.msg?.trim().isNotEmpty == true ||
+        stop.routeObservations.isNotEmpty ||
+        stop.buses.any((bus) => bus.carOnStop) ||
+        stop.etas.any((eta) => eta.isArriving) ||
+        stop.t == null ||
+        isStopRealtimeStale(stop, now: clock)) {
+      return null;
+    }
+    final updated = StopRouteObservation(
+      routeId: '',
+      updatedAt: stop.t,
+    ).observedAt(now: clock);
+    final observed = stopRealtimeObservedAt(stop, now: clock);
+    if (updated == null ||
+        observed == null ||
+        clock.difference(observed) > maxRealtimeStopAge) {
+      return null;
+    }
+    final matching = stop.etas.where((eta) => eta.sec == seconds);
+    if (matching.length != 1) return null;
+    final eta = matching.single;
+    final plate = normalizeBusVehicleId(eta.vehicleId);
+    if (plate == null ||
+        eta.estimated ||
+        eta.msg?.trim().isNotEmpty == true ||
+        isBackfillBusSource(eta.source)) {
+      return null;
+    }
+    final arrival = observed.add(Duration(seconds: seconds));
+    if (!arrival.isAfter(clock)) return null;
+    return (
+      plate: plate,
+      source: eta.source,
+      updated: updated,
+      arrival: arrival,
+    );
+  }
+
+  final before = read(previous);
+  final after = read(current);
+  if (before == null ||
+      after == null ||
+      after.plate != before.plate ||
+      after.source != before.source ||
+      !after.updated.isAfter(before.updated)) {
+    return null;
+  }
+  final delta = after.arrival.difference(before.arrival).inSeconds;
+  return delta.abs() < 120 ? null : (delta / 60).round();
 }
 
 int? _int(Object? value) {
