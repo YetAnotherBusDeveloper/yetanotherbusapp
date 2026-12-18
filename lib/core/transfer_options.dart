@@ -1,5 +1,13 @@
 import 'models.dart';
 
+/// Taipei and New Taipei routes share platforms on both sides of the border.
+/// This is a nearby lookup, not a nationwide search for a matching name.
+List<BusProvider> transferProviders(BusProvider current) => [
+  current,
+  if (current == BusProvider.tpe) BusProvider.nwt,
+  if (current == BusProvider.nwt) BusProvider.tpe,
+];
+
 class NearbyTransferStopGroup {
   const NearbyTransferStopGroup({
     required this.stopName,
@@ -10,6 +18,19 @@ class NearbyTransferStopGroup {
   final String stopName;
   final double distanceMeters;
   final List<NearbyStopResult> routes;
+
+  // Keep expansion state on the right platform when a second city responds.
+  String get platformKey => _platformKey(routes.first.stop);
+}
+
+String _platformKey(StopInfo stop) {
+  // Fold the same spelling variants as the related-routes lookup, but
+  // retain the coordinates: opposite platforms can have the very same name.
+  final name = stop.stopName
+      .toLowerCase()
+      .replaceAll('臺', '台')
+      .replaceAll(RegExp(r'\s+'), '');
+  return '$name:${stop.lat.toStringAsFixed(4)}:${stop.lon.toStringAsFixed(4)}';
 }
 
 List<NearbyTransferStopGroup> groupNearbyTransferStops(
@@ -17,10 +38,7 @@ List<NearbyTransferStopGroup> groupNearbyTransferStops(
 ) {
   final groups = <String, List<NearbyStopResult>>{};
   for (final result in results) {
-    final stop = result.stop;
-    final key =
-        '${stop.stopName.trim()}:${stop.lat.toStringAsFixed(4)}:'
-        '${stop.lon.toStringAsFixed(4)}';
+    final key = _platformKey(result.stop);
     groups.putIfAbsent(key, () => <NearbyStopResult>[]).add(result);
   }
 

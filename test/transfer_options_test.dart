@@ -3,6 +3,21 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/transfer_options.dart';
 
 void main() {
+  test('only Taipei and New Taipei include a second transfer provider', () {
+    expect(transferProviders(BusProvider.tpe), [
+      BusProvider.tpe,
+      BusProvider.nwt,
+    ]);
+    expect(transferProviders(BusProvider.nwt), [
+      BusProvider.nwt,
+      BusProvider.tpe,
+    ]);
+    for (final provider in BusProvider.values) {
+      if (provider == BusProvider.tpe || provider == BusProvider.nwt) continue;
+      expect(transferProviders(provider), [provider]);
+    }
+  });
+
   NearbyStopResult nearby({
     required String routeName,
     required String stopName,
@@ -35,6 +50,36 @@ void main() {
       distanceMeters: distanceMeters,
     );
   }
+
+  test('folds Taipei spelling but keeps the opposite platform separate', () {
+    final groups = groupNearbyTransferStops([
+      nearby(
+        routeName: '652',
+        stopName: '臺北車站(忠孝)',
+        lat: 25.0474098159326,
+        lon: 121.513985270577,
+        distanceMeters: 0,
+      ),
+      nearby(
+        routeName: '藍1',
+        stopName: '台北車站 (忠孝)',
+        lat: 25.0474098159326,
+        lon: 121.513985270577,
+        distanceMeters: 0,
+      ),
+      nearby(
+        routeName: '藍1',
+        stopName: '臺北車站(忠孝)',
+        lat: 25.0465635496954,
+        lon: 121.515689438859,
+        distanceMeters: 195.99,
+      ),
+    ]);
+    expect(groups, hasLength(2));
+    expect(groups.first.routes, hasLength(2));
+    expect(groups.last.routes, hasLength(1));
+    expect(groups.last.distanceMeters, 195.99);
+  });
 
   test('groups routes at the same nearby transfer stop', () {
     final groups = groupNearbyTransferStops(<NearbyStopResult>[
