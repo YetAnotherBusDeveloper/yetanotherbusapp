@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -727,6 +728,273 @@ void main() {
     initialTopology: () => _detail(eta: 120, updatedAt: DateTime.now()),
   );
 
+  _screenTest('times the stops from page open once they have faded in', (
+    tester,
+    repository,
+  ) async {
+    final lines = <String>[];
+    final previousDebugPrint = debugPrint;
+    debugPrint = (message, {wrapWidth}) {
+      if (message?.startsWith('[route-load]') ?? false) lines.add(message!);
+    };
+    try {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      repository.topologyRequests.single.complete(_detail());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(lines, isEmpty, reason: 'the stops are still fading in');
+
+      await tester.pump(const Duration(milliseconds: 250));
+      final stops = RegExp(
+        r'^\[route-load\] TPE500 stops: (\d+) ms$',
+      ).firstMatch(lines.single);
+      expect(stops, isNotNull);
+      expect(int.parse(stops!.group(1)!), greaterThanOrEqualTo(40));
+    } finally {
+      debugPrint = previousDebugPrint;
+    }
+  }, initialFrameCount: 1);
+
+  _screenTest(
+    'times a prefetched ETA when it is shown, apart from the fresh one',
+    (tester, repository) async {
+      final lines = <String>[];
+      final previousDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message?.startsWith('[route-load]') ?? false) lines.add(message!);
+      };
+      try {
+        await _frames(tester, 8);
+        expect(lines.map((line) => line.split(':').first), [
+          '[route-load] TPE500 stops',
+          '[route-load] TPE500 prefetchedEta',
+        ]);
+
+        repository.primaryRequests.single.complete(_detail(eta: 60));
+        await _frames(tester, 8);
+        expect(lines, hasLength(3));
+        expect(lines.last, startsWith('[route-load] TPE500 eta: '));
+      } finally {
+        debugPrint = previousDebugPrint;
+      }
+    },
+    initialFrameCount: 0,
+    initialTopology: () => _detail(eta: 120, updatedAt: DateTime.now()),
+  );
+
+  for (final cached in [false, true]) {
+    final phase = cached ? 'cachedEta' : 'prefetchedEta';
+    for (final replaced in [false, true]) {
+      _screenTest(
+        'times $phase only if still visible after reveal (replaced: $replaced)',
+        (tester, repository) async {
+          final lines = <String>[];
+          final previousDebugPrint = debugPrint;
+          debugPrint = (message, {wrapWidth}) {
+            if (message?.startsWith('[route-load]') ?? false) {
+              lines.add(message!);
+            }
+          };
+          try {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 110));
+            final fade = find.byKey(const ValueKey('route-stops-fade'));
+            final opacity = tester.widget<FadeTransition>(fade).opacity;
+            expect(opacity.value, lessThan(1));
+            expect(lines, isEmpty);
+
+            repository.primaryRequests.single.complete(
+              _detail(eta: replaced ? 60 : null),
+            );
+            await tester.pump();
+            await _frames(tester, 8);
+            final marks = lines.map((line) => line.split(':').first);
+            expect(marks, unorderedEquals([
+              '[route-load] TPE500 stops',
+              if (!replaced) '[route-load] TPE500 $phase',
+              '[route-load] TPE500 ${replaced ? 'eta' : 'failed'}',
+            ]));
+            expect(find.text(replaced ? '1分' : '2分'), findsWidgets);
+          } finally {
+            debugPrint = previousDebugPrint;
+          }
+        },
+        initialFrameCount: 0,
+        recentDetail: cached ? () => _detail(eta: 120) : null,
+        initialTopology: cached ? null : () => _detail(eta: 120),
+      );
+    }
+  }
+
+  _screenTest(
+    'reopened stops are timed before the pending refresh and only after paint',
+    (tester, repository) async {
+      final lines = <String>[];
+      final phases = <SchedulerPhase>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) {
+          lines.add(line!);
+          phases.add(tester.binding.schedulerPhase);
+        }
+      };
+      try {
+        await _frames(tester, 6);
+        expect(repository.primaryRequests.single.isCompleted, isFalse);
+        expect(find.text('2分'), findsWidgets);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(phases, everyElement(SchedulerPhase.postFrameCallbacks));
+        repository.primaryRequests.single.completeError(StateError('offline'));
+        await _frames(tester);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' failed:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+    recentDetail: () => _detail(eta: 120),
+  );
+
+  _screenTest(
+    'reopened preview keeps its source but never charges this page for old network work',
+    (tester, repository) async {
+      final lines = <String>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+      };
+      try {
+        await _frames(tester, 6);
+        final preview = lines.singleWhere((s) => s.contains(' cachedEta:'));
+        expect(preview, contains('batch API 481 ms via cache, started at -'));
+        repository.primaryRequests.single.complete(
+          _detail(eta: 60).withRealtimeFetch(
+            RealtimeFetch(
+              source: RealtimeFetchSource.route,
+              delivery: RealtimeFetchDelivery.shared,
+              startedAt: DateTime.now(),
+              duration: const Duration(milliseconds: 95),
+            ),
+          ),
+        );
+        await _frames(tester);
+        final fresh = lines.singleWhere((s) => s.contains(' eta:'));
+        expect(fresh, contains('route API 95 ms via shared'));
+        expect(fresh, isNot(contains('481 ms via')));
+        expect(find.text('1分'), findsWidgets);
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+    recentDetail: () => _detail(eta: 120).withRealtimeFetch(
+      RealtimeFetch(
+        source: RealtimeFetchSource.batch,
+        delivery: RealtimeFetchDelivery.network,
+        startedAt: DateTime.now().subtract(const Duration(seconds: 3)),
+        duration: const Duration(milliseconds: 481),
+      ),
+    ),
+  );
+
+  _screenTest(
+    'a stale primary snapshot is not timed as a newly visible ETA',
+    (tester, repository) async {
+      final lines = <String>[];
+      final oldPrint = debugPrint;
+      debugPrint = (line, {wrapWidth}) {
+        if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+      };
+      try {
+        repository.topologyRequests.single.complete(_detail());
+        repository.primaryRequests.single.complete(
+          _detail(
+            eta: 120,
+            updatedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        );
+        await _frames(tester, 8);
+        expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+        expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+        expect(lines.where((s) => s.contains(' failed:')), hasLength(1));
+      } finally {
+        debugPrint = oldPrint;
+      }
+    },
+    initialFrameCount: 0,
+  );
+
+  for (final retry in [true, false]) {
+    _screenTest(
+      retry
+          ? 'an explicit retry times only the newly visible response'
+          : 'a superseded request cannot donate its API duration to a new ETA',
+      (tester, repository) async {
+        final lines = <String>[];
+        final oldPrint = debugPrint;
+        debugPrint = (line, {wrapWidth}) {
+          if (line?.startsWith('[route-load]') ?? false) lines.add(line!);
+        };
+        RouteDetailData snapshot(int seconds, int duration) =>
+            _detail(eta: seconds).withRealtimeFetch(
+              RealtimeFetch(
+                source: RealtimeFetchSource.route,
+                delivery: RealtimeFetchDelivery.network,
+                startedAt: DateTime.now(),
+                duration: Duration(milliseconds: duration),
+              ),
+            );
+        try {
+          final first = repository.primaryRequests.single;
+          if (retry) {
+            repository.topologyRequests.single.completeError(
+              StateError('offline'),
+            );
+            first.completeError(StateError('offline'));
+            await _frames(tester);
+            final l10n = AppLocalizations.of(
+              tester.element(find.byType(RouteDetailScreen)),
+            );
+            await tester.tap(find.text(l10n.commonReload));
+            await _frames(tester);
+            expect(repository.topologyRequests, hasLength(2));
+            repository.topologyRequests.last.complete(_detail());
+          } else {
+            repository.topologyRequests.single.complete(_detail());
+            await _frames(tester);
+            await _resumeRoute(tester);
+            first.complete(snapshot(120, 527));
+          }
+          expect(repository.primaryRequests, hasLength(2));
+          await _frames(tester);
+          expect(lines.where((s) => s.contains(' eta:')), isEmpty);
+          expect(
+            lines.where((s) => s.contains(' failed:')),
+            hasLength(retry ? 1 : 0),
+          );
+          repository.primaryRequests.last.complete(snapshot(60, 43));
+          await _frames(tester);
+          expect(
+            lines.singleWhere((s) => s.contains(' eta:')),
+            contains('route API 43 ms via network'),
+          );
+          expect(lines.where((s) => s.contains('527 ms via')), isEmpty);
+          expect(lines.where((s) => s.contains(' stops:')), hasLength(1));
+          expect(repository.primaryRequests, hasLength(2));
+          expect(find.text('1分'), findsWidgets);
+        } finally {
+          debugPrint = oldPrint;
+        }
+      },
+      initialFrameCount: 0,
+    );
+  }
+
   _screenTest(
     'reopening a route shows its recent ETA before topology or realtime loads',
     (tester, repository) async {
@@ -864,46 +1132,46 @@ void main() {
     },
   );
 
-  _screenTest('refresh keeps family arrivals until the merged update is ready', (
-    tester,
-    repository,
-  ) async {
-    repository.topologyRequests.single.complete(_detail());
-    repository.primaryRequests.single.complete(_detail(eta: 300));
-    await _frames(tester, 8);
-    repository.familyRequests.single.completer.complete(
-      _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
-    );
-    await _frames(tester);
+  _screenTest(
+    'refresh keeps family arrivals until the merged update is ready',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
+      );
+      await _frames(tester);
 
-    final controller = AppControllerScope.read(
-      tester.element(find.byType(RouteDetailScreen)),
-    );
-    for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(repository.primaryRequests, hasLength(2));
-    repository.primaryRequests.last.complete(_detail(eta: 600));
-    await _frames(tester, 8);
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(repository.primaryRequests, hasLength(2));
+      repository.primaryRequests.last.complete(_detail(eta: 600));
+      await _frames(tester, 8);
 
-    expect(repository.familyRequests, hasLength(2));
-    expect(
-      repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
-      600,
-    );
-    var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 120);
-    expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
-    expect(find.text('正在載入同路線班次'), findsNothing);
+      expect(repository.familyRequests, hasLength(2));
+      expect(
+        repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
+        600,
+      );
+      var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 120);
+      expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
+      expect(find.text('正在載入同路線班次'), findsNothing);
 
-    repository.familyRequests.last.completer.complete(
-      _detail(eta: 240, family: ['TPE500', 'TPE501']),
-    );
-    await _frames(tester);
-    stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 240);
-    expect(stop.buses, isEmpty);
-  });
+      repository.familyRequests.last.completer.complete(
+        _detail(eta: 240, family: ['TPE500', 'TPE501']),
+      );
+      await _frames(tester);
+      stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 240);
+      expect(stop.buses, isEmpty);
+    },
+  );
 
   _screenTest('late family refresh cannot replace a newer snapshot', (
     tester,
@@ -956,7 +1224,10 @@ void main() {
       return null;
     });
     addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
     });
     final controller = AppControllerScope.read(
       tester.element(find.byType(RouteDetailScreen)),
@@ -973,9 +1244,12 @@ void main() {
     await _frames(tester);
     expect(repository.primaryRequests, hasLength(1));
     expect(sessions.last['familyRouteIds'], ['TPE500', 'TPE501']);
-    var live = ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
+    var live =
+        ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
     expect(live['eta'], 120);
-    expect(live['buses'], [{'id': 'TEST-001'}]);
+    expect(live['buses'], [
+      {'id': 'TEST-001'},
+    ]);
 
     await _resumeRoute(tester);
     repository.primaryRequests.last.complete(_detail(eta: 600));
@@ -1151,69 +1425,66 @@ void main() {
     initialStopId: 3,
   );
 
-  _screenTest(
-    'a boarding-only launch replaces an earlier manual choice',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      GeolocatorPlatform.instance = _BackgroundLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/trip_monitor',
-      );
+  _screenTest('a boarding-only launch replaces an earlier manual choice', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    GeolocatorPlatform.instance = _BackgroundLocation();
+    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+    );
+    addTearDown(() {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+        null,
       );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        );
-      });
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      repository.familyRequests.single.completer.complete(
-        repository.familyRequests.single.selected,
-      );
-      await _frames(tester);
+    });
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    repository.familyRequests.single.completer.complete(
+      repository.familyRequests.single.selected,
+    );
+    await _frames(tester);
 
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('變更上車站'));
-      await _frames(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('返程站5'),
+    await tester.tap(find.byTooltip('背景乘車提醒'));
+    await _frames(tester);
+    await tester.tap(find.text('變更上車站'));
+    await _frames(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('返程站5'),
+      ),
+    );
+    await _frames(tester, 8);
+
+    expect(
+      await RouteDetailLaunchBridge.instance.tryHandle(
+        const AppLaunchAction(
+          target: AppLaunchTarget.routeDetail,
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          pathId: 1,
+          stopId: 3,
         ),
-      );
-      await _frames(tester, 8);
+      ),
+      isTrue,
+    );
+    await _frames(tester, 8);
+    await tester.pump(const Duration(seconds: 10));
+    await _frames(tester, 8);
 
-      expect(
-        await RouteDetailLaunchBridge.instance.tryHandle(
-          const AppLaunchAction(
-            target: AppLaunchTarget.routeDetail,
-            provider: BusProvider.tpe,
-            routeKey: 500,
-            pathId: 1,
-            stopId: 3,
-          ),
-        ),
-        isTrue,
-      );
-      await _frames(tester, 8);
-      await tester.pump(const Duration(seconds: 10));
-      await _frames(tester, 8);
-
-      final visit = controller.routeUsageProfiles.single.visits.single;
-      expect(visit.stopId, 3);
-    },
-    initialStopId: 3,
-  );
+    final visit = controller.routeUsageProfiles.single.visits.single;
+    expect(visit.stopId, 3);
+  }, initialStopId: 3);
 
   _screenTest(
     "a tap on the trip's own notification leaves the trip as it is",
@@ -1260,10 +1531,7 @@ void main() {
       final sentBeforeTap = sessions.length;
       final stop = find.text('返程站3').hitTestable();
       expect(stop, findsOneWidget);
-      await tester.drag(
-        find.byType(Scrollable).last,
-        const Offset(0, -2000),
-      );
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -2000));
       await _frames(tester);
       expect(stop, findsNothing);
 

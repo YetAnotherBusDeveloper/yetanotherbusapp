@@ -73,6 +73,7 @@ class BusRepository {
   int _routeDataGeneration = 0;
   final Map<String, _TimedValue<RouteDetailData>> _routeTopologyCache =
       <String, _TimedValue<RouteDetailData>>{};
+  final Map<String, Future<String?>> _routeIdInFlight = {};
   final Map<String, Future<RouteDetailData>> _routeTopologyInFlight =
       <String, Future<RouteDetailData>>{};
   final Map<String, _TimedValue<List<RouteSummary>>> _routeFamilyCache =
@@ -123,6 +124,10 @@ class BusRepository {
   final Map<String, _TimedValue<LiveStopMap>> _realtimeCache =
       <String, _TimedValue<LiveStopMap>>{};
   final Set<String> _partiallyLoadedRealtimeRoutes = {};
+
+  /// Which request produced each realtime snapshot, keyed by the snapshot
+  /// itself so cached and shared copies keep their origin.
+  final Expando<RealtimeFetch> _realtimeFetches = Expando('realtimeFetch');
   final Map<String, Future<LiveStopMap>> _realtimeInFlight =
       <String, Future<LiveStopMap>>{};
   final Map<String, _TimedValue<StationPassbyData>> _stationPassbyCache =
@@ -1385,13 +1390,19 @@ class BusRepository {
       _routeDetailCacheTtl,
     );
     if (cached != null) {
-      return _applyRouteNameHint(cached, routeNameHint);
+      return _applyRouteNameHint(
+        _withRealtimeDelivery(cached, RealtimeFetchDelivery.cache),
+        routeNameHint,
+      );
     }
 
     final inFlight = _routeDetailInFlight[cacheKey];
     if (inFlight != null) {
       final detail = await inFlight;
-      return _applyRouteNameHint(detail, routeNameHint);
+      return _applyRouteNameHint(
+        _withRealtimeDelivery(detail, RealtimeFetchDelivery.shared),
+        routeNameHint,
+      );
     }
 
     final future = _loadCompleteBusInfo(
@@ -1621,6 +1632,7 @@ class BusRepository {
       topology,
       liveResult.liveMap,
       hasLiveData: liveResult.hasLiveData,
+      realtimeFetch: liveResult.fetch,
     );
     yield RouteDetailUpdate(detail: selected, phase: RouteDetailPhase.realtime);
 
@@ -1717,6 +1729,7 @@ class BusRepository {
       topology,
       liveResult.liveMap,
       hasLiveData: liveResult.hasLiveData,
+      realtimeFetch: liveResult.fetch,
     );
   }
 
@@ -1762,9 +1775,14 @@ class BusRepository {
     bool preferCached = false,
   }) async {
     try {
+      final tracked = await _getTrackedLiveStopMap(
+        routeId,
+        preferCached: preferCached,
+      );
       return _LiveStopResult(
-        liveMap: await _getLiveStopMap(routeId, preferCached: preferCached),
+        liveMap: tracked.liveMap,
         hasLiveData: true,
+        fetch: tracked.fetch,
       );
     } catch (_) {
       return const _LiveStopResult(
@@ -2495,6 +2513,7 @@ class BusRepository {
     RouteDetailData topology,
     LiveStopMap liveMap, {
     required bool hasLiveData,
+    RealtimeFetch? realtimeFetch,
   }) {
     final stopsByPath = topology.stopsByPath.map((pathId, stops) {
       return MapEntry(
@@ -2521,6 +2540,7 @@ class BusRepository {
       stopsByPath: stopsByPath,
       hasLiveData: hasLiveData,
       familyRouteIds: topology.familyRouteIds,
+      realtimeFetch: realtimeFetch,
     );
   }
 
@@ -2825,16 +2845,33 @@ class BusRepository {
   Future<LiveStopMap> _getLiveStopMap(
     String routeId, {
     bool preferCached = false,
+  }) async => (await _getTrackedLiveStopMap(
+    routeId,
+    preferCached: preferCached,
+  )).liveMap;
+
+  /// Like [_getLiveStopMap], also saying which request the snapshot came from
+  /// and whether this call waited for it, joined it or found it cached.
+  Future<({LiveStopMap liveMap, RealtimeFetch? fetch})> _getTrackedLiveStopMap(
+    String routeId, {
+    bool preferCached = false,
   }) async {
     final generation = _routeDataGeneration;
     final cached = _readFreshCache(_realtimeCache, routeId, _realtimeCacheTtl);
     if (cached != null) {
-      return cached;
+      return (
+        liveMap: cached,
+        fetch: _realtimeFetches[cached]?.via(RealtimeFetchDelivery.cache),
+      );
     }
 
     final inFlight = _realtimeInFlight[routeId];
     if (inFlight != null) {
-      return inFlight;
+      final shared = await inFlight;
+      return (
+        liveMap: shared,
+        fetch: _realtimeFetches[shared]?.via(RealtimeFetchDelivery.shared),
+      );
     }
 
     final future = _loadLiveStopMap(routeId, preferCached: preferCached);
@@ -2844,7 +2881,7 @@ class BusRepository {
       if (generation == _routeDataGeneration) {
         _realtimeCache[routeId] = _TimedValue<LiveStopMap>(result);
       }
-      return result;
+      return (liveMap: result, fetch: _realtimeFetches[result]);
     } finally {
       if (identical(_realtimeInFlight[routeId], future)) {
         _realtimeInFlight.remove(routeId);
@@ -2857,6 +2894,8 @@ class BusRepository {
     bool preferCached = false,
   }) async {
     final generation = _routeDataGeneration;
+    final startedAt = DateTime.now();
+    final clock = Stopwatch()..start();
     final response = await _client.get(
       Uri.parse(
         '$_apiBaseUrl/api/v1/routes/${Uri.encodeComponent(routeId)}/realtime'
@@ -2873,6 +2912,7 @@ class BusRepository {
 
     final decoded =
         await apiDecodeJsonResponseAsync(response) as Map<String, dynamic>;
+    final duration = clock.elapsed;
     if (generation == _routeDataGeneration) {
       if (decoded['partial'] == true) {
         _partiallyLoadedRealtimeRoutes.add(routeId);
@@ -2906,6 +2946,12 @@ class BusRepository {
       }
     }
 
+    _realtimeFetches[result] = RealtimeFetch(
+      source: RealtimeFetchSource.route,
+      delivery: RealtimeFetchDelivery.network,
+      startedAt: startedAt,
+      duration: duration,
+    );
     return result;
   }
 
@@ -3340,6 +3386,8 @@ class BusRepository {
     final uri = Uri.parse(
       '$_apiBaseUrl/api/v1/batchroutes/$joinedIds/realtime',
     );
+    final startedAt = DateTime.now();
+    final clock = Stopwatch()..start();
     final response = await _client.get(uri, headers: _apiJsonHeaders);
     if (response.statusCode == 429) {
       throw const HttpException(rateLimitedErrorMessage);
@@ -3352,6 +3400,12 @@ class BusRepository {
         await apiDecodeJsonResponseAsync(response) as Map<String, dynamic>;
     final routesRaw =
         decoded['routes'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+    final fetch = RealtimeFetch(
+      source: RealtimeFetchSource.batch,
+      delivery: RealtimeFetchDelivery.network,
+      startedAt: startedAt,
+      duration: clock.elapsed,
+    );
 
     final result = <String, LiveStopMap>{};
     for (final routeEntry in routesRaw.entries) {
@@ -3386,6 +3440,7 @@ class BusRepository {
         }
       }
       result[routeId] = liveMap;
+      _realtimeFetches[liveMap] = fetch;
       if (generation == _routeDataGeneration) {
         _partiallyLoadedRealtimeRoutes.remove(routeId);
       }
@@ -4006,6 +4061,17 @@ class BusRepository {
     return points;
   }
 
+  RouteDetailData _withRealtimeDelivery(
+    RouteDetailData detail,
+    RealtimeFetchDelivery delivery,
+  ) {
+    final fetch = detail.realtimeFetch;
+    if (fetch == null || fetch.delivery == RealtimeFetchDelivery.cache) {
+      return detail;
+    }
+    return detail.withRealtimeFetch(fetch.via(delivery));
+  }
+
   RouteDetailData _applyRouteNameHint(
     RouteDetailData detail,
     String? routeNameHint,
@@ -4034,6 +4100,7 @@ class BusRepository {
       stopsByPath: detail.stopsByPath,
       hasLiveData: detail.hasLiveData,
       familyRouteIds: detail.familyRouteIds,
+      realtimeFetch: detail.realtimeFetch,
     );
   }
 
@@ -4058,6 +4125,7 @@ class BusRepository {
         (_staticRouteCacheGeneration[provider] ?? 0) + 1;
     final prefix = '${provider.name}:';
     _routeTopologyCache.removeWhere((key, _) => key.startsWith(prefix));
+    _routeIdInFlight.removeWhere((key, _) => key.startsWith(prefix));
     _routeTopologyInFlight.removeWhere((key, _) => key.startsWith(prefix));
     _routeFamilyCache.removeWhere((key, _) => key.startsWith(prefix));
     _routeFamilyInFlight.removeWhere((key, _) => key.startsWith(prefix));
@@ -4069,6 +4137,7 @@ class BusRepository {
           (_staticRouteCacheGeneration[provider] ?? 0) + 1;
     }
     _routeTopologyCache.clear();
+    _routeIdInFlight.clear();
     _routeTopologyInFlight.clear();
     _routeFamilyCache.clear();
     _routeFamilyInFlight.clear();
@@ -5008,14 +5077,23 @@ class BusRepository {
     BusProvider provider,
     int routeKey,
   ) async {
-    final rows = await _loadMetadataPathRows(provider: provider);
-    for (final row in rows) {
-      if (row.routeId.isNotEmpty &&
-          _routeKeyForRouteId(row.routeId) == routeKey) {
-        return row.routeId;
+    // A link without a route ID starts topology and realtime in parallel.
+    // Share the metadata scan before either can use the route-ID caches.
+    final key = '${provider.name}:$routeKey';
+    final pending = _routeIdInFlight[key];
+    if (pending != null) return pending;
+
+    final future = routeIdsForRouteKeys(provider, {
+      routeKey,
+    }).then((ids) => ids[routeKey]);
+    _routeIdInFlight[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_routeIdInFlight[key], future)) {
+        _routeIdInFlight.remove(key);
       }
     }
-    return null;
   }
 
   /// The routeids behind [routeKeys], for those of them the local database
@@ -5037,6 +5115,7 @@ class BusRepository {
       final routeKey = _routeKeyForRouteId(row.routeId);
       if (routeKeys.contains(routeKey)) {
         routeIds.putIfAbsent(routeKey, () => row.routeId);
+        if (routeIds.length == routeKeys.length) break;
       }
     }
     return routeIds;
@@ -5668,10 +5747,15 @@ class _CityStopRow {
 }
 
 class _LiveStopResult {
-  const _LiveStopResult({required this.liveMap, required this.hasLiveData});
+  const _LiveStopResult({
+    required this.liveMap,
+    required this.hasLiveData,
+    this.fetch,
+  });
 
   final LiveStopMap liveMap;
   final bool hasLiveData;
+  final RealtimeFetch? fetch;
 }
 
 class _TimedValue<T> {
