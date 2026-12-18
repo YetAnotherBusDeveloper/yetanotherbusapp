@@ -397,6 +397,10 @@ class AuthService {
       );
     } on GoogleSignInException catch (error) {
       if (error.code == GoogleSignInExceptionCode.canceled) {
+        debugPrint(
+          'Google Sign-In returned ${error.code.name} on '
+          '${defaultTargetPlatform.name}.',
+        );
         throw const AuthCancelledException();
       }
       rethrow;
