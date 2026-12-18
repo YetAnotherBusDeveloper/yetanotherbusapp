@@ -26,11 +26,13 @@ class TraScreen extends StatefulWidget {
   const TraScreen({
     required this.isActive,
     this.showAdBanner = true,
+    this.repository,
     this.adMinimumDensity = 1,
     super.key,
   });
 
   final bool isActive;
+  final TransitRepository? repository;
   final bool showAdBanner;
   final int adMinimumDensity;
 
@@ -41,7 +43,7 @@ class TraScreen extends StatefulWidget {
 class _TraScreenState extends State<TraScreen> {
   static const _storageSystem = 'tra';
 
-  final TransitRepository _repo = TransitRepository.shared;
+  TransitRepository get _repo => widget.repository ?? TransitRepository.shared;
 
   bool _loadingStations = true;
   bool _loadingBoard = false;
@@ -74,6 +76,7 @@ class _TraScreenState extends State<TraScreen> {
   final _initialDataRequest = RequestSequence();
   final _boardRequest = RequestSequence();
   final _odRequest = RequestSequence();
+  (String?, String?, DateTime)? _selection;
 
   @override
   void initState() {
@@ -114,12 +117,13 @@ class _TraScreenState extends State<TraScreen> {
   Future<void> _loadInitialData({bool refresh = false}) async {
     final request = _initialDataRequest.next();
     _boardRequest.next();
-    _odRequest.next();
+    final selectionRequest = _odRequest.next();
     if (refresh) {
       _repo.invalidateCache('tra_');
     }
     setState(() {
       _loadingStations = true;
+      _loadingOd = _loadingBoard = false;
       _pageError = null;
     });
     // Captured before the first await so the context is not used across gaps.
@@ -156,12 +160,13 @@ class _TraScreenState extends State<TraScreen> {
       _applyOd();
     } catch (error) {
       if (!mounted || !_initialDataRequest.isCurrent(request)) return;
-      setState(
-        () => _pageError = localizedFriendlyError(
-          AppLocalizations.of(context),
-          error,
-        ),
-      );
+      if (!_odRequest.isCurrent(selectionRequest)) return;
+      setState(() {
+        _pageError = localizedFriendlyError(AppLocalizations.of(context), error);
+        // Station refresh can fail before a new OD request even starts.
+        // Mark only the retained selection stale, not a newer station pair.
+        if (_odTrains.isNotEmpty) _odError = _pageError;
+      });
     } finally {
       if (mounted && _initialDataRequest.isCurrent(request)) {
         setState(() => _loadingStations = false);
@@ -188,13 +193,28 @@ class _TraScreenState extends State<TraScreen> {
   /// not blank the timetable. The OD list renders first and delay chips fill in
   /// when the board lands.
   void _applyOd() {
-    if (_origin == null || _dest == null) {
+    final selection = (
+      _origin?.stationId,
+      _dest?.stationId,
+      DateUtils.dateOnly(_date),
+    );
+    // A row is labelled using the current stations. Never reuse a previous
+    // pair's trains, live delays or map selection while this pair is loading.
+    // Invalidate even when no replacement request will be made (e.g. tomorrow).
+    if (_selection != selection) {
+      _odRequest.next();
+      _boardRequest.next();
       setState(() {
+        _selection = selection;
+        _loadingOd = _loadingBoard = false;
         _odTrains = const [];
         _liveByTrainNo = const {};
         _trainPositions = const [];
+        _selectedTrainNo = null;
         _odError = null;
       });
+    }
+    if (_origin == null || _dest == null) {
       _cancelTimers();
       return;
     }
@@ -264,15 +284,17 @@ class _TraScreenState extends State<TraScreen> {
   Future<void> _loadBoard() async {
     final origin = _origin;
     if (origin == null) return;
+    final request = _boardRequest.next();
     // Delays and estimated positions only exist for today's services.
     if (!_isSameDay(_date, DateTime.now())) {
       setState(() {
+        _loadingBoard = false;
         _liveByTrainNo = const {};
         _trainPositions = const [];
+        _selectedTrainNo = null;
       });
       return;
     }
-    final request = _boardRequest.next();
     setState(() => _loadingBoard = true);
     try {
       final boardFuture = _repo.getTraLiveBoard(origin.stationId);
@@ -730,9 +752,9 @@ class _TraScreenState extends State<TraScreen> {
       children: [
         if (_odError != null) ...[
           Text(_odError!, style: TextStyle(color: theme.colorScheme.error)),
+          if (rows.isNotEmpty) Text(l10n.favoritesUpdateFailedKeepingData),
           const SizedBox(height: 12),
-        ],
-        if (_origin == null || _dest == null)
+        ] else if (_origin == null || _dest == null)
           TransitEmptyPanel(
             icon: Icons.train_rounded,
             label: l10n.traSelectionPrompt,
@@ -749,8 +771,10 @@ class _TraScreenState extends State<TraScreen> {
             label: _loadingOd
                 ? l10n.traSearching
                 : l10n.traNoDirectServices,
-          )
-        else ...[
+          ),
+        // _applyOd clears rows on a station or date change. A failed refresh
+        // of the same selection can still show the last timetable.
+        if (rows.isNotEmpty) ...[
           if (past.isNotEmpty) ...[
             PastTrainsDisclosure(
               key: const ValueKey('tra-past-toggle'),

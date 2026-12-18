@@ -3524,6 +3524,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thsrNotSearched => '尚未查詢班次';
 
   @override
+  String get thsrNoServices => '所選日期查不到這兩站之間的高鐵班次。';
+
+  @override
   String thsrServicesSummary(int upcoming, int total) {
     return '還有 $upcoming 班可搭（共 $total 班）';
   }
@@ -7186,6 +7189,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get thsrNotSearched => '尚未查詢班次';
+
+  @override
+  String get thsrNoServices => '所選日期查不到這兩站之間的高鐵班次。';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
