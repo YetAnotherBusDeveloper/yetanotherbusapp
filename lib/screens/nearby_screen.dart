@@ -16,6 +16,7 @@ import 'adaptive_settings_presenter.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/nearby_catchability_label.dart';
 import '../widgets/transit_station_name.dart';
 import 'nearby_stop_grouping.dart';
 import 'route_detail_navigation.dart';
@@ -33,6 +34,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  double? _locationAccuracyMeters;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
@@ -55,6 +57,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _locationAccuracyMeters = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -72,6 +75,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        _locationAccuracyMeters = position.accuracy.isFinite
+            ? position.accuracy
+            : null;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -260,14 +266,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (payload == null) {
       return item.stop;
     }
-    return item.stop.copyWith(
-      sec: payload.sec,
-      msg: payload.msg,
-      t: payload.t,
-      etaReferenceAt: payload.etaReferenceAt,
-      buses: payload.buses,
-      etas: payload.etas,
-    );
+    return payload.replaceRealtimeFor(item.stop);
   }
 
   // Returns the minute-of-day if the message starts with HH:MM, else null.
@@ -333,6 +332,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -348,7 +348,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
+                countDown: true,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -374,6 +375,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                    NearbyCatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: item.distanceMeters,
+                      locationAccuracyMeters: _locationAccuracyMeters,
                     ),
                   ],
                 ),
