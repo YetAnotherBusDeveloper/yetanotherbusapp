@@ -552,6 +552,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nearbyPermissionSettings => '權限設定';
 
   @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
+
+  @override
   String get nearbyEmpty => '附近沒有找到站牌。';
 
   @override
@@ -4214,6 +4235,27 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get nearbyPermissionSettings => '權限設定';
+
+  @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
 
   @override
   String get nearbyEmpty => '附近沒有找到站牌。';

@@ -2593,6 +2593,8 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   final numericValue = int.tryParse(text);
   DateTime? parsed;
   if (numericValue != null) {
+    // Reject out-of-range epoch values rather than throwing during parsing.
+    if (numericValue > 8640000000000000) return null;
     if (numericValue > 1000000000000) {
       parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,
@@ -2645,11 +2647,24 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
-DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+/// Prefer the source observation over the ETA calculation time, both for
+/// a station result and for an incoming route snapshot.
+DateTime? realtimeSourceTime({
+  String? updatedAt,
+  String? etaReferenceAt,
+  DateTime? now,
+}) {
   final clock = now ?? DateTime.now();
-  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
-      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+  return _parseStopRealtimeUpdatedAt(updatedAt, clock) ??
+      _parseStopRealtimeUpdatedAt(etaReferenceAt, clock);
 }
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
+    realtimeSourceTime(
+      updatedAt: stop.t,
+      etaReferenceAt: stop.etaReferenceAt,
+      now: now,
+    );
 
 /// When the backend made the observation [stop]'s live data is from: the
 /// moment its estimates were worked out for, else the source's own timestamp.
@@ -2738,6 +2753,7 @@ String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
 
 EtaPresentation buildEtaPresentation(
   StopInfo stop, {
+  DateTime? now,
   required bool alwaysShowSeconds,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
@@ -2761,7 +2777,7 @@ EtaPresentation buildEtaPresentation(
     );
   }
 
-  final seconds = effectiveStopEtaSeconds(stop);
+  final seconds = effectiveStopEtaSeconds(stop, now: now);
   if (seconds == null) {
     return EtaPresentation(
       text: '--',

@@ -18,9 +18,11 @@ import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/catchability_estimator.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/screens/nearby_screen.dart';
+import 'package:taiwanbus_flutter/widgets/nearby_catchability_label.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 
 const _latitude = 25.0330;
@@ -161,6 +163,29 @@ class _FakeGeolocator extends GeolocatorPlatform {
     );
   }
 }
+
+/// Reports the rider walking: each fix pushed into [fixes] arrives on the
+/// position stream Nearby listens to while it is visible.
+class _WalkingGeolocator extends _FakeGeolocator {
+  final fixes = StreamController<Position>.broadcast();
+
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) =>
+      fixes.stream;
+}
+
+Position _fixAt(double latitude, double longitude) => Position(
+  latitude: latitude,
+  longitude: longitude,
+  timestamp: DateTime.utc(2024),
+  accuracy: 5,
+  altitude: 0,
+  altitudeAccuracy: 0,
+  heading: 0,
+  headingAccuracy: 0,
+  speed: 0,
+  speedAccuracy: 0,
+);
 
 Future<AppController> _buildController(http.Client client) async {
   const buildInfo = AppBuildInfo(
@@ -478,6 +503,117 @@ void main() {
       if (!stationResponse.isCompleted) {
         stationResponse.complete(http.Response('{}', 404));
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('walking toward a stop updates its catch advice', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    final location = _WalkingGeolocator();
+    GeolocatorPlatform.instance = location;
+    addTearDown(location.fixes.close);
+    const stopDistance = 300.0;
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/stops/nearby')) {
+        return http.Response(
+          jsonEncode([
+            _nearbyRow(
+              routeId: 'TPEA001',
+              routeName: '307',
+              stopId: 'A-WALK',
+              stopName: '前方站',
+              distance: stopDistance,
+            ),
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.url.path.contains('/batchroutes/')) {
+        return http.Response(
+          jsonEncode({
+            'routes': {
+              'TPEA001': {
+                'paths': [
+                  {
+                    'pathid': 0,
+                    'stops': [
+                      {
+                        'stopid': 'A-WALK',
+                        'eta': 240,
+                        'message': '',
+                        'updated_at': DateTime.now()
+                            .toUtc()
+                            .toIso8601String(),
+                        'buses': <Object?>[],
+                        'etas': <Object?>[],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    final controller = await _buildController(client);
+    addTearDown(controller.dispose);
+
+    NearbyCatchabilityLabel label() =>
+        tester.widget(find.byType(NearbyCatchabilityLabel));
+    CatchabilityAssessment? advice() => estimateStopCatchability(
+      label().stop,
+      distanceMeters: label().distanceMeters,
+      locationAccuracyMeters: label().locationAccuracyMeters,
+    );
+
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh', 'TW'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AppControllerScope(
+            controller: controller,
+            child: const NearbyScreen(),
+          ),
+        ),
+      );
+      await _pumpUntilFound(
+        tester,
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is NearbyCatchabilityLabel &&
+              estimateStopCatchability(
+                    widget.stop,
+                    distanceMeters: widget.distanceMeters,
+                  ) !=
+                  null,
+        ),
+      );
+
+      // From the first fix, a 300 m walk takes longer than the 4-minute ETA.
+      expect(label().distanceMeters, closeTo(stopDistance, 1));
+      expect(advice()!.status, CatchabilityStatus.unlikely);
+
+      // The rider has since reached the stop: the same bus is now catchable.
+      location.fixes.add(_fixAt(_latitude + stopDistance / 111320, _longitude));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+
+      expect(label().distanceMeters, lessThan(5));
+      expect(label().locationAccuracyMeters, 5);
+      expect(advice()!.status, CatchabilityStatus.likely);
+    } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       debugDefaultTargetPlatformOverride = null;
     }

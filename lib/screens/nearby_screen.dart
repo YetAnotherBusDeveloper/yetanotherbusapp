@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
+import '../core/app_route_observer.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
@@ -16,6 +17,7 @@ import 'adaptive_settings_presenter.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/nearby_catchability_label.dart';
 import '../widgets/transit_station_name.dart';
 import 'nearby_stop_grouping.dart';
 import 'route_detail_navigation.dart';
@@ -27,24 +29,146 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
-class _NearbyScreenState extends State<NearbyScreen> {
+class _NearbyScreenState extends State<NearbyScreen>
+    with WidgetsBindingObserver, RouteAware {
   bool _loading = true;
   String? _error;
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  double? _locationAccuracyMeters;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
   int _etaLoadSequence = 0;
   final Map<String, int> _liveMapSequenceByRoute = {};
 
+  // Fresh fixes while the screen is visible keep each row's catch advice in
+  // step with the rider walking toward a stop. The stop list itself is not
+  // reloaded on each fix.
+  StreamSubscription<Position>? _positionSubscription;
+  Position? _livePosition;
+  ModalRoute<dynamic>? _route;
+  bool _routeVisible = true;
+  bool _appResumed = true;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadNearbyStops();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != _route) {
+      if (_route != null) appRouteObserver.unsubscribe(this);
+      _route = route;
+      if (route != null) {
+        appRouteObserver.subscribe(this, route);
+        _routeVisible = route.isCurrent;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopPositionTracking();
+    if (_route != null) appRouteObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _syncPositionTracking();
+  }
+
+  @override
+  void didPushNext() {
+    _routeVisible = false;
+    _syncPositionTracking();
+  }
+
+  @override
+  void didPopNext() {
+    _routeVisible = true;
+    _syncPositionTracking();
+  }
+
+  bool get _shouldTrackPosition =>
+      mounted &&
+      _routeVisible &&
+      _appResumed &&
+      !_loading &&
+      _error == null &&
+      _results.isNotEmpty;
+
+  void _stopPositionTracking() {
+    final subscription = _positionSubscription;
+    _positionSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+  }
+
+  void _syncPositionTracking() {
+    if (!_shouldTrackPosition) {
+      _stopPositionTracking();
+      return;
+    }
+    if (_positionSubscription != null) return;
+    try {
+      _positionSubscription =
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 10,
+            ),
+          ).listen(
+            _onPosition,
+            // Keep the advice from the last good fix; Refresh starts again.
+            onError: (Object _) {
+              _positionSubscription = null;
+            },
+            cancelOnError: true,
+          );
+    } catch (_) {
+      _positionSubscription = null;
+    }
+  }
+
+  void _onPosition(Position position) {
+    if (!mounted ||
+        !position.latitude.isFinite ||
+        !position.longitude.isFinite) {
+      return;
+    }
+    setState(() {
+      _livePosition = position;
+      _locationAccuracyMeters = position.accuracy.isFinite
+          ? position.accuracy
+          : null;
+    });
+  }
+
+  /// The distance used for walking advice: from the latest fix when there is
+  /// one, else the distance the stop list was loaded with.
+  double _adviceDistanceMeters(NearbyStopResult item) {
+    final position = _livePosition;
+    final stop = item.stop;
+    if (position == null || (stop.lat == 0 && stop.lon == 0)) {
+      return item.distanceMeters;
+    }
+    return Geolocator.distanceBetween(
+      position.latitude,
+      position.longitude,
+      stop.lat,
+      stop.lon,
+    );
   }
 
   Future<void> _loadNearbyStops() async {
@@ -55,6 +179,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _locationAccuracyMeters = null;
+      _livePosition = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -72,6 +198,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        _locationAccuracyMeters = position.accuracy.isFinite
+            ? position.accuracy
+            : null;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -99,6 +228,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
         setState(() {
           _loading = false;
         });
+        _syncPositionTracking();
       }
     }
   }
@@ -260,14 +390,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (payload == null) {
       return item.stop;
     }
-    return item.stop.copyWith(
-      sec: payload.sec,
-      msg: payload.msg,
-      t: payload.t,
-      etaReferenceAt: payload.etaReferenceAt,
-      buses: payload.buses,
-      etas: payload.etas,
-    );
+    return payload.replaceRealtimeFor(item.stop);
   }
 
   // Returns the minute-of-day if the message starts with HH:MM, else null.
@@ -333,6 +456,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -348,7 +472,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
+                countDown: true,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -374,6 +499,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                    NearbyCatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: _adviceDistanceMeters(item),
+                      locationAccuracyMeters: _locationAccuracyMeters,
                     ),
                   ],
                 ),
