@@ -19,7 +19,10 @@ class SocialScreen extends StatefulWidget {
 }
 
 class _SocialScreenState extends State<SocialScreen> {
-  final TextEditingController _noteController = TextEditingController();
+  TextEditingController _noteController = TextEditingController();
+  // Bumped with each account change so the note field, and the undo history
+  // its editor keeps, is rebuilt from scratch.
+  int _draftGeneration = 0;
   final GlobalKey _shareButtonKey = GlobalKey();
 
   SocialShareActivity _activity = SocialShareActivity.waiting;
@@ -42,7 +45,13 @@ class _SocialScreenState extends State<SocialScreen> {
   }
 
   void _resetDraft() {
-    _noteController.clear();
+    // clear() alone would leave the previous rider's note in undo history.
+    // Swap in a fresh controller and field; the old controller is still
+    // attached until this frame is built, so dispose of it afterwards.
+    final previous = _noteController;
+    _noteController = TextEditingController();
+    _draftGeneration++;
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     _activity = SocialShareActivity.waiting;
     _duration = SocialShareDuration.oneHour;
     _precision = LocationSharePrecision.approximate;
@@ -259,6 +268,7 @@ class _SocialScreenState extends State<SocialScreen> {
                         ),
                         const SizedBox(height: 16),
                         TextField(
+                          key: ValueKey(_draftGeneration),
                           controller: _noteController,
                           enabled: !_sharing,
                           maxLength: SocialShareMessage.noteMaxLength,

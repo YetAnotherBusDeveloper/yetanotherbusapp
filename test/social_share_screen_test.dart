@@ -214,10 +214,20 @@ void main() {
       find.widgetWithText(TextField, '想說什麼？（選填）'),
       'meet at exit 2',
     );
+    // Let the editor record the note in its undo history.
+    await tester.pump(const Duration(seconds: 1));
     await _tap(tester, '附上目前位置');
     controller.switchAccount('new-rider');
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('meet at exit 2'), findsNothing);
+    // Undo in the new rider's editor must not bring the old note back.
+    await tester.tap(find.widgetWithText(TextField, '想說什麼？（選填）'));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
     expect(find.textContaining('meet at exit 2'), findsNothing);
     await _tap(tester, '分享動態');
     await tester.pumpAndSettle();
