@@ -68,6 +68,9 @@ jobs:
           test/onboarding_screen_test.dart
           test/settings_navigation_test.dart
 
+      - name: Test iOS signing checks without credentials
+        run: python3 -m unittest discover -s ios/scripts
+
       - name: Test route geometry and geolocation on Web
         run: flutter test --platform chrome test/route_path_points_test.dart test/web/user_location_browser.dart
 

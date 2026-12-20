@@ -683,3 +683,87 @@ jobs:
             release-assets/YABus-${{ inputs.version }}-linux-x86_64.AppImage
             release-assets/YABus-${{ inputs.version }}-macos.dmg
             release-assets/YABus-${{ inputs.version }}-web.zip
+
+  # Keep Apple credentials and the signed IPA off the sideload/release runner.
+  upload-testflight:
+    name: Sign iOS and upload to App Store Connect
+    needs: create-release
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      IOS_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+      APP_GIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Configure App Store build and install pods
+        shell: bash
+        run: |
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo '::error::App Store versions must use X.Y.Z'
+            exit 1
+          }
+          flutter pub get
+          flutter precache --ios
+          # Generate Flutter settings only. The archive is signed by Xcode below.
+          flutter build ios --release --config-only --no-codesign \
+            --flavor="$IOS_FLAVOR" \
+            --build-name="$RELEASE_VERSION" --build-number="$IOS_BUILD_NUMBER" \
+            --dart-define=APP_BUILD_APP_STORE=true \
+            --dart-define=YABUS_APNS_ENVIRONMENT=production \
+            --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
+            --dart-define=APP_UPDATE_CHANNEL="$APP_UPDATE_CHANNEL" \
+            --dart-define=APP_REPO_OWNER="$APP_REPO_OWNER" \
+            --dart-define=APP_REPO_NAME="$APP_REPO_NAME" \
+            --dart-define=APP_WORKFLOW_API_ID="$APP_WORKFLOW_API_ID" \
+            --dart-define=APP_WORKFLOW_NIGHTLY_ID="$APP_WORKFLOW_NIGHTLY_ID" \
+            --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID="$YABUS_GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID="$YABUS_GOOGLE_IOS_CLIENT_ID"
+      - name: Sign, export and verify App Store IPA
+        env:
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          IOS_WIDGET_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROVISION_PROFILE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+        run: python3 ios/scripts/build_app_store.py
+      - name: Upload verified IPA to App Store Connect
+        shell: bash
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ipa="$RUNNER_TEMP/YABus-AppStore.ipa"
+          trap 'rm -f "$ipa"' EXIT
+          : "${APP_STORE_CONNECT_API_KEY_BASE64:?Missing APP_STORE_CONNECT_API_KEY_BASE64}"
+          : "${APP_STORE_CONNECT_ISSUER_ID:?Missing APP_STORE_CONNECT_ISSUER_ID}"
+          [[ "$APP_STORE_CONNECT_API_KEY_ID" =~ ^[A-Za-z0-9]+$ ]] || {
+            echo '::error::Missing or invalid APP_STORE_CONNECT_API_KEY_ID'
+            exit 1
+          }
+          mkdir -p "$HOME/private_keys"
+          key="$HOME/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          [[ ! -e "$key" ]] || { echo '::error::Refusing to overwrite an API key'; exit 1; }
+          trap 'rm -f "$key" "$ipa"' EXIT
+          printf '%s' "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 -D > "$key"
+          unset APP_STORE_CONNECT_API_KEY_BASE64
+          # Never forward authentication diagnostics or private key paths to Actions.
+          if ! xcrun altool --upload-app --type ios --file "$ipa" \
+              --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+              --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" >/dev/null 2>&1; then
+            echo '::error::App Store Connect upload failed. Check API key access, version and build number.'
+            exit 1
+          fi
+          echo "Uploaded YABus $RELEASE_VERSION ($IOS_BUILD_NUMBER) for TestFlight processing."
