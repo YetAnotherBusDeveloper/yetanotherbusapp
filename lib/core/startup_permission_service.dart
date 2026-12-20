@@ -17,14 +17,18 @@ class StartupPermissionService {
   static const _notificationsPromptAttemptedKey =
       'startup_permissions.notifications_prompt_attempted';
 
-  bool _requestInProgress = false;
+  Future<void>? _inProgress;
 
-  Future<void> requestInitialPermissions() async {
-    if (kIsWeb || !Platform.isIOS || _requestInProgress) {
+  // The launch UI and APNs registration must wait for the same prompt.
+  Future<void> requestInitialPermissions() {
+    return _inProgress ??= _requestInitialPermissions();
+  }
+
+  Future<void> _requestInitialPermissions() async {
+    if (kIsWeb || !Platform.isIOS) {
       return;
     }
 
-    _requestInProgress = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       // App Review rejects a photo library prompt at launch that is unrelated
@@ -49,7 +53,7 @@ class StartupPermissionService {
         isSatisfied: _notificationPermissionSatisfied,
       );
     } finally {
-      _requestInProgress = false;
+      _inProgress = null;
     }
   }
 

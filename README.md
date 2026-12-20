@@ -183,6 +183,14 @@ Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wra
 flutter run
 ```
 
+### iOS 公告推播
+
+YABus 直接使用 APNs，不使用 FCM token 註冊 iOS 裝置。先部署支援 `POST /api/v1/push/apns-token` 的後端。Apple 的 .p8 金鑰只放在後端，不放進 Flutter、Xcode 或 App 專案。
+
+1. 在 Apple Developer 為 `tw.avianjay.taiwanbus.flutter` 啟用 Push Notifications，更新 provisioning profile。在 Xcode 確認 **YABus** 主程式的 Signing & Capabilities 包含 Push Notifications；Widget 不需要此權限。
+2. 註冊環境必須符合簽署後的 `aps-environment`：Debug／Profile 預設 `sandbox`（development），Release 預設 `production`（TestFlight／App Store）。若用開發描述檔簽 Release，請加 `--dart-define=YABUS_APNS_ENVIRONMENT=sandbox`。若簽署環境不同，也可明確指定 `production`。
+3. 在實機允許通知後，使用測試後端建立一則目標為 `ios` 的推播公告，確認前景橫幅、背景點擊及完全關閉後點擊都能開啟正確公告。
+
 ### Build
 
 Android
