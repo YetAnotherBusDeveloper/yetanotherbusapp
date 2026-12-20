@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
+import '../core/user_location.dart';
 import '../core/weather_service.dart';
 import '../l10n/app_localizations.dart';
 
@@ -125,9 +126,9 @@ Future<Position?> resolvePassivePosition() async {
 
   try {
     return await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
+      locationSettings: timeLimitedLocationSettings(
         accuracy: LocationAccuracy.low,
-        timeLimit: Duration(seconds: 5),
+        timeLimit: const Duration(seconds: 5),
       ),
     );
   } catch (_) {

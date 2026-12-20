@@ -101,6 +101,35 @@ void main() {
       expect(timeout, 6000);
     },
   );
+
+  test(
+    'a hand-built fix request gives the browser its intended timeout',
+    () async {
+      int? timeout;
+      _replaceGetCurrentPosition(
+        (JSFunction success, JSFunction error, JSObject options) {
+          timeout = options.getProperty<JSNumber>('timeout'.toJS).toDartInt;
+          error.callAsFunction(
+            null,
+            {'code': 3, 'message': 'Position acquisition timed out'}.jsify(),
+          );
+        }.toJS,
+      );
+
+      // The screens that do not go through resolveUserPosition (home, search,
+      // onboarding, route detail, weather) build their settings with this.
+      await expectLater(
+        GeolocatorPlatform.instance.getCurrentPosition(
+          locationSettings: timeLimitedLocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: const Duration(seconds: 5),
+          ),
+        ),
+        throwsA(anything),
+      );
+      expect(timeout, 5000);
+    },
+  );
 }
 
 void _replaceGetCurrentPosition(JSFunction replacement) {
