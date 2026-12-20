@@ -13,6 +13,7 @@ import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/models.dart';
 import '../core/transit_name.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'app_dropdown.dart';
@@ -647,7 +648,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
         return;
       }
 
-      final lastKnown = await Geolocator.getLastKnownPosition();
+      final lastKnown = await lastKnownPositionOrNull();
       if (!mounted ||
           !_isAppActive ||
           requestId != _userLocationRequestSerial) {

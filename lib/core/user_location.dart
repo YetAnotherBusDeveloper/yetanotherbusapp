@@ -71,12 +71,7 @@ Future<Position> resolveUserPosition({
     throw const LocationFailure('沒有取得定位權限。', permissionDenied: true);
   }
 
-  Position? lastKnown;
-  try {
-    lastKnown = await Geolocator.getLastKnownPosition();
-  } catch (_) {
-    lastKnown = null;
-  }
+  final lastKnown = await lastKnownPositionOrNull();
 
   try {
     final fix = Geolocator.getCurrentPosition(
@@ -104,6 +99,20 @@ Future<Position> resolveUserPosition({
       return lastKnown;
     }
     throw const LocationFailure('目前無法取得定位，請稍後再試。');
+  }
+}
+
+/// The platform's cached fix, or `null` when there is none or it cannot be
+/// read.
+///
+/// geolocator_web 4.1.3 does not implement `getLastKnownPosition` and throws.
+/// A flow that awaits it unguarded never reaches its `getCurrentPosition`
+/// request on the web, so always read the cached fix through this.
+Future<Position?> lastKnownPositionOrNull() async {
+  try {
+    return await Geolocator.getLastKnownPosition();
+  } catch (_) {
+    return null;
   }
 }
 

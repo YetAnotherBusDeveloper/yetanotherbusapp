@@ -3328,7 +3328,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final lastKnown = await Geolocator.getLastKnownPosition();
+    final lastKnown = await lastKnownPositionOrNull();
     if (!_canContinueLocationTracking(
       generation,
       allowBackground: enableBackgroundLocationStream,

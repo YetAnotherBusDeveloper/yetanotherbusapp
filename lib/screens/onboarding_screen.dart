@@ -73,7 +73,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<Position?> _resolveCurrentPosition() async {
     try {
-      final lastKnown = await Geolocator.getLastKnownPosition();
+      final lastKnown = await lastKnownPositionOrNull();
       try {
         return await Geolocator.getCurrentPosition(
           locationSettings: timeLimitedLocationSettings(

@@ -130,6 +130,17 @@ void main() {
       expect(timeout, 5000);
     },
   );
+
+  test('the plugin has no cached fix, and reading it does not throw', () async {
+    // Onboarding, route detail and the route bus map read the cached fix
+    // before asking for a current one. If this ever throws on the web, those
+    // flows stop before they request a position.
+    await expectLater(
+      GeolocatorPlatform.instance.getLastKnownPosition(),
+      throwsA(anything),
+    );
+    expect(await lastKnownPositionOrNull(), isNull);
+  });
 }
 
 void _replaceGetCurrentPosition(JSFunction replacement) {
