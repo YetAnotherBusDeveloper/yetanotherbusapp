@@ -135,9 +135,10 @@ void main() {
     // Onboarding, route detail and the route bus map read the cached fix
     // before asking for a current one. If this ever throws on the web, those
     // flows stop before they request a position.
-    await expectLater(
-      GeolocatorPlatform.instance.getLastKnownPosition(),
-      throwsA(anything),
+    // geolocator_web throws synchronously, before any Future exists.
+    expect(
+      () => GeolocatorPlatform.instance.getLastKnownPosition(),
+      throwsUnsupportedError,
     );
     expect(await lastKnownPositionOrNull(), isNull);
   });
