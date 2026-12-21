@@ -1143,6 +1143,108 @@ abstract class AppLocalizations {
   /// **'Walking time is an estimate with margins for location error and realtime delay.'**
   String get nearbyCatchHint;
 
+  /// No description provided for @nearbyApproachCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare walking and YouBike'**
+  String get nearbyApproachCompare;
+
+  /// No description provided for @nearbyApproachTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk or take YouBike'**
+  String get nearbyApproachTitle;
+
+  /// No description provided for @nearbyApproachWalking.
+  ///
+  /// In en, this message translates to:
+  /// **'Walking'**
+  String get nearbyApproachWalking;
+
+  /// No description provided for @nearbyApproachMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'About {minutes} min'**
+  String nearbyApproachMinutes(int minutes);
+
+  /// No description provided for @nearbyApproachPossible.
+  ///
+  /// In en, this message translates to:
+  /// **'Might make it'**
+  String get nearbyApproachPossible;
+
+  /// No description provided for @nearbyApproachUnlikely.
+  ///
+  /// In en, this message translates to:
+  /// **'May miss it; try the next bus'**
+  String get nearbyApproachUnlikely;
+
+  /// No description provided for @nearbyApproachMapsFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open maps.'**
+  String get nearbyApproachMapsFailed;
+
+  /// No description provided for @nearbyApproachWalkToStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk to bus stop'**
+  String get nearbyApproachWalkToStop;
+
+  /// No description provided for @nearbyApproachLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Live YouBike availability could not be loaded.'**
+  String get nearbyApproachLoadFailed;
+
+  /// No description provided for @nearbyApproachNoBike.
+  ///
+  /// In en, this message translates to:
+  /// **'No nearby pair has a confirmed bike and return dock.'**
+  String get nearbyApproachNoBike;
+
+  /// No description provided for @nearbyApproachExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'YouBike availability has expired. Checking again shortly.'**
+  String get nearbyApproachExpired;
+
+  /// No description provided for @nearbyApproachPickup.
+  ///
+  /// In en, this message translates to:
+  /// **'Pickup: {station}'**
+  String nearbyApproachPickup(String station);
+
+  /// No description provided for @nearbyApproachDropoff.
+  ///
+  /// In en, this message translates to:
+  /// **'Drop-off: {station}'**
+  String nearbyApproachDropoff(String station);
+
+  /// No description provided for @nearbyApproachWalkToPickup.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk to pickup'**
+  String get nearbyApproachWalkToPickup;
+
+  /// No description provided for @nearbyApproachCycleToDropoff.
+  ///
+  /// In en, this message translates to:
+  /// **'Cycle to drop-off'**
+  String get nearbyApproachCycleToDropoff;
+
+  /// No description provided for @nearbyApproachWalkFromDock.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk from dock to stop'**
+  String get nearbyApproachWalkFromDock;
+
+  /// No description provided for @nearbyApproachHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Times are approximate and include rental and return. Bikes and docks may become unavailable.'**
+  String get nearbyApproachHint;
+
   /// No description provided for @nearbyEmpty.
   ///
   /// In en, this message translates to:

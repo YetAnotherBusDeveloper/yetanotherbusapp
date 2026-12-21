@@ -4,6 +4,26 @@ import 'package:taiwanbus_flutter/core/you_bike_approach.dart';
 
 void main() {
   test(
+    'includes the New Taipei dock at the Huacheng Bridge city boundary',
+    () async {
+      final stations = await loadYouBikeApproachStations(
+        lat: 25.06899,
+        lon: 121.61948,
+        radius: 400,
+      );
+      expect(
+        stations.map((station) => station.stationUid),
+        containsAll(['TPE500108227', 'NWT500214039']),
+      );
+      expect(
+        stations.map((station) => station.stationUid).toSet(),
+        hasLength(stations.length),
+      );
+    },
+    skip: !const bool.fromEnvironment('TEST_LIVE_YOUBIKE'),
+  );
+
+  test(
     'finds a rentable bike and a separate return dock near Taipei City Hall',
     () async {
       const startLat = 25.0413;

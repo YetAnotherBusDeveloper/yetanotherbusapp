@@ -9,9 +9,10 @@ import 'package:taiwanbus_flutter/core/you_bike_approach.dart';
 void main() {
   late List<Map<String, Object?>> stations;
   final client = MockClient((request) async {
-    expect(request.url.path, '/api/v1/bike/nearby');
+    final nearby = request.url.path == '/api/v1/bike/nearby';
+    if (!nearby) expect(request.url.path, '/api/v1/bike/stations');
     return http.Response(
-      jsonEncode(stations),
+      jsonEncode(nearby ? stations : []),
       200,
       headers: {'content-type': 'application/json'},
     );
