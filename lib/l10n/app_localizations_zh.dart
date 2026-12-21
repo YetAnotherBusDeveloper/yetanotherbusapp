@@ -552,6 +552,84 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nearbyPermissionSettings => '權限設定';
 
   @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
+
+  @override
+  String get nearbyApproachCompare => '比較步行與 YouBike';
+
+  @override
+  String get nearbyApproachTitle => '步行或騎 YouBike 前往';
+
+  @override
+  String get nearbyApproachWalking => '步行';
+
+  @override
+  String nearbyApproachMinutes(int minutes) {
+    return '約 $minutes 分鐘';
+  }
+
+  @override
+  String get nearbyApproachPossible => '可能來得及';
+
+  @override
+  String get nearbyApproachUnlikely => '可能來不及，建議搭乘下一班';
+
+  @override
+  String get nearbyApproachMapsFailed => '無法開啟地圖。';
+
+  @override
+  String get nearbyApproachWalkToStop => '步行前往站牌';
+
+  @override
+  String get nearbyApproachLoadFailed => '暫時無法取得 YouBike 即時資料。';
+
+  @override
+  String get nearbyApproachNoBike => '目前找不到能確認有車可借、有空位可還的站點組合。';
+
+  @override
+  String get nearbyApproachExpired => 'YouBike 借還車資料已過期，稍後將重新查詢。';
+
+  @override
+  String nearbyApproachPickup(String station) {
+    return '借車: $station';
+  }
+
+  @override
+  String nearbyApproachDropoff(String station) {
+    return '還車: $station';
+  }
+
+  @override
+  String get nearbyApproachWalkToPickup => '走去借車';
+
+  @override
+  String get nearbyApproachCycleToDropoff => '騎車去還車';
+
+  @override
+  String get nearbyApproachWalkFromDock => '從還車點走到站牌';
+
+  @override
+  String get nearbyApproachHint => '時間為估算，含借車及還車時間。車輛與空位可能變動。';
+
+  @override
   String get nearbyEmpty => '附近沒有找到站牌。';
 
   @override
@@ -4214,6 +4292,84 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get nearbyPermissionSettings => '權限設定';
+
+  @override
+  String nearbyCatchLikely(int minutes) {
+    return '預估來得及，約剩餘 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return '可能來得及，步行約 $minutes 分鐘';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return '可能來不及，步行約 $minutes 分鐘；建議搭乘下一班';
+  }
+
+  @override
+  String get nearbyCatchDeparted => '公車可能已進站或離站';
+
+  @override
+  String get nearbyCatchHint => '步行時間為估算值，已保留定位誤差與資料延遲緩衝，僅供參考。';
+
+  @override
+  String get nearbyApproachCompare => '比較步行與 YouBike';
+
+  @override
+  String get nearbyApproachTitle => '步行或騎 YouBike 前往';
+
+  @override
+  String get nearbyApproachWalking => '步行';
+
+  @override
+  String nearbyApproachMinutes(int minutes) {
+    return '約 $minutes 分鐘';
+  }
+
+  @override
+  String get nearbyApproachPossible => '可能來得及';
+
+  @override
+  String get nearbyApproachUnlikely => '可能來不及，建議搭乘下一班';
+
+  @override
+  String get nearbyApproachMapsFailed => '無法開啟地圖。';
+
+  @override
+  String get nearbyApproachWalkToStop => '步行前往站牌';
+
+  @override
+  String get nearbyApproachLoadFailed => '暫時無法取得 YouBike 即時資料。';
+
+  @override
+  String get nearbyApproachNoBike => '目前找不到能確認有車可借、有空位可還的站點組合。';
+
+  @override
+  String get nearbyApproachExpired => 'YouBike 借還車資料已過期，稍後將重新查詢。';
+
+  @override
+  String nearbyApproachPickup(String station) {
+    return '借車: $station';
+  }
+
+  @override
+  String nearbyApproachDropoff(String station) {
+    return '還車: $station';
+  }
+
+  @override
+  String get nearbyApproachWalkToPickup => '走去借車';
+
+  @override
+  String get nearbyApproachCycleToDropoff => '騎車去還車';
+
+  @override
+  String get nearbyApproachWalkFromDock => '從還車點走到站牌';
+
+  @override
+  String get nearbyApproachHint => '時間為估算，含借車及還車時間。車輛與空位可能變動。';
 
   @override
   String get nearbyEmpty => '附近沒有找到站牌。';

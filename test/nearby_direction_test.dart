@@ -20,6 +20,7 @@ import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
+import 'package:taiwanbus_flutter/core/transit_repository.dart';
 import 'package:taiwanbus_flutter/screens/nearby_screen.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 
@@ -401,9 +402,12 @@ void main() {
     }
   });
 
-  testWidgets('seed ETAs render before station-group completion finishes', (
-    tester,
-  ) async {
+  Future<void> compareWhileLoading(
+    WidgetTester tester, {
+    required bool sameStop,
+    bool aliasedStop = false,
+    bool verifyExpiry = false,
+  }) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     final stationResponse = Completer<http.Response>();
     final client = MockClient((request) async {
@@ -415,7 +419,7 @@ void main() {
               routeName: '307',
               stopId: 'A-SEED',
               stopName: '第一站',
-              distance: 10,
+              distance: 20,
             ),
           ]),
           200,
@@ -436,9 +440,11 @@ void main() {
                     'stops': [
                       {
                         'stopid': 'A-SEED',
-                        'eta': 120,
+                        'eta': 630,
                         'message': '',
-                        'updated_at': 1000,
+                        'updated_at': DateTime.now()
+                            .subtract(const Duration(seconds: 15))
+                            .toIso8601String(),
                         'buses': <Object?>[],
                         'etas': <Object?>[],
                       },
@@ -456,6 +462,48 @@ void main() {
     });
     final controller = await _buildController(client);
     addTearDown(controller.dispose);
+    var bikeLoads = 0;
+    final bikeRepository = TransitRepository(
+      client: MockClient((request) async {
+        final nearby = request.url.path.endsWith('/bike/nearby');
+        if (nearby) bikeLoads++;
+        final updateTime = DateTime.now().toUtc().subtract(
+          verifyExpiry && bikeLoads == 1
+              ? const Duration(minutes: 4, seconds: 54)
+              : Duration.zero,
+        );
+        return http.Response(
+          jsonEncode([
+            if (nearby) ...[
+              {
+                'station_uid': 'old-bike',
+                'name': 'Old pickup',
+                'lat': _latitude,
+                'lon': _longitude,
+                'available_rent': 1,
+                'available_rent_general': 1,
+                'service_status': 1,
+                'update_time': '2020-01-01T12:00:00+08:00',
+              },
+              for (final i in [0, 1])
+                {
+                  'station_uid': 'bike-$i',
+                  'name': 'Bike $i',
+                  'lat': _latitude + (i == 0 ? -0.0001 : 0.0001),
+                  'lon': _longitude,
+                  'available_rent': 1 - i,
+                  'available_rent_general': 1 - i,
+                  'available_return': i,
+                  'service_status': 1,
+                  'update_time': updateTime.toIso8601String(),
+                },
+            ],
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
 
     try {
       await tester.pumpWidget(
@@ -465,15 +513,74 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           home: AppControllerScope(
             controller: controller,
-            child: const NearbyScreen(),
+            child: NearbyScreen(bikeRepository: bikeRepository),
           ),
         ),
       );
-      await _pumpUntilFound(tester, find.text('2分'));
-
+      await _pumpUntilFound(tester, find.textContaining('預估來得及'));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(stationResponse.isCompleted, isFalse);
       expect(find.text('第一站'), findsOneWidget);
-      expect(find.text('2分'), findsOneWidget);
+      expect(find.text('10分'), findsOneWidget);
+      await tester.tap(find.byTooltip('比較步行與 YouBike'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final dialog = find.byType(AlertDialog);
+      Finder advice(String text) =>
+          find.descendant(of: dialog, matching: find.textContaining(text));
+      expect(advice('預估來得及'), findsNWidgets(2));
+      expect(advice('步行或騎 YouBike 前往'), findsOneWidget);
+
+      final station = _stationPayload(
+        stationId: 'STATION-A',
+        stopName: '第一站',
+        representativeStopId: 'A-SEED',
+        routePrefix: 'A',
+        routeCount: 1,
+      );
+      final side = (station['sides'] as List).single as Map;
+      final route = (side['routes'] as List).single as Map;
+      route['routeid'] = 'TPEA001';
+      route['stopid'] = aliasedStop
+          ? 'A-EXPANDED'
+          : sameStop
+          ? 'A-SEED'
+          : 'OTHER-PLATFORM';
+      if (aliasedStop) side['lat'] = _latitude + 20 / 111320;
+      route['eta'] = 0;
+      route['updated_at'] = DateTime.now().toIso8601String();
+      stationResponse.complete(
+        http.Response(
+          jsonEncode(station),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      await _pumpUntilFound(tester, find.text('A1'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('公車可能已進站或離站'), findsOneWidget);
+      expect(
+        advice('公車可能已進站或離站'),
+        sameStop || aliasedStop ? findsNWidgets(2) : findsNothing,
+      );
+      expect(advice('預估來得及'), findsNothing);
+      expect(advice('Old pickup'), findsNothing);
+      expect(advice('借車: Bike 0'), findsOneWidget);
+      if (verifyExpiry) {
+        await tester.pump(const Duration(seconds: 7));
+        expect(advice('YouBike 借還車資料已過期，稍後將重新查詢。'), findsOneWidget);
+        expect(advice('借車: Bike 0'), findsNothing);
+        bikeRepository.invalidateCache('bike_nearby_');
+        await tester.pump(const Duration(minutes: 1));
+        await tester.pump();
+        expect(bikeLoads, 2);
+        expect(advice('YouBike 借還車資料已過期，稍後將重新查詢。'), findsNothing);
+        expect(advice('借車: Bike 0'), findsOneWidget);
+        await tester.tap(find.text('關閉'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(minutes: 1));
+        expect(bikeLoads, 2);
+      }
     } finally {
       if (!stationResponse.isCompleted) {
         stationResponse.complete(http.Response('{}', 404));
@@ -481,7 +588,41 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       debugDefaultTargetPlatformOverride = null;
     }
-  });
+  }
+
+  testWidgets(
+    'seed ETAs render before station completion and the open comparison updates',
+    (tester) => compareWhileLoading(tester, sameStop: true),
+  );
+  testWidgets(
+    'an open comparison cannot borrow another platform’s ETA',
+    (tester) => compareWhileLoading(tester, sameStop: false),
+  );
+  testWidgets(
+    'an open comparison follows a replacement ID for the same physical stop',
+    (tester) => compareWhileLoading(tester, sameStop: false, aliasedStop: true),
+  );
+  testWidgets(
+    'a localized comparison hides expired counts and refreshes until closed',
+    (tester) => compareWhileLoading(tester, sameStop: true, verifyExpiry: true),
+  );
+  test(
+    'approach dialog and catchability strings resolve in supported locales',
+    () {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(en.nearbyApproachTitle, 'Walk or take YouBike');
+      expect(en.nearbyApproachMinutes(3), 'About 3 min');
+      expect(en.nearbyCatchLikely(2), 'Likely in time, about 2 min to spare');
+      for (final locale in [const Locale('zh'), const Locale('zh', 'TW')]) {
+        final localized = lookupAppLocalizations(locale);
+        expect(localized.nearbyApproachTitle, '步行或騎 YouBike 前往');
+        expect(localized.nearbyApproachMinutes(3), '約 3 分鐘');
+        expect(localized.nearbyApproachPickup('臺北車站'), '借車: 臺北車站');
+        expect(localized.nearbyApproachUnlikely, '可能來不及，建議搭乘下一班');
+        expect(localized.nearbyCatchLikely(2), contains('2 分鐘'));
+      }
+    },
+  );
 
   testWidgets('completes every route in each stop group selected by 20 seeds', (
     tester,

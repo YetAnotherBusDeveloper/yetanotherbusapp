@@ -617,6 +617,90 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nearbyPermissionSettings => 'Permission settings';
 
   @override
+  String nearbyCatchLikely(int minutes) {
+    return 'Likely in time, about $minutes min to spare';
+  }
+
+  @override
+  String nearbyCatchPossible(int minutes) {
+    return 'Might make it, about $minutes min walk';
+  }
+
+  @override
+  String nearbyCatchUnlikely(int minutes) {
+    return 'Likely to miss it, about $minutes min walk. Try the next bus';
+  }
+
+  @override
+  String get nearbyCatchDeparted =>
+      'The bus may already be at or past the stop';
+
+  @override
+  String get nearbyCatchHint =>
+      'Walking time is an estimate with margins for location error and realtime delay.';
+
+  @override
+  String get nearbyApproachCompare => 'Compare walking and YouBike';
+
+  @override
+  String get nearbyApproachTitle => 'Walk or take YouBike';
+
+  @override
+  String get nearbyApproachWalking => 'Walking';
+
+  @override
+  String nearbyApproachMinutes(int minutes) {
+    return 'About $minutes min';
+  }
+
+  @override
+  String get nearbyApproachPossible => 'Might make it';
+
+  @override
+  String get nearbyApproachUnlikely => 'May miss it; try the next bus';
+
+  @override
+  String get nearbyApproachMapsFailed => 'Could not open maps.';
+
+  @override
+  String get nearbyApproachWalkToStop => 'Walk to bus stop';
+
+  @override
+  String get nearbyApproachLoadFailed =>
+      'Live YouBike availability could not be loaded.';
+
+  @override
+  String get nearbyApproachNoBike =>
+      'No nearby pair has a confirmed bike and return dock.';
+
+  @override
+  String get nearbyApproachExpired =>
+      'YouBike availability has expired. Checking again shortly.';
+
+  @override
+  String nearbyApproachPickup(String station) {
+    return 'Pickup: $station';
+  }
+
+  @override
+  String nearbyApproachDropoff(String station) {
+    return 'Drop-off: $station';
+  }
+
+  @override
+  String get nearbyApproachWalkToPickup => 'Walk to pickup';
+
+  @override
+  String get nearbyApproachCycleToDropoff => 'Cycle to drop-off';
+
+  @override
+  String get nearbyApproachWalkFromDock => 'Walk from dock to stop';
+
+  @override
+  String get nearbyApproachHint =>
+      'Times are approximate and include rental and return. Bikes and docks may become unavailable.';
+
+  @override
   String get nearbyEmpty => 'No nearby stops were found.';
 
   @override

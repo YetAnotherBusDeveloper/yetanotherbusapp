@@ -2,29 +2,270 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
+import '../core/catchability_estimator.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
+import '../core/transit_repository.dart';
 import '../core/user_location.dart';
+import '../core/you_bike_approach.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
+import '../widgets/nearby_catchability_label.dart';
 import '../widgets/transit_station_name.dart';
 import 'nearby_stop_grouping.dart';
 import 'route_detail_navigation.dart';
 
 class NearbyScreen extends StatefulWidget {
-  const NearbyScreen({super.key});
+  const NearbyScreen({super.key, this.bikeRepository});
+
+  final TransitRepository? bikeRepository;
 
   @override
   State<NearbyScreen> createState() => _NearbyScreenState();
+}
+
+class _NearbyApproachDialog extends StatefulWidget {
+  const _NearbyApproachDialog({
+    required this.item,
+    required this.liveStop,
+    required this.position,
+    required this.loadBike,
+  });
+
+  final NearbyStopResult item;
+  final StopInfo? Function() liveStop;
+  final Position position;
+  final Future<YouBikeApproach?> Function() loadBike;
+
+  @override
+  State<_NearbyApproachDialog> createState() => _NearbyApproachDialogState();
+}
+
+class _NearbyApproachDialogState extends State<_NearbyApproachDialog> {
+  Timer? _etaTimer;
+  Timer? _bikeRefreshTimer;
+  Timer? _bikeExpiryTimer;
+  YouBikeApproach? _approach;
+  bool _bikeLoading = false;
+  bool _bikeFailed = false;
+  bool _bikeExpired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _etaTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() {});
+    });
+    unawaited(_refreshBike());
+    _bikeRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (ModalRoute.of(context)?.isCurrent == true) unawaited(_refreshBike());
+    });
+  }
+
+  Future<void> _refreshBike() async {
+    if (_bikeLoading) return;
+    setState(() => _bikeLoading = true);
+    try {
+      final approach = await widget.loadBike();
+      if (!mounted) return;
+      _bikeExpiryTimer?.cancel();
+      final now = DateTime.now();
+      final expiry = approach?.availabilityExpiresAt(now);
+      final expired = approach != null && !approach.hasCurrentAvailability(now);
+      setState(() {
+        _approach = approach;
+        _bikeFailed = false;
+        _bikeExpired = expired;
+      });
+      if (expiry != null && !expired) {
+        _bikeExpiryTimer = Timer(
+          expiry.difference(now) + const Duration(milliseconds: 1),
+          () => setState(() => _bikeExpired = true),
+        );
+      }
+    } catch (_) {
+      if (mounted) setState(() => _bikeFailed = true);
+    } finally {
+      if (mounted) setState(() => _bikeLoading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _etaTimer?.cancel();
+    _bikeRefreshTimer?.cancel();
+    _bikeExpiryTimer?.cancel();
+    super.dispose();
+  }
+
+  String _stationName(BikeStation station, bool isChinese) =>
+      !isChinese && station.nameEn.isNotEmpty ? station.nameEn : station.name;
+
+  Future<void> _openDirections(
+    BuildContext context,
+    String origin,
+    String destination,
+    String mode,
+  ) async {
+    final uri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'origin': origin,
+      'destination': destination,
+      'travelmode': mode,
+    });
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context).nearbyApproachMapsFailed),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final isChinese = Localizations.localeOf(context).languageCode == 'zh';
+    final approach = _approach;
+    final item = widget.item;
+    final stop = item.stop;
+    final position = widget.position;
+    final liveStop = widget.liveStop();
+    final now = DateTime.now();
+    final userPoint = '${position.latitude},${position.longitude}';
+    final stopPoint = '${stop.lat},${stop.lon}';
+    String timeAndStatus(int seconds) {
+      final minutes = seconds <= 60 ? 1 : (seconds / 60).ceil();
+      final time = l10n.nearbyApproachMinutes(minutes);
+      if (liveStop == null) return time;
+      final assessment = estimateStopTravelCatchability(
+        liveStop,
+        travelSeconds: seconds,
+        locationAccuracyMeters: position.accuracy,
+        now: now,
+      );
+      if (assessment == null) return time;
+      final status = switch (assessment.status) {
+        CatchabilityStatus.likely => l10n.nearbyCatchLikely(
+          assessment.remainingMinutes ?? 0,
+        ),
+        CatchabilityStatus.possible => l10n.nearbyApproachPossible,
+        CatchabilityStatus.unlikely => l10n.nearbyApproachUnlikely,
+        CatchabilityStatus.departed => l10n.nearbyCatchDeparted,
+      };
+      return '$time · $status';
+    }
+
+    Widget directionsButton(
+      String label,
+      String origin,
+      String destination,
+      String mode,
+    ) => OutlinedButton(
+      onPressed: () => _openDirections(context, origin, destination, mode),
+      child: Text(label),
+    );
+
+    String stationSummary(BikeStation station) =>
+        '${_stationName(station, isChinese)}\n'
+        '${l10n.youBikeAvailability(station.availableRentGeneral, station.availableRentElectric, station.availableReturn)}';
+
+    return AlertDialog(
+      title: Text(l10n.nearbyApproachTitle),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${stop.transitName.displayForLocale(locale)} · ${item.route.transitName.displayForLocale(locale)}',
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              l10n.nearbyApproachWalking,
+              style: theme.textTheme.titleMedium,
+            ),
+            Text(timeAndStatus(estimateWalkingSeconds(item.distanceMeters))),
+            directionsButton(
+              l10n.nearbyApproachWalkToStop,
+              userPoint,
+              stopPoint,
+              'walking',
+            ),
+            const Divider(height: 24),
+            Text(l10n.transitYouBike, style: theme.textTheme.titleMedium),
+            if (_bikeLoading && approach == null)
+              const LinearProgressIndicator()
+            else if (_bikeExpired)
+              Text(l10n.nearbyApproachExpired)
+            else if (_bikeFailed && approach == null)
+              Text(l10n.nearbyApproachLoadFailed)
+            else if (approach == null)
+              Text(l10n.nearbyApproachNoBike)
+            else ...[
+              Text(timeAndStatus(approach.travelSeconds)),
+              const SizedBox(height: 8),
+              Text(l10n.nearbyApproachPickup(stationSummary(approach.pickup))),
+              const SizedBox(height: 6),
+              Text(
+                l10n.nearbyApproachDropoff(stationSummary(approach.dropoff)),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  directionsButton(
+                    l10n.nearbyApproachWalkToPickup,
+                    userPoint,
+                    '${approach.pickup.lat},${approach.pickup.lon}',
+                    'walking',
+                  ),
+                  directionsButton(
+                    l10n.nearbyApproachCycleToDropoff,
+                    '${approach.pickup.lat},${approach.pickup.lon}',
+                    '${approach.dropoff.lat},${approach.dropoff.lon}',
+                    'bicycling',
+                  ),
+                  directionsButton(
+                    l10n.nearbyApproachWalkFromDock,
+                    '${approach.dropoff.lat},${approach.dropoff.lon}',
+                    stopPoint,
+                    'walking',
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            Text(l10n.nearbyApproachHint, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonClose),
+        ),
+      ],
+    );
+  }
 }
 
 class _NearbyScreenState extends State<NearbyScreen> {
@@ -33,6 +274,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  Position? _position;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
@@ -55,6 +297,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _position = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -72,6 +315,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        _position = position;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -260,14 +504,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (payload == null) {
       return item.stop;
     }
-    return item.stop.copyWith(
-      sec: payload.sec,
-      msg: payload.msg,
-      t: payload.t,
-      etaReferenceAt: payload.etaReferenceAt,
-      buses: payload.buses,
-      etas: payload.etas,
-    );
+    return payload.replaceRealtimeFor(item.stop);
   }
 
   // Returns the minute-of-day if the message starts with HH:MM, else null.
@@ -333,6 +570,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
+    final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -348,7 +587,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
+                countDown: true,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -375,10 +615,21 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    NearbyCatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: item.distanceMeters,
+                      locationAccuracyMeters: _position?.accuracy,
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
+              if (_position != null && item.stop.lat != 0 && item.stop.lon != 0)
+                IconButton(
+                  tooltip: l10n.nearbyApproachCompare,
+                  icon: const Icon(Icons.directions_bike_rounded),
+                  onPressed: () => _showApproach(item, _position!),
+                ),
               Icon(
                 Icons.chevron_right_rounded,
                 size: 20,
@@ -389,6 +640,73 @@ class _NearbyScreenState extends State<NearbyScreen> {
         ),
       ),
     );
+  }
+
+  void _showApproach(NearbyStopResult item, Position position) {
+    // Station expansion can replace the seed while the dialog is open.
+    // Read the same row as the list; another platform is not a substitute.
+    final key = _nearbyResultKey(item);
+    var results = _results;
+    NearbyStopResult? selected = item;
+    StopInfo? liveStop() {
+      if (!mounted) return null;
+      if (!identical(results, _results)) {
+        results = _results;
+        selected =
+            results
+                .where((current) => _nearbyResultKey(current) == key)
+                .firstOrNull ??
+            _findApproachStopAlias(item, results);
+      }
+      final current = selected;
+      return current == null ? null : _liveStop(current);
+    }
+
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (_) => _NearbyApproachDialog(
+          item: item,
+          liveStop: liveStop,
+          position: position,
+          loadBike: () => loadYouBikeApproach(
+            startLat: position.latitude,
+            startLon: position.longitude,
+            stopLat: item.stop.lat,
+            stopLon: item.stop.lon,
+            repository: widget.bikeRepository,
+          ),
+        ),
+      ),
+    );
+  }
+
+  NearbyStopResult? _findApproachStopAlias(
+    NearbyStopResult seed,
+    List<NearbyStopResult> results,
+  ) {
+    final stop = seed.stop;
+    if (stop.sequence <= 0) return null;
+    NearbyStopResult? alias;
+    for (final item in results) {
+      final candidate = item.stop;
+      if (item.route.routeId.trim() != seed.route.routeId.trim() ||
+          candidate.pathId != stop.pathId ||
+          candidate.sequence != stop.sequence ||
+          candidate.stopName != stop.stopName ||
+          Geolocator.distanceBetween(
+                stop.lat,
+                stop.lon,
+                candidate.lat,
+                candidate.lon,
+              ) >
+              5) {
+        continue;
+      }
+      if (alias != null) return null;
+      alias = item;
+    }
+    return alias;
   }
 
   Widget _buildSideSection(
