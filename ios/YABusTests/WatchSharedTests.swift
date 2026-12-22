@@ -118,9 +118,13 @@ final class WatchSharedTests: XCTestCase {
     for stamp in ["1797948490", "1797948490000", #""1797948490""#, #""2026-12-22T22:08:10+08:00""#,
       #""2026-12-22T14:08:10.000Z""#]
     {
-      let parsed = try eta(#"{"eta":300,"updated_at":\#(stamp)}"#, receivedAt: now)
+      let parsed = try eta(#"{"eta":300,"eta_reference_at":\#(stamp)}"#, receivedAt: now)
       XCTAssertEqual(parsed.remaining(at: now), 290, stamp)
     }
+    // Without a calculation time `eta` is already adjusted for the source's age.
+    let adjusted = try eta(#"{"eta":45,"updated_at":1797948440}"#, receivedAt: now)
+    XCTAssertEqual(adjusted.remaining(at: now), 45)
+    XCTAssertEqual(adjusted.updatedAt, now - 60)
     let future = try eta(#"{"eta":300,"eta_reference_at":1797952100}"#, receivedAt: now)
     XCTAssertEqual(future.remaining(at: now), 300)
     XCTAssertFalse(future.isStale(at: now))
@@ -129,16 +133,38 @@ final class WatchSharedTests: XCTestCase {
     XCTAssertEqual(message.usable(at: now)?.text(at: now), "末班駛離")
   }
 
+  func testExpiredEstimatesDoNotHideLiveOnes() throws {
+    func route(_ name: String, _ seconds: Int, sourceAge: TimeInterval) -> WatchStation.Route {
+      .init(
+        routeId: name, name: name, pathId: 0, pathName: "", stopId: 1,
+        eta: WatchETA(seconds: seconds, referenceAt: now, sourceAt: now - sourceAge))
+    }
+    let expired = route("307", 20, sourceAge: 660)
+    let live = route("2", 180, sourceAge: 20)
+    XCTAssertLessThan(live.eta.sortValue(at: now), expired.eta.sortValue(at: now))
+    let station = WatchStation(
+      id: "S", name: "S", provider: "tpe",
+      sides: [.init(id: "a", label: "A", routes: [expired, live])])
+    XCTAssertEqual(station.soonest(at: now)?.routeName, "2")
+
+    let old = WatchArrival(
+      eta: WatchETA(seconds: 30, referenceAt: now - 660, sourceAt: now - 660, following: [720]))
+    XCTAssertNil(old.next(at: now, loadedAt: now), "The later bus is just as old")
+    let fresh = WatchArrival(eta: WatchETA(seconds: 800, referenceAt: now, sourceAt: now))
+    XCTAssertEqual(
+      fresh.next(at: now + 720, loadedAt: now)?.left, 80, "Planned entries must not expire")
+  }
+
   func testNextBusTakesOverWhenTheFirstHasGone() throws {
     let boarding = WatchArrival(
       eta: WatchETA(seconds: 60, referenceAt: now, following: [300]), stopsAway: 1)
-    XCTAssertEqual(boarding.next(at: now)?.arrival.stopsAway, 1)
-    XCTAssertEqual(boarding.next(at: now + 90)?.left, -30, "Shown as arriving for a minute")
-    let second = try XCTUnwrap(boarding.next(at: now + 120))
+    XCTAssertEqual(boarding.next(at: now, loadedAt: now)?.arrival.stopsAway, 1)
+    XCTAssertEqual(boarding.next(at: now + 90, loadedAt: now)?.left, -30, "Shown as arriving for a minute")
+    let second = try XCTUnwrap(boarding.next(at: now + 120, loadedAt: now))
     XCTAssertEqual(second.left, 180)
     XCTAssertEqual(second.arrival.eta.text(at: now + 120, cap: 900), "3分")
     XCTAssertNil(second.arrival.stopsAway)
-    XCTAssertNil(boarding.next(at: now + 400))
+    XCTAssertNil(boarding.next(at: now + 400, loadedAt: now))
 
     func route(_ name: String, _ seconds: Int, _ following: [Int] = []) -> WatchStation.Route {
       .init(
@@ -150,7 +176,7 @@ final class WatchSharedTests: XCTestCase {
       sides: [.init(id: "a", label: "A", routes: [route("2", 400), route("307", 60, [300])])])
     let soonest = try XCTUnwrap(station.soonest(at: now))
     XCTAssertEqual(
-      [0, 120, 400].map { soonest.next(at: now + $0)?.arrival.routeName }, ["307", "307", "2"])
+      [0, 120, 400].map { soonest.next(at: now + $0, loadedAt: now)?.arrival.routeName }, ["307", "307", "2"])
   }
 
   func testStationPicksSoonestRealArrival() throws {

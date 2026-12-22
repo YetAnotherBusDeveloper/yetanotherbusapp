@@ -187,9 +187,10 @@ struct WatchETA: Codable, Hashable {
     return max(0, next - Int(elapsed)) / 60
   }
 
-  /// Sort key: real estimates first, then messages, then no data.
+  /// Sort key: real estimates first, then messages, then no data. An estimate
+  /// too old to be shown counts as no data.
   func sortValue(at date: Date) -> Int {
-    remaining(at: date) ?? (message == nil ? Int.max : Int.max - 1)
+    usable(at: date)?.remaining(at: date) ?? (message == nil ? Int.max : Int.max - 1)
   }
 }
 
@@ -207,9 +208,13 @@ struct WatchArrival: Codable, Hashable {
 
   /// The first bus still to come at `date`, counting on without new data. A
   /// bus stays for a minute after it was due, then the next one takes over.
-  func next(at date: Date) -> (arrival: WatchArrival, left: Int)? {
+  /// Data already too old when loaded, at `loadedAt`, is left out; the rest
+  /// does not expire at `date`, which can be minutes ahead.
+  func next(at date: Date, loadedAt: Date) -> (arrival: WatchArrival, left: Int)? {
     ([self] + (others ?? [])).flatMap { arrival -> [(arrival: WatchArrival, left: Int)] in
-      guard arrival.eta.message == nil, let first = arrival.eta.seconds else { return [] }
+      guard
+        arrival.eta.message == nil, let first = arrival.eta.usable(at: loadedAt)?.seconds
+      else { return [] }
       let elapsed = Int(date.timeIntervalSince(arrival.eta.referenceAt))
       return ([first] + arrival.eta.following).map { seconds in
         var bus = arrival
@@ -335,7 +340,7 @@ struct WatchStation {
 
   func soonest(at date: Date) -> WatchArrival? {
     let arrivals = sides.flatMap(\.routes)
-      .filter { $0.eta.remaining(at: date) != nil }
+      .filter { $0.eta.usable(at: date)?.remaining(at: date) != nil }
       .sorted { $0.eta.sortValue(at: date) < $1.eta.sortValue(at: date) }
       .map {
         WatchArrival(eta: $0.eta, routeName: $0.name, direction: $0.pathName.trimmedOrNil)

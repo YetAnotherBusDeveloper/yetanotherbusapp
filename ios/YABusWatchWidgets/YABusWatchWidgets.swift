@@ -88,7 +88,8 @@ struct NextBusProvider: TimelineProvider {
     return (0..<15).map { minute in
       let date = now.addingTimeInterval(TimeInterval(minute * 60))
       let upcoming = favorites.compactMap { favorite -> (WatchFavorite, WatchArrival, Int)? in
-        arrivals[favorite.id]?.next(at: date).map { (favorite, $0.arrival, $0.left) }
+        arrivals[favorite.id]?.next(at: date, loadedAt: now)
+          .map { (favorite, $0.arrival, $0.left) }
       }
       if let best = upcoming.min(by: { $0.2 < $1.2 }) {
         return NextBusEntry(date: date, favorite: best.0, arrival: best.1)

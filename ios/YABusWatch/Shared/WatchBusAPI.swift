@@ -192,8 +192,10 @@ enum WatchBusAPI {
     let seconds = int(stop["eta"])
     let served = date(stop["eta_reference_at"], receivedAt: receivedAt)
     let source = date(stop["updated_at"], receivedAt: receivedAt) ?? served
-    // A message has nothing to count down and is as current as its response.
-    let reference = seconds == nil ? receivedAt : served ?? source ?? receivedAt
+    // Older servers adjust `eta` without saying when. As on the phone, count
+    // from receipt then: subtracting the source's age would do it twice. A
+    // message has nothing to count down and is as current as its response.
+    let reference = seconds == nil ? receivedAt : served ?? receivedAt
     let all = objects(stop["etas"]).compactMap { int($0["eta"]) }.sorted()
     let following = all.filter { $0 > (seconds ?? .max) }
     return WatchETA(
