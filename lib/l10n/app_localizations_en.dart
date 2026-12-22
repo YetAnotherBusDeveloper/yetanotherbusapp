@@ -3393,6 +3393,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your sign-in has expired. Sign in again to delete the account.';
 
   @override
+  String get accountLinkSignInAgain =>
+      'Your session has expired. Sign in again to link the account.';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.';
+
+  @override
   String get accountProviderOAuth => 'OAuth';
 
   @override

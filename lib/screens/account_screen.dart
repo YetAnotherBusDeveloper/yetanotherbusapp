@@ -69,6 +69,11 @@ class _AccountScreenState extends State<_AccountView> {
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.accountLoginPageOpenFailed)),
       );
+    } on GoogleSignInIncompleteException {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.accountGoogleSignInIncomplete)),
+      );
     } catch (error) {
       if (!mounted || error is AuthCancelledException) {
         return;
@@ -133,6 +138,11 @@ class _AccountScreenState extends State<_AccountView> {
         result,
         messenger: messenger,
       );
+    } on AuthTokenExpiredException {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.accountLinkSignInAgain)),
+      );
     } catch (error) {
       if (!mounted || error is AuthCancelledException) {
         return;
@@ -148,6 +158,8 @@ class _AccountScreenState extends State<_AccountView> {
   }
 
   Future<void> _deleteAccount(AppController controller) async {
+    final session = controller.authSession;
+    if (session == null) return;
     final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -180,7 +192,7 @@ class _AccountScreenState extends State<_AccountView> {
 
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await controller.deleteAuthAccount();
+      await controller.deleteAuthAccount(confirmedSession: session);
       if (!mounted) {
         return;
       }
@@ -540,7 +552,7 @@ class _AccountScreenState extends State<_AccountView> {
                 ),
                 const SizedBox(height: 12),
                 _DeleteAccountCard(
-                  busy: controller.authBusy,
+                  busy: controller.authBusy || controller.accountSyncBusy,
                   onDelete: () => _deleteAccount(controller),
                 ),
               ],

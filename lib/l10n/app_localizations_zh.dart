@@ -3085,6 +3085,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
 
   @override
+  String get accountLinkSignInAgain => '登入已過期，請重新登入後再連結帳號。';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google 登入未完成。若你沒有取消，請重試或改用其他方式登入。';
+
+  @override
   String get accountProviderOAuth => 'OAuth';
 
   @override
@@ -6783,6 +6790,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
+
+  @override
+  String get accountLinkSignInAgain => '登入已過期，請重新登入後再連結帳號。';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google 登入未完成。若你沒有取消，請重試或改用其他方式登入。';
 
   @override
   String get accountProviderOAuth => 'OAuth';

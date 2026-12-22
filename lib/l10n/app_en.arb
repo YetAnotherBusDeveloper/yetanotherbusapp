@@ -1060,6 +1060,8 @@
   "accountDeleteFailed": "Could not delete the account: {error}",
   "@accountDeleteFailed": {"placeholders": {"error": {"type": "String"}}},
   "accountDeleteSignInAgain": "Your sign-in has expired. Sign in again to delete the account.",
+  "accountLinkSignInAgain": "Your session has expired. Sign in again to link the account.",
+  "accountGoogleSignInIncomplete": "Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.",
   "accountProviderOAuth": "OAuth",
   "personalizationPreviewAppName": "YABus",
   "personalizationGifBadge": "GIF",

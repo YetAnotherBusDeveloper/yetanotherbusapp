@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
 import '../core/auth_service.dart';
+import '../core/auth_token_store.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -123,6 +124,11 @@ Future<void> _showAccountMergeDialog(
           l10n.shellAccountsMerged(authProviderLabel(result.provider)),
         ),
       ),
+    );
+  } on AuthTokenExpiredException {
+    if (!context.mounted) return;
+    messenger?.showSnackBar(
+      SnackBar(content: Text(l10n.accountLinkSignInAgain)),
     );
   } catch (error) {
     if (!context.mounted) {

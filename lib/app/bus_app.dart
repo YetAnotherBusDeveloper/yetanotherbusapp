@@ -18,6 +18,7 @@ import '../core/android_home_integration.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../core/desktop_discord_route_observer.dart';
 import '../core/app_route_observer.dart';
+import '../core/auth_token_store.dart';
 import '../core/ios_widget_integration.dart';
 import '../core/interface_scale_text_scaler.dart';
 import '../core/models.dart';
@@ -808,6 +809,8 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumeAnnouncementOpen());
     });
+    // Native notification taps can arrive while Flutter is completely idle.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _maybeScheduleAnnouncementChecks() {
@@ -1012,6 +1015,11 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
         widget.controller,
         result,
         messenger: messenger,
+      );
+    } on AuthTokenExpiredException {
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.accountLinkSignInAgain)),
       );
     } catch (error) {
       if (!mounted) {

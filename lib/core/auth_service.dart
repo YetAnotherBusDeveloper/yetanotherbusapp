@@ -237,6 +237,12 @@ class AuthCancelledException implements Exception {
   String toString() => 'AuthCancelledException';
 }
 
+/// Android Credential Manager also reports some configuration failures as
+/// cancellations. Give neutral feedback rather than assuming user intent.
+class GoogleSignInIncompleteException implements Exception {
+  const GoogleSignInIncompleteException();
+}
+
 /// What the native Sign in with Apple sheet returns, minus the raw nonce.
 class AppleSignInCredential {
   const AppleSignInCredential({
@@ -397,10 +403,9 @@ class AuthService {
       );
     } on GoogleSignInException catch (error) {
       if (error.code == GoogleSignInExceptionCode.canceled) {
-        debugPrint(
-          'Google Sign-In returned ${error.code.name} on '
-          '${defaultTargetPlatform.name}.',
-        );
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          throw const GoogleSignInIncompleteException();
+        }
         throw const AuthCancelledException();
       }
       rethrow;
@@ -632,10 +637,7 @@ class AuthService {
     final response = await http.post(
       uri,
       headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
-      body: jsonEncode({
-        'platform': platform,
-        'redirect': redirectUri,
-      }),
+      body: jsonEncode({'platform': platform, 'redirect': redirectUri}),
     );
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const AuthTokenExpiredException();
@@ -648,9 +650,7 @@ class AuthService {
 
     final decoded = apiDecodeJsonResponse(response);
     if (decoded is! Map) {
-      throw const FormatException(
-        'Link start response was not a JSON object.',
-      );
+      throw const FormatException('Link start response was not a JSON object.');
     }
     final authorizationUrl =
         '${_stringKeyedMap(decoded)['authorization_url'] ?? ''}'.trim();
@@ -662,7 +662,9 @@ class AuthService {
     return authorizationUrl;
   }
 
-  Future<AccountMergePreview> fetchPendingAccountMerge(String mergeToken) async {
+  Future<AccountMergePreview> fetchPendingAccountMerge(
+    String mergeToken,
+  ) async {
     final token = _session?.token ?? AuthTokenStore.token;
     if (token == null || token.trim().isEmpty) {
       throw StateError('Authentication required.');

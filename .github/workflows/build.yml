@@ -65,6 +65,7 @@ jobs:
         run: >-
           flutter test --dart-define=APP_BUILD_APP_STORE=true
           test/app_store_build_test.dart
+          test/favorite_groups_sync_test.dart
           test/onboarding_screen_test.dart
           test/settings_navigation_test.dart
 

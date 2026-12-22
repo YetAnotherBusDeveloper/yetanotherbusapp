@@ -1064,6 +1064,8 @@
   "accountDeleteFailed": "無法刪除帳號：{error}",
   "@accountDeleteFailed": {"placeholders": {"error": {"type": "String"}}},
   "accountDeleteSignInAgain": "登入已過期，請重新登入後再刪除帳號。",
+  "accountLinkSignInAgain": "登入已過期，請重新登入後再連結帳號。",
+  "accountGoogleSignInIncomplete": "Google 登入未完成。若你沒有取消，請重試或改用其他方式登入。",
   "accountProviderOAuth": "OAuth",
   "personalizationPreviewAppName": "YABus",
   "personalizationGifBadge": "GIF",

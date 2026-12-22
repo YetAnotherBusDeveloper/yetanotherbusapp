@@ -5518,6 +5518,18 @@ abstract class AppLocalizations {
   /// **'Your sign-in has expired. Sign in again to delete the account.'**
   String get accountDeleteSignInAgain;
 
+  /// No description provided for @accountLinkSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has expired. Sign in again to link the account.'**
+  String get accountLinkSignInAgain;
+
+  /// No description provided for @accountGoogleSignInIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.'**
+  String get accountGoogleSignInIncomplete;
+
   /// No description provided for @accountProviderOAuth.
   ///
   /// In en, this message translates to:

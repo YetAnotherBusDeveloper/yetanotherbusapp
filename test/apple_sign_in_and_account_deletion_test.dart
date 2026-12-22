@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/account_sync_models.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
@@ -207,6 +209,145 @@ void main() {
   });
 
   group('account screen', () {
+    testWidgets('ambiguous Android Google failure is not silently ignored', (
+      tester,
+    ) async {
+      final auth = _FakeAuthService(supportsAppleSignIn: false)
+        ..loginError = const GoogleSignInIncompleteException();
+      final controller = await _controller(auth);
+      await _pumpAccountScreen(tester, controller);
+      await tester.tap(find.text('使用 Google 繼續'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Google 登入未完成'), findsOneWidget);
+      expect(controller.isAuthenticated, isFalse);
+      await _dispose(tester, controller);
+    });
+
+    for (final expireOnReload in [false, true]) {
+      testWidgets(
+        'Apple link expiry (reload: $expireOnReload) requires sign-in',
+        (tester) async {
+          final auth = _FakeAuthService(supportsAppleSignIn: true);
+          final controller = await _controller(auth, signedIn: true);
+          await _pumpAccountScreen(tester, controller);
+          auth.expireLink = !expireOnReload;
+          auth.expireFetch = expireOnReload;
+          final link = find.text('連結 Apple');
+          await tester.ensureVisible(link);
+          await tester.pumpAndSettle();
+          await tester.tap(link);
+          await tester.pumpAndSettle();
+          expect(controller.isAuthenticated, isFalse);
+          expect(auth.logoutCalls, 1);
+          expect(find.text('登入已過期，請重新登入後再連結帳號。'), findsOneWidget);
+          await _dispose(tester, controller);
+        },
+      );
+    }
+
+    for (final expireInDialog in [false, true]) {
+      testWidgets(
+        'expired delete session (in dialog: $expireInDialog) never reports success',
+        (tester) async {
+          final auth = _FakeAuthService(supportsAppleSignIn: false)
+            ..deleteError = const AuthTokenExpiredException();
+          final controller = await _controller(auth, signedIn: true);
+          await _pumpAccountScreen(tester, controller);
+          final deleteTile = find.widgetWithText(ListTile, '刪除帳號');
+          await tester.scrollUntilVisible(deleteTile, 200);
+          await tester.ensureVisible(deleteTile);
+          await tester.pumpAndSettle();
+          await tester.tap(deleteTile);
+          await tester.pumpAndSettle();
+          if (expireInDialog) {
+            auth.expireFetch = true;
+            await controller.refreshAuthAccount();
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(find.text('永久刪除'));
+          await tester.pumpAndSettle();
+          expect(auth.deleteCalls, expireInDialog ? 0 : 1);
+          expect(controller.isAuthenticated, isFalse);
+          expect(find.text('帳號已刪除。'), findsNothing);
+          expect(find.text('登入已過期，請重新登入後再刪除帳號。'), findsOneWidget);
+          await _dispose(tester, controller);
+        },
+      );
+    }
+
+    testWidgets(
+      'deletion restores only this device’s history and cancels sync',
+      (tester) async {
+        final storage = StorageService();
+        await storage.saveAccountSyncLocalState(
+          'test-account',
+          AccountSyncLocalState.empty().copyWith(
+            routeHistorySyncEnabled: true,
+            routeHistoryDevicePayload: {
+              'history': [
+                {'routeKey': 307, 'routeName': '307', 'timestampMs': 100},
+              ],
+            },
+          ),
+        );
+        final sync = _CountingSync();
+        final auth = _FakeAuthService(supportsAppleSignIn: false)
+          ..deleteGate = Completer<void>();
+        final controller = await _controller(auth, signedIn: true, sync: sync);
+        await controller.setAccountSyncEnabled(true, syncNow: false);
+        final session = controller.authSession!;
+        final deletion = controller.deleteAuthAccount(
+          confirmedSession: session,
+        );
+        await tester.pump();
+        await expectLater(
+          controller.deleteAuthAccount(confirmedSession: session),
+          throwsStateError,
+        );
+        await tester.pump(const Duration(seconds: 5));
+        auth.deleteGate!.complete();
+        await deletion;
+        await tester.pump(const Duration(seconds: 4));
+        expect(sync.calls, 0);
+        expect(auth.deleteCalls, 1);
+        expect(controller.history.single.routeKey, 307);
+        expect((await storage.loadHistory()).single.routeKey, 307);
+        expect(
+          (await storage.loadAccountSyncLocalState(
+            'test-account',
+          )).routeHistoryDevicePayload,
+          isNull,
+        );
+        await _dispose(tester, controller);
+      },
+    );
+
+    testWidgets('scheduled sync waits for deletion and resumes after failure', (
+      tester,
+    ) async {
+      final sync = _CountingSync();
+      final auth = _FakeAuthService(supportsAppleSignIn: false)
+        ..deleteGate = Completer<void>()
+        ..deleteError = Exception('offline');
+      final controller = await _controller(auth, signedIn: true, sync: sync);
+      await controller.setAccountSyncEnabled(true, syncNow: false);
+      final deletion = controller.deleteAuthAccount(
+        confirmedSession: controller.authSession!,
+      );
+      await tester.pump();
+      expect(auth.deleteCalls, 1);
+      controller.scheduleForegroundAccountSync(force: true);
+      await tester.pump(const Duration(seconds: 5));
+      expect(sync.calls, 0);
+      final failed = expectLater(deletion, throwsException);
+      auth.deleteGate!.complete();
+      await failed;
+      expect(controller.isAuthenticated, isTrue);
+      await tester.pump(const Duration(seconds: 4));
+      expect(sync.calls, 1);
+      await _dispose(tester, controller);
+    });
+
     testWidgets('offers Sign in with Apple only where the build supports it', (
       tester,
     ) async {
@@ -300,6 +441,11 @@ class _FakeAuthService extends AuthService {
   AuthSession? _fakeSession;
   final loginProviders = <String>[];
   var cancelLogin = false;
+  Exception? loginError;
+  bool expireLink = false;
+  bool expireFetch = false;
+  int logoutCalls = 0;
+  Completer<void>? deleteGate;
   var deleteCalls = 0;
   Exception? deleteError;
 
@@ -308,6 +454,7 @@ class _FakeAuthService extends AuthService {
 
   @override
   Future<bool> startLogin(String provider) async {
+    if (loginError != null) throw loginError!;
     if (cancelLogin) {
       throw const AuthCancelledException();
     }
@@ -343,17 +490,27 @@ class _FakeAuthService extends AuthService {
   }
 
   @override
-  Future<AuthAccount> fetchAccount() async => AuthAccount(
-    accountId: _fakeSession?.accountId ?? '',
-    deviceId: 'device',
-    role: 'user',
-    device: null,
-    identities: const [],
-  );
+  Future<({String status, String mergeToken})> linkApple() async {
+    if (expireLink) throw const AuthTokenExpiredException();
+    return (status: 'linked', mergeToken: '');
+  }
+
+  @override
+  Future<AuthAccount> fetchAccount() async {
+    if (expireFetch) throw const AuthTokenExpiredException();
+    return AuthAccount(
+      accountId: _fakeSession?.accountId ?? '',
+      deviceId: 'device',
+      role: 'user',
+      device: null,
+      identities: const [],
+    );
+  }
 
   @override
   Future<void> deleteAccount() async {
     deleteCalls++;
+    await deleteGate?.future;
     final error = deleteError;
     if (error != null) {
       throw error;
@@ -363,13 +520,25 @@ class _FakeAuthService extends AuthService {
 
   @override
   Future<void> logout() async {
+    logoutCalls++;
     _fakeSession = null;
+  }
+}
+
+class _CountingSync extends AccountSyncService {
+  int calls = 0;
+
+  @override
+  Future<AccountSyncSummary> fetchSummary() async {
+    calls++;
+    throw StateError('offline');
   }
 }
 
 Future<AppController> _controller(
   _FakeAuthService auth, {
   bool signedIn = false,
+  AccountSyncService? sync,
 }) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.windows;
   const buildInfo = AppBuildInfo(
@@ -386,7 +555,7 @@ Future<AppController> _controller(
     appUpdateService: AppUpdateService(buildInfo: buildInfo),
     appUpdateInstaller: createAppUpdateInstaller(),
     authService: auth,
-    accountSyncService: AccountSyncService(),
+    accountSyncService: sync ?? AccountSyncService(),
   );
   if (signedIn) {
     await controller.completeAuthCallback(
