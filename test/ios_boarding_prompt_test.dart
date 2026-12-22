@@ -10,6 +10,104 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('IosLiveActivityRideTracker manual boarding prompt', () {
+    final start = DateTime.utc(2026, 12, 20);
+    DateTime at(int seconds) => start.add(Duration(seconds: seconds));
+    void arrive(
+      IosLiveActivityRideTracker tracker,
+      int seconds,
+      String? plate,
+    ) {
+      tracker.update(
+        nearestIndex: 5,
+        boardingIndex: 5,
+        busStopsUntilBoarding: 0,
+        isBoardingEtaImmediate: true,
+        boardingDistanceMeters: 10,
+        busIndexNearUser: plate == null ? null : 5,
+        busVehicleIdNearUser: plate,
+        now: at(seconds),
+      );
+    }
+
+    test('declining an unidentified arrival never blocks the next vehicle', () {
+      final tracker = IosLiveActivityRideTracker();
+      arrive(tracker, 0, null);
+      expect(tracker.boardingWindowCandidateVehicleId, isNull);
+      expect(
+        tracker.answerBoardingPrompt(
+          promptId: tracker.boardingPromptId(now: at(45))!,
+          boarded: false,
+          now: at(46),
+        ),
+        isTrue,
+      );
+      arrive(tracker, 50, 'NEXT');
+      expect(tracker.boardingWindowCandidateVehicleId, 'NEXT');
+    });
+
+    test('expired actions cannot confirm a new bus or suppress its prompt', () {
+      final tracker = IosLiveActivityRideTracker();
+      arrive(tracker, 0, 'FIRST');
+      final oldId = tracker.boardingPromptId(now: at(45))!;
+      expect(
+        tracker.answerBoardingPrompt(
+          promptId: oldId,
+          boarded: true,
+          now: at(120),
+        ),
+        isFalse,
+      );
+      arrive(tracker, 121, 'NEXT');
+      final newId = tracker.boardingPromptId(now: at(166))!;
+      expect(newId, isNot(oldId));
+      for (final boarded in [true, false]) {
+        expect(
+          tracker.answerBoardingPrompt(
+            promptId: oldId,
+            boarded: boarded,
+            now: at(170),
+          ),
+          isFalse,
+        );
+      }
+      expect(tracker.rideConfirmed, isFalse);
+      expect(
+        tracker.answerBoardingPrompt(
+          promptId: newId,
+          boarded: true,
+          now: at(170),
+        ),
+        isTrue,
+      );
+      expect(tracker.ridingVehicleId, 'NEXT');
+      expect(
+        tracker.answerBoardingPrompt(
+          promptId: newId,
+          boarded: false,
+          now: at(171),
+        ),
+        isFalse,
+      );
+    });
+
+    test('a different bus in the same window gets a distinct prompt', () {
+      final tracker = IosLiveActivityRideTracker();
+      arrive(tracker, 0, 'FIRST');
+      final oldId = tracker.boardingPromptId(now: at(45))!;
+      arrive(tracker, 46, 'NEXT');
+      expect(tracker.boardingPromptId(now: at(47)), isNull);
+      expect(
+        tracker.answerBoardingPrompt(
+          promptId: oldId,
+          boarded: true,
+          now: at(95),
+        ),
+        isFalse,
+      );
+      expect(tracker.boardingPromptId(now: at(95)), isNotNull);
+      expect(tracker.boardingWindowCandidateVehicleId, 'NEXT');
+    });
+
     test('becomes due after 45s and clears on manual confirm', () {
       final tracker = IosLiveActivityRideTracker();
       final t0 = DateTime(2026, 12, 17, 17, 10, 0);
@@ -108,8 +206,10 @@ void main() {
     });
 
     test('parses and dispatches boarded and not_boarded actions', () {
-      final events = <bool>[];
-      TripMonitorNotifications.setBoardingActionHandler(events.add);
+      final events = <(bool, String)>[];
+      TripMonitorNotifications.setBoardingActionHandler(
+        (b, id) => events.add((b, id)),
+      );
 
       TripMonitorNotifications.handleNotificationResponseForTesting(
         const NotificationResponse(
@@ -117,6 +217,7 @@ void main() {
               NotificationResponseType.selectedNotificationAction,
           id: TripMonitorNotifications.boardingCheckNotificationId,
           actionId: TripMonitorNotifications.boardingActionBoarded,
+          payload: 'window-A',
         ),
       );
       TripMonitorNotifications.handleNotificationResponseForTesting(
@@ -125,6 +226,7 @@ void main() {
               NotificationResponseType.selectedNotificationAction,
           id: TripMonitorNotifications.boardingCheckNotificationId,
           actionId: TripMonitorNotifications.boardingActionNotBoarded,
+          payload: 'window-B',
         ),
       );
       TripMonitorNotifications.handleNotificationResponseForTesting(
@@ -136,21 +238,32 @@ void main() {
         ),
       );
 
-      expect(events, <bool>[true, false]);
+      TripMonitorNotifications.handleNotificationResponseForTesting(
+        const NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          actionId: TripMonitorNotifications.boardingActionBoarded,
+        ),
+      );
+      expect(events, [(true, 'window-A'), (false, 'window-B')]);
     });
 
     test('buffers pending action until handler attaches', () {
       TripMonitorNotifications.setBoardingActionHandler(null);
-      TripMonitorNotifications.dispatchBoardingAction(true);
+      TripMonitorNotifications.dispatchBoardingAction(true, 'pending');
 
-      final events = <bool>[];
-      TripMonitorNotifications.setBoardingActionHandler(events.add);
-      expect(events, <bool>[true]);
+      final events = <(bool, String)>[];
+      TripMonitorNotifications.setBoardingActionHandler(
+        (b, id) => events.add((b, id)),
+      );
+      expect(events, [(true, 'pending')]);
     });
   });
 
   group('LiveActivityService boarding prompt integration', () {
-    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/live_activity');
+    const channel = MethodChannel(
+      'tw.avianjay.taiwanbus.flutter/live_activity',
+    );
 
     setUp(() {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -167,23 +280,26 @@ void main() {
       const state = LiveActivityDisplayState(
         stopId: 73,
         stopName: '文心南大慶街口',
-        boardingPromptActive: true,
+        boardingPromptId: 'window-A',
       );
       expect(state.toArguments()['boardingPromptActive'], isTrue);
+      expect(state.toArguments()['boardingPromptId'], 'window-A');
     });
 
     test('drains pending boarding action and handles live callbacks', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (MethodCall call) async {
             if (call.method == 'takePendingBoardingAction') {
-              return true;
+              return {'boarded': true, 'promptId': 'window-A'};
             }
             return null;
           });
 
-      final events = <bool>[];
-      await LiveActivityService.setBoardingActionHandler(events.add);
-      expect(events, <bool>[true]);
+      final events = <(bool, String)>[];
+      await LiveActivityService.setBoardingActionHandler(
+        (b, id) => events.add((b, id)),
+      );
+      expect(events, [(true, 'window-A')]);
 
       final codec = const StandardMethodCodec();
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -192,12 +308,13 @@ void main() {
             codec.encodeMethodCall(
               const MethodCall('onBoardingAction', <String, Object>{
                 'boarded': false,
+                'promptId': 'window-B',
               }),
             ),
             (_) {},
           );
 
-      expect(events, <bool>[true, false]);
+      expect(events, [(true, 'window-A'), (false, 'window-B')]);
     });
   });
 }

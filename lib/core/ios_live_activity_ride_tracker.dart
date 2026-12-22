@@ -39,12 +39,24 @@ bool shouldResetLiveActivityDismissal({
   return (progressValue: currentProgress, progressTotal: journeyPointCount);
 }
 
+// A route family's badge can be older or newer than the vehicle it shows.
+// Always evaluate each member's data against its own clock.
+Iterable<StopInfo> _observationSources(StopInfo stop) =>
+    stop.routeObservations.isEmpty
+    ? [stop]
+    : stop.routeObservations
+          .map((report) => report.memberStop)
+          .whereType<StopInfo>();
+
 /// Returns whether a bus is actually at or arriving at [stop].
 ///
 /// Unlike checking `stop.etas.any((e) => e.vehicleId != null)` — which matches
 /// every downstream stop that merely has an upcoming ETA for that bus — this
 /// only counts stops with a live bus present or an imminent/arriving ETA.
-bool isLiveActivityBusAtStop(StopInfo stop, {DateTime? now}) {
+bool isLiveActivityBusAtStop(StopInfo stop, {DateTime? now}) =>
+    _observationSources(stop).any((source) => _hasArrival(source, now));
+
+bool _hasArrival(StopInfo stop, DateTime? now) {
   if (isStopRealtimeStale(stop, now: now)) return false;
   if (stop.buses.isNotEmpty) {
     return true;
@@ -110,38 +122,41 @@ int? findClosestLiveActivityBusIndex(
 /// stops are never mistaken for the bus's current position.
 int? findLiveActivityStopIndexForVehicleId(
   List<StopInfo> stops,
-  String? vehicleId,
-) {
+  String? vehicleId, {
+  DateTime? now,
+}) {
   final normalizedVehicleId = normalizeBusVehicleId(vehicleId);
   if (normalizedVehicleId == null) {
     return null;
   }
 
   for (var index = stops.length - 1; index >= 0; index--) {
-    final stop = stops[index];
-    if (isStopRealtimeStale(stop)) continue;
-    if (stop.buses.any(
-      (vehicle) => normalizeBusVehicleId(vehicle.id) == normalizedVehicleId,
-    )) {
-      return index;
+    for (final stop in _observationSources(stops[index])) {
+      if (isStopRealtimeStale(stop, now: now)) continue;
+      if (stop.buses.any(
+        (vehicle) => normalizeBusVehicleId(vehicle.id) == normalizedVehicleId,
+      )) {
+        return index;
+      }
     }
   }
 
   for (var index = 0; index < stops.length; index++) {
-    final stop = stops[index];
-    if (isStopRealtimeStale(stop)) continue;
-    final isArrivingHere = stop.etas.any((eta) {
-      if (normalizeBusVehicleId(eta.vehicleId) != normalizedVehicleId) {
-        return false;
+    for (final stop in _observationSources(stops[index])) {
+      if (isStopRealtimeStale(stop, now: now)) continue;
+      final isArrivingHere = stop.etas.any((eta) {
+        if (normalizeBusVehicleId(eta.vehicleId) != normalizedVehicleId) {
+          return false;
+        }
+        final etaMsg = eta.msg?.trim() ?? '';
+        return eta.isArriving ||
+            (eta.sec != null && eta.sec! <= 60) ||
+            etaMsg.contains('進站') ||
+            etaMsg.contains('到站');
+      });
+      if (isArrivingHere) {
+        return index;
       }
-      final etaMsg = eta.msg?.trim() ?? '';
-      return eta.isArriving ||
-          (eta.sec != null && eta.sec! <= 60) ||
-          etaMsg.contains('進站') ||
-          etaMsg.contains('到站');
-    });
-    if (isArrivingHere) {
-      return index;
     }
   }
 
@@ -149,15 +164,17 @@ int? findLiveActivityStopIndexForVehicleId(
 }
 
 /// Picks a vehicle ID for [stop], preferring live vehicles over predictions.
-String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
-  if (isStopRealtimeStale(stop)) return null;
-  for (final vehicle in stop.buses) {
+String? resolveLiveActivityVehicleIdForStop(StopInfo stop, {DateTime? now}) {
+  final sources = _observationSources(
+    stop,
+  ).where((source) => !isStopRealtimeStale(source, now: now));
+  for (final vehicle in sources.expand((source) => source.buses)) {
     final vehicleId = normalizeBusVehicleId(vehicle.id);
     if (vehicleId != null) {
       return vehicleId;
     }
   }
-  for (final eta in stop.etas) {
+  for (final eta in sources.expand((source) => source.etas)) {
     final vehicleId = normalizeBusVehicleId(eta.vehicleId);
     if (vehicleId != null) {
       return vehicleId;
@@ -177,11 +194,7 @@ String? resolveLiveActivityVehicleIdForStop(StopInfo stop) {
   // A family's display ETA may be older or newer than the bus. Only the
   // original member can time its sightings; never pair the flattened vehicle
   // list with the badge clock, even if no member reports are available.
-  final sources = stop.routeObservations.isEmpty
-      ? [stop]
-      : stop.routeObservations
-            .map((report) => report.memberStop)
-            .whereType<StopInfo>();
+  final sources = _observationSources(stop);
   ({String id, DateTime at})? first;
   void consider(String? id, StopInfo source) {
     final plate = normalizeBusVehicleId(id);
@@ -242,9 +255,12 @@ class IosLiveActivityRideTracker {
   static const double _maxFallbackHorizontalAccuracyMeters = 50.0;
   static const double _maxQuietAnchorSeconds = 12.0;
   static const Duration _maxFixGap = Duration(seconds: 60);
+  static const Duration _maxWaitingFixAge = Duration(minutes: 5);
   static const Duration _boardingWindowDuration = Duration(minutes: 2);
   static const Duration boardingPromptDelay = Duration(seconds: 45);
   static const Duration _boardingDeclineCooldown = Duration(minutes: 2);
+  static int _nextWindow = 0;
+  String? _windowId;
 
   bool boardingWindowOpen = false;
   DateTime? boardingWindowOpenedAt;
@@ -304,9 +320,15 @@ class IosLiveActivityRideTracker {
     required int destinationIndex,
     required double? destinationDistanceMeters,
     double? userHorizontalAccuracyMeters,
+    double? userSpeedMetersPerSecond,
     DateTime? now,
   }) {
-    if (!rideConfirmed || destinationIndex < 0) {
+    // Leaving the stop along the route may mean the rider missed it.
+    // Only interpret walking away while this is still the nearest stop.
+    if (!rideConfirmed ||
+        destinationIndex < 0 ||
+        nearestIndex != destinationIndex ||
+        (userSpeedMetersPerSecond ?? 0) >= _vehiclePaceSpeedMetersPerSecond) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
       return false;
@@ -322,7 +344,6 @@ class IosLiveActivityRideTracker {
     }
     final clock = now ?? DateTime.now();
     final atDestination =
-        nearestIndex == destinationIndex &&
         destinationDistanceMeters != null &&
         destinationDistanceMeters <= _destinationArrivalRadiusMeters;
     if (atDestination) {
@@ -331,23 +352,17 @@ class IosLiveActivityRideTracker {
       return clock.difference(_destinationArrivedAt!) >=
           _destinationAutoClearDelay;
     }
-    if (_destinationArrivedAt != null) {
-      if (destinationDistanceMeters != null &&
-          destinationDistanceMeters > _destinationArrivalRadiusMeters &&
-          clock.difference(_destinationArrivedAt!) >=
-              _destinationWalkAwayClearDelay) {
-        return true;
-      }
-      if (nearestIndex < destinationIndex) {
-        _destinationArrivedAt = null;
-        _destinationArrivedIndex = null;
-      }
-    }
-    return false;
+    return _destinationArrivedAt != null &&
+        destinationDistanceMeters != null &&
+        destinationDistanceMeters > _destinationArrivalRadiusMeters &&
+        clock.difference(_destinationArrivedAt!) >=
+            _destinationWalkAwayClearDelay;
   }
 
   bool isBoardingPromptDue({DateTime? now}) {
-    if (rideConfirmed || !boardingWindowOpen || boardingWindowOpenedAt == null) {
+    if (rideConfirmed ||
+        !boardingWindowOpen ||
+        boardingWindowOpenedAt == null) {
       return false;
     }
     final clock = now ?? DateTime.now();
@@ -355,13 +370,30 @@ class IosLiveActivityRideTracker {
         clock.isBefore(_boardingDeclinedUntil!)) {
       return false;
     }
-    return clock.difference(boardingWindowOpenedAt!) >= boardingPromptDelay;
+    final age = clock.difference(boardingWindowOpenedAt!);
+    return age >= boardingPromptDelay && age < _boardingWindowDuration;
   }
 
-  void confirmManualBoarding({
-    required int boardingIndex,
-    String? vehicleId,
+  String? boardingPromptId({DateTime? now}) =>
+      isBoardingPromptDue(now: now) ? _windowId : null;
+
+  // Both the local notification and the Live Activity button can be tapped
+  // long after rendering. Never apply either to a later window or vehicle.
+  bool answerBoardingPrompt({
+    required String promptId,
+    required bool boarded,
+    DateTime? now,
   }) {
+    if (promptId != boardingPromptId(now: now)) return false;
+    if (boarded) {
+      confirmManualBoarding(boardingIndex: boardingWindowAnchorIndex!);
+    } else {
+      declineManualBoarding(now: now);
+    }
+    return true;
+  }
+
+  void confirmManualBoarding({required int boardingIndex, String? vehicleId}) {
     final normalized = normalizeBusVehicleId(vehicleId);
     rideConfirmed = true;
     _boardedStopIndex = boardingWindowAnchorIndex ?? boardingIndex;
@@ -375,11 +407,14 @@ class IosLiveActivityRideTracker {
   void declineManualBoarding({DateTime? now}) {
     final clock = now ?? DateTime.now();
     _declinedVehicleId = boardingWindowCandidateVehicleId;
-    _boardingDeclinedUntil = clock.add(_boardingDeclineCooldown);
+    _boardingDeclinedUntil = _declinedVehicleId == null
+        ? null
+        : clock.add(_boardingDeclineCooldown);
     _closeBoardingWindow();
   }
 
   void _closeBoardingWindow() {
+    _windowId = null;
     boardingWindowOpen = false;
     boardingWindowOpenedAt = null;
     boardingWindowAnchorIndex = null;
@@ -455,7 +490,19 @@ class IosLiveActivityRideTracker {
             fix.latitude != userLatitude ||
             fix.longitude != userLongitude ||
             fix.accuracy != userHorizontalAccuracyMeters ||
-            clock.difference(fix.at) > _maxFixGap)) {
+            fix.at.isAfter(clock))) {
+      return false;
+    }
+    // A distance-filtered location stream may be silent while the rider
+    // waits. An unchanged, previously validated fix at the boarding stop
+    // may match a new live arrival, but is NEVER evidence of movement.
+    final waitingFix = hasLocation && clock.difference(fix!.at) > _maxFixGap;
+    if (waitingFix &&
+        (clock.difference(fix.at) > _maxWaitingFixAge ||
+            nearestIndex != boardingIndex ||
+            boardingDistanceMeters == null ||
+            !boardingDistanceMeters.isFinite ||
+            boardingDistanceMeters > _nearBoardingStopRadiusMeters)) {
       return false;
     }
 
@@ -486,20 +533,29 @@ class IosLiveActivityRideTracker {
         _boardingDeclinedUntil != null &&
         clock.isBefore(_boardingDeclinedUntil!);
     if (canOpen && !declinedForThisBus) {
+      final canBindVehicle =
+          (!boardingWindowOpen || nearestIndex == boardingWindowAnchorIndex) &&
+          busIndexNearUser == nearestIndex &&
+          normalizedBusVehicleId != null &&
+          _departure == null &&
+          (_candidateAt == null || observedAt.isAfter(_candidateAt!));
+      if (boardingWindowOpen &&
+          canBindVehicle &&
+          normalizedBusVehicleId != boardingWindowCandidateVehicleId) {
+        _closeBoardingWindow();
+      }
       if (!boardingWindowOpen) {
+        _windowId = '${clock.microsecondsSinceEpoch}-${++_nextWindow}';
         boardingWindowOpen = true;
         boardingWindowOpenedAt = clock;
         boardingWindowAnchorIndex = nearestIndex;
       }
-      if (nearestIndex == boardingWindowAnchorIndex &&
-          busIndexNearUser == nearestIndex &&
-          normalizedBusVehicleId != null &&
-          _departure == null &&
-          (_candidateAt == null || observedAt.isAfter(_candidateAt!))) {
+      if (canBindVehicle) {
         boardingWindowCandidateVehicleId = normalizedBusVehicleId;
         _candidateAt = observedAt;
       }
     }
+    if (waitingFix) return false;
 
     final previousNearest = lastNearestStopIndex;
     final previousBusIndex = lastBusIndexNearUser;

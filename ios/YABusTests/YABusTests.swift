@@ -562,6 +562,7 @@ class YABusTests: XCTestCase {
       progressValue: 1,
       progressTotal: 1,
       boardingPromptActive: true,
+      boardingPromptId: "window-A",
       updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
     )
     let encoded = try JSONEncoder().encode(state)
@@ -570,16 +571,19 @@ class YABusTests: XCTestCase {
       from: encoded
     )
     XCTAssertTrue(decoded.boardingPromptActive)
+    XCTAssertEqual(decoded.boardingPromptId, "window-A")
 
     // Decoding legacy payloads without boardingPromptActive defaults to false.
     var dict = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
     dict.removeValue(forKey: "boardingPromptActive")
+    dict.removeValue(forKey: "boardingPromptId")
     let legacyData = try JSONSerialization.data(withJSONObject: dict)
     let legacyDecoded = try JSONDecoder().decode(
       BusArrivalAttributes.ContentState.self,
       from: legacyData
     )
     XCTAssertFalse(legacyDecoded.boardingPromptActive)
+    XCTAssertNil(legacyDecoded.boardingPromptId)
   }
 
   @available(iOS 17.0, *)
@@ -590,14 +594,15 @@ class YABusTests: XCTestCase {
       object: nil,
       queue: .main
     ) { notification in
-      if let boarded = notification.userInfo?["boarded"] as? Bool {
+      if let boarded = notification.userInfo?["boarded"] as? Bool,
+         notification.userInfo?["promptId"] as? String == "window-A" {
         received.append(boarded)
       }
     }
     defer { NotificationCenter.default.removeObserver(token) }
 
-    _ = try await BusArrivalBoardingIntent(boarded: true).perform()
-    _ = try await BusArrivalBoardingIntent(boarded: false).perform()
+    _ = try await BusArrivalBoardingIntent(boarded: true, promptId: "window-A").perform()
+    _ = try await BusArrivalBoardingIntent(boarded: false, promptId: "window-A").perform()
 
     XCTAssertEqual(received, [true, false])
   }

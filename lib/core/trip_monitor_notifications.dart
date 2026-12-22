@@ -6,17 +6,18 @@ import 'android_trip_monitor.dart';
 import 'boarding_action_port.dart';
 import 'platform_notification_service.dart';
 
-typedef BoardingActionHandler = void Function(bool boarded);
+typedef BoardingActionHandler = void Function(bool boarded, String promptId);
 
 @pragma('vm:entry-point')
 void onBackgroundBoardingNotificationResponse(NotificationResponse response) {
   final boarded = TripMonitorNotifications.parseBoardingActionId(
     response.actionId,
   );
-  if (boarded == null) {
+  final promptId = response.payload;
+  if (boarded == null || promptId == null || promptId.isEmpty) {
     return;
   }
-  postBoardingActionToMainIsolate(boarded);
+  postBoardingActionToMainIsolate(boarded, promptId);
 }
 
 class TripMonitorNotifications {
@@ -32,7 +33,7 @@ class TripMonitorNotifications {
   static bool _initialized = false;
   static bool _initializationAttempted = false;
   static BoardingActionHandler? _boardingActionHandler;
-  static bool? _pendingBoardingAction;
+  static ({bool boarded, String promptId})? _pendingBoardingAction;
 
   static bool? parseBoardingActionId(String? actionId) {
     switch (actionId) {
@@ -52,18 +53,18 @@ class TripMonitorNotifications {
       final pending = _pendingBoardingAction;
       if (pending != null) {
         _pendingBoardingAction = null;
-        handler(pending);
+        handler(pending.boarded, pending.promptId);
       }
     }
   }
 
   @visibleForTesting
-  static void dispatchBoardingAction(bool boarded) {
+  static void dispatchBoardingAction(bool boarded, String promptId) {
     final handler = _boardingActionHandler;
     if (handler != null) {
-      handler(boarded);
+      handler(boarded, promptId);
     } else {
-      _pendingBoardingAction = boarded;
+      _pendingBoardingAction = (boarded: boarded, promptId: promptId);
     }
   }
 
@@ -74,10 +75,11 @@ class TripMonitorNotifications {
 
   static void _handleNotificationResponse(NotificationResponse response) {
     final boarded = parseBoardingActionId(response.actionId);
-    if (boarded == null) {
+    final promptId = response.payload;
+    if (boarded == null || promptId == null || promptId.isEmpty) {
       return;
     }
-    dispatchBoardingAction(boarded);
+    dispatchBoardingAction(boarded, promptId);
   }
 
   static Future<void> initialize() async {
@@ -94,14 +96,8 @@ class TripMonitorNotifications {
           DarwinNotificationCategory(
             boardingCheckCategoryId,
             actions: <DarwinNotificationAction>[
-              DarwinNotificationAction.plain(
-                boardingActionBoarded,
-                '我已上車',
-              ),
-              DarwinNotificationAction.plain(
-                boardingActionNotBoarded,
-                '還沒上車',
-              ),
+              DarwinNotificationAction.plain(boardingActionBoarded, '我已上車'),
+              DarwinNotificationAction.plain(boardingActionNotBoarded, '還沒上車'),
             ],
           ),
         ],
@@ -154,8 +150,10 @@ class TripMonitorNotifications {
     required String routeName,
     required String boardingStopName,
     String? destinationStopName,
+    String? promptId,
   }) async {
-    final body = destinationStopName == null || destinationStopName.trim().isEmpty
+    final body =
+        destinationStopName == null || destinationStopName.trim().isEmpty
         ? '$boardingStopName 的公車已經到了，你有上車嗎？'
         : '$boardingStopName 的公車已經到了，你有上車嗎？已上車的話會繼續提醒你前往 $destinationStopName。';
 
@@ -169,6 +167,7 @@ class TripMonitorNotifications {
     }
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (promptId == null || promptId.isEmpty) return;
       await initialize();
       if (!_initialized) {
         return;
@@ -187,6 +186,7 @@ class TripMonitorNotifications {
               categoryIdentifier: boardingCheckCategoryId,
             ),
           ),
+          payload: promptId,
         );
       } on MissingPluginException {
         return;

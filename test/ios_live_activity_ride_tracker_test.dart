@@ -466,6 +466,40 @@ void main() {
       expect(sample(20, 120, 6, fixSecond: 12, speed: 10, bus: 6), isFalse);
     });
 
+    test('standing still can match a fresh arrival after a long wait', () {
+      tracker.reset();
+      expect(sample(0, 0, 5), isFalse);
+      expect(sample(180, 0, 5, fixSecond: 0, speed: 9, bus: 5), isFalse);
+      expect(tracker.boardingWindowCandidateVehicleId, 'TEST-A');
+      expect(sample(225, 0, 5, fixSecond: 0, speed: 9, bus: 6), isFalse);
+      expect(
+        tracker.isBoardingPromptDue(
+          now: start.add(const Duration(seconds: 225)),
+        ),
+        isTrue,
+      );
+      // The stale fix cannot establish motion, even if its speed was high.
+      expect(sample(226, 120, 6, speed: 8, bus: 6), isFalse);
+      expect(sample(236, 205, 6, speed: 8, bus: 6), isTrue);
+    });
+
+    test(
+      'waiting exception requires the exact previous fix and a fresh bus',
+      () {
+        tracker.reset();
+        sample(0, 0, 5);
+        sample(100, 0, 5, fixSecond: 0, bus: 5, feedSecond: 0);
+        sample(101, 0, 6, fixSecond: 0, bus: 6);
+        sample(102, 1, 5, fixSecond: 0, bus: 5);
+        sample(301, 0, 5, fixSecond: 0, bus: 5);
+        expect(tracker.boardingWindowOpen, isFalse);
+        tracker.reset();
+        sample(0, 300, 5);
+        sample(103, 300, 5, fixSecond: 0, bus: 5);
+        expect(tracker.boardingWindowOpen, isFalse);
+      },
+    );
+
     test('another bus, a stationary plate, and a reverse do not confirm', () {
       expect(sample(12, 120, 5, speed: 10, bus: 5), isFalse);
       expect(sample(50, 250, 6, bus: 5), isFalse);
@@ -1384,6 +1418,38 @@ void main() {
   });
 
   group('shouldAutoClearAtDestination', () {
+    test('moving through the stop at bus speed is not a walk away', () {
+      final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+      for (final second in [0, 10, 20]) {
+        expect(
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: 5,
+            destinationIndex: 5,
+            destinationDistanceMeters: second == 0 ? 15 : 120,
+            userSpeedMetersPerSecond: second == 0 ? 0 : 8,
+            now: DateTime.utc(2026).add(Duration(seconds: second)),
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('passing the destination is not walking away or continuous dwell', () {
+      final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+      bool clear(int second, int nearest, double distance) =>
+          tracker.shouldAutoClearAtDestination(
+            nearestIndex: nearest,
+            destinationIndex: 5,
+            destinationDistanceMeters: distance,
+            now: DateTime.utc(2026).add(Duration(seconds: second)),
+          );
+      expect(clear(0, 5, 20), isFalse);
+      expect(clear(12, 6, 180), isFalse);
+      expect(clear(28, 5, 20), isFalse);
+      expect(clear(39, 4, 155), isFalse);
+      expect(clear(51, 5, 25), isFalse);
+    });
+
     test(
       'clears after dwelling 20s within 80m of destination on confirmed ride',
       () {

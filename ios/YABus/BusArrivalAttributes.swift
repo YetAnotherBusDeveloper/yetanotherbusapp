@@ -2,7 +2,6 @@ import ActivityKit
 import Foundation
 #if canImport(AppIntents)
 import AppIntents
-import UserNotifications
 #endif
 
 extension Notification.Name {
@@ -35,6 +34,7 @@ struct BusArrivalAttributes: ActivityAttributes {
     let progressValue: Int?
     let progressTotal: Int?
     let boardingPromptActive: Bool
+    let boardingPromptId: String?
     let updatedAt: Date
 
     init(
@@ -54,6 +54,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       progressValue: Int?,
       progressTotal: Int?,
       boardingPromptActive: Bool = false,
+      boardingPromptId: String? = nil,
       updatedAt: Date
     ) {
       self.displayStopId = displayStopId
@@ -72,6 +73,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       self.progressValue = progressValue
       self.progressTotal = progressTotal
       self.boardingPromptActive = boardingPromptActive
+      self.boardingPromptId = boardingPromptId
       self.updatedAt = updatedAt
     }
 
@@ -94,6 +96,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       progressTotal = try container.decodeIfPresent(Int.self, forKey: .progressTotal)
       boardingPromptActive =
         try container.decodeIfPresent(Bool.self, forKey: .boardingPromptActive) ?? false
+      boardingPromptId = try container.decodeIfPresent(String.self, forKey: .boardingPromptId)
       updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
   }
@@ -109,23 +112,27 @@ struct BusArrivalBoardingIntent: LiveActivityIntent {
   @Parameter(title: "已上車")
   var boarded: Bool
 
+  @Parameter(title: "上車確認識別碼")
+  var promptId: String
+
   init() {
     self.boarded = true
+    self.promptId = ""
   }
 
-  init(boarded: Bool) {
+  init(boarded: Bool, promptId: String) {
     self.boarded = boarded
+    self.promptId = promptId
   }
 
   func perform() async throws -> some IntentResult {
-    UNUserNotificationCenter.current().removeDeliveredNotifications(
-      withIdentifiers: ["6201"]
-    )
+    // Only Dart knows whether this is still the current boarding window.
+    // A stale intent must not cancel a newer notification.
     await MainActor.run {
       NotificationCenter.default.post(
         name: .yabusLiveActivityBoardingAction,
         object: nil,
-        userInfo: ["boarded": boarded]
+        userInfo: ["boarded": boarded, "promptId": promptId]
       )
     }
     return .result()

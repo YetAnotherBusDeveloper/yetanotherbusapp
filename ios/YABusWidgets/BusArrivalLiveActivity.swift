@@ -316,8 +316,9 @@ private struct ExpandedBusBodyView: View {
         }
       }
 
-      if showsBoardingPrompt {
+      if showsBoardingPrompt, let promptId = state.boardingPromptId {
         BusBoardingPromptRow(
+          promptId: promptId,
           isDark: isDark,
           isDynamicIsland: isDynamicIsland
         )
@@ -327,6 +328,7 @@ private struct ExpandedBusBodyView: View {
 }
 
 private struct BusBoardingPromptRow: View {
+  let promptId: String
   let isDark: Bool
   let isDynamicIsland: Bool
 
@@ -342,7 +344,7 @@ private struct BusBoardingPromptRow: View {
 
       Spacer(minLength: 4)
 
-      Button(intent: BusArrivalBoardingIntent(boarded: false)) {
+      Button(intent: BusArrivalBoardingIntent(boarded: false, promptId: promptId)) {
         Text("還沒上車")
           .font(.system(size: isDynamicIsland ? 11 : 12, weight: .bold))
           .foregroundStyle(
@@ -359,7 +361,7 @@ private struct BusBoardingPromptRow: View {
       }
       .buttonStyle(.plain)
 
-      Button(intent: BusArrivalBoardingIntent(boarded: true)) {
+      Button(intent: BusArrivalBoardingIntent(boarded: true, promptId: promptId)) {
         Text("我已上車")
           .font(.system(size: isDynamicIsland ? 11 : 12, weight: .bold))
           .foregroundStyle(.white)

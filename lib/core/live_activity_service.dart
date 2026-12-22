@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+enum LiveActivityUpdate { updated, ended, superseded, unavailable }
+
 class LiveActivityDisplayState {
   const LiveActivityDisplayState({
     required this.stopId,
@@ -18,7 +20,7 @@ class LiveActivityDisplayState {
     this.vehicleId,
     this.progressValue,
     this.progressTotal,
-    this.boardingPromptActive = false,
+    this.boardingPromptId,
     this.alertKind,
   });
 
@@ -37,7 +39,7 @@ class LiveActivityDisplayState {
   final String? vehicleId;
   final int? progressValue;
   final int? progressTotal;
-  final bool boardingPromptActive;
+  final String? boardingPromptId;
   final String? alertKind;
 
   Map<String, Object?> toArguments() {
@@ -57,7 +59,8 @@ class LiveActivityDisplayState {
       'vehicleId': vehicleId,
       'progressValue': progressValue,
       'progressTotal': progressTotal,
-      'boardingPromptActive': boardingPromptActive,
+      'boardingPromptActive': boardingPromptId != null,
+      'boardingPromptId': boardingPromptId,
       'alertKind': alertKind,
     }..removeWhere((_, value) => value == null);
   }
@@ -76,11 +79,17 @@ class LiveActivityService {
   static String? _activeActivityId;
   static int _nextStart = 0;
   static int _lastCompletedStart = 0;
-  static void Function(bool boarded)? _boardingActionHandler;
+  static void Function(bool boarded, String promptId)? _boardingActionHandler;
   static bool _methodCallHandlerInstalled = false;
 
+  static void _dispatchBoardingAction(Object? args) {
+    if (args case {'boarded': bool boarded, 'promptId': String promptId}) {
+      if (promptId.isNotEmpty) _boardingActionHandler?.call(boarded, promptId);
+    }
+  }
+
   static Future<void> setBoardingActionHandler(
-    void Function(bool boarded)? handler,
+    void Function(bool boarded, String promptId)? handler,
   ) async {
     _boardingActionHandler = handler;
     if (!_isIOS) return;
@@ -89,10 +98,7 @@ class LiveActivityService {
       _methodCallHandlerInstalled = true;
       _channel.setMethodCallHandler((call) async {
         if (call.method == 'onBoardingAction') {
-          final args = call.arguments;
-          if (args is Map && args['boarded'] is bool) {
-            _boardingActionHandler?.call(args['boarded'] as bool);
-          }
+          _dispatchBoardingAction(call.arguments);
         }
       });
     }
@@ -100,11 +106,11 @@ class LiveActivityService {
     if (handler == null) return;
     try {
       await _channel.invokeMethod<void>('setBoardingActionListenerReady');
-      final pending = await _channel.invokeMethod<bool>(
+      final pending = await _channel.invokeMethod<Object>(
         'takePendingBoardingAction',
       );
       if (pending != null && identical(_boardingActionHandler, handler)) {
-        handler(pending);
+        _dispatchBoardingAction(pending);
       }
     } on PlatformException {
       // Ignore.
@@ -183,20 +189,21 @@ class LiveActivityService {
   /// Updates the active Live Activity.
   ///
   /// When [ownerActivityId] is provided, the update is skipped unless it
-  /// matches the currently active activity. Returns `true` when the native
-  /// side reports the activity is still alive and was updated.
-  static Future<bool> updateLiveActivity(
+  /// matches the currently active activity. Only [LiveActivityUpdate.ended]
+  /// should suppress recreation on the next poll.
+  static Future<LiveActivityUpdate> updateLiveActivity(
     LiveActivityDisplayState state, {
     String? ownerActivityId,
   }) async {
     final activityId = _activeActivityId;
+    final generation = _lastCompletedStart;
     if (!_isIOS || activityId == null) {
-      return false;
+      return LiveActivityUpdate.superseded;
     }
     if (ownerActivityId != null && ownerActivityId != activityId) {
       // Another caller owns the current activity; do not overwrite it with
       // data belonging to a different route/bus.
-      return false;
+      return LiveActivityUpdate.superseded;
     }
 
     try {
@@ -206,21 +213,23 @@ class LiveActivityService {
       );
       // A replacement can finish starting while this update waits in iOS's
       // queue. Its failure belongs to the original activity, not the new one.
-      if (!ownsActivity(activityId)) {
-        return false;
+      if (!ownsActivity(activityId) || generation != _nextStart) {
+        // A replacement ends the previous activity before requesting its
+        // own. A failed or pending start is not a dismissal of the old one.
+        return LiveActivityUpdate.superseded;
       }
       if (updated == false) {
         // The native side no longer has this activity (dismissed/ended).
         _activeActivityId = null;
-        return false;
+        return LiveActivityUpdate.ended;
       }
-      return true;
+      return updated == true
+          ? LiveActivityUpdate.updated
+          : LiveActivityUpdate.unavailable;
     } on PlatformException {
-      // Ignore; activity may have been dismissed by the user.
-      return false;
+      return LiveActivityUpdate.unavailable;
     } on MissingPluginException {
-      // Ignore; plugin not registered yet.
-      return false;
+      return LiveActivityUpdate.unavailable;
     }
   }
 

@@ -28,6 +28,22 @@ void main() {
   late IosTripRefreshPolicy policy;
   setUp(() => policy = IosTripRefreshPolicy());
 
+  test(
+    'refreshes a stationary fix at most once per minute, not every bus poll',
+    () {
+      bool request(int second, Position? position) =>
+          policy.takeWaitingFixRefresh(now: at(second), fix: position);
+      expect(request(50, null), isFalse);
+      expect(request(59, fix()), isFalse);
+      expect(request(60, fix()), isTrue);
+      expect(request(75, fix()), isFalse);
+      expect(request(120, fix(time: 110)), isFalse);
+      expect(request(170, fix(time: 110)), isTrue);
+      policy.reset();
+      expect(request(171, fix(time: 110)), isTrue);
+    },
+  );
+
   bool cruise({
     int time = 0,
     bool confirmed = true,

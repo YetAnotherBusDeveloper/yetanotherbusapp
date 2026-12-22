@@ -1,3 +1,5 @@
-void ensureBoardingActionPortRegistered(void Function(bool boarded) onAction) {}
+void ensureBoardingActionPortRegistered(
+  void Function(bool boarded, String promptId) onAction,
+) {}
 
-void postBoardingActionToMainIsolate(bool boarded) {}
+void postBoardingActionToMainIsolate(bool boarded, String promptId) {}

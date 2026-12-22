@@ -114,7 +114,7 @@ void main() {
       ),
     );
 
-    expect(updated, isTrue);
+    expect(updated, LiveActivityUpdate.updated);
     expect(log, hasLength(1));
     expect(log.single.method, 'updateLiveActivity');
     final args = log.single.arguments as Map<dynamic, dynamic>;
@@ -140,7 +140,7 @@ void main() {
       const LiveActivityDisplayState(stopId: 101, stopName: '西門町'),
     );
 
-    expect(updated, isFalse);
+    expect(updated, LiveActivityUpdate.superseded);
     expect(log, isEmpty);
   });
 
@@ -160,7 +160,7 @@ void main() {
       ownerActivityId: 'stale-activity-id',
     );
 
-    expect(updated, isFalse);
+    expect(updated, LiveActivityUpdate.superseded);
     expect(log, isEmpty);
     expect(LiveActivityService.isActive, isTrue);
   });
@@ -187,8 +187,42 @@ void main() {
       ownerActivityId: LiveActivityService.activeActivityId,
     );
 
-    expect(updated, isFalse);
+    expect(updated, LiveActivityUpdate.ended);
     expect(LiveActivityService.isActive, isFalse);
+  });
+
+  test('failed replacement during an update is not a dismissal of A', () async {
+    final updatingA = Completer<bool>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'startLiveActivity') {
+        if ((call.arguments as Map)['routeName'] == 'B') {
+          throw PlatformException(code: 'start_failed');
+        }
+        return 'A';
+      }
+      return updatingA.future;
+    });
+    const state = LiveActivityDisplayState(stopId: 1, stopName: 'Origin');
+    Future<bool> start(String route) => LiveActivityService.startLiveActivity(
+      routeName: route,
+      pathName: 'Outbound',
+      routeKey: 1,
+      provider: 'txg',
+      pathId: 0,
+      state: state,
+    );
+    expect(await start('A'), isTrue);
+    final update = LiveActivityService.updateLiveActivity(
+      state,
+      ownerActivityId: 'A',
+    );
+    expect(await start('B'), isFalse);
+    updatingA.complete(false);
+    expect(await update, LiveActivityUpdate.superseded);
+    expect(LiveActivityService.isActive, isFalse);
+    expect(await start('A'), isTrue);
   });
 
   test('endLiveActivity skips when another owner holds the activity', () async {

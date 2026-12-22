@@ -10,7 +10,7 @@ final class LiveActivityBridge {
   private var currentActivityId: String?
   private let operationLock = NSLock()
   private var pendingOperation: Task<Void, Never>?
-  private var pendingBoardingAction: Bool?
+  private var pendingBoardingAction: [String: Any]?
   private var isBoardingActionListenerReady = false
   private var boardingObserver: NSObjectProtocol?
 
@@ -20,18 +20,21 @@ final class LiveActivityBridge {
       object: nil,
       queue: .main
     ) { [weak self] notification in
-      guard let boarded = notification.userInfo?["boarded"] as? Bool else {
+      guard let boarded = notification.userInfo?["boarded"] as? Bool,
+            let promptId = notification.userInfo?["promptId"] as? String,
+            !promptId.isEmpty else {
         return
       }
-      self?.handleBoardingAction(boarded: boarded)
+      self?.handleBoardingAction(boarded: boarded, promptId: promptId)
     }
   }
 
-  private func handleBoardingAction(boarded: Bool) {
+  private func handleBoardingAction(boarded: Bool, promptId: String) {
+    let action: [String: Any] = ["boarded": boarded, "promptId": promptId]
     if isBoardingActionListenerReady, let channel {
-      channel.invokeMethod("onBoardingAction", arguments: ["boarded": boarded])
+      channel.invokeMethod("onBoardingAction", arguments: action)
     } else {
-      pendingBoardingAction = boarded
+      pendingBoardingAction = action
     }
   }
 
@@ -167,6 +170,7 @@ final class LiveActivityBridge {
       progressValue: progressValue,
       progressTotal: progressTotal,
       boardingPromptActive: boardingPromptActive,
+      boardingPromptId: args["boardingPromptId"] as? String,
       updatedAt: Date()
     )
 
@@ -255,6 +259,7 @@ final class LiveActivityBridge {
       progressValue: progressValue,
       progressTotal: progressTotal,
       boardingPromptActive: boardingPromptActive,
+      boardingPromptId: args["boardingPromptId"] as? String,
       updatedAt: Date()
     )
 

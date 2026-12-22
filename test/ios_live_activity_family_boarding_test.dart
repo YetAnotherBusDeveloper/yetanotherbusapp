@@ -92,6 +92,15 @@ void main() {
       expect(merged.t, stamp(70));
       final expiry = now.add(const Duration(seconds: 86));
       expect(isStopRealtimeStale(merged, now: expiry), isTrue);
+      expect(isLiveActivityBusAtStop(merged, now: expiry), isTrue);
+      expect(
+        resolveLiveActivityVehicleIdForStop(merged, now: expiry),
+        'TEST-A',
+      );
+      expect(
+        findLiveActivityStopIndexForVehicleId([merged], 'TEST-A', now: expiry),
+        0,
+      );
       expect(liveActivityBoardingVehicle(merged, now: expiry), (
         id: 'TEST-A',
         at: now.subtract(const Duration(seconds: 4)),
@@ -108,6 +117,19 @@ void main() {
     test('$kind cannot borrow a newer sibling clock', () {
       final display = _stop(t: stamp(1), sec: 0);
       final merged = _family(display, reporting(stamp(65)));
+      final afterExpiry = now.add(const Duration(seconds: 26));
+      expect(
+        resolveLiveActivityVehicleIdForStop(merged, now: afterExpiry),
+        isNull,
+      );
+      expect(
+        findLiveActivityStopIndexForVehicleId(
+          [merged],
+          'TEST-A',
+          now: afterExpiry,
+        ),
+        isNull,
+      );
       expect(
         liveActivityBoardingVehicle(merged, now: now)?.at,
         now.subtract(const Duration(seconds: 65)),
