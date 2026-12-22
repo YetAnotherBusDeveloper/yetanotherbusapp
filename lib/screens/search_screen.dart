@@ -13,6 +13,7 @@ import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
@@ -458,9 +459,9 @@ class _SearchScreenState extends State<SearchScreen> {
 
       try {
         final currentPosition = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
+          locationSettings: timeLimitedLocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 5),
+            timeLimit: const Duration(seconds: 5),
           ),
         );
         _lastResolvedSearchPosition = currentPosition;

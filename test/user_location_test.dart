@@ -69,6 +69,22 @@ class _WebPrompt extends _HangingCurrentPosition {
       result();
 }
 
+/// geolocator_web 4.1.3: no cached fix API, but a current fix works.
+class _NoLastKnown extends _HangingCurrentPosition {
+  _NoLastKnown(this.fix) : super(null);
+
+  final Position fix;
+
+  @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) => throw UnsupportedError('getLastKnownPosition is not supported');
+
+  @override
+  Future<Position> getCurrentPosition({LocationSettings? locationSettings}) async =>
+      fix;
+}
+
 Position _position() => Position(
   latitude: 25.033,
   longitude: 121.5654,
@@ -191,5 +207,57 @@ void main() {
         );
       });
     }
+  });
+
+  group('timeLimitedLocationSettings', () {
+    test('passes the limit through unchanged off the web', () {
+      final settings = timeLimitedLocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
+        webOverride: false,
+      );
+      expect(settings.accuracy, LocationAccuracy.medium);
+      expect(settings.timeLimit, const Duration(seconds: 5));
+    });
+
+    test('scales the limit so the browser gets milliseconds', () {
+      final settings = timeLimitedLocationSettings(
+        accuracy: LocationAccuracy.low,
+        timeLimit: const Duration(seconds: 5),
+        webOverride: true,
+      );
+      expect(settings.accuracy, LocationAccuracy.low);
+      // geolocator_web reads inMicroseconds as the browser's millisecond
+      // timeout, so 5 s must arrive as 5000.
+      expect(settings.timeLimit!.inMicroseconds, 5000);
+    });
+  });
+
+  group('lastKnownPositionOrNull', () {
+    test('returns the cached fix when the platform has one', () async {
+      final original = GeolocatorPlatform.instance;
+      final cached = _position();
+      GeolocatorPlatform.instance = _HangingCurrentPosition(cached);
+      addTearDown(() => GeolocatorPlatform.instance = original);
+
+      expect(await lastKnownPositionOrNull(), same(cached));
+    });
+
+    test('returns null when the platform cannot read a cached fix', () async {
+      final original = GeolocatorPlatform.instance;
+      GeolocatorPlatform.instance = _NoLastKnown(_position());
+      addTearDown(() => GeolocatorPlatform.instance = original);
+
+      expect(await lastKnownPositionOrNull(), isNull);
+    });
+
+    test('an unsupported cached fix still lets the current fix through', () async {
+      final original = GeolocatorPlatform.instance;
+      final fix = _position();
+      GeolocatorPlatform.instance = _NoLastKnown(fix);
+      addTearDown(() => GeolocatorPlatform.instance = original);
+
+      expect(await resolveUserPosition(), same(fix));
+    });
   });
 }

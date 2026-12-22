@@ -9,6 +9,7 @@ import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/app_routes.dart';
 import '../core/models.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -73,12 +74,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<Position?> _resolveCurrentPosition() async {
     try {
-      final lastKnown = await Geolocator.getLastKnownPosition();
+      final lastKnown = await lastKnownPositionOrNull();
       try {
         return await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
+          locationSettings: timeLimitedLocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
+            timeLimit: const Duration(seconds: 6),
           ),
         );
       } catch (_) {

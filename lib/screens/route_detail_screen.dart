@@ -33,6 +33,7 @@ import '../core/smart_route_service.dart';
 import '../core/stop_route_merge.dart';
 import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
@@ -3355,7 +3356,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final lastKnown = await Geolocator.getLastKnownPosition();
+    final lastKnown = await lastKnownPositionOrNull();
     if (!_canContinueLocationTracking(
       generation,
       allowBackground: enableBackgroundLocationStream,
@@ -3369,9 +3370,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     Position? current;
     try {
       current = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
+        locationSettings: timeLimitedLocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 6),
+          timeLimit: const Duration(seconds: 6),
         ),
       );
     } catch (_) {

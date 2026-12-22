@@ -101,6 +101,47 @@ void main() {
       expect(timeout, 6000);
     },
   );
+
+  test(
+    'a hand-built fix request gives the browser its intended timeout',
+    () async {
+      int? timeout;
+      _replaceGetCurrentPosition(
+        (JSFunction success, JSFunction error, JSObject options) {
+          timeout = options.getProperty<JSNumber>('timeout'.toJS).toDartInt;
+          error.callAsFunction(
+            null,
+            {'code': 3, 'message': 'Position acquisition timed out'}.jsify(),
+          );
+        }.toJS,
+      );
+
+      // The screens that do not go through resolveUserPosition (home, search,
+      // onboarding, route detail, weather) build their settings with this.
+      await expectLater(
+        GeolocatorPlatform.instance.getCurrentPosition(
+          locationSettings: timeLimitedLocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: const Duration(seconds: 5),
+          ),
+        ),
+        throwsA(anything),
+      );
+      expect(timeout, 5000);
+    },
+  );
+
+  test('the plugin has no cached fix, and reading it does not throw', () async {
+    // Onboarding, route detail and the route bus map read the cached fix
+    // before asking for a current one. If this ever throws on the web, those
+    // flows stop before they request a position.
+    // geolocator_web throws synchronously, before any Future exists.
+    expect(
+      () => GeolocatorPlatform.instance.getLastKnownPosition(),
+      throwsUnsupportedError,
+    );
+    expect(await lastKnownPositionOrNull(), isNull);
+  });
 }
 
 void _replaceGetCurrentPosition(JSFunction replacement) {
