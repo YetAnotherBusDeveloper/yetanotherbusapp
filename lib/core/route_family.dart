@@ -208,6 +208,7 @@ RouteDetailData mergeRouteFamilyLiveData(
       selected.route.routeId,
       ...variants.map((variant) => variant.route.routeId),
     }.toList(growable: false),
+    realtimeFetch: selected.realtimeFetch,
   );
 }
 
