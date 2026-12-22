@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/bus_app.dart';
+import '../core/app_controller.dart';
 import '../core/app_routes.dart';
 import '../core/friendly_error.dart';
 import '../core/location_share.dart';
@@ -30,6 +31,9 @@ class _SocialScreenState extends State<SocialScreen> {
   LocationSharePrecision _precision = LocationSharePrecision.approximate;
   bool _includeLocation = false;
   bool _sharing = false;
+  // Identifies the share in flight, so one cancelled by an account switch
+  // cannot re-enable the button while a newer share is still running.
+  int _shareRun = 0;
   String? _accountId;
 
   @override
@@ -56,6 +60,10 @@ class _SocialScreenState extends State<SocialScreen> {
     _duration = SocialShareDuration.oneHour;
     _precision = LocationSharePrecision.approximate;
     _includeLocation = false;
+    // A share started by the previous rider is abandoned once its GPS request
+    // returns; do not keep the button busy for it.
+    _shareRun++;
+    _sharing = false;
   }
 
   @override
@@ -76,29 +84,51 @@ class _SocialScreenState extends State<SocialScreen> {
     return Rect.fromCenter(center: view.center, width: 1, height: 1);
   }
 
+  static bool _signedInAs(AppController controller, String accountId) =>
+      controller.isAuthenticated &&
+      controller.authSession?.accountId == accountId;
+
+  /// Whether a share started by [accountId] may still act at all: this page
+  /// is still in the navigator (possibly covered) and the same rider is
+  /// signed in.
   bool _stillSharingAs(String accountId) {
-    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+    if (!mounted || ModalRoute.of(context)?.isActive == false) return false;
+    return _signedInAs(AppControllerScope.read(context), accountId);
+  }
+
+  /// Whether this page is the one on top, so a share sheet would open where
+  /// the rider expects it rather than over a dialog or another page.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent != false;
+
+  /// The copy action outlives this page: its SnackBar belongs to the root
+  /// messenger and stays tappable after another route is pushed or this one
+  /// is popped. Capture what it needs now, and still refuse once a different
+  /// rider is signed in.
+  SnackBarAction _copyAction(String accountId, String text) {
     final controller = AppControllerScope.read(context);
-    return controller.isAuthenticated &&
-        controller.authSession?.accountId == accountId;
-  }
-
-  Future<void> _copyUpdate(String accountId, String text) async {
-    if (!_stillSharingAs(accountId)) return;
-    try {
-      await Clipboard.setData(ClipboardData(text: text));
-      if (_stillSharingAs(accountId)) _showMessage('已將動態複製到剪貼簿。');
-    } catch (error) {
-      if (_stillSharingAs(accountId)) {
-        _showMessage('無法複製動態：${friendlyErrorMessage(error)}');
-      }
+    final messenger = ScaffoldMessenger.of(context);
+    void show(String message) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
     }
-  }
 
-  SnackBarAction _copyAction(String accountId, String text) => SnackBarAction(
-    label: '複製動態',
-    onPressed: () => unawaited(_copyUpdate(accountId, text)),
-  );
+    return SnackBarAction(
+      label: '複製動態',
+      onPressed: () => unawaited(() async {
+        if (!_signedInAs(controller, accountId)) {
+          show('帳號已切換，未複製前一位乘客的動態。');
+          return;
+        }
+        try {
+          await Clipboard.setData(ClipboardData(text: text));
+          show('已將動態複製到剪貼簿。');
+        } catch (error) {
+          show('無法複製動態：${friendlyErrorMessage(error)}');
+        }
+      }()),
+    );
+  }
 
   Future<void> _shareUpdate() async {
     if (_sharing) {
@@ -111,6 +141,7 @@ class _SocialScreenState extends State<SocialScreen> {
     final activity = _activity;
     final duration = _duration;
     final note = _noteController.text;
+    final run = ++_shareRun;
     setState(() => _sharing = true);
 
     try {
@@ -132,6 +163,16 @@ class _SocialScreenState extends State<SocialScreen> {
         position: position,
         precision: precision,
       );
+      if (!_onTop) {
+        // A dialog (e.g. the account sync prompt) or another page opened
+        // while GPS was resolving. Do not pop a share sheet over it, but say
+        // so and keep the finished update one tap away.
+        _showMessage(
+          '分享面板未開啟：畫面已被其他視窗覆蓋。',
+          action: _copyAction(session.accountId, shareText),
+        );
+        return;
+      }
       final ShareResult result;
       try {
         result = await SharePlus.instance.share(
@@ -181,7 +222,7 @@ class _SocialScreenState extends State<SocialScreen> {
             : null,
       );
     } finally {
-      if (mounted) {
+      if (mounted && run == _shareRun) {
         setState(() => _sharing = false);
       }
     }

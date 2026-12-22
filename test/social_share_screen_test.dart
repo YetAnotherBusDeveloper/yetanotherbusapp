@@ -175,8 +175,54 @@ void main() {
       expect(find.text('next page'), findsOneWidget);
       expect(calls, isEmpty);
       expect(copied, isEmpty);
+      // The rider is told why, and can still copy the finished update from
+      // the root messenger's SnackBar while the other page is on top.
+      expect(find.textContaining('分享面板未開啟'), findsOneWidget);
+      await tester.tap(find.text('複製動態'));
+      await tester.pumpAndSettle();
+      expect(copied, hasLength(1));
+      expect(copied.single, contains('google.com/maps'));
+      expect(find.text('已將動態複製到剪貼簿。'), findsOneWidget);
     },
   );
+
+  testWidgets('a GPS fix arriving after the page closed does nothing', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute<void>(builder: (_) => const SocialScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, '附上目前位置');
+    await _tap(tester, '分享動態');
+    expect(location.requested, isTrue);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    location.complete();
+    await tester.pumpAndSettle();
+
+    expect(calls, isEmpty);
+    expect(copied, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('copying a previous rider\'s update is refused', (tester) async {
+    await pumpScreen(tester);
+    shareFails = true;
+    await _tap(tester, '分享動態');
+    await tester.pumpAndSettle();
+    controller.switchAccount('new-rider');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('複製動態'));
+    await tester.pumpAndSettle();
+    expect(copied, isEmpty);
+    expect(find.textContaining('帳號已切換'), findsOneWidget);
+  });
 
   testWidgets('an account switch cancels a pending GPS share', (tester) async {
     await pumpScreen(tester);
@@ -188,6 +234,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
     expect(copied, isEmpty);
+  });
+
+  testWidgets('an account switch frees the share button at once', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await _tap(tester, '附上目前位置');
+    await _tap(tester, '分享動態');
+    expect(find.text('分享動態'), findsNothing);
+    controller.switchAccount('new-rider');
+    await tester.pumpAndSettle();
+
+    // The old GPS request is still pending, yet the new rider can share.
+    expect(location.fix.isCompleted, isFalse);
+    await _tap(tester, '分享動態');
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
   });
 
   testWidgets('a share sheet that throws still offers an explicit copy', (
@@ -221,9 +284,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('meet at exit 2'), findsNothing);
-    // Undo in the new rider's editor must not bring the old note back.
-    await tester.tap(find.widgetWithText(TextField, '想說什麼？（選填）'));
+    // Undo in the new rider's editor must not bring the old note back. The
+    // precision options collapse on the switch, so scroll the field back into
+    // view before tapping it, and make sure the editor really has focus.
+    final field = find.widgetWithText(TextField, '想說什麼？（選填）');
+    await tester.ensureVisible(field);
+    await tester.pumpAndSettle();
+    await tester.tap(field);
     await tester.pump();
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
