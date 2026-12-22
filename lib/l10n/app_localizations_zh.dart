@@ -1556,6 +1556,58 @@ class AppLocalizationsZh extends AppLocalizations {
   String get busMapRouteDetailUnavailable => '這條路線目前沒有可查詢的詳細資料。';
 
   @override
+  String get plateSearchTitle => '車牌查詢';
+
+  @override
+  String get plateSearchHint => '輸入車牌，例如 KKA-1234';
+
+  @override
+  String get plateSearchPrompt => '輸入完整或部分車牌，不分大小寫、連字號與空白。點選上方區域可切換縣市或公路客運。';
+
+  @override
+  String get plateSearchNoResults => '此區域查無相符的公車，該車可能未營運。';
+
+  @override
+  String get plateSearchPartialFailure => '部分縣市資料載入失敗，結果可能不完整。';
+
+  @override
+  String get plateSearchLoadFailed => '無法載入車輛資料，請檢查網路後再試。';
+
+  @override
+  String get plateSearchStale => '僅供參考，非即時位置';
+
+  @override
+  String get plateSearchReported => '最後回報';
+
+  @override
+  String get plateSearchNoReportTime => '無回報時間';
+
+  @override
+  String get plateSearchNoFeed => '此區域沒有公車資料，請切換其他區域。';
+
+  @override
+  String get plateSearchDetails => '查看路線業者與下一站';
+
+  @override
+  String plateSearchNextStop(String stop) {
+    return '預估下一站：$stop';
+  }
+
+  @override
+  String get plateSearchNoNextStop => '目前沒有可信的下一站資訊。';
+
+  @override
+  String plateSearchOperators(String operators) {
+    return '路線業者：$operators';
+  }
+
+  @override
+  String get plateSearchNoOperators => '暫無路線業者資料。';
+
+  @override
+  String get plateSearchViewOnMap => '在地圖上查看';
+
+  @override
   String busMapSwitchedRegion(String region) {
     return '已切換至$region';
   }
@@ -5261,6 +5313,58 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get busMapRouteDetailUnavailable => '這條路線目前沒有可查詢的詳細資料。';
+
+  @override
+  String get plateSearchTitle => '車牌查詢';
+
+  @override
+  String get plateSearchHint => '輸入車牌，例如 KKA-1234';
+
+  @override
+  String get plateSearchPrompt => '輸入完整或部分車牌，不分大小寫、連字號與空白。點選上方區域可切換縣市或公路客運。';
+
+  @override
+  String get plateSearchNoResults => '此區域查無相符的公車，該車可能未營運。';
+
+  @override
+  String get plateSearchPartialFailure => '部分縣市資料載入失敗，結果可能不完整。';
+
+  @override
+  String get plateSearchLoadFailed => '無法載入車輛資料，請檢查網路後再試。';
+
+  @override
+  String get plateSearchStale => '僅供參考，非即時位置';
+
+  @override
+  String get plateSearchReported => '最後回報';
+
+  @override
+  String get plateSearchNoReportTime => '無回報時間';
+
+  @override
+  String get plateSearchNoFeed => '此區域沒有公車資料，請切換其他區域。';
+
+  @override
+  String get plateSearchDetails => '查看路線業者與下一站';
+
+  @override
+  String plateSearchNextStop(String stop) {
+    return '預估下一站：$stop';
+  }
+
+  @override
+  String get plateSearchNoNextStop => '目前沒有可信的下一站資訊。';
+
+  @override
+  String plateSearchOperators(String operators) {
+    return '路線業者：$operators';
+  }
+
+  @override
+  String get plateSearchNoOperators => '暫無路線業者資料。';
+
+  @override
+  String get plateSearchViewOnMap => '在地圖上查看';
 
   @override
   String busMapSwitchedRegion(String region) {
