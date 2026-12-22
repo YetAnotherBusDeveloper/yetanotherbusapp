@@ -6302,6 +6302,12 @@ abstract class AppLocalizations {
   /// **'No train search yet'**
   String get thsrNotSearched;
 
+  /// No description provided for @thsrNoServices.
+  ///
+  /// In en, this message translates to:
+  /// **'No trains found for these stations on this date.'**
+  String get thsrNoServices;
+
   /// No description provided for @thsrServicesSummary.
   ///
   /// In en, this message translates to:

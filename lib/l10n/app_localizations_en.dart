@@ -3950,6 +3950,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thsrNotSearched => 'No train search yet';
 
   @override
+  String get thsrNoServices =>
+      'No trains found for these stations on this date.';
+
+  @override
   String thsrServicesSummary(int upcoming, int total) {
     String _temp0 = intl.Intl.pluralLogic(
       upcoming,
