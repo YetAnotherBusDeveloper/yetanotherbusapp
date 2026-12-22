@@ -102,6 +102,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Install Android NDK
+        uses: ./.github/actions/install-android-ndk
+
       - name: Fetch Discord Social SDK
         id: discord_sdk
         shell: bash
@@ -255,6 +258,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Install Android NDK
+        uses: ./.github/actions/install-android-ndk
 
       - name: Prepare Wear OS signing files
         shell: bash
