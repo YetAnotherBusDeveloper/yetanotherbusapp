@@ -697,6 +697,33 @@ void main() {
     expect(lowercaseId.single.routeName, '其他');
   });
 
+  test(
+    'nearby API preserves server failure instead of returning no stops',
+    () async {
+      final requested = <Uri>[];
+      final repository = BusRepository(
+        client: MockClient((request) async {
+          requested.add(request.url);
+          return http.Response('', 503);
+        }),
+      );
+
+      await expectLater(
+        repository.fetchNearbyStops(
+          provider: BusProvider.txg,
+          latitude: 24.1,
+          longitude: 120.65,
+          limit: 80,
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      final nearby = requested.singleWhere(
+        (url) => url.path.endsWith('/stops/nearby'),
+      );
+      expect(nearby.queryParameters['limit'], '50');
+    },
+  );
+
   test('nearby API parses stop, route and path English names', () async {
     final repository = BusRepository(
       client: MockClient(
