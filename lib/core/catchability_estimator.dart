@@ -37,7 +37,9 @@ const maxCatchabilityLocationAccuracyMeters = 500.0;
 /// distance of real streets. [dataDelayBufferMinutes] covers crossings and
 /// realtime delay. Location uncertainty of 50 m or more is converted into the
 /// extra walk it could hide, using the same speed and route factor, and no
-/// estimate is given at [maxCatchabilityLocationAccuracyMeters] or beyond.
+/// estimate is given at [maxCatchabilityLocationAccuracyMeters] or beyond, or
+/// when the reported accuracy is not a positive, finite radius. Pass null only
+/// when the distance does not come from a fix at all.
 CatchabilityAssessment? estimateCatchability({
   required double distanceMeters,
   required int? etaSeconds,
@@ -62,12 +64,17 @@ CatchabilityAssessment? estimateCatchability({
   }
 
   final accuracy = locationAccuracyMeters;
+  // A reported accuracy that is not a positive, finite radius means the
+  // platform could not measure it: geolocator gives 0.0 when Android has no
+  // accuracy and passes iOS's negative "invalid" value through. Treat that as
+  // unknown rather than perfect, and give no advice.
   if (accuracy != null &&
-      accuracy.isFinite &&
-      accuracy >= maxCatchabilityLocationAccuracyMeters) {
+      (!accuracy.isFinite ||
+          accuracy <= 0 ||
+          accuracy >= maxCatchabilityLocationAccuracyMeters)) {
     return null;
   }
-  final accuracyBuffer = accuracy != null && accuracy.isFinite && accuracy >= 50
+  final accuracyBuffer = accuracy != null && accuracy >= 50
       ? (accuracy * walkingRouteFactor / walkingSpeedMetersPerMinute).ceil()
       : 0;
   final safetyBufferMinutes = dataDelayBufferMinutes + accuracyBuffer;

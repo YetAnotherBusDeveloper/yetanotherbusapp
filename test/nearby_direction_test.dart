@@ -174,11 +174,18 @@ class _WalkingGeolocator extends _FakeGeolocator {
       fixes.stream;
 }
 
-Position _fixAt(double latitude, double longitude) => Position(
+// The initial query fix is taken at DateTime.utc(2024); stream fixes default
+// to a little later so they are accepted as newer.
+Position _fixAt(
+  double latitude,
+  double longitude, {
+  DateTime? timestamp,
+  double accuracy = 5,
+}) => Position(
   latitude: latitude,
   longitude: longitude,
-  timestamp: DateTime.utc(2024),
-  accuracy: 5,
+  timestamp: timestamp ?? DateTime.utc(2024, 1, 1, 0, 1),
+  accuracy: accuracy,
   altitude: 0,
   altitudeAccuracy: 0,
   heading: 0,
@@ -594,6 +601,7 @@ void main() {
               estimateStopCatchability(
                     widget.stop,
                     distanceMeters: widget.distanceMeters,
+                    locationAccuracyMeters: widget.locationAccuracyMeters,
                   ) !=
                   null,
         ),
@@ -603,12 +611,25 @@ void main() {
       expect(label().distanceMeters, closeTo(stopDistance, 1));
       expect(advice()!.status, CatchabilityStatus.unlikely);
 
+      Future<void> deliver(Position fix) async {
+        location.fixes.add(fix);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+
+      final atStop = _latitude + stopDistance / 111320;
+      // A cached fix older than the one the list was loaded from, an invalid
+      // coordinate, and (0, 0) are all ignored.
+      await deliver(_fixAt(atStop, _longitude, timestamp: DateTime.utc(2023)));
+      await deliver(_fixAt(95, _longitude));
+      await deliver(_fixAt(0, 0));
+      expect(label().distanceMeters, closeTo(stopDistance, 1));
+      expect(advice()!.status, CatchabilityStatus.unlikely);
+
       // The rider has since reached the stop: the same bus is now catchable.
-      location.fixes.add(_fixAt(_latitude + stopDistance / 111320, _longitude));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pump();
+      await deliver(_fixAt(atStop, _longitude));
 
       expect(label().distanceMeters, lessThan(5));
       expect(label().locationAccuracyMeters, 5);

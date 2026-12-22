@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
+import '../core/app_lifecycle_gate.dart';
 import '../core/app_route_observer.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
@@ -16,6 +17,7 @@ import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/bus_map_geometry.dart' show isValidCoordinate;
 import '../widgets/eta_badge.dart';
 import '../widgets/nearby_catchability_label.dart';
 import '../widgets/transit_station_name.dart';
@@ -48,9 +50,12 @@ class _NearbyScreenState extends State<NearbyScreen>
   // reloaded on each fix.
   StreamSubscription<Position>? _positionSubscription;
   Position? _livePosition;
+  // When the newest fix in use was taken; a stream fix older than this (iOS
+  // can replay a cached one when the stream starts) is ignored.
+  DateTime? _fixTimestamp;
   ModalRoute<dynamic>? _route;
   bool _routeVisible = true;
-  bool _appResumed = true;
+  bool _appVisible = !appIsInBackground;
 
   @override
   void initState() {
@@ -85,26 +90,36 @@ class _NearbyScreenState extends State<NearbyScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appResumed = state == AppLifecycleState.resumed;
-    _syncPositionTracking();
+    // `inactive` still counts as visible (Control Center, a dialog), as in
+    // appIsInBackground, so the stream is not torn down and restarted.
+    _setVisibility(appVisible: !appIsInBackground);
   }
 
   @override
-  void didPushNext() {
-    _routeVisible = false;
-    _syncPositionTracking();
-  }
+  void didPushNext() => _setVisibility(routeVisible: false);
 
   @override
-  void didPopNext() {
-    _routeVisible = true;
+  void didPopNext() => _setVisibility(routeVisible: true);
+
+  /// Whether the rows are on screen, so their per-second countdowns are worth
+  /// running.
+  bool get _visible => _routeVisible && _appVisible;
+
+  void _setVisibility({bool? routeVisible, bool? appVisible}) {
+    final wasVisible = _visible;
+    _routeVisible = routeVisible ?? _routeVisible;
+    _appVisible = appVisible ?? _appVisible;
+    if (mounted && wasVisible != _visible) {
+      // Rebuild so each row's ETA badge and catch label stop or resume their
+      // per-second timers.
+      setState(() {});
+    }
     _syncPositionTracking();
   }
 
   bool get _shouldTrackPosition =>
       mounted &&
-      _routeVisible &&
-      _appResumed &&
+      _visible &&
       !_loading &&
       _error == null &&
       _results.isNotEmpty;
@@ -134,6 +149,10 @@ class _NearbyScreenState extends State<NearbyScreen>
             onError: (Object _) {
               _positionSubscription = null;
             },
+            // A stream that simply ends must not block a later resubscribe.
+            onDone: () {
+              _positionSubscription = null;
+            },
             cancelOnError: true,
           );
     } catch (_) {
@@ -143,15 +162,16 @@ class _NearbyScreenState extends State<NearbyScreen>
 
   void _onPosition(Position position) {
     if (!mounted ||
-        !position.latitude.isFinite ||
-        !position.longitude.isFinite) {
+        !isValidCoordinate(position.latitude, position.longitude) ||
+        (position.latitude == 0 && position.longitude == 0)) {
       return;
     }
+    final newest = _fixTimestamp;
+    if (newest != null && position.timestamp.isBefore(newest)) return;
     setState(() {
       _livePosition = position;
-      _locationAccuracyMeters = position.accuracy.isFinite
-          ? position.accuracy
-          : null;
+      _fixTimestamp = position.timestamp;
+      _locationAccuracyMeters = position.accuracy;
     });
   }
 
@@ -181,6 +201,7 @@ class _NearbyScreenState extends State<NearbyScreen>
       _liveMaps = const {};
       _locationAccuracyMeters = null;
       _livePosition = null;
+      _fixTimestamp = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -198,9 +219,9 @@ class _NearbyScreenState extends State<NearbyScreen>
       }
       setState(() {
         _results = results;
-        _locationAccuracyMeters = position.accuracy.isFinite
-            ? position.accuracy
-            : null;
+        // The estimator treats a missing or invalid accuracy as unknown.
+        _locationAccuracyMeters = position.accuracy;
+        _fixTimestamp = position.timestamp;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -473,7 +494,7 @@ class _NearbyScreenState extends State<NearbyScreen>
             children: [
               EtaBadge(
                 stop: liveStop,
-                countDown: true,
+                countDown: _visible,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -504,6 +525,7 @@ class _NearbyScreenState extends State<NearbyScreen>
                       stop: liveStop,
                       distanceMeters: _adviceDistanceMeters(item),
                       locationAccuracyMeters: _locationAccuracyMeters,
+                      active: _visible,
                     ),
                   ],
                 ),

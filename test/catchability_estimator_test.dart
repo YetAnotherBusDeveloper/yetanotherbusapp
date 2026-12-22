@@ -59,6 +59,22 @@ void main() {
       expect(precise.status, CatchabilityStatus.likely);
     });
 
+    test('an unmeasured accuracy is unknown, not perfect', () {
+      // geolocator reports 0.0 when Android has no accuracy, and iOS passes
+      // a negative horizontalAccuracy through for an invalid fix.
+      for (final accuracy in [0.0, -1.0, double.nan, double.infinity]) {
+        expect(
+          estimateCatchability(
+            distanceMeters: 50,
+            etaSeconds: 6 * 60,
+            locationAccuracyMeters: accuracy,
+          ),
+          isNull,
+          reason: 'accuracy $accuracy',
+        );
+      }
+    });
+
     test('recommends the next bus when walking takes too long', () {
       final result = estimateCatchability(
         distanceMeters: 600,

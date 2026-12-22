@@ -11,6 +11,7 @@ class NearbyCatchabilityLabel extends StatefulWidget {
     required this.stop,
     required this.distanceMeters,
     required this.locationAccuracyMeters,
+    this.active = true,
     this.now = DateTime.now,
     super.key,
   });
@@ -18,6 +19,11 @@ class NearbyCatchabilityLabel extends StatefulWidget {
   final StopInfo stop;
   final double distanceMeters;
   final double? locationAccuracyMeters;
+
+  /// Whether the label is on screen. While false it keeps only the expiry
+  /// deadline instead of rechecking every second, and catches up when it
+  /// becomes active again.
+  final bool active;
   final DateTime Function() now;
 
   @override
@@ -41,6 +47,7 @@ class _NearbyCatchabilityLabelState extends State<NearbyCatchabilityLabel> {
     if (oldWidget.stop != widget.stop ||
         oldWidget.distanceMeters != widget.distanceMeters ||
         oldWidget.locationAccuracyMeters != widget.locationAccuracyMeters ||
+        oldWidget.active != widget.active ||
         oldWidget.now != widget.now) {
       _refreshAssessment();
     }
@@ -87,7 +94,9 @@ class _NearbyCatchabilityLabelState extends State<NearbyCatchabilityLabel> {
         expiry.difference(now) + const Duration(milliseconds: 1);
     const second = Duration(seconds: 1);
     final delay =
-        next.status != CatchabilityStatus.departed && untilExpiry > second
+        widget.active &&
+            next.status != CatchabilityStatus.departed &&
+            untilExpiry > second
         ? second
         : untilExpiry;
     _updateTimer = Timer(delay, () {
