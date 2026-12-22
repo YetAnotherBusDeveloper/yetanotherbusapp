@@ -321,14 +321,14 @@ class IosLiveActivityRideTracker {
     required double? destinationDistanceMeters,
     double? userHorizontalAccuracyMeters,
     double? userSpeedMetersPerSecond,
+    DateTime? userLocationTimestamp,
     DateTime? now,
   }) {
     // Leaving the stop along the route may mean the rider missed it.
     // Only interpret walking away while this is still the nearest stop.
     if (!rideConfirmed ||
         destinationIndex < 0 ||
-        nearestIndex != destinationIndex ||
-        (userSpeedMetersPerSecond ?? 0) >= _vehiclePaceSpeedMetersPerSecond) {
+        nearestIndex != destinationIndex) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
       return false;
@@ -343,14 +343,30 @@ class IosLiveActivityRideTracker {
       return false;
     }
     final clock = now ?? DateTime.now();
+    final movingAtBusPace =
+        (userSpeedMetersPerSecond ?? 0) >= _vehiclePaceSpeedMetersPerSecond;
     final atDestination =
         destinationDistanceMeters != null &&
         destinationDistanceMeters <= _destinationArrivalRadiusMeters;
     if (atDestination) {
       _destinationArrivedAt ??= clock;
       _destinationArrivedIndex = destinationIndex;
+      // Only a new moving fix can restart the dwell. A stationary rider may
+      // receive no more fixes after getting off, even when the final sample
+      // still reports the speed of the bus.
+      if (movingAtBusPace &&
+          userLocationTimestamp != null &&
+          !userLocationTimestamp.isAfter(clock) &&
+          userLocationTimestamp.isAfter(_destinationArrivedAt!)) {
+        _destinationArrivedAt = userLocationTimestamp;
+      }
       return clock.difference(_destinationArrivedAt!) >=
           _destinationAutoClearDelay;
+    }
+    if (movingAtBusPace) {
+      _destinationArrivedAt = null;
+      _destinationArrivedIndex = null;
+      return false;
     }
     return _destinationArrivedAt != null &&
         destinationDistanceMeters != null &&

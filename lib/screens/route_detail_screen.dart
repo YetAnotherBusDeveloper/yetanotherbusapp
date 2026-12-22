@@ -4416,6 +4416,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       destinationDistanceMeters: _distanceToStop(pathStops[destinationIndex]),
       userHorizontalAccuracyMeters: _lastPosition?.accuracy,
       userSpeedMetersPerSecond: _lastPosition?.speed,
+      userLocationTimestamp: _lastPosition?.timestamp,
     );
   }
 

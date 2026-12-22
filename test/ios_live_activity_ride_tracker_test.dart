@@ -1418,6 +1418,28 @@ void main() {
   });
 
   group('shouldAutoClearAtDestination', () {
+    test(
+      'the last moving fix cannot keep resetting dwell after getting off',
+      () {
+        final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+        final start = DateTime.utc(2026);
+        bool clear(int poll, int sample) =>
+            tracker.shouldAutoClearAtDestination(
+              nearestIndex: 5,
+              destinationIndex: 5,
+              destinationDistanceMeters: 22,
+              userSpeedMetersPerSecond: 7,
+              userLocationTimestamp: start.add(Duration(seconds: sample)),
+              now: start.add(Duration(seconds: poll)),
+            );
+        expect(clear(0, 0), isFalse);
+        expect(clear(15, 15), isFalse);
+        expect(clear(20, 15), isFalse);
+        expect(clear(34, 15), isFalse);
+        expect(clear(35, 15), isTrue);
+      },
+    );
+
     test('moving through the stop at bus speed is not a walk away', () {
       final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
       for (final second in [0, 10, 20]) {
