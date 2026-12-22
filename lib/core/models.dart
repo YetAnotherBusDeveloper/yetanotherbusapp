@@ -236,6 +236,14 @@ AppUpdateChannel _defaultAppUpdateChannel() {
   );
 }
 
+/// Store builds (Google Play AAB, Apple App Store) are updated by the store,
+/// so the in-app update check defaults to off. Mirrors
+/// `AppBuildInfo.isStoreBuild` without importing it, because
+/// app_build_info.dart already imports this file.
+const _isStoreBuild =
+    bool.fromEnvironment('APP_BUILD_AAB') ||
+    bool.fromEnvironment('APP_BUILD_APP_STORE');
+
 AppUpdateChannel appUpdateChannelFromStringConst(String value) {
   return switch (value) {
     'developer' => AppUpdateChannel.developer,
@@ -444,8 +452,7 @@ class AppSettings {
       hasCompletedOnboarding: false,
       databaseAutoUpdateMode: DatabaseAutoUpdateMode.wifiOnly,
       appUpdateChannel: _defaultAppUpdateChannel(),
-      appUpdateCheckMode:
-          const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
+      appUpdateCheckMode: _isStoreBuild
           ? AppUpdateCheckMode.off
           : (const String.fromEnvironment(
                       'APP_UPDATE_CHANNEL',
@@ -569,7 +576,7 @@ class AppSettings {
       ),
       appUpdateCheckMode: appUpdateCheckModeFromString(
         json['appUpdateCheckMode'] as String? ??
-            (const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
+            (_isStoreBuild
                 ? 'off'
                 : (const String.fromEnvironment(
                             'APP_UPDATE_CHANNEL',
@@ -2246,6 +2253,7 @@ class StopEta {
 class StopRouteObservation {
   const StopRouteObservation({
     required this.routeId,
+    this.memberStop,
     this.sec,
     this.msg,
     this.isArriving = false,
@@ -2254,6 +2262,7 @@ class StopRouteObservation {
   });
 
   final String routeId;
+  final StopInfo? memberStop;
   final int? sec;
   final String? msg;
 

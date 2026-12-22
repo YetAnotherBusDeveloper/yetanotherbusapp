@@ -228,6 +228,21 @@ class YABusTests: XCTestCase {
     XCTAssertFalse(state.etaShowsHours)
   }
 
+  func testCompactCountdownKeepsItsDeadlineWithoutAnotherUpdate() throws {
+    let state = boardingProgress(value: 1, etaSeconds: 20)
+    let interval = try XCTUnwrap(state.etaTimerInterval)
+    XCTAssertEqual(interval.lowerBound, state.updatedAt)
+    XCTAssertEqual(interval.upperBound, state.updatedAt.addingTimeInterval(20))
+    XCTAssertFalse(state.etaShowsHours)
+
+    let arriving = boardingProgress(value: 1, etaSeconds: 0)
+    XCTAssertNil(arriving.etaTimerInterval)
+    XCTAssertEqual(arriving.compactEtaLabel, "進站")
+    let message = boardingProgress(value: 1, etaSeconds: 20, etaMessage: "即將進站")
+    XCTAssertNil(message.etaTimerInterval)
+    XCTAssertEqual(message.compactEtaLabel, "進站")
+  }
+
   func testEtaTimerIntervalIsDisabledWhenMessageIsPresent() {
     let state = BusArrivalAttributes.ContentState(
       displayStopId: 101,
@@ -315,5 +330,280 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(payload["pathId"] as? Int, 1)
     XCTAssertEqual(payload["stopId"] as? Int, 42)
     XCTAssertEqual(payload["source"] as? String, "live_activity")
+  }
+
+  func testPhaseAndProgressHelpersForWaitingAndBoardedStates() {
+    let waiting = BusArrivalAttributes.ContentState(
+      displayStopId: 101,
+      displayStopName: "西門町",
+      alertStopName: nil,
+      previousStopName: "臺北車站",
+      nextStopName: "龍山寺",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "等待上車",
+      statusText: "公車進站",
+      etaSeconds: 180,
+      etaMessage: nil,
+      vehicleId: "EAL-6059",
+      progressValue: 2,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertTrue(waiting.isWaitingPhase)
+    XCTAssertFalse(waiting.isBoardedPhase)
+    XCTAssertEqual(waiting.currentBusStopLabel, "臺北車站")
+    XCTAssertEqual(waiting.progressFraction, 0.25, accuracy: 0.001)
+
+    let boarded = BusArrivalAttributes.ContentState(
+      displayStopId: 102,
+      displayStopName: "龍山寺",
+      alertStopName: "龍山寺",
+      previousStopName: "西門町",
+      nextStopName: "江子翠",
+      lineStopNames: ["西門町", "龍山寺", "江子翠"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "已上車",
+      statusText: "車程",
+      etaSeconds: 90,
+      etaMessage: nil,
+      vehicleId: "EAL-6059",
+      progressValue: 5,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertTrue(boarded.isBoardedPhase)
+    XCTAssertFalse(boarded.isWaitingPhase)
+    XCTAssertEqual(boarded.progressFraction, 0.92, accuracy: 0.001)
+
+    let noBusYet = BusArrivalAttributes.ContentState(
+      displayStopId: 101,
+      displayStopName: "西門町",
+      alertStopName: nil,
+      previousStopName: "臺北車站",
+      nextStopName: "龍山寺",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 1,
+      modeLabel: "等待上車",
+      statusText: "尚未發車",
+      etaSeconds: nil,
+      etaMessage: "尚未發車",
+      vehicleId: nil,
+      progressValue: 0,
+      progressTotal: 5,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertNil(noBusYet.currentBusStopLabel)
+
+    let locatingNoBus = BusArrivalAttributes.ContentState(
+      displayStopId: 100,
+      displayStopName: "等待定位中",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: "西門町",
+      lineStopNames: ["臺北車站", "西門町", "龍山寺"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 0,
+      modeLabel: "定位中",
+      statusText: "往板橋",
+      etaSeconds: nil,
+      etaMessage: nil,
+      vehicleId: nil,
+      progressValue: nil,
+      progressTotal: nil,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertNil(locatingNoBus.currentBusStopLabel)
+    XCTAssertEqual(locatingNoBus.progressFraction, 0.12, accuracy: 0.001)
+  }
+
+  func testJustBoardedProgressStartsNearBeginningAndCompactEtaLabelIsDeterministic() {
+    let justBoarded = BusArrivalAttributes.ContentState(
+      displayStopId: 47,
+      displayStopName: "臺中市議會",
+      alertStopName: "臺中市議會",
+      previousStopName: "中山醫學大學",
+      nextStopName: "文心南三民西路口",
+      lineStopNames: ["中山醫學大學", "文心南三民西路口", "臺中市議會"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 2,
+      modeLabel: "已上車",
+      statusText: "最近站牌 中山醫學大學 · 公車還有 12 站",
+      etaSeconds: 1341,
+      etaMessage: nil,
+      vehicleId: "EAL-5959",
+      progressValue: 1,
+      progressTotal: 13,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    XCTAssertEqual(justBoarded.progressRemainingStops, 12)
+    XCTAssertEqual(justBoarded.progressFraction, 0.08, accuracy: 0.001)
+    XCTAssertEqual(justBoarded.compactEtaLabel, "23分")
+
+    let arriving = BusArrivalAttributes.ContentState(
+      displayStopId: 47,
+      displayStopName: "臺中市議會",
+      alertStopName: "臺中市議會",
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: [],
+      lineCurrentStopIndex: nil,
+      lineHighlightedStopIndex: nil,
+      modeLabel: "已上車",
+      statusText: nil,
+      etaSeconds: 0,
+      etaMessage: nil,
+      vehicleId: "EAL-5959",
+      progressValue: 13,
+      progressTotal: 13,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    XCTAssertEqual(arriving.compactEtaLabel, "進站")
+
+    let noEtaFallsBackToStops = BusArrivalAttributes.ContentState(
+      displayStopId: 47,
+      displayStopName: "臺中市議會",
+      alertStopName: "臺中市議會",
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: [],
+      lineCurrentStopIndex: nil,
+      lineHighlightedStopIndex: nil,
+      modeLabel: "已上車",
+      statusText: nil,
+      etaSeconds: nil,
+      etaMessage: nil,
+      vehicleId: "EAL-5959",
+      progressValue: 1,
+      progressTotal: 13,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    XCTAssertEqual(noEtaFallsBackToStops.compactEtaLabel, "12站")
+  }
+
+  func testBoardedWithoutDestinationDoesNotShowStopsToTerminus() {
+    let state = BusArrivalAttributes.ContentState(
+      displayStopId: 47,
+      displayStopName: "臺中市議會",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: [],
+      lineCurrentStopIndex: nil,
+      lineHighlightedStopIndex: nil,
+      modeLabel: "已上車",
+      statusText: nil,
+      etaSeconds: nil,
+      etaMessage: nil,
+      vehicleId: "EAL-5959",
+      progressValue: 5,
+      progressTotal: 13,
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    XCTAssertNil(state.progressRemainingStops)
+    XCTAssertEqual(state.progressFraction, 4.0 / 12.0, accuracy: 0.001)
+    XCTAssertFalse(state.progressIsArriving)
+    XCTAssertEqual(state.compactEtaLabel, "已上車")
+  }
+
+  func testLiveActivityBridgeSerializesOverlappingOperations() async {
+    let bridge = LiveActivityBridge.shared
+    let lock = NSLock()
+    var events: [String] = []
+
+    let first = bridge.enqueueOperation {
+      lock.lock()
+      events.append("start1")
+      lock.unlock()
+      try? await Task.sleep(nanoseconds: 50_000_000)
+      lock.lock()
+      events.append("end1")
+      lock.unlock()
+    }
+
+    let second = bridge.enqueueOperation {
+      lock.lock()
+      events.append("start2")
+      lock.unlock()
+      lock.lock()
+      events.append("end2")
+      lock.unlock()
+    }
+
+    await first.value
+    await second.value
+
+    XCTAssertEqual(events, ["start1", "end1", "start2", "end2"])
+  }
+
+  func testContentStateBoardingPromptDefaultsFalseAndRoundTripsTrue() throws {
+    let state = BusArrivalAttributes.ContentState(
+      displayStopId: 73,
+      displayStopName: "文心南大慶街口",
+      alertStopName: nil,
+      previousStopName: nil,
+      nextStopName: nil,
+      lineStopNames: ["文心南大慶街口"],
+      lineCurrentStopIndex: 0,
+      lineHighlightedStopIndex: 0,
+      modeLabel: "等待上車",
+      statusText: "公車即將進站",
+      etaSeconds: 0,
+      etaMessage: "進站中",
+      vehicleId: "761-U5",
+      progressValue: 1,
+      progressTotal: 1,
+      boardingPromptActive: true,
+      boardingPromptId: "window-A",
+      updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+    let encoded = try JSONEncoder().encode(state)
+    let decoded = try JSONDecoder().decode(
+      BusArrivalAttributes.ContentState.self,
+      from: encoded
+    )
+    XCTAssertTrue(decoded.boardingPromptActive)
+    XCTAssertEqual(decoded.boardingPromptId, "window-A")
+
+    // Decoding legacy payloads without boardingPromptActive defaults to false.
+    var dict = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+    dict.removeValue(forKey: "boardingPromptActive")
+    dict.removeValue(forKey: "boardingPromptId")
+    let legacyData = try JSONSerialization.data(withJSONObject: dict)
+    let legacyDecoded = try JSONDecoder().decode(
+      BusArrivalAttributes.ContentState.self,
+      from: legacyData
+    )
+    XCTAssertFalse(legacyDecoded.boardingPromptActive)
+    XCTAssertNil(legacyDecoded.boardingPromptId)
+  }
+
+  @available(iOS 17.0, *)
+  func testBoardingIntentPostsNotificationWithBoardedFlag() async throws {
+    var received: [Bool] = []
+    let token = NotificationCenter.default.addObserver(
+      forName: .yabusLiveActivityBoardingAction,
+      object: nil,
+      queue: .main
+    ) { notification in
+      if let boarded = notification.userInfo?["boarded"] as? Bool,
+         notification.userInfo?["promptId"] as? String == "window-A" {
+        received.append(boarded)
+      }
+    }
+    defer { NotificationCenter.default.removeObserver(token) }
+
+    _ = try await BusArrivalBoardingIntent(boarded: true, promptId: "window-A").perform()
+    _ = try await BusArrivalBoardingIntent(boarded: false, promptId: "window-A").perform()
+
+    XCTAssertEqual(received, [true, false])
   }
 }

@@ -3,28 +3,113 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'android_trip_monitor.dart';
+import 'boarding_action_port.dart';
 import 'platform_notification_service.dart';
+
+typedef BoardingActionHandler = void Function(bool boarded, String promptId);
+
+@pragma('vm:entry-point')
+void onBackgroundBoardingNotificationResponse(NotificationResponse response) {
+  final boarded = TripMonitorNotifications.parseBoardingActionId(
+    response.actionId,
+  );
+  final promptId = response.payload;
+  if (boarded == null || promptId == null || promptId.isEmpty) {
+    return;
+  }
+  postBoardingActionToMainIsolate(boarded, promptId);
+}
 
 class TripMonitorNotifications {
   TripMonitorNotifications._();
+
+  static const int boardingCheckNotificationId = 6201;
+  static const String boardingCheckCategoryId = 'yabus_boarding_check';
+  static const String boardingActionBoarded = 'yabus_boarding_boarded';
+  static const String boardingActionNotBoarded = 'yabus_boarding_not_boarded';
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
   static bool _initializationAttempted = false;
+  static BoardingActionHandler? _boardingActionHandler;
+  static ({bool boarded, String promptId})? _pendingBoardingAction;
+
+  static bool? parseBoardingActionId(String? actionId) {
+    switch (actionId) {
+      case boardingActionBoarded:
+        return true;
+      case boardingActionNotBoarded:
+        return false;
+      default:
+        return null;
+    }
+  }
+
+  static void setBoardingActionHandler(BoardingActionHandler? handler) {
+    _boardingActionHandler = handler;
+    if (handler != null) {
+      ensureBoardingActionPortRegistered(dispatchBoardingAction);
+      final pending = _pendingBoardingAction;
+      if (pending != null) {
+        _pendingBoardingAction = null;
+        handler(pending.boarded, pending.promptId);
+      }
+    }
+  }
+
+  @visibleForTesting
+  static void dispatchBoardingAction(bool boarded, String promptId) {
+    final handler = _boardingActionHandler;
+    if (handler != null) {
+      handler(boarded, promptId);
+    } else {
+      _pendingBoardingAction = (boarded: boarded, promptId: promptId);
+    }
+  }
+
+  @visibleForTesting
+  static void handleNotificationResponseForTesting(
+    NotificationResponse response,
+  ) => _handleNotificationResponse(response);
+
+  static void _handleNotificationResponse(NotificationResponse response) {
+    final boarded = parseBoardingActionId(response.actionId);
+    final promptId = response.payload;
+    if (boarded == null || promptId == null || promptId.isEmpty) {
+      return;
+    }
+    dispatchBoardingAction(boarded, promptId);
+  }
 
   static Future<void> initialize() async {
     if (_initialized || _initializationAttempted || kIsWeb) {
       return;
     }
     _initializationAttempted = true;
+    ensureBoardingActionPortRegistered(dispatchBoardingAction);
 
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-      iOS: DarwinInitializationSettings(),
+    final settings = InitializationSettings(
+      android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+      iOS: DarwinInitializationSettings(
+        notificationCategories: <DarwinNotificationCategory>[
+          DarwinNotificationCategory(
+            boardingCheckCategoryId,
+            actions: <DarwinNotificationAction>[
+              DarwinNotificationAction.plain(boardingActionBoarded, '我已上車'),
+              DarwinNotificationAction.plain(boardingActionNotBoarded, '還沒上車'),
+            ],
+          ),
+        ],
+      ),
     );
     try {
-      await _plugin.initialize(settings);
+      await _plugin.initialize(
+        settings,
+        onDidReceiveNotificationResponse: _handleNotificationResponse,
+        onDidReceiveBackgroundNotificationResponse:
+            onBackgroundBoardingNotificationResponse,
+      );
       _initialized = true;
     } on MissingPluginException {
       _initialized = false;
@@ -65,14 +150,16 @@ class TripMonitorNotifications {
     required String routeName,
     required String boardingStopName,
     String? destinationStopName,
+    String? promptId,
   }) async {
-    final body = destinationStopName == null || destinationStopName.trim().isEmpty
+    final body =
+        destinationStopName == null || destinationStopName.trim().isEmpty
         ? '$boardingStopName 的公車已經到了，你有上車嗎？'
         : '$boardingStopName 的公車已經到了，你有上車嗎？已上車的話會繼續提醒你前往 $destinationStopName。';
 
     if (kIsWeb) {
       await platformNotifications.show(
-        id: 6201,
+        id: boardingCheckNotificationId,
         title: '$routeName 上車確認',
         body: body,
       );
@@ -80,13 +167,14 @@ class TripMonitorNotifications {
     }
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (promptId == null || promptId.isEmpty) return;
       await initialize();
       if (!_initialized) {
         return;
       }
       try {
         await _plugin.show(
-          6201,
+          boardingCheckNotificationId,
           '$routeName 上車確認',
           body,
           const NotificationDetails(
@@ -95,8 +183,10 @@ class TripMonitorNotifications {
               presentBadge: true,
               presentSound: true,
               interruptionLevel: InterruptionLevel.timeSensitive,
+              categoryIdentifier: boardingCheckCategoryId,
             ),
           ),
+          payload: promptId,
         );
       } on MissingPluginException {
         return;
@@ -111,7 +201,7 @@ class TripMonitorNotifications {
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS) {
       await platformNotifications.show(
-        id: 6201,
+        id: boardingCheckNotificationId,
         title: '$routeName 上車確認',
         body: body,
       );
@@ -121,14 +211,14 @@ class TripMonitorNotifications {
 
   static Future<void> cancelBoardingCheckPrompt() async {
     if (kIsWeb) {
-      await platformNotifications.cancel(6201);
+      await platformNotifications.cancel(boardingCheckNotificationId);
       return;
     }
 
     if (defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux ||
         defaultTargetPlatform == TargetPlatform.macOS) {
-      await platformNotifications.cancel(6201);
+      await platformNotifications.cancel(boardingCheckNotificationId);
       return;
     }
 
@@ -137,7 +227,7 @@ class TripMonitorNotifications {
       return;
     }
     try {
-      await _plugin.cancel(6201);
+      await _plugin.cancel(boardingCheckNotificationId);
     } on MissingPluginException {
       return;
     } on PlatformException {

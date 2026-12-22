@@ -43,12 +43,30 @@ test('Apple association is returned before static routing', async () => {
   );
   const payload = await association.json();
   assert.equal(association.status, 200);
+  assert.deepEqual(payload.applinks.details[0].appIDs, [
+    'J4ZJ9YAM8U.tw.avianjay.taiwanbus.flutter',
+    '2V25DVST23.tw.avianjay.taiwanbus.flutter',
+  ]);
+  assert.deepEqual(payload.webcredentials.apps, ['J4ZJ9YAM8U.tw.avianjay.taiwanbus.flutter']);
   assert.ok(payload.applinks.details[0].components.some((entry) => entry['/'] === '/route/*'));
   const clip = await worker.fetch(new Request(`${origin}/.well-known/appclip`), env);
   const clipPayload = await clip.json();
   assert.equal(clipPayload.invocationURL, `${origin}/route/`);
   assert.ok(payload.appclips.apps.includes(clipPayload.appID));
   assert.deepEqual(requests, []);
+});
+
+test('legacy Apple team overrides still serve Store links without widening custom apps', async () => {
+  const { env } = mockEnv();
+  const get = async (overrides) => (await worker.fetch(
+    new Request(`${origin}/.well-known/apple-app-site-association`),
+    { ...env, ...overrides },
+  )).json();
+  const legacy = await get({ APPLE_TEAM_ID: '2V25DVST23' });
+  assert.ok(legacy.applinks.details[0].appIDs.includes('J4ZJ9YAM8U.tw.avianjay.taiwanbus.flutter'));
+  assert.deepEqual(legacy.webcredentials.apps, ['2V25DVST23.tw.avianjay.taiwanbus.flutter']);
+  const custom = await get({ APPLE_TEAM_ID: 'CUSTOM', IOS_APP_BUNDLE_ID: 'com.example.app' });
+  assert.deepEqual(custom.applinks.details[0].appIDs, ['CUSTOM.com.example.app']);
 });
 
 const appHtml = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');

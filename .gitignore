@@ -38,6 +38,16 @@ node_modules/
 /build/
 /coverage/
 
+# Apple signing material and exports
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer
+*.keychain-db
+*.xcarchive/
+*.ipa
+
 # Symbolication related
 app.*.symbols
 

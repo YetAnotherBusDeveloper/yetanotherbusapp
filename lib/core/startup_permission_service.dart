@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_build_info.dart';
+
 class StartupPermissionService {
   StartupPermissionService._();
 
@@ -15,24 +17,34 @@ class StartupPermissionService {
   static const _notificationsPromptAttemptedKey =
       'startup_permissions.notifications_prompt_attempted';
 
-  bool _requestInProgress = false;
+  Future<void>? _inProgress;
 
-  Future<void> requestInitialPermissions() async {
-    if (kIsWeb || !Platform.isIOS || _requestInProgress) {
+  // The launch UI and APNs registration must wait for the same prompt.
+  Future<void> requestInitialPermissions() {
+    return _inProgress ??= _requestInitialPermissions();
+  }
+
+  Future<void> _requestInitialPermissions() async {
+    if (kIsWeb || !Platform.isIOS) {
       return;
     }
 
-    _requestInProgress = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final requestedPhotos = await _requestIfNeeded(
-        prefs: prefs,
-        preferenceKey: _photosPromptAttemptedKey,
-        permission: Permission.photos,
-        isSatisfied: _photosPermissionSatisfied,
-      );
-      if (requestedPhotos) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+      // App Review rejects a photo library prompt at launch that is unrelated
+      // to what the user is doing (5.1.1). Choosing a background image goes
+      // through the system photo picker, which needs no permission, so App
+      // Store builds skip this prompt.
+      if (!AppBuildInfo.isAppStoreBuild) {
+        final requestedPhotos = await _requestIfNeeded(
+          prefs: prefs,
+          preferenceKey: _photosPromptAttemptedKey,
+          permission: Permission.photos,
+          isSatisfied: _photosPermissionSatisfied,
+        );
+        if (requestedPhotos) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
       }
       await _requestIfNeeded(
         prefs: prefs,
@@ -41,7 +53,7 @@ class StartupPermissionService {
         isSatisfied: _notificationPermissionSatisfied,
       );
     } finally {
-      _requestInProgress = false;
+      _inProgress = null;
     }
   }
 
