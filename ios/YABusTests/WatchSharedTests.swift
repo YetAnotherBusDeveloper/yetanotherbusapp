@@ -93,11 +93,64 @@ final class WatchSharedTests: XCTestCase {
     XCTAssertNil(path.arrival(stopId: 99))
   }
 
-  func testWrongWatchClockDoesNotSkewArrivals() throws {
-    let stop = try XCTUnwrap(
-      try json(#"{"eta":300,"eta_reference_at":1797940000}"#) as? [String: Any]
-    )
-    XCTAssertEqual(WatchBusAPI.parseETA(stop, receivedAt: now).remaining(at: now), 300)
+  private func eta(_ text: String, receivedAt: Date) throws -> WatchETA {
+    let stop = try XCTUnwrap(try json(text) as? [String: Any])
+    return WatchBusAPI.parseETA(stop, receivedAt: receivedAt)
+  }
+
+  func testRepeatedOldEstimateStaysOld() throws {
+    // `now` is 1797948500; this estimate was worked out three minutes earlier.
+    let old = #"{"eta":180,"updated_at":1797948320,"eta_reference_at":1797948320}"#
+    for time in [now, now + 5] {
+      let estimate = try eta(old, receivedAt: time)
+      XCTAssertTrue(estimate.isStale(at: time))
+      XCTAssertEqual(estimate.remaining(at: time), 90, "Must not start over at 180")
+    }
+    XCTAssertNil(try eta(old, receivedAt: now + 500).usable(at: now + 500))
+  }
+
+  func testSourceTimeDecidesAgeAndReferenceDecidesCountdown() throws {
+    let estimate = try eta(
+      #"{"eta":300,"updated_at":1797948300,"eta_reference_at":1797948490}"#, receivedAt: now)
+    XCTAssertEqual(estimate.remaining(at: now), 290)
+    XCTAssertTrue(estimate.isStale(at: now))
+
+    for stamp in ["1797948490", "1797948490000", #""1797948490""#, #""2026-12-22T22:08:10+08:00""#,
+      #""2026-12-22T14:08:10.000Z""#]
+    {
+      let parsed = try eta(#"{"eta":300,"updated_at":\#(stamp)}"#, receivedAt: now)
+      XCTAssertEqual(parsed.remaining(at: now), 290, stamp)
+    }
+    let future = try eta(#"{"eta":300,"eta_reference_at":1797952100}"#, receivedAt: now)
+    XCTAssertEqual(future.remaining(at: now), 300)
+    XCTAssertFalse(future.isStale(at: now))
+
+    let message = try eta(#"{"eta":null,"message":"末班駛離","updated_at":1797940000}"#, receivedAt: now)
+    XCTAssertEqual(message.usable(at: now)?.text(at: now), "末班駛離")
+  }
+
+  func testNextBusTakesOverWhenTheFirstHasGone() throws {
+    let boarding = WatchArrival(
+      eta: WatchETA(seconds: 60, referenceAt: now, following: [300]), stopsAway: 1)
+    XCTAssertEqual(boarding.next(at: now)?.arrival.stopsAway, 1)
+    XCTAssertEqual(boarding.next(at: now + 90)?.left, -30, "Shown as arriving for a minute")
+    let second = try XCTUnwrap(boarding.next(at: now + 120))
+    XCTAssertEqual(second.left, 180)
+    XCTAssertEqual(second.arrival.eta.text(at: now + 120, cap: 900), "3分")
+    XCTAssertNil(second.arrival.stopsAway)
+    XCTAssertNil(boarding.next(at: now + 400))
+
+    func route(_ name: String, _ seconds: Int, _ following: [Int] = []) -> WatchStation.Route {
+      .init(
+        routeId: name, name: name, pathId: 0, pathName: "", stopId: 1,
+        eta: WatchETA(seconds: seconds, referenceAt: now, following: following))
+    }
+    let station = WatchStation(
+      id: "S", name: "S", provider: "tpe",
+      sides: [.init(id: "a", label: "A", routes: [route("2", 400), route("307", 60, [300])])])
+    let soonest = try XCTUnwrap(station.soonest(at: now))
+    XCTAssertEqual(
+      [0, 120, 400].map { soonest.next(at: now + $0)?.arrival.routeName }, ["307", "307", "2"])
   }
 
   func testStationPicksSoonestRealArrival() throws {
@@ -136,14 +189,41 @@ final class WatchSharedTests: XCTestCase {
         [{"routeid":"TPE1","stopid":"1","stop_name":"臺北車站","distance":80.1,"route_name":"2","city_code":"TPE"},
          {"routeid":"TPE2","stopid":"9","stop_name":"臺北車站","distance":80.1,"route_name":"641","city_code":"TPE"}]
         """))
-    XCTAssertEqual(stops.count, 1)
-    XCTAssertEqual(stops[0].routeNames, ["2", "641"])
+    XCTAssertEqual(stops.count, 2, "Unknown positions cannot be assumed to be one place")
+  }
+
+  func testOnlyStopsAtOnePoleMerge() throws {
+    // Real stops: the first two are 6 m apart but are different stations, and
+    // the third is 7 km away. The fourth shares the third's pole.
+    let stops = WatchBusAPI.parseStopResults(
+      try json(
+        """
+        [{"routeid":"TXG277","stopid":"13604","stop_name":"活動中心","route_name":"277","path_name":"豐原","city_code":"TXG","lat":24.222962,"lon":120.809999},
+         {"routeid":"TXG278","stopid":"13603","stop_name":"活動中心","route_name":"278","city_code":"TXG","lat":24.222994,"lon":120.810048},
+         {"routeid":"TXG227","stopid":"6035","stop_name":"活動中心","route_name":"227","city_code":"TXG","lat":24.234505,"lon":120.74394},
+         {"routeid":"TXG228","stopid":"6036","stop_name":"活動中心","route_name":"228","city_code":"TXG","lat":24.234505,"lon":120.74394},
+         {"routeid":"TXG1","stopid":"7","stop_name":"豐原","route_name":"1","path_name":"臺中","city_code":"TXG","lat":24.25,"lon":120.72}]
+        """))
+    XCTAssertEqual(stops.map(\.rawStopId), ["13604", "13603", "6035", "7"])
+    XCTAssertEqual(stops.map(\.routeNames), [["277"], ["278"], ["227", "228"], ["1"]])
+    XCTAssertEqual(Set(stops.map(\.id)).count, 4)
+    XCTAssertEqual(stops.map(\.direction), ["豐原", nil, nil, nil], "Only shown when needed")
   }
 
   func testNearbyChecksNeighbouringCities() {
     let codes = WatchCity.nearest(latitude: 25.0478, longitude: 121.5170).map(\.code)
     XCTAssertEqual(Set(codes.prefix(2)), ["tpe", "nwt"])
     XCTAssertEqual(WatchCity.nearest(latitude: 22.63, longitude: 120.30).first?.code, "khh")
+  }
+
+  func testNearbyAsksTheCityYouAreInEvenWhenItsCentreIsFar() {
+    let fulong = WatchCity.around(latitude: 25.0203, longitude: 121.9447).map(\.code)
+    XCTAssertTrue(fulong.contains("nwt"))
+    XCTAssertEqual(Set(fulong).count, fulong.count)
+    for city in WatchCity.all {
+      XCTAssertTrue((city.south...city.north).contains(city.latitude), city.code)
+      XCTAssertTrue((city.west...city.east).contains(city.longitude), city.code)
+    }
   }
 
   func testRefreshRunsEveryFiveSecondsAndBacksOff() {

@@ -68,6 +68,9 @@ struct StopResultRow: View {
     HStack {
       VStack(alignment: .leading, spacing: 0) {
         Text(stop.name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+        if let direction = stop.direction {
+          Text("往 \(direction)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        }
         Text(stop.routeNames.joined(separator: " · "))
           .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
       }

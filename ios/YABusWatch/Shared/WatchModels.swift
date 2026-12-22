@@ -137,7 +137,11 @@ struct WatchETA: Codable, Hashable {
 
   var seconds: Int?
   var message: String?
+  /// When `seconds` was worked out: the countdown starts here.
   var referenceAt: Date
+  /// When the source last reported, if known. The server can work out a new
+  /// reference for old data, so only this tells how old the data is.
+  var sourceAt: Date?
   /// Later buses at the same stop, in seconds, soonest first.
   var following: [Int] = []
 
@@ -145,12 +149,15 @@ struct WatchETA: Codable, Hashable {
   /// is too old to trust instead of running a stale estimate to zero.
   static let maxCountdown: TimeInterval = 90
 
-  /// Old enough to look different from a live time.
-  func isStale(at date: Date) -> Bool { date.timeIntervalSince(referenceAt) > 120 }
+  var updatedAt: Date { sourceAt ?? referenceAt }
 
-  /// Nil once the estimate is too old to be worth showing at all.
+  /// Old enough to look different from a live time.
+  func isStale(at date: Date) -> Bool { date.timeIntervalSince(updatedAt) > 120 }
+
+  /// Nil once the estimate is too old to be worth showing at all. A message
+  /// such as "末班駛離" stays true for as long as the server repeats it.
   func usable(at date: Date) -> WatchETA? {
-    date.timeIntervalSince(referenceAt) > 600 ? nil : self
+    date.timeIntervalSince(seconds == nil ? referenceAt : updatedAt) > 600 ? nil : self
   }
 
   func remaining(at date: Date, cap: TimeInterval = WatchETA.maxCountdown) -> Int? {
@@ -195,6 +202,27 @@ struct WatchArrival: Codable, Hashable {
   var stopsAway: Int?
   /// `stopsAway` was worked out from arrival times, not a reported position.
   var isEstimated: Bool?
+  /// For a station: the routes that arrive after this one.
+  var others: [WatchArrival]?
+
+  /// The first bus still to come at `date`, counting on without new data. A
+  /// bus stays for a minute after it was due, then the next one takes over.
+  func next(at date: Date) -> (arrival: WatchArrival, left: Int)? {
+    ([self] + (others ?? [])).flatMap { arrival -> [(arrival: WatchArrival, left: Int)] in
+      guard arrival.eta.message == nil, let first = arrival.eta.seconds else { return [] }
+      let elapsed = Int(date.timeIntervalSince(arrival.eta.referenceAt))
+      return ([first] + arrival.eta.following).map { seconds in
+        var bus = arrival
+        bus.eta.seconds = seconds
+        bus.eta.following = arrival.eta.following.filter { $0 > seconds }
+        // The reported position belongs to the first bus only.
+        if seconds != first { (bus.stopsAway, bus.isEstimated) = (nil, nil) }
+        return (bus, seconds - elapsed)
+      }
+    }
+    .filter { $0.left > -60 }
+    .min { $0.left < $1.left }
+  }
 }
 
 struct WatchRoutePath: Hashable, Identifiable {
@@ -306,22 +334,43 @@ struct WatchStation {
   var sides: [Side]
 
   func soonest(at date: Date) -> WatchArrival? {
-    let routes = sides.flatMap(\.routes).filter { $0.eta.remaining(at: date) != nil }
-    guard let best = routes.min(by: { $0.eta.sortValue(at: date) < $1.eta.sortValue(at: date) })
-    else { return nil }
-    return WatchArrival(eta: best.eta, routeName: best.name, direction: best.pathName.trimmedOrNil)
+    let arrivals = sides.flatMap(\.routes)
+      .filter { $0.eta.remaining(at: date) != nil }
+      .sorted { $0.eta.sortValue(at: date) < $1.eta.sortValue(at: date) }
+      .map {
+        WatchArrival(eta: $0.eta, routeName: $0.name, direction: $0.pathName.trimmedOrNil)
+      }
+    guard var best = arrivals.first else { return nil }
+    best.others = Array(arrivals.dropFirst())
+    return best
   }
 }
 
 /// A stop found by location or name. Taipei gives every route its own stop id
-/// at one pole, so results are merged by name within a city.
+/// at one pole, so results with the same name and position are merged.
 struct WatchStopResult: Identifiable, Hashable {
   var provider: String
   var rawStopId: String
   var name: String
+  var latitude: Double?
+  var longitude: Double?
   var distance: Double?
   var routeNames: [String]
-  var id: String { "\(provider):\(name)" }
+  /// Set when another result has the same name, to tell the two apart.
+  var direction: String?
+  var id: String { "\(provider):\(rawStopId):\(name)" }
+
+  /// The API resolves stops with one name to different stations even when they
+  /// are a few metres apart, on two sides of a road. Only one pole is one place.
+  func isSamePlace(as other: WatchStopResult) -> Bool {
+    guard provider == other.provider, name == other.name else { return false }
+    if rawStopId == other.rawStopId { return true }
+    guard let latitude, let longitude, let y = other.latitude, let x = other.longitude
+    else { return false }
+    let dy = (y - latitude) * 111_000
+    let dx = (x - longitude) * 111_000 * cos(latitude * .pi / 180)
+    return dx * dx + dy * dy <= 1
+  }
 }
 
 struct WatchRouteResult: Identifiable, Hashable {
@@ -336,31 +385,58 @@ struct WatchCity {
   let name: String
   let latitude: Double
   let longitude: Double
+  /// The box around the city's land.
+  let south: Double
+  let north: Double
+  let west: Double
+  let east: Double
 
-  /// Mirrors `BusProvider` in Dart.
+  /// Mirrors `BusProvider` in Dart, plus the boxes.
   static let all: [WatchCity] = [
-    .init(code: "kee", name: "基隆市", latitude: 25.1283, longitude: 121.7419),
-    .init(code: "tpe", name: "台北市", latitude: 25.0330, longitude: 121.5654),
-    .init(code: "nwt", name: "新北市", latitude: 25.0119, longitude: 121.4638),
-    .init(code: "tao", name: "桃園市", latitude: 24.9937, longitude: 121.3010),
-    .init(code: "hsz", name: "新竹市", latitude: 24.8042, longitude: 120.9717),
-    .init(code: "hsq", name: "新竹縣", latitude: 24.8396, longitude: 121.0047),
-    .init(code: "mia", name: "苗栗縣", latitude: 24.5602, longitude: 120.8214),
-    .init(code: "txg", name: "台中市", latitude: 24.1477, longitude: 120.6736),
-    .init(code: "cha", name: "彰化縣", latitude: 24.0817, longitude: 120.5380),
-    .init(code: "nan", name: "南投縣", latitude: 23.9157, longitude: 120.6639),
-    .init(code: "yun", name: "雲林縣", latitude: 23.7092, longitude: 120.4313),
-    .init(code: "cyi", name: "嘉義市", latitude: 23.4801, longitude: 120.4491),
-    .init(code: "cyq", name: "嘉義縣", latitude: 23.4586, longitude: 120.3326),
-    .init(code: "tnn", name: "台南市", latitude: 22.9999, longitude: 120.2269),
-    .init(code: "khh", name: "高雄市", latitude: 22.6273, longitude: 120.3014),
-    .init(code: "pif", name: "屏東縣", latitude: 22.5519, longitude: 120.5487),
-    .init(code: "ila", name: "宜蘭縣", latitude: 24.7570, longitude: 121.7532),
-    .init(code: "hua", name: "花蓮縣", latitude: 23.9872, longitude: 121.6015),
-    .init(code: "ttt", name: "台東縣", latitude: 22.7583, longitude: 121.1444),
-    .init(code: "pen", name: "澎湖縣", latitude: 23.5655, longitude: 119.5865),
-    .init(code: "kin", name: "金門縣", latitude: 24.4326, longitude: 118.3171),
-    .init(code: "lie", name: "連江縣", latitude: 26.1600, longitude: 119.9510),
+    .init(code: "kee", name: "基隆市", latitude: 25.1283, longitude: 121.7419,
+      south: 25.05, north: 25.20, west: 121.62, east: 121.81),
+    .init(code: "tpe", name: "台北市", latitude: 25.0330, longitude: 121.5654,
+      south: 24.96, north: 25.21, west: 121.45, east: 121.67),
+    .init(code: "nwt", name: "新北市", latitude: 25.0119, longitude: 121.4638,
+      south: 24.67, north: 25.30, west: 121.28, east: 122.01),
+    .init(code: "tao", name: "桃園市", latitude: 24.9937, longitude: 121.3010,
+      south: 24.58, north: 25.13, west: 120.98, east: 121.48),
+    .init(code: "hsz", name: "新竹市", latitude: 24.8042, longitude: 120.9717,
+      south: 24.71, north: 24.86, west: 120.87, east: 121.04),
+    .init(code: "hsq", name: "新竹縣", latitude: 24.8396, longitude: 121.0047,
+      south: 24.42, north: 24.95, west: 120.93, east: 121.42),
+    .init(code: "mia", name: "苗栗縣", latitude: 24.5602, longitude: 120.8214,
+      south: 24.28, north: 24.75, west: 120.62, east: 121.27),
+    .init(code: "txg", name: "台中市", latitude: 24.1477, longitude: 120.6736,
+      south: 23.99, north: 24.45, west: 120.46, east: 121.45),
+    .init(code: "cha", name: "彰化縣", latitude: 24.0817, longitude: 120.5380,
+      south: 23.78, north: 24.20, west: 120.22, east: 120.69),
+    .init(code: "nan", name: "南投縣", latitude: 23.9157, longitude: 120.6639,
+      south: 23.43, north: 24.25, west: 120.61, east: 121.36),
+    .init(code: "yun", name: "雲林縣", latitude: 23.7092, longitude: 120.4313,
+      south: 23.50, north: 23.84, west: 120.04, east: 120.74),
+    .init(code: "cyi", name: "嘉義市", latitude: 23.4801, longitude: 120.4491,
+      south: 23.44, north: 23.52, west: 120.39, east: 120.51),
+    .init(code: "cyq", name: "嘉義縣", latitude: 23.4586, longitude: 120.3326,
+      south: 23.21, north: 23.64, west: 120.03, east: 120.95),
+    .init(code: "tnn", name: "台南市", latitude: 22.9999, longitude: 120.2269,
+      south: 22.88, north: 23.45, west: 120.02, east: 120.66),
+    .init(code: "khh", name: "高雄市", latitude: 22.6273, longitude: 120.3014,
+      south: 22.47, north: 23.47, west: 120.17, east: 121.05),
+    .init(code: "pif", name: "屏東縣", latitude: 22.5519, longitude: 120.5487,
+      south: 21.89, north: 22.89, west: 120.33, east: 120.91),
+    .init(code: "ila", name: "宜蘭縣", latitude: 24.7570, longitude: 121.7532,
+      south: 24.30, north: 25.02, west: 121.31, east: 121.97),
+    .init(code: "hua", name: "花蓮縣", latitude: 23.9872, longitude: 121.6015,
+      south: 23.09, north: 24.37, west: 120.98, east: 121.78),
+    .init(code: "ttt", name: "台東縣", latitude: 22.7583, longitude: 121.1444,
+      south: 21.94, north: 23.45, west: 120.73, east: 121.62),
+    .init(code: "pen", name: "澎湖縣", latitude: 23.5655, longitude: 119.5865,
+      south: 23.18, north: 23.82, west: 119.31, east: 119.73),
+    .init(code: "kin", name: "金門縣", latitude: 24.4326, longitude: 118.3171,
+      south: 24.15, north: 24.55, west: 118.13, east: 118.51),
+    .init(code: "lie", name: "連江縣", latitude: 26.1600, longitude: 119.9510,
+      south: 25.93, north: 26.39, west: 119.90, east: 120.52),
   ]
 
   static func name(for code: String) -> String {
@@ -368,7 +444,20 @@ struct WatchCity {
     return all.first { $0.code == code.lowercased() }?.name ?? code.uppercased()
   }
 
-  /// City lines cross borders, so look up the closest few rather than one.
+  /// Cities that can have stops near a place: each one whose box holds it,
+  /// since a large city's centre can be further away than its neighbours', and
+  /// the closest few, since city lines cross borders.
+  static func around(latitude: Double, longitude: Double) -> [WatchCity] {
+    let margin = 0.02  // About 2 km, so the 500 m search radius always fits.
+    let close = nearest(latitude: latitude, longitude: longitude)
+    return close
+      + all.filter { city in
+        latitude >= city.south - margin && latitude <= city.north + margin
+          && longitude >= city.west - margin && longitude <= city.east + margin
+          && !close.contains { $0.code == city.code }
+      }
+  }
+
   static func nearest(latitude: Double, longitude: Double, count: Int = 3) -> [WatchCity] {
     let scale = cos(latitude * .pi / 180)
     func distance(_ city: WatchCity) -> Double {

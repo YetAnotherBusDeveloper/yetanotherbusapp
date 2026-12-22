@@ -69,7 +69,7 @@ enum WatchBusAPI {
   }
 
   static func nearbyStops(latitude: Double, longitude: Double) async throws -> [WatchStopResult] {
-    let cities = WatchCity.nearest(latitude: latitude, longitude: longitude).map(\.code)
+    let cities = WatchCity.around(latitude: latitude, longitude: longitude).map(\.code)
     var merged = [WatchStopResult]()
     var failure: Error?
     var succeeded = false
@@ -189,21 +189,16 @@ enum WatchBusAPI {
   }
 
   static func parseETA(_ stop: [String: Any], receivedAt: Date) -> WatchETA {
-    // Trust the server's reference time only when it is close to our clock, so
-    // a watch with a wrong time does not skew every estimate.
-    var reference = receivedAt
-    if let stamp = int(stop["eta_reference_at"]) {
-      let served = Date(timeIntervalSince1970: TimeInterval(stamp))
-      if (0...WatchETA.maxCountdown).contains(receivedAt.timeIntervalSince(served)) {
-        reference = served
-      }
-    }
     let seconds = int(stop["eta"])
+    let served = date(stop["eta_reference_at"], receivedAt: receivedAt)
+    let source = date(stop["updated_at"], receivedAt: receivedAt) ?? served
+    // A message has nothing to count down and is as current as its response.
+    let reference = seconds == nil ? receivedAt : served ?? source ?? receivedAt
     let all = objects(stop["etas"]).compactMap { int($0["eta"]) }.sorted()
     let following = all.filter { $0 > (seconds ?? .max) }
     return WatchETA(
       seconds: seconds, message: string(stop["message"]), referenceAt: reference,
-      following: following
+      sourceAt: source, following: following
     )
   }
 
@@ -278,8 +273,7 @@ enum WatchBusAPI {
   }
 
   static func parseStopResults(_ root: Any) -> [WatchStopResult] {
-    var order = [String]()
-    var found = [String: WatchStopResult]()
+    var found = [WatchStopResult]()
     for row in objects(root) {
       guard
         let stopId = string(row["stopid"]), let name = string(row["stop_name"]),
@@ -287,19 +281,24 @@ enum WatchBusAPI {
       else { continue }
       let result = WatchStopResult(
         provider: providerCode(row, routeId: routeId), rawStopId: stopId, name: name,
-        distance: double(row["distance"]), routeNames: [string(row["route_name"]) ?? routeId]
+        latitude: double(row["lat"]), longitude: double(row["lon"]),
+        distance: double(row["distance"]), routeNames: [string(row["route_name"]) ?? routeId],
+        direction: string(row["path_name"])
       )
-      if var existing = found[result.id] {
-        for route in result.routeNames where !existing.routeNames.contains(route) {
-          existing.routeNames.append(route)
+      if let index = found.firstIndex(where: { $0.isSamePlace(as: result) }) {
+        for route in result.routeNames where !found[index].routeNames.contains(route) {
+          found[index].routeNames.append(route)
         }
-        found[result.id] = existing
       } else {
-        order.append(result.id)
-        found[result.id] = result
+        found.append(result)
       }
     }
-    return order.compactMap { found[$0] }
+    let sameName = Dictionary(grouping: found) { "\($0.provider):\($0.name)" }
+    return found.map { stop in
+      var stop = stop
+      if sameName["\(stop.provider):\(stop.name)"]?.count == 1 { stop.direction = nil }
+      return stop
+    }
   }
 
   // MARK: Helpers
@@ -351,6 +350,26 @@ enum WatchBusAPI {
   private static func int(_ value: Any?) -> Int? {
     if let number = value as? NSNumber { return number.intValue }
     return (value as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+  }
+
+  /// Same formats as `_parseStopRealtimeUpdatedAt` in Dart: seconds,
+  /// milliseconds or ISO 8601. A time in the future is not usable.
+  private static func date(_ value: Any?, receivedAt: Date) -> Date? {
+    guard let text = string(value) else { return nil }
+    var parsed: Date?
+    if let number = Double(text) {
+      if number > 1_000_000_000 {
+        parsed = Date(timeIntervalSince1970: number > 1_000_000_000_000 ? number / 1000 : number)
+      }
+    } else {
+      let formatter = ISO8601DateFormatter()
+      parsed = formatter.date(from: text)
+      if parsed == nil {
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        parsed = formatter.date(from: text)
+      }
+    }
+    return parsed.flatMap { $0 > receivedAt.addingTimeInterval(15) ? nil : $0 }
   }
 
   private static func double(_ value: Any?) -> Double? {

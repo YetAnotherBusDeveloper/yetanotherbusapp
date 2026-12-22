@@ -88,13 +88,7 @@ struct NextBusProvider: TimelineProvider {
     return (0..<15).map { minute in
       let date = now.addingTimeInterval(TimeInterval(minute * 60))
       let upcoming = favorites.compactMap { favorite -> (WatchFavorite, WatchArrival, Int)? in
-        guard
-          let arrival = arrivals[favorite.id], let seconds = arrival.eta.seconds,
-          arrival.eta.message == nil
-        else { return nil }
-        // Drop a bus a minute after it was due instead of showing it forever.
-        let left = seconds - Int(date.timeIntervalSince(arrival.eta.referenceAt))
-        return left > -60 ? (favorite, arrival, left) : nil
+        arrivals[favorite.id]?.next(at: date).map { (favorite, $0.arrival, $0.left) }
       }
       if let best = upcoming.min(by: { $0.2 < $1.2 }) {
         return NextBusEntry(date: date, favorite: best.0, arrival: best.1)
@@ -138,8 +132,8 @@ struct NextBusView: View {
         .font(.footnote)
         .lineLimit(1)
         Text(entry.time).font(.title2.bold()).widgetAccentable().minimumScaleFactor(0.6)
-        if let reference = entry.arrival?.eta.referenceAt {
-          Text("\(reference, format: .dateTime.hour().minute()) 更新")
+        if let updated = entry.arrival?.eta.updatedAt {
+          Text("\(updated, format: .dateTime.hour().minute()) 更新")
             .font(.caption2).foregroundStyle(.secondary)
         }
       }
