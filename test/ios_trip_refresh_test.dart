@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:taiwanbus_flutter/core/ios_live_activity_ride_tracker.dart';
 import 'package:taiwanbus_flutter/core/ios_trip_refresh.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
@@ -62,6 +63,35 @@ void main() {
     expect(request(20), isFalse);
     expect(request(30, fixTime: 25), isFalse);
     expect(request(40, fixTime: 25), isTrue);
+  });
+
+  test('quiet destination fixes clear a ride even with 60 s bus polls', () {
+    final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+    var position = fix(speed: 6);
+    bool arrived(int now) => tracker.shouldAutoClearAtDestination(
+      nearestIndex: 5,
+      destinationIndex: 5,
+      destinationDistanceMeters: 30,
+      userHorizontalAccuracyMeters: position.accuracy,
+      userSpeedMetersPerSecond: position.speed,
+      userLocationTimestamp: position.timestamp,
+      now: at(now),
+    );
+    expect(arrived(0), isFalse);
+    for (final poll in [61, 123]) {
+      expect(arrived(poll), isFalse); // old data alone never clears
+      expect(
+        policy.takeFixRefresh(
+          now: at(poll),
+          fix: position,
+          rideConfirmed: true,
+          nearDestination: true,
+        ),
+        isTrue,
+      );
+      position = fix(time: poll + 1, speed: 0);
+      expect(arrived(poll + 1), poll == 123);
+    }
   });
 
   bool cruise({

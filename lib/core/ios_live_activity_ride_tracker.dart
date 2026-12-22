@@ -279,6 +279,9 @@ class IosLiveActivityRideTracker {
   static const double _destinationArrivalMaxAccuracyMeters = 100;
   static const Duration _destinationAutoClearDelay = Duration(seconds: 20);
   static const Duration _destinationWalkAwayClearDelay = Duration(seconds: 10);
+  // Allow a 60 s bus refresh plus network and GPS latency between samples,
+  // but never carry arrival evidence across a prolonged interruption.
+  static const Duration _destinationSampleGap = Duration(minutes: 2);
 
   int? lastNearestStopIndex;
   int? lastBusIndexNearUser;
@@ -328,11 +331,12 @@ class IosLiveActivityRideTracker {
     // Only interpret walking away while this is still the nearest stop.
     final clock = now ?? DateTime.now();
     final sampleAt = userLocationTimestamp ?? clock;
+    if (sampleAt.isAfter(clock) || clock.difference(sampleAt) > _maxFixGap) {
+      return false;
+    }
     if (!rideConfirmed ||
         destinationIndex < 0 ||
         nearestIndex != destinationIndex ||
-        sampleAt.isAfter(clock) ||
-        clock.difference(sampleAt) > _maxFixGap ||
         (userSpeedMetersPerSecond != null &&
             (!userSpeedMetersPerSecond.isFinite ||
                 userSpeedMetersPerSecond < 0 ||
@@ -342,8 +346,10 @@ class IosLiveActivityRideTracker {
       _destinationArrivedIndex = null;
       return false;
     }
-    if (_destinationArrivedIndex != null &&
-        _destinationArrivedIndex != destinationIndex) {
+    final arrivedAt = _destinationArrivedAt;
+    if (arrivedAt != null &&
+        (_destinationArrivedIndex != destinationIndex ||
+            sampleAt.difference(arrivedAt) > _destinationSampleGap)) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
     }

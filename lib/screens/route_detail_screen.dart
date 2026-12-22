@@ -3521,14 +3521,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       unawaited(_configureBackgroundTripMonitorIfNeeded());
     }
     if (syncBackground &&
-        _appIsForeground &&
         _ownsIOSTrip &&
-        !identical(previousPosition, position) &&
-        !_liveActivityRideTracker.rideConfirmed) {
-      // Preserve the departure even when the map covers the route and
-      // another fix overwrites the speed before the next scheduled poll.
+        _liveActivityTripSessionId == _tripSessionId &&
+        !identical(previousPosition, position)) {
       final path = _currentPathInfo;
-      if (path != null) {
+      // Evaluate every new stream or one-shot fix while it is fresh. A
+      // 60 s bus poll can otherwise see only expired fixes between requests.
+      if (_liveActivityRideTracker.rideConfirmed) {
+        if (path != null &&
+            _shouldAutoClearLiveActivityAtDestination(detail, path)) {
+          unawaited(_stopLiveActivity(preserveDismissal: true));
+          return;
+        }
+      } else if (_appIsForeground && path != null) {
+        // Preserve departure evidence before the next scheduled poll.
         unawaited(
           _syncLiveActivityForBackgroundMonitor(
             detail,
@@ -3818,6 +3824,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final ownsActivity = LiveActivityService.ownsActivity(endingId);
     _stopIOSBackgroundRefreshTimer();
     _liveActivityActive = false;
+    if (preserveDismissal) _liveActivityDismissedByUser = true;
     _liveActivityRideTracker.reset();
     if (_isIOS && ownsActivity) {
       TripMonitorNotifications.setBoardingActionHandler(null);
@@ -4423,6 +4430,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Future<void> _refreshQuietTripFix() async {
     final generation = _locationTrackingGeneration;
     final activity = _liveActivityId;
+    final trip = _tripSessionId;
     final previous = _lastPosition;
     final confirmed = _liveActivityRideTracker.rideConfirmed;
     final destination = _destinationStopId;
@@ -4454,6 +4462,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (!_ownsIOSTrip ||
         generation != _locationTrackingGeneration ||
         activity != _liveActivityId ||
+        trip != _tripSessionId ||
         !identical(_lastPosition, previous) ||
         confirmed != _liveActivityRideTracker.rideConfirmed ||
         destination != _destinationStopId ||
@@ -4499,10 +4508,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (routeTargetChanged) {
       _liveActivityDismissedByUser = false;
-    }
-    if (_shouldAutoClearLiveActivityAtDestination(detail, pathInfo)) {
-      await _stopLiveActivity(preserveDismissal: true);
-      return;
     }
     if (_liveActivityDismissedByUser) {
       return;
