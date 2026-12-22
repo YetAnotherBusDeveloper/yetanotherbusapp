@@ -289,6 +289,7 @@ class IosLiveActivityRideTracker {
   DateTime? _lastObservationAt;
   DateTime? _destinationArrivedAt;
   int? _destinationArrivedIndex;
+  DateTime? _lastDestinationFixAt;
   _LocationFix? _lastFix;
   _LocationFix? _movementAnchor;
   DateTime? _candidateAt;
@@ -308,6 +309,7 @@ class IosLiveActivityRideTracker {
     _lastObservationAt = null;
     _destinationArrivedAt = null;
     _destinationArrivedIndex = null;
+    _lastDestinationFixAt = null;
     _lastFix = null;
     _movementAnchor = null;
   }
@@ -325,23 +327,44 @@ class IosLiveActivityRideTracker {
     double? userHorizontalAccuracyMeters,
     double? userSpeedMetersPerSecond,
     DateTime? userLocationTimestamp,
+    void Function()? onVehicleDeparture,
     DateTime? now,
   }) {
     // Leaving the stop along the route may mean the rider missed it.
     // Only interpret walking away while this is still the nearest stop.
     final clock = now ?? DateTime.now();
     final sampleAt = userLocationTimestamp ?? clock;
-    if (sampleAt.isAfter(clock) || clock.difference(sampleAt) > _maxFixGap) {
+    if (sampleAt.isAfter(clock) ||
+        clock.difference(sampleAt) > _maxFixGap ||
+        (_lastDestinationFixAt != null &&
+            !sampleAt.isAfter(_lastDestinationFixAt!))) {
       return false;
+    }
+    if (userHorizontalAccuracyMeters != null &&
+        (!userHorizontalAccuracyMeters.isFinite ||
+            userHorizontalAccuracyMeters < 0 ||
+            userHorizontalAccuracyMeters >
+                _destinationArrivalMaxAccuracyMeters)) {
+      return false;
+    }
+    _lastDestinationFixAt = sampleAt;
+    // A reliable departure during the notification hold can revoke a
+    // qualified end. Walking to a different nearest stop alone cannot.
+    final moving =
+        userSpeedMetersPerSecond != null &&
+        userSpeedMetersPerSecond >= _vehiclePaceSpeedMetersPerSecond;
+    if (rideConfirmed &&
+        moving &&
+        userSpeedMetersPerSecond <= _maxPlausibleBusSpeedMetersPerSecond) {
+      onVehicleDeparture?.call();
     }
     if (!rideConfirmed ||
         destinationIndex < 0 ||
         nearestIndex != destinationIndex ||
+        moving ||
         (userSpeedMetersPerSecond != null &&
             (!userSpeedMetersPerSecond.isFinite ||
-                userSpeedMetersPerSecond < 0 ||
-                userSpeedMetersPerSecond >=
-                    _vehiclePaceSpeedMetersPerSecond))) {
+                userSpeedMetersPerSecond < 0))) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
       return false;
@@ -352,10 +375,6 @@ class IosLiveActivityRideTracker {
             sampleAt.difference(arrivedAt) > _destinationSampleGap)) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
-    }
-    if (userHorizontalAccuracyMeters != null &&
-        userHorizontalAccuracyMeters > _destinationArrivalMaxAccuracyMeters) {
-      return false;
     }
     // Count elapsed time between location samples, not bus polls. A cached
     // sample cannot turn a drive-by into either dwell or a walk-away.

@@ -88,95 +88,115 @@ void main() {
     expect(args.containsKey('etaMessage'), isFalse);
   });
 
-  testWidgets(
-    'locking during dwell publishes the destination alert before ending',
-    (tester) async {
-      final start = DateTime.utc(2026);
-      final alerts = LiveActivityDestinationAlerts();
-      addTearDown(alerts.dispose);
-      final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
-      final owner = await LiveActivityService.startOwnedLiveActivity(
-        routeName: '307',
-        pathName: 'Outbound',
-        routeKey: 307,
-        provider: 'tpe',
-        pathId: 0,
-        state: const LiveActivityDisplayState(
-          stopId: 5,
-          stopName: 'Destination',
-        ),
-      );
-      final delivered = Completer<bool>();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            log.add(call);
-            if (call.method == 'updateLiveActivity') return delivered.future;
-            return null;
-          });
-
-      Future<void> fix(
-        int second, {
-        required bool foreground,
-        int nearest = 5,
-      }) async {
-        final now = start.add(Duration(seconds: second));
-        final arrived = tracker.shouldAutoClearAtDestination(
-          nearestIndex: nearest,
-          destinationIndex: 5,
-          destinationDistanceMeters: 30,
-          userLocationTimestamp: now,
-          userSpeedMetersPerSecond: 0,
-          now: now,
-        );
-        if (arrived) {
-          alerts.requestAutoClear(
-            ownerActivityId: owner,
-            foreground: foreground,
-            end: () => unawaited(
-              LiveActivityService.endLiveActivity(ownerActivityId: owner),
-            ),
-          );
-        }
-        final kind = alerts.next(
-          foreground: foreground,
-          remainingStops: 0,
-          destinationDistanceMeters: 30,
-        );
-        if (kind == null) return;
-        await alerts.publish(
-          LiveActivityDisplayState(
+  for (final staysOnBoard in [false, true]) {
+    testWidgets(
+      'locking during dwell publishes an alert and respects later motion (aboard: $staysOnBoard)',
+      (tester) async {
+        final start = DateTime.utc(2026);
+        final alerts = LiveActivityDestinationAlerts();
+        addTearDown(alerts.dispose);
+        final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+        final owner = await LiveActivityService.startOwnedLiveActivity(
+          routeName: '307',
+          pathName: 'Outbound',
+          routeKey: 307,
+          provider: 'tpe',
+          pathId: 0,
+          state: const LiveActivityDisplayState(
             stopId: 5,
             stopName: 'Destination',
-            alertKind: kind,
           ),
-          ownerActivityId: owner,
         );
-      }
+        final delivered = Completer<bool>();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              log.add(call);
+              if (call.method == 'updateLiveActivity') return delivered.future;
+              return null;
+            });
 
-      await fix(0, foreground: true);
-      expect(log, hasLength(1));
-      final publishing = fix(21, foreground: false);
-      await fix(22, foreground: false);
-      expect(log.last.method, 'updateLiveActivity');
-      expect((log.last.arguments as Map)['alertKind'], 'destination_arriving');
-      expect((log.last.arguments as Map)['ownerActivityId'], owner);
-      delivered.complete(true);
-      await publishing;
-      // Moving to a different stop cannot revoke an already qualified end.
-      await tester.pump(const Duration(seconds: 6));
-      await fix(28, foreground: false, nearest: 6);
-      await tester.pump(const Duration(seconds: 3));
-      expect(LiveActivityService.ownsActivity(owner), isTrue);
-      await tester.pump(const Duration(seconds: 1));
-      expect(LiveActivityService.isActive, isFalse);
-      expect(log.map((call) => call.method), [
-        'startLiveActivity',
-        'updateLiveActivity',
-        'endLiveActivity',
-      ]);
-      debugDefaultTargetPlatformOverride = null;
-    },
-  );
+        Future<void> fix(
+          int second, {
+          required bool foreground,
+          int nearest = 5,
+          double speed = 0,
+          int? fixSecond,
+          double accuracy = 8,
+        }) async {
+          final now = start.add(Duration(seconds: second));
+          final arrived = tracker.shouldAutoClearAtDestination(
+            nearestIndex: nearest,
+            destinationIndex: 5,
+            destinationDistanceMeters: 30,
+            userLocationTimestamp: start.add(
+              Duration(seconds: fixSecond ?? second),
+            ),
+            userHorizontalAccuracyMeters: accuracy,
+            userSpeedMetersPerSecond: speed,
+            onVehicleDeparture: alerts.cancelPendingEnd,
+            now: now,
+          );
+          if (arrived) {
+            alerts.requestAutoClear(
+              ownerActivityId: owner,
+              foreground: foreground,
+              end: () => unawaited(
+                LiveActivityService.endLiveActivity(ownerActivityId: owner),
+              ),
+            );
+          }
+          final kind = alerts.next(
+            foreground: foreground,
+            remainingStops: 0,
+            destinationDistanceMeters: 30,
+          );
+          if (kind == null) return;
+          await alerts.publish(
+            LiveActivityDisplayState(
+              stopId: 5,
+              stopName: 'Destination',
+              alertKind: kind,
+            ),
+            ownerActivityId: owner,
+          );
+        }
+
+        await fix(0, foreground: true);
+        expect(log, hasLength(1));
+        final publishing = fix(21, foreground: false);
+        await fix(22, foreground: false);
+        expect(log.last.method, 'updateLiveActivity');
+        expect(
+          (log.last.arguments as Map)['alertKind'],
+          'destination_arriving',
+        );
+        expect((log.last.arguments as Map)['ownerActivityId'], owner);
+        delivered.complete(true);
+        await publishing;
+        // An old or inaccurate reading isn't a departure. The new nearest
+        // stop should only prevent cleanup if the rider leaves at bus speed.
+        await tester.pump(const Duration(seconds: 6));
+        await fix(26, foreground: false, speed: 8, fixSecond: 18);
+        await fix(27, foreground: false, speed: 8, accuracy: 180);
+        await fix(
+          28,
+          foreground: false,
+          nearest: 6,
+          speed: staysOnBoard ? 8 : 1,
+        );
+        await tester.pump(const Duration(seconds: 3));
+        expect(LiveActivityService.ownsActivity(owner), isTrue);
+        await tester.pump(const Duration(seconds: 1));
+        expect(LiveActivityService.isActive, staysOnBoard);
+        expect(log.map((call) => call.method), [
+          'startLiveActivity',
+          'updateLiveActivity',
+          if (!staysOnBoard) 'endLiveActivity',
+        ]);
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 
   for (final changeOwner in [false, true]) {
     testWidgets(

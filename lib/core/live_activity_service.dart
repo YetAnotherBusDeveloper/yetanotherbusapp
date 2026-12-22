@@ -116,6 +116,10 @@ class LiveActivityDestinationAlerts {
     if (!_issued.contains(_arriving)) _finish();
   }
 
+  void cancelPendingEnd() {
+    _pendingEnd = null;
+  }
+
   void _finish() {
     final pending = _pendingEnd;
     _pendingEnd = null;

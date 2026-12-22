@@ -4427,6 +4427,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       userHorizontalAccuracyMeters: _lastPosition?.accuracy,
       userSpeedMetersPerSecond: _lastPosition?.speed,
       userLocationTimestamp: _lastPosition?.timestamp,
+      onVehicleDeparture: _destinationAlerts.cancelPendingEnd,
     );
   }
 
