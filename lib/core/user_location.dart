@@ -80,14 +80,10 @@ Future<Position> resolveUserPosition({
 
   try {
     final fix = Geolocator.getCurrentPosition(
-      locationSettings: LocationSettings(
+      locationSettings: timeLimitedLocationSettings(
         accuracy: accuracy,
-        // geolocator_web 4.1.3 forwards inMicroseconds to the browser's
-        // millisecond timeout. The Chrome regression test checks this option
-        // at the browser boundary so a plugin update can remove the workaround.
-        timeLimit: isWeb
-            ? Duration(microseconds: timeLimit.inMilliseconds)
-            : timeLimit,
+        timeLimit: timeLimit,
+        webOverride: isWeb,
       ),
     );
     return await (isWeb ? fix : fix.timeout(timeLimit));
@@ -109,6 +105,29 @@ Future<Position> resolveUserPosition({
     }
     throw const LocationFailure('目前無法取得定位，請稍後再試。');
   }
+}
+
+/// [LocationSettings] for a single fix that should give up after [timeLimit].
+///
+/// Use this instead of building `LocationSettings(timeLimit: ...)` by hand.
+/// geolocator_web 4.1.3 forwards `timeLimit.inMicroseconds` to the browser's
+/// millisecond `timeout`, so a plain five-second limit makes the browser wait
+/// about 83 minutes before giving up. On web the limit is pre-scaled so the
+/// browser receives the intended milliseconds; elsewhere it is passed as is.
+/// The Chrome regression test checks the value at the browser boundary, so a
+/// plugin update that fixes the conversion will fail it and this can go.
+LocationSettings timeLimitedLocationSettings({
+  required Duration timeLimit,
+  LocationAccuracy accuracy = LocationAccuracy.best,
+  @visibleForTesting bool? webOverride,
+}) {
+  final isWeb = webOverride ?? kIsWeb;
+  return LocationSettings(
+    accuracy: accuracy,
+    timeLimit: isWeb
+        ? Duration(microseconds: timeLimit.inMilliseconds)
+        : timeLimit,
+  );
 }
 
 /// A station plus how far the user is from it.
