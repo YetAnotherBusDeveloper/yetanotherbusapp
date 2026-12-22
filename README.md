@@ -188,7 +188,7 @@ flutter run
 YABus 直接使用 APNs，不使用 FCM token 註冊 iOS 裝置。先部署支援 `POST /api/v1/push/apns-token` 的後端。Apple 的 .p8 金鑰只放在後端，不放進 Flutter、Xcode 或 App 專案。
 
 1. 在 Apple Developer 為 `tw.avianjay.taiwanbus.flutter` 啟用 Push Notifications，更新 provisioning profile。在 Xcode 確認 **YABus** 主程式的 Signing & Capabilities 包含 Push Notifications；Widget 不需要此權限。
-2. 註冊環境必須符合簽署後的 `aps-environment`：Debug／Profile 預設 `sandbox`（development），Release 預設 `production`（TestFlight／App Store）。若用開發描述檔簽 Release，請加 `--dart-define=YABUS_APNS_ENVIRONMENT=sandbox`。若簽署環境不同，也可明確指定 `production`。
+2. 註冊環境必須符合簽署後的 `aps-environment`：Debug／Profile 預設 `sandbox`（development），Release 預設 `production`（TestFlight／App Store）。若在本機用開發描述檔簽 Release，需同時設定兩處：在 Flutter 建置參數加 `--dart-define=YABUS_APNS_ENVIRONMENT=sandbox`，並在 YABus 主程式對應的 Xcode Release 設定將 `YABUS_APNS_ENVIRONMENT` 暫時覆寫為 `development`（或在 `xcodebuild` 命令傳入 `YABUS_APNS_ENVIRONMENT=development`）。只改 Dart 參數不會改簽章。請勿提交本機覆寫。
 3. 在實機允許通知後，使用測試後端建立一則目標為 `ios` 的推播公告，確認前景橫幅、背景點擊及完全關閉後點擊都能開啟正確公告。
 
 ### iOS 發布至 App Store Connect / TestFlight
@@ -211,17 +211,21 @@ Sign in with Apple（Default）和 Associated Domains。啟用後使用**同一�
 
 | Secret | 內容 |
 | --- | --- |
-| `IOS_PROVISION_PROFILE_BASE64`（既有） | 主程式 `tw.avianjay.taiwanbus.flutter` 的 `.mobileprovision`，Base64 |
+| `IOS_PROVISION_PROFILE_BASE64` | 主程式 `tw.avianjay.taiwanbus.flutter` 的 `.mobileprovision`，Base64 |
 | `IOS_WIDGET_PROVISION_PROFILE_BASE64` | Widget `tw.avianjay.taiwanbus.flutter.widgets` 的 `.mobileprovision`，Base64 |
 | `IOS_DISTRIBUTION_CERTIFICATE_BASE64` | 含私鑰、以密碼保護的 Apple Distribution `.p12`，Base64 |
 | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | 匯出 `.p12` 時設定的密碼原文 |
-| `APP_STORE_CONNECT_API_KEY_BASE64`（既有） | 有權上傳此 App 的 App Store Connect 團隊 API Key `.p8`，Base64（不是 APNs 金鑰） |
+| `APP_STORE_CONNECT_API_KEY_BASE64` | 有權上傳此 App 的 App Store Connect 團隊 API Key `.p8`，Base64（不是 APNs 金鑰） |
 | `APP_STORE_CONNECT_API_KEY_ID` | 上述 API Key 的 Key ID |
 | `APP_STORE_CONNECT_ISSUER_ID` | 同一團隊的 Issuer ID（UUID，不是 Team ID） |
 
 Base64 欄位請使用完整原始檔案的單行編碼。不要將金鑰、密碼或描述檔提交到 Git，也不要貼到工作流程或日誌。
 更新憑證或權限後請一併更新兩份描述檔。開發時可執行 `python3 -m unittest discover -s ios/scripts`
 測試簽署檢查，不需憑證，也不會上傳。
+
+發布前請核對網站 `/.well-known/apple-app-site-association` 的 `applinks` 包含簽署後的
+`application-identifier`。Web Worker 保留舊版與 App Store 版的 Universal Links；若曾覆寫
+`APPLE_TEAM_ID`，請確認 App Clips 和共享憑證仍指向預期的團隊。
 
 ### Build
 
