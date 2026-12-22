@@ -355,7 +355,9 @@ enum WatchBusAPI {
   }
 
   /// Same formats as `_parseStopRealtimeUpdatedAt` in Dart: seconds,
-  /// milliseconds or ISO 8601. A time in the future is not usable.
+  /// milliseconds or ISO 8601. A time in the future is not usable, nor is one
+  /// before 2001-09-09: that is a placeholder, and its age in seconds would
+  /// overflow a watch's 32-bit `Int`.
   private static func date(_ value: Any?, receivedAt: Date) -> Date? {
     guard let text = string(value) else { return nil }
     var parsed: Date?
@@ -371,7 +373,8 @@ enum WatchBusAPI {
         parsed = formatter.date(from: text)
       }
     }
-    return parsed.flatMap { $0 > receivedAt.addingTimeInterval(15) ? nil : $0 }
+    let latest = receivedAt.addingTimeInterval(15)
+    return parsed.flatMap { $0.timeIntervalSince1970 < 1_000_000_000 || $0 > latest ? nil : $0 }
   }
 
   private static func double(_ value: Any?) -> Double? {

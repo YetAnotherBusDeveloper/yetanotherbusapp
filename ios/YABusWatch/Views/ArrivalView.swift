@@ -181,7 +181,7 @@ private struct ApproachStrip: View {
 struct StopList: View {
   var path: WatchRoutePath
   var realtime: WatchRealtimePath?
-  var highlighted: Int?
+  var highlighted: Int64?
   var destination: (WatchRoutePath.Stop) -> WatchDestination?
 
   var body: some View {
@@ -201,7 +201,7 @@ struct StopList: View {
 struct StopRows: View {
   var stops: [WatchRoutePath.Stop]
   var realtime: WatchRealtimePath?
-  var highlighted: Int?
+  var highlighted: Int64?
   var destination: (WatchRoutePath.Stop) -> WatchDestination?
 
   var body: some View {

@@ -12,7 +12,8 @@ struct WatchFavorite: Codable, Hashable, Identifiable {
   var provider: String
   var routeKey: Int
   var pathId: Int
-  var stopId: Int
+  /// 64-bit like Dart's: a real watch has a 32-bit `Int`.
+  var stopId: Int64
   var routeId: String?
   var routeName: String?
   var routeDescription: String?
@@ -27,7 +28,7 @@ struct WatchFavorite: Codable, Hashable, Identifiable {
   }
 
   init(
-    kind: Kind, provider: String, routeKey: Int = 0, pathId: Int = 0, stopId: Int = 0,
+    kind: Kind, provider: String, routeKey: Int = 0, pathId: Int = 0, stopId: Int64 = 0,
     routeId: String? = nil, routeName: String? = nil, routeDescription: String? = nil,
     stopName: String? = nil, stationId: String? = nil, stationName: String? = nil
   ) {
@@ -49,8 +50,8 @@ struct WatchFavorite: Codable, Hashable, Identifiable {
     func text(_ key: CodingKeys) -> String? {
       ((try? c.decodeIfPresent(String.self, forKey: key)) ?? nil)?.trimmedOrNil
     }
-    func number(_ key: CodingKeys) -> Int {
-      ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0
+    func number<Number: FixedWidthInteger & Decodable>(_ key: CodingKeys) -> Number {
+      ((try? c.decodeIfPresent(Number.self, forKey: key)) ?? nil) ?? 0
     }
     // Favorites saved before types existed have no `type` and are boardings.
     kind = Kind(rawValue: text(.kind) ?? "") ?? .boarding
@@ -68,7 +69,7 @@ struct WatchFavorite: Codable, Hashable, Identifiable {
 
   static func boarding(
     provider: String, routeId: String, routeName: String, pathId: Int, pathName: String?,
-    stopId: Int, stopName: String
+    stopId: Int64, stopName: String
   ) -> WatchFavorite {
     WatchFavorite(
       kind: .boarding, provider: provider, routeKey: TransitID.routeKey(for: routeId),
@@ -113,21 +114,24 @@ struct WatchFavoriteGroup: Codable, Hashable, Identifiable {
 
 /// Key derivation shared with `BusRepository` in Dart.
 enum TransitID {
-  /// Same hash as `_routeKeyForRouteId`.
+  /// Same hash as `_routeKeyForRouteId`. Dart multiplies in 64 bits, but the
+  /// mask keeps only low bits, which wrapping 32-bit arithmetic gets right.
   static func routeKey(for routeId: String) -> Int {
-    var hash = 0x811c_9dc5
+    var hash: UInt32 = 0x811c_9dc5
     for unit in routeId.utf16 {
-      hash ^= Int(unit)
+      hash ^= UInt32(unit)
       hash = (hash &* 0x0100_0193) & 0x7fff_ffff
     }
-    return hash
+    // Only an empty id is left unmasked; it must not trap on a watch.
+    return Int(truncatingIfNeeded: hash)
   }
 
   /// Same rule as `_parseStopId`: numeric ids as-is, anything else hashed.
-  static func stopId(_ raw: String) -> Int {
+  static func stopId(_ raw: String) -> Int64 {
     let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let number = Int(text) { return number }
-    return text.utf16.reduce(17) { ($0 * 31 + Int($1)) & 0x7fff_ffff }
+    if let number = Int64(text) { return number }
+    let hash = text.utf16.reduce(17 as UInt32) { ($0 &* 31 &+ UInt32($1)) & 0x7fff_ffff }
+    return Int64(hash)
   }
 }
 
@@ -232,7 +236,7 @@ struct WatchArrival: Codable, Hashable {
 
 struct WatchRoutePath: Hashable, Identifiable {
   struct Stop: Hashable, Identifiable {
-    var id: Int
+    var id: Int64
     var sequence: Int
     var name: String
   }
@@ -250,7 +254,7 @@ struct WatchRoute: Hashable {
 
 struct WatchRealtimePath {
   struct Stop {
-    var id: Int
+    var id: Int64
     var eta: WatchETA
     var hasBus: Bool
   }
@@ -259,7 +263,7 @@ struct WatchRealtimePath {
   var name: String
   var stops: [Stop]
 
-  func arrival(stopId: Int) -> WatchArrival? {
+  func arrival(stopId: Int64) -> WatchArrival? {
     guard let index = stops.firstIndex(where: { $0.id == stopId }) else { return nil }
     // Stops come in travel order, so the closest bus is the last one at or
     // before this stop. A bus is listed at the stop it reaches next.
@@ -322,7 +326,7 @@ struct WatchStation {
     var name: String
     var pathId: Int
     var pathName: String
-    var stopId: Int
+    var stopId: Int64
     var eta: WatchETA
     var id: String { "\(routeId):\(pathId):\(stopId)" }
   }

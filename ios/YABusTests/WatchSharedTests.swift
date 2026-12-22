@@ -21,6 +21,41 @@ final class WatchSharedTests: XCTestCase {
     ).routeKey)
   }
 
+  /// Expected values come from the Dart functions run with 64-bit integers, so
+  /// a 32-bit watch must reach them too.
+  func testHashesMatchThePhoneOn32BitWatches() {
+    let routeKeys = [
+      "TPE157463": 120_188_422, "TPE101320": 328_425_151, "NWT157462": 51_320_067,
+      "INT1816": 1_124_849_204, "TXG277": 1_044_663_942,
+    ]
+    for (routeId, key) in routeKeys {
+      XCTAssertEqual(TransitID.routeKey(for: routeId), key, routeId)
+    }
+    let stopIds: [String: Int64] = [
+      "101-11009": 64_427_917, "TPE-213021": 82_962_416, "臺北車站-A": 614_874_225,
+      "A\u{1F68C}": 2_341_951, "9223372036854775808": 2_014_255_218, "": 17,
+    ]
+    for (raw, id) in stopIds {
+      XCTAssertEqual(TransitID.stopId(raw), id, raw)
+    }
+  }
+
+  func testLargeStopIdsKeepTheirValue() throws {
+    let id: Int64 = 3_000_000_000
+    XCTAssertEqual(TransitID.stopId(" 3000000000 "), id)
+    let stored = #"{"type":"boarding","provider":"tpe","stopId":3000000000,"routeId":"TPE1"}"#
+    let favorite = try JSONDecoder().decode(WatchFavorite.self, from: Data(stored.utf8))
+    XCTAssertEqual(favorite.stopId, id)
+    let encoded = try JSONEncoder().encode(favorite)
+    XCTAssertEqual(try JSONDecoder().decode(WatchFavorite.self, from: encoded), favorite)
+    XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains(#""stopId":3000000000"#))
+
+    let root = try json(
+      #"{"routes":{"R":{"paths":[{"pathid":0,"stops":[{"stopid":3000000000,"eta":60}]}]}}}"#)
+    let path = try XCTUnwrap(WatchBusAPI.parseBatchRealtime(root, receivedAt: now)["R"]?.first)
+    XCTAssertEqual(path.arrival(stopId: favorite.stopId)?.eta.seconds, 60)
+  }
+
   func testPhoneGroupsKeepOrderAndSkipUnusableItems() throws {
     let payload = """
       {"回家":[{"type":"station","provider":"tpe","stationId":"TPE1895","stationName":"臺北車站"}],
@@ -131,6 +166,18 @@ final class WatchSharedTests: XCTestCase {
 
     let message = try eta(#"{"eta":null,"message":"末班駛離","updated_at":1797940000}"#, receivedAt: now)
     XCTAssertEqual(message.usable(at: now)?.text(at: now), "末班駛離")
+  }
+
+  func testPlaceholderDatesAreIgnored() throws {
+    for stamp in ["0001-01-01T00:00:00Z", "2001-09-08T00:00:00Z"] {
+      let estimate = try eta(
+        #"{"eta":300,"updated_at":1797948480,"eta_reference_at":"\#(stamp)"}"#, receivedAt: now)
+      XCTAssertEqual(estimate.referenceAt, now, stamp)
+      // The source is fresh, so the count runs from `referenceAt`: from a year
+      // 1 date that would trap on a 32-bit watch.
+      XCTAssertEqual(WatchArrival(eta: estimate).next(at: now, loadedAt: now)?.left, 300, stamp)
+      XCTAssertNil(try eta(#"{"eta":300,"updated_at":"\#(stamp)"}"#, receivedAt: now).sourceAt, stamp)
+    }
   }
 
   func testExpiredEstimatesDoNotHideLiveOnes() throws {
@@ -280,9 +327,9 @@ final class WatchSharedTests: XCTestCase {
       WatchRealtimePath(
         id: 0, name: "撫遠街",
         stops: times.enumerated().map { offset, time in
-          .init(id: offset, eta: WatchETA(seconds: time, referenceAt: now), hasBus: offset == bus)
+          .init(id: Int64(offset), eta: WatchETA(seconds: time, referenceAt: now), hasBus: offset == bus)
         }
-      ).arrival(stopId: index)
+      ).arrival(stopId: Int64(index))
     }
     // Times fall from 840 to 60 at stop 2: that is where the bus is heading.
     let estimate = away([600, 840, 60, nil, 180, 240], to: 4)
