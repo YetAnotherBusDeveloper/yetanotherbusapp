@@ -251,6 +251,12 @@ void main() {
     await _tap(tester, '分享動態');
     await tester.pumpAndSettle();
     expect(calls, hasLength(1));
+
+    // When the previous rider's fix finally arrives it shares nothing.
+    location.complete();
+    await tester.pumpAndSettle();
+    expect(calls, hasLength(1));
+    expect(copied, isEmpty);
   });
 
   testWidgets('a share sheet that throws still offers an explicit copy', (
