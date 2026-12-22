@@ -4420,17 +4420,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
-  Future<void> _refreshWaitingFix() async {
+  Future<void> _refreshQuietTripFix() async {
     final generation = _locationTrackingGeneration;
     final activity = _liveActivityId;
     final previous = _lastPosition;
+    final confirmed = _liveActivityRideTracker.rideConfirmed;
+    final destination = _destinationStopId;
     if (previous == null ||
         !_ownsIOSTrip ||
         !_locationTrackingConfiguredForBackground ||
-        _liveActivityRideTracker.rideConfirmed ||
-        !_iosRefreshPolicy.takeWaitingFixRefresh(
+        !_iosRefreshPolicy.takeFixRefresh(
           now: DateTime.now(),
           fix: previous,
+          rideConfirmed: confirmed,
+          nearDestination:
+              destination != null &&
+              _nearestStopByPath[_currentPathId] == destination,
         )) {
       return;
     }
@@ -4450,7 +4455,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         generation != _locationTrackingGeneration ||
         activity != _liveActivityId ||
         !identical(_lastPosition, previous) ||
-        _liveActivityRideTracker.rideConfirmed ||
+        confirmed != _liveActivityRideTracker.rideConfirmed ||
+        destination != _destinationStopId ||
         !current.timestamp.isAfter(previous.timestamp)) {
       return;
     }
@@ -4481,7 +4487,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     if (onlyOnBoarding && routeTargetChanged) return;
-    if (!onlyOnBoarding && !routeTargetChanged) unawaited(_refreshWaitingFix());
+    if (!onlyOnBoarding && !routeTargetChanged) {
+      unawaited(_refreshQuietTripFix());
+    }
     final displayState = _buildLiveActivityDisplayState(detail, pathInfo);
     if (onlyOnBoarding && !_liveActivityRideTracker.rideConfirmed) return;
     if (displayState == null) {

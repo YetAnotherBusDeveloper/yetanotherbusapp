@@ -29,21 +29,29 @@ class IosTripRefresh {
 /// destination, location, or predictions must restore the normal refresh rate.
 class IosTripRefreshPolicy {
   DateTime? _stayFastUntil;
-  DateTime? _lastWaitingFixRequest;
+  DateTime? _lastFixRequest;
 
   void reset() {
     _stayFastUntil = null;
-    _lastWaitingFixRequest = null;
+    _lastFixRequest = null;
   }
 
-  /// A stationary rider may receive no stream events because of the 10 m
-  /// distance filter. Don't start a separate GPS request on every bus poll.
-  bool takeWaitingFixRefresh({required DateTime now, required Position? fix}) {
-    const interval = Duration(minutes: 1);
+  /// The 10 m filter may suppress fixes at either end of the trip. Sample
+  /// more promptly at the destination, but never poll GPS while cruising.
+  bool takeFixRefresh({
+    required DateTime now,
+    required Position? fix,
+    required bool rideConfirmed,
+    required bool nearDestination,
+  }) {
+    if (rideConfirmed && !nearDestination) return false;
+    final interval = rideConfirmed
+        ? const Duration(seconds: 15)
+        : const Duration(minutes: 1);
     if (fix == null || now.difference(fix.timestamp) < interval) return false;
-    final last = _lastWaitingFixRequest;
+    final last = _lastFixRequest;
     if (last != null && now.difference(last) < interval) return false;
-    _lastWaitingFixRequest = now;
+    _lastFixRequest = now;
     return true;
   }
 

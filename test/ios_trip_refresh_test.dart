@@ -31,8 +31,12 @@ void main() {
   test(
     'refreshes a stationary fix at most once per minute, not every bus poll',
     () {
-      bool request(int second, Position? position) =>
-          policy.takeWaitingFixRefresh(now: at(second), fix: position);
+      bool request(int second, Position? position) => policy.takeFixRefresh(
+        now: at(second),
+        fix: position,
+        rideConfirmed: false,
+        nearDestination: false,
+      );
       expect(request(50, null), isFalse);
       expect(request(59, fix()), isFalse);
       expect(request(60, fix()), isTrue);
@@ -43,6 +47,22 @@ void main() {
       expect(request(171, fix(time: 110)), isTrue);
     },
   );
+
+  test('confirmed rides refresh a quiet stream only near the destination', () {
+    bool request(int second, {bool near = true, int fixTime = 0}) =>
+        policy.takeFixRefresh(
+          now: at(second),
+          fix: fix(time: fixTime),
+          rideConfirmed: true,
+          nearDestination: near,
+        );
+    expect(request(14), isFalse);
+    expect(request(15, near: false), isFalse);
+    expect(request(15), isTrue);
+    expect(request(20), isFalse);
+    expect(request(30, fixTime: 25), isFalse);
+    expect(request(40, fixTime: 25), isTrue);
+  });
 
   bool cruise({
     int time = 0,

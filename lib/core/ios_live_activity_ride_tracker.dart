@@ -326,9 +326,18 @@ class IosLiveActivityRideTracker {
   }) {
     // Leaving the stop along the route may mean the rider missed it.
     // Only interpret walking away while this is still the nearest stop.
+    final clock = now ?? DateTime.now();
+    final sampleAt = userLocationTimestamp ?? clock;
     if (!rideConfirmed ||
         destinationIndex < 0 ||
-        nearestIndex != destinationIndex) {
+        nearestIndex != destinationIndex ||
+        sampleAt.isAfter(clock) ||
+        clock.difference(sampleAt) > _maxFixGap ||
+        (userSpeedMetersPerSecond != null &&
+            (!userSpeedMetersPerSecond.isFinite ||
+                userSpeedMetersPerSecond < 0 ||
+                userSpeedMetersPerSecond >=
+                    _vehiclePaceSpeedMetersPerSecond))) {
       _destinationArrivedAt = null;
       _destinationArrivedIndex = null;
       return false;
@@ -342,36 +351,21 @@ class IosLiveActivityRideTracker {
         userHorizontalAccuracyMeters > _destinationArrivalMaxAccuracyMeters) {
       return false;
     }
-    final clock = now ?? DateTime.now();
-    final movingAtBusPace =
-        (userSpeedMetersPerSecond ?? 0) >= _vehiclePaceSpeedMetersPerSecond;
+    // Count elapsed time between location samples, not bus polls. A cached
+    // sample cannot turn a drive-by into either dwell or a walk-away.
     final atDestination =
         destinationDistanceMeters != null &&
         destinationDistanceMeters <= _destinationArrivalRadiusMeters;
     if (atDestination) {
-      _destinationArrivedAt ??= clock;
+      _destinationArrivedAt ??= sampleAt;
       _destinationArrivedIndex = destinationIndex;
-      // Only a new moving fix can restart the dwell. A stationary rider may
-      // receive no more fixes after getting off, even when the final sample
-      // still reports the speed of the bus.
-      if (movingAtBusPace &&
-          userLocationTimestamp != null &&
-          !userLocationTimestamp.isAfter(clock) &&
-          userLocationTimestamp.isAfter(_destinationArrivedAt!)) {
-        _destinationArrivedAt = userLocationTimestamp;
-      }
-      return clock.difference(_destinationArrivedAt!) >=
+      return sampleAt.difference(_destinationArrivedAt!) >=
           _destinationAutoClearDelay;
-    }
-    if (movingAtBusPace) {
-      _destinationArrivedAt = null;
-      _destinationArrivedIndex = null;
-      return false;
     }
     return _destinationArrivedAt != null &&
         destinationDistanceMeters != null &&
         destinationDistanceMeters > _destinationArrivalRadiusMeters &&
-        clock.difference(_destinationArrivedAt!) >=
+        sampleAt.difference(_destinationArrivedAt!) >=
             _destinationWalkAwayClearDelay;
   }
 

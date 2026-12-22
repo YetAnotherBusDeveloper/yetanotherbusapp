@@ -1419,24 +1419,29 @@ void main() {
 
   group('shouldAutoClearAtDestination', () {
     test(
-      'the last moving fix cannot keep resetting dwell after getting off',
+      'only fresh slow fixes count toward arrival after a moving approach',
       () {
         final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
         final start = DateTime.utc(2026);
-        bool clear(int poll, int sample) =>
-            tracker.shouldAutoClearAtDestination(
-              nearestIndex: 5,
-              destinationIndex: 5,
-              destinationDistanceMeters: 22,
-              userSpeedMetersPerSecond: 7,
-              userLocationTimestamp: start.add(Duration(seconds: sample)),
-              now: start.add(Duration(seconds: poll)),
-            );
-        expect(clear(0, 0), isFalse);
-        expect(clear(15, 15), isFalse);
-        expect(clear(20, 15), isFalse);
-        expect(clear(34, 15), isFalse);
-        expect(clear(35, 15), isTrue);
+        bool clear(
+          int poll,
+          int sample, {
+          double speed = 7,
+          double distance = 22,
+        }) => tracker.shouldAutoClearAtDestination(
+          nearestIndex: 5,
+          destinationIndex: 5,
+          destinationDistanceMeters: distance,
+          userSpeedMetersPerSecond: speed,
+          userLocationTimestamp: start.add(Duration(seconds: sample)),
+          now: start.add(Duration(seconds: poll)),
+        );
+        expect(clear(0, 0, speed: 4, distance: 60), isFalse);
+        expect(clear(30, 0, speed: 4, distance: 60), isFalse);
+        expect(clear(35, 35, speed: 1, distance: 110), isFalse);
+        expect(clear(40, 40, speed: 0), isFalse);
+        expect(clear(60, 40, speed: 0), isFalse);
+        expect(clear(61, 61, speed: 0), isTrue);
       },
     );
 
