@@ -247,7 +247,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   final _iosRefreshPolicy = IosTripRefreshPolicy();
   bool _liveActivityBoardingArrivalAlertSent = false;
   bool _liveActivityDestinationSetupAlertSent = false;
-  int _liveActivityDestinationAlertStage = 0;
+  var _destinationAlerts = LiveActivityDestinationAlerts();
   bool _desktopBoardingCheckPromptSent = false;
   String? _sentBoardingPromptId;
   bool _locationTrackingConfiguredForBackground = false;
@@ -3529,7 +3529,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       // 60 s bus poll can otherwise see only expired fixes between requests.
       if (_liveActivityRideTracker.rideConfirmed) {
         if (path != null &&
-            _shouldAutoClearLiveActivityAtDestination(detail, path)) {
+            _shouldAutoClearLiveActivityAtDestination(detail, path) &&
+            _destinationAlerts.allowsAutoClear(
+              // Inactive may be the start of a lock-screen transition.
+              foreground: _appLifecycleState == AppLifecycleState.resumed,
+            )) {
           unawaited(_stopLiveActivity(preserveDismissal: true));
           return;
         }
@@ -3681,7 +3685,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _liveActivityDismissedByUser = false;
     _liveActivityBoardingArrivalAlertSent = false;
     _liveActivityDestinationSetupAlertSent = false;
-    _liveActivityDestinationAlertStage = 0;
+    _destinationAlerts = LiveActivityDestinationAlerts();
     _desktopBoardingCheckPromptSent = false;
     _sentBoardingPromptId = null;
   }
@@ -3754,7 +3758,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityDismissedByUser = false;
     }
     _liveActivityDestinationSetupAlertSent = false;
-    _liveActivityDestinationAlertStage = 0;
+    _destinationAlerts = LiveActivityDestinationAlerts();
   }
 
   Future<void> _startLiveActivity(
@@ -3787,6 +3791,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (startedId != null) {
       _sentBoardingPromptId = null;
+      _destinationAlerts = LiveActivityDestinationAlerts();
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
       setState(() {
         _liveActivityActive = true;
@@ -4150,29 +4155,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return 'boarded_no_destination';
   }
 
-  String? _maybeIssueLiveActivityDestinationArrivalAlert({
-    required int remainingStops,
-    required double? destinationDistanceMeters,
-  }) {
-    if (_appIsForeground) {
-      return null;
-    }
-    if (remainingStops <= 1 ||
-        (destinationDistanceMeters != null &&
-            destinationDistanceMeters <= 120)) {
-      if (_liveActivityDestinationAlertStage < 2) {
-        _liveActivityDestinationAlertStage = 2;
-        return 'destination_arriving';
-      }
-      return null;
-    }
-    if (remainingStops <= 2 && _liveActivityDestinationAlertStage < 1) {
-      _liveActivityDestinationAlertStage = 1;
-      return 'destination_imminent';
-    }
-    return null;
-  }
-
   LiveActivityDisplayState? _buildLiveActivityDisplayState(
     RouteDetailData detail,
     PathInfo pathInfo,
@@ -4378,7 +4360,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       vehicleId: ridingVehicleId,
       progressValue: onboardProgress.progressValue,
       progressTotal: onboardProgress.progressTotal,
-      alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(
+      alertKind: _destinationAlerts.next(
+        foreground: _appIsForeground,
         remainingStops: remainingStops,
         destinationDistanceMeters: _distanceToStop(destinationStop),
       ),
@@ -4523,7 +4506,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final updatingId = _liveActivityId;
-    final result = await LiveActivityService.updateLiveActivity(
+    final result = await _destinationAlerts.publish(
       displayState,
       ownerActivityId: updatingId,
     );

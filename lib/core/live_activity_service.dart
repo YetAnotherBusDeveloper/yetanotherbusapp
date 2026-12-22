@@ -66,6 +66,64 @@ class LiveActivityDisplayState {
   }
 }
 
+/// One instance per destination and activity owner. Building a display state
+/// is not delivery: starts, failed updates and superseded requests don't count.
+class LiveActivityDestinationAlerts {
+  LiveActivityDestinationAlerts({DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  static const _arriving = 'destination_arriving';
+  static const _imminent = 'destination_imminent';
+  final DateTime Function() _clock;
+  final _issued = <String>{};
+  DateTime? _arrivingPublishedAt;
+
+  String? next({
+    required bool foreground,
+    required int remainingStops,
+    required double? destinationDistanceMeters,
+  }) {
+    if (foreground || _issued.contains(_arriving)) return null;
+    if (remainingStops <= 1 ||
+        (destinationDistanceMeters != null &&
+            destinationDistanceMeters <= 120)) {
+      return _arriving;
+    }
+    return remainingStops <= 2 && !_issued.contains(_imminent)
+        ? _imminent
+        : null;
+  }
+
+  /// A dwell that started in the foreground must not consume the first
+  /// background fix before it can publish the destination alert.
+  bool allowsAutoClear({required bool foreground}) {
+    final sent = _arrivingPublishedAt;
+    if (sent == null) return foreground && !_issued.contains(_arriving);
+    return _clock().difference(sent) >= const Duration(seconds: 10);
+  }
+
+  Future<LiveActivityUpdate> publish(
+    LiveActivityDisplayState state, {
+    required String? ownerActivityId,
+  }) async {
+    if (ownerActivityId == null) return LiveActivityUpdate.superseded;
+    final kind = state.alertKind;
+    if (kind != null && (kind == _arriving || kind == _imminent)) {
+      _issued.add(kind);
+    }
+    final result = await LiveActivityService.updateLiveActivity(
+      state,
+      ownerActivityId: ownerActivityId,
+    );
+    if (result != LiveActivityUpdate.updated) {
+      _issued.remove(kind);
+    } else if (kind == _arriving) {
+      _arrivingPublishedAt = _clock();
+    }
+    return result;
+  }
+}
+
 class LiveActivityService {
   LiveActivityService._();
 

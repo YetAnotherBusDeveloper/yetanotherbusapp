@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:taiwanbus_flutter/core/ios_live_activity_ride_tracker.dart';
 import 'package:taiwanbus_flutter/core/live_activity_service.dart';
 
 void main() {
@@ -85,6 +86,115 @@ void main() {
     expect(args['progressValue'], 2);
     expect(args['progressTotal'], 5);
     expect(args.containsKey('etaMessage'), isFalse);
+  });
+
+  test(
+    'locking during dwell publishes the destination alert before ending',
+    () async {
+      final start = DateTime.utc(2026);
+      var now = start;
+      final alerts = LiveActivityDestinationAlerts(clock: () => now);
+      final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
+      final owner = await LiveActivityService.startOwnedLiveActivity(
+        routeName: '307',
+        pathName: 'Outbound',
+        routeKey: 307,
+        provider: 'tpe',
+        pathId: 0,
+        state: const LiveActivityDisplayState(
+          stopId: 5,
+          stopName: 'Destination',
+        ),
+      );
+      final delivered = Completer<bool>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            log.add(call);
+            if (call.method == 'updateLiveActivity') return delivered.future;
+            return null;
+          });
+
+      Future<void> fix(int second, {required bool foreground}) async {
+        now = start.add(Duration(seconds: second));
+        final arrived = tracker.shouldAutoClearAtDestination(
+          nearestIndex: 5,
+          destinationIndex: 5,
+          destinationDistanceMeters: 30,
+          userLocationTimestamp: now,
+          userSpeedMetersPerSecond: 0,
+          now: now,
+        );
+        if (arrived && alerts.allowsAutoClear(foreground: foreground)) {
+          await LiveActivityService.endLiveActivity(ownerActivityId: owner);
+          return;
+        }
+        final kind = alerts.next(
+          foreground: foreground,
+          remainingStops: 0,
+          destinationDistanceMeters: 30,
+        );
+        if (kind == null) return;
+        await alerts.publish(
+          LiveActivityDisplayState(
+            stopId: 5,
+            stopName: 'Destination',
+            alertKind: kind,
+          ),
+          ownerActivityId: owner,
+        );
+      }
+
+      await fix(0, foreground: true);
+      expect(log, hasLength(1));
+      final publishing = fix(21, foreground: false);
+      await fix(22, foreground: false);
+      expect(log.last.method, 'updateLiveActivity');
+      expect((log.last.arguments as Map)['alertKind'], 'destination_arriving');
+      expect((log.last.arguments as Map)['ownerActivityId'], owner);
+      delivered.complete(true);
+      await publishing;
+      await fix(31, foreground: false);
+      expect(LiveActivityService.ownsActivity(owner), isTrue);
+      await fix(32, foreground: false);
+      expect(log.map((call) => call.method), [
+        'startLiveActivity',
+        'updateLiveActivity',
+        'endLiveActivity',
+      ]);
+    },
+  );
+
+  test('an unavailable update does not consume the arrival alert', () async {
+    final alerts = LiveActivityDestinationAlerts();
+    String? next() => alerts.next(
+      foreground: false,
+      remainingStops: 1,
+      destinationDistanceMeters: 100,
+    );
+    final state = LiveActivityDisplayState(
+      stopId: 5,
+      stopName: 'Destination',
+      alertKind: next(),
+    );
+    final owner = await LiveActivityService.startOwnedLiveActivity(
+      routeName: '307',
+      pathName: 'Outbound',
+      routeKey: 307,
+      provider: 'tpe',
+      pathId: 0,
+      state: state,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          channel,
+          (_) async => throw PlatformException(code: 'busy'),
+        );
+    expect(
+      await alerts.publish(state, ownerActivityId: owner),
+      LiveActivityUpdate.unavailable,
+    );
+    expect(alerts.allowsAutoClear(foreground: false), isFalse);
+    expect(next(), 'destination_arriving');
   });
 
   test('updateLiveActivity sends display-only payload when active', () async {
