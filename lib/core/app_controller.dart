@@ -131,9 +131,11 @@ class AppController extends ChangeNotifier {
   bool _downloadingDatabase = false;
   bool _checkingAppUpdate = false;
   bool _authBusy = false;
+  bool _deletingAccount = false;
   bool _authAccountLoading = false;
   bool _accountSyncBusy = false;
   bool _announcementsLoading = false;
+  bool _announcementsLoaded = false;
   bool _startupAppUpdateChecked = false;
   bool _startupDatabaseUpdateChecked = false;
   AppUpdateCheckResult? _lastAppUpdateResult;
@@ -273,6 +275,9 @@ class AppController extends ChangeNotifier {
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
+
+  /// Whether this build offers Sign in with Apple (App Store builds on iOS).
+  bool get supportsAppleSignIn => authService.supportsAppleSignIn;
   bool get authAccountLoading => _authAccountLoading;
   bool get accountSyncBusy => _accountSyncBusy;
   bool get announcementsLoading => _announcementsLoading;
@@ -552,7 +557,7 @@ class AppController extends ChangeNotifier {
       if (_disposed || _authSession != session) return;
       _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
+      if (_disposed || _authSession != session || _deletingAccount) return;
       await _forceLocalLogout();
     } catch (_) {
       if (_disposed || _authSession != session) return;
@@ -638,7 +643,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_authAccountLoading) {
+    if (_authAccountLoading || _deletingAccount) {
       return;
     }
 
@@ -649,7 +654,7 @@ class AppController extends ChangeNotifier {
       if (_disposed || _authSession != session) return;
       _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
+      if (_disposed || _authSession != session || _deletingAccount) return;
       _authAccountLoading = false;
       await _forceLocalLogout();
       return;
@@ -686,24 +691,64 @@ class AppController extends ChangeNotifier {
     if (action.authError?.isNotEmpty == true) {
       throw Exception(action.authError);
     }
-    final status = (action.authLinkStatus ?? '').trim().toLowerCase();
-    final provider = (action.authProvider ?? '').trim();
-    switch (status) {
+    return _authLinkResult(
+      status: action.authLinkStatus ?? '',
+      provider: (action.authProvider ?? '').trim(),
+      mergeToken: action.authMergeToken ?? '',
+    );
+  }
+
+  /// Links the user's Apple ID through the native sheet. Returns null when
+  /// another auth action is running or nobody is signed in.
+  Future<AuthLinkCallbackResult?> linkAppleAccount() async {
+    await ensureAccountReady();
+    final session = _authSession;
+    if (_authBusy || session == null) {
+      return null;
+    }
+    _authBusy = true;
+    notifyListeners();
+    try {
+      final result = await authService.linkApple();
+      if (_authSession != session) throw const AuthTokenExpiredException();
+      return await _authLinkResult(
+        status: result.status,
+        provider: 'apple',
+        mergeToken: result.mergeToken,
+      );
+    } on AuthTokenExpiredException {
+      if (_authSession == session) await _forceLocalLogout();
+      rethrow;
+    } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AuthLinkCallbackResult> _authLinkResult({
+    required String status,
+    required String provider,
+    required String mergeToken,
+  }) async {
+    final normalizedStatus = status.trim().toLowerCase();
+    switch (normalizedStatus) {
       case 'linked':
       case 'already_linked':
         await _reloadAuthAccount();
         return AuthLinkCallbackResult(
-          outcome: status == 'linked'
+          outcome: normalizedStatus == 'linked'
               ? AuthLinkOutcome.linked
               : AuthLinkOutcome.alreadyLinked,
           provider: provider,
         );
       case 'merge_required':
-        final mergeToken = (action.authMergeToken ?? '').trim();
-        if (mergeToken.isEmpty) {
+        final cleanedMergeToken = mergeToken.trim();
+        if (cleanedMergeToken.isEmpty) {
           throw Exception('連結回調缺少合併憑證。');
         }
-        final preview = await authService.fetchPendingAccountMerge(mergeToken);
+        final preview = await authService.fetchPendingAccountMerge(
+          cleanedMergeToken,
+        );
         return AuthLinkCallbackResult(
           outcome: AuthLinkOutcome.mergeRequired,
           provider: provider,
@@ -716,8 +761,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> confirmPendingAccountMerge(String mergeToken) async {
     await ensureAccountReady();
+    final session = _authSession;
+    if (session == null) throw const AuthTokenExpiredException();
     if (_authBusy) {
-      return;
+      throw StateError('帳號操作進行中，請稍後再試。');
     }
     _authBusy = true;
     notifyListeners();
@@ -725,7 +772,8 @@ class AppController extends ChangeNotifier {
       await authService.confirmAccountMerge(mergeToken);
       await _reloadAuthAccount();
     } on AuthTokenExpiredException {
-      await _forceLocalLogout();
+      if (_authSession == session) await _forceLocalLogout();
+      rethrow;
     } finally {
       _authBusy = false;
       notifyListeners();
@@ -734,16 +782,18 @@ class AppController extends ChangeNotifier {
 
   Future<void> _reloadAuthAccount() async {
     final session = _authSession;
+    if (session == null) throw const AuthTokenExpiredException();
     try {
       final account = await authService.fetchAccount();
-      if (_disposed || _authSession != session) return;
-      _authAccount = account;
+      if (!_disposed && _authSession == session) _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
-      await _forceLocalLogout();
+      if (!_disposed && _authSession == session) await _forceLocalLogout();
+      rethrow;
     } catch (_) {
-      if (_disposed || _authSession != session) return;
-      _authAccount = null;
+      if (!_disposed && _authSession == session) _authAccount = null;
+    }
+    if (_disposed || _authSession != session) {
+      throw const AuthTokenExpiredException();
     }
   }
 
@@ -763,6 +813,49 @@ class AppController extends ChangeNotifier {
       _cancelScheduledAccountSync();
       _clearAccountSyncSessionData();
     } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Permanently deletes the signed-in account on the server. Data kept on
+  /// this device stays; only what belonged to the account is cleared.
+  Future<void> deleteAuthAccount({
+    required AuthSession confirmedSession,
+  }) async {
+    await ensureAccountReady();
+    await ensureRouteHistoryReady();
+    final session = _authSession;
+    // The confirmation dialog may outlive the session it was shown for.
+    if (session == null || session != confirmedSession) {
+      throw const AuthTokenExpiredException();
+    }
+    if (_authBusy || _accountSyncBusy) {
+      throw StateError('帳號操作進行中，請稍後再試。');
+    }
+    final hadPendingSync = _scheduledAccountSyncTimer != null;
+    _cancelScheduledAccountSync();
+    _deletingAccount = true;
+    _authBusy = true;
+    notifyListeners();
+    try {
+      try {
+        await authService.deleteAccount();
+      } on AuthTokenExpiredException {
+        await _forceLocalLogout();
+        rethrow;
+      }
+      await _restoreDeviceLocalRouteHistory();
+      await storage.clearAccountSyncLocalState(session.accountId);
+      _authSession = null;
+      _authAccount = null;
+      _cancelScheduledAccountSync();
+      _clearAccountSyncSessionData();
+    } finally {
+      _deletingAccount = false;
+      if (!_disposed && hadPendingSync && _authSession == session) {
+        _scheduleAccountSync(delay: _accountSyncDebounce);
+      }
       _authBusy = false;
       notifyListeners();
     }
@@ -1031,7 +1124,7 @@ class AppController extends ChangeNotifier {
         !isAuthenticated) {
       return;
     }
-    if (_accountSyncBusy) {
+    if (_accountSyncBusy || _deletingAccount) {
       _scheduleAccountSync(delay: _accountSyncDebounce);
       return;
     }
@@ -1660,7 +1753,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _runAccountSyncOperation(Future<void> Function() action) async {
     await ensureLocalDataReady();
-    if (_accountSyncBusy) {
+    if (_accountSyncBusy || _deletingAccount) {
       throw StateError('同步進行中，請稍後再試。');
     }
 
@@ -1685,8 +1778,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> ensureAnnouncementsLoaded() async {
+    // An empty feed is a successful load too. Otherwise the completion
+    // notification schedules another fetch on every home rebuild.
     if (_announcementsLoading ||
-        _announcements.isNotEmpty ||
+        _announcementsLoaded ||
         _announcementsError != null) {
       return;
     }
@@ -1712,6 +1807,7 @@ class AppController extends ChangeNotifier {
       _announcements = await announcementService.fetchAnnouncements(
         buildInfo: buildInfo,
       );
+      _announcementsLoaded = true;
       _announcementsError = null;
     } catch (error) {
       _announcementsError = friendlyErrorMessage(error);
@@ -2652,6 +2748,12 @@ class AppController extends ChangeNotifier {
         message: 'Google Play 版本由商店自動更新。',
       );
     }
+    if (AppBuildInfo.isAppStoreBuild) {
+      return const AppUpdateCheckResult(
+        status: AppUpdateStatus.unavailable,
+        message: 'App Store 版本由商店自動更新。',
+      );
+    }
     if (_checkingAppUpdate) {
       return _lastAppUpdateResult ??
           const AppUpdateCheckResult(
@@ -2679,7 +2781,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<AppUpdateCheckResult?> maybeCheckForAppUpdateOnLaunch() async {
-    if (kIsWeb || AppBuildInfo.isAabBuild) {
+    if (kIsWeb || AppBuildInfo.isStoreBuild) {
       return null;
     }
     if (_startupAppUpdateChecked ||
@@ -4214,8 +4316,13 @@ class AppController extends ChangeNotifier {
   }
 
   Map<String, dynamic> _buildPreferencesSyncPayload() {
+    final source =
+        _accountSyncSummary
+            ?.documents[AccountSyncNamespace.preferences]
+            ?.payload ??
+        _accountSyncLocalState.preferences.preservedPayload;
     final payload = _mergeJsonMaps(
-      _accountSyncLocalState.preferences.preservedPayload ?? const {},
+      source ?? const {},
       _preferencesSyncPayloadFromSettings(_settings),
     );
     final deviceId = _authSession?.deviceId.trim() ?? '';
@@ -4226,11 +4333,6 @@ class AppController extends ChangeNotifier {
       }
       return payload;
     }
-    final source =
-        _accountSyncSummary
-            ?.documents[AccountSyncNamespace.preferences]
-            ?.payload ??
-        _accountSyncLocalState.preferences.preservedPayload;
     final routeHistory = _stringMap(source?['routeHistory']);
     final routeHistoryVersion = (routeHistory?['version'] as num?)?.toInt();
     if (routeHistory != null &&
@@ -4704,8 +4806,10 @@ class AppController extends ChangeNotifier {
       _copyKnownKey(updates, merged, 'favoriteWidgetAutoRefreshMinutes');
       _copyKnownKey(updates, merged, 'busUpdateTime');
       _copyKnownKey(updates, merged, 'busErrorUpdateTime');
-      _copyKnownKey(updates, merged, 'appUpdateChannel');
-      _copyKnownKey(updates, merged, 'appUpdateCheckMode');
+      if (!AppBuildInfo.isStoreBuild) {
+        _copyKnownKey(updates, merged, 'appUpdateChannel');
+        _copyKnownKey(updates, merged, 'appUpdateCheckMode');
+      }
       _copyKnownKey(updates, merged, 'databaseAutoUpdateMode');
     }
 
@@ -4998,8 +5102,12 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
           json['favoriteWidgetAutoRefreshMinutes'],
       'busUpdateTime': json['busUpdateTime'],
       'busErrorUpdateTime': json['busErrorUpdateTime'],
-      'appUpdateChannel': json['appUpdateChannel'],
-      'appUpdateCheckMode': json['appUpdateCheckMode'],
+      // Store policy is not a preference. Leave any GitHub client's values
+      // in the preserved server document untouched.
+      if (!AppBuildInfo.isStoreBuild) ...{
+        'appUpdateChannel': json['appUpdateChannel'],
+        'appUpdateCheckMode': json['appUpdateCheckMode'],
+      },
       'databaseAutoUpdateMode': json['databaseAutoUpdateMode'],
     },
     'platform': {

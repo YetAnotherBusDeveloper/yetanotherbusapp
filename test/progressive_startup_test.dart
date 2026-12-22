@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dynamic_color/test_utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/announcement_push_service.dart';
 import 'package:taiwanbus_flutter/core/announcement_service.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
@@ -23,6 +25,7 @@ import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/announcement_detail_page.dart';
 import 'package:taiwanbus_flutter/widgets/local_data_gate.dart';
 
 void main() {
@@ -40,6 +43,55 @@ void main() {
     messenger.setMockMethodCallHandler(homeChannel, (_) async => null);
   });
   tearDown(() => messenger.setMockMethodCallHandler(homeChannel, null));
+
+  testWidgets('a notification tap schedules a frame on an idle screen', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'tw.avianjay.taiwanbus.flutter/announcement_push',
+    );
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await AnnouncementPushService.instance.initialize();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+    final controller = _controller(_ControlledStorage());
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    // Suppress loading animations so no unrelated ticker drives the callback.
+    await tester.pumpWidget(
+      TickerMode(
+        enabled: false,
+        child: BusApp(controller: controller, analytics: controller.analytics),
+      ),
+    );
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 3),
+    );
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('onOpen', 'test-id')),
+      null,
+    );
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    await tester.pump();
+    final detail = tester.widget<AnnouncementDetailPage>(
+      find.byType(AnnouncementDetailPage, skipOffstage: false),
+    );
+    expect(detail.announcementId, 'test-id');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test(
     'bootstrap reads appearance only, with no auth, history or file work',

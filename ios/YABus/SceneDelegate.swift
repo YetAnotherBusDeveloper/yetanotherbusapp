@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 
 class SceneDelegate: FlutterSceneDelegate {
   override func scene(
@@ -7,6 +8,9 @@ class SceneDelegate: FlutterSceneDelegate {
     willConnectTo session: UISceneSession,
     options connectionOptions: UIScene.ConnectionOptions
   ) {
+    if let response = connectionOptions.notificationResponse {
+      AnnouncementPushBridge.shared.open(response)
+    }
     if let url = connectionOptions.urlContexts.first?.url {
       _ = AppLaunchBridge.shared.handle(url: url)
     }
@@ -38,6 +42,7 @@ class SceneDelegate: FlutterSceneDelegate {
   override func sceneDidBecomeActive(_ scene: UIScene) {
     super.sceneDidBecomeActive(scene)
     configureBridgesIfNeeded()
+    AnnouncementPushBridge.shared.refreshRegistration()
   }
 
   private func configureBridgesIfNeeded() {
@@ -53,6 +58,7 @@ class SceneDelegate: FlutterSceneDelegate {
   }
 
   private func configureBridges(messenger: FlutterBinaryMessenger) {
+    AnnouncementPushBridge.shared.configure(messenger: messenger)
     AppLaunchBridge.shared.configure(messenger: messenger)
     WidgetDataBridge.shared.configure(messenger: messenger)
     LiveActivityBridge.shared.configure(messenger: messenger)

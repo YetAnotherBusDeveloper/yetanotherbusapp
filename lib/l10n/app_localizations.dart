@@ -2241,6 +2241,12 @@ abstract class AppLocalizations {
   /// **'Allow and continue'**
   String get onboardingAllowContinue;
 
+  /// No description provided for @onboardingContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get onboardingContinue;
+
   /// No description provided for @onboardingChooseManually.
   ///
   /// In en, this message translates to:
@@ -5451,6 +5457,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Google'**
   String get accountProviderGoogle;
+
+  /// No description provided for @accountProviderApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple'**
+  String get accountProviderApple;
+
+  /// No description provided for @accountSignInWithApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Apple'**
+  String get accountSignInWithApple;
+
+  /// No description provided for @accountDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get accountDeleteTitle;
+
+  /// No description provided for @accountDeleteDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanently delete this account and the data stored with it in the cloud.'**
+  String get accountDeleteDescription;
+
+  /// No description provided for @accountDeleteConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete your account?'**
+  String get accountDeleteConfirmTitle;
+
+  /// No description provided for @accountDeleteConfirmMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your synced favorites and preferences, feedback, announcement reactions, AI favorites access and every signed-in device will be permanently deleted. This cannot be undone.\n\nData stored on this device is kept.'**
+  String get accountDeleteConfirmMessage;
+
+  /// No description provided for @accountDeleteConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get accountDeleteConfirmAction;
+
+  /// No description provided for @accountDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account has been deleted.'**
+  String get accountDeleted;
+
+  /// No description provided for @accountDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete the account: {error}'**
+  String accountDeleteFailed(String error);
+
+  /// No description provided for @accountDeleteSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your sign-in has expired. Sign in again to delete the account.'**
+  String get accountDeleteSignInAgain;
+
+  /// No description provided for @accountLinkSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has expired. Sign in again to link the account.'**
+  String get accountLinkSignInAgain;
+
+  /// No description provided for @accountGoogleSignInIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.'**
+  String get accountGoogleSignInIncomplete;
 
   /// No description provided for @accountProviderOAuth.
   ///
