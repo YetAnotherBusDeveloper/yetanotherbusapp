@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -69,22 +71,21 @@ class LiveActivityDisplayState {
 /// One instance per destination and activity owner. Building a display state
 /// is not delivery: starts, failed updates and superseded requests don't count.
 class LiveActivityDestinationAlerts {
-  LiveActivityDestinationAlerts({DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
-
   static const _arriving = 'destination_arriving';
   static const _imminent = 'destination_imminent';
-  final DateTime Function() _clock;
   final _issued = <String>{};
-  DateTime? _arrivingPublishedAt;
+  Timer? _alertHold;
+  ({String owner, VoidCallback end})? _pendingEnd;
+  bool _disposed = false;
 
   String? next({
     required bool foreground,
     required int remainingStops,
     required double? destinationDistanceMeters,
   }) {
-    if (foreground || _issued.contains(_arriving)) return null;
-    if (remainingStops <= 1 ||
+    if (_disposed || foreground || _issued.contains(_arriving)) return null;
+    if (_pendingEnd != null ||
+        remainingStops <= 1 ||
         (destinationDistanceMeters != null &&
             destinationDistanceMeters <= 120)) {
       return _arriving;
@@ -94,19 +95,50 @@ class LiveActivityDestinationAlerts {
         : null;
   }
 
-  /// A dwell that started in the foreground must not consume the first
-  /// background fix before it can publish the destination alert.
-  bool allowsAutoClear({required bool foreground}) {
-    final sent = _arrivingPublishedAt;
-    if (sent == null) return foreground && !_issued.contains(_arriving);
-    return _clock().difference(sent) >= const Duration(seconds: 10);
+  /// Retain a qualified arrival, even if the rider walks to a different stop
+  /// or the location stream goes quiet before the alert hold expires.
+  void requestAutoClear({
+    required String? ownerActivityId,
+    required bool foreground,
+    required VoidCallback end,
+  }) {
+    if (_disposed ||
+        ownerActivityId == null ||
+        !LiveActivityService.ownsActivity(ownerActivityId)) {
+      return;
+    }
+    _pendingEnd ??= (owner: ownerActivityId, end: end);
+    if (foreground) onResume();
+    if (_alertHold?.isActive == false) _finish();
+  }
+
+  void onResume() {
+    if (!_issued.contains(_arriving)) _finish();
+  }
+
+  void _finish() {
+    final pending = _pendingEnd;
+    _pendingEnd = null;
+    if (!_disposed &&
+        pending != null &&
+        LiveActivityService.ownsActivity(pending.owner)) {
+      pending.end();
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _pendingEnd = null;
+    _alertHold?.cancel();
   }
 
   Future<LiveActivityUpdate> publish(
     LiveActivityDisplayState state, {
     required String? ownerActivityId,
   }) async {
-    if (ownerActivityId == null) return LiveActivityUpdate.superseded;
+    if (_disposed || ownerActivityId == null) {
+      return LiveActivityUpdate.superseded;
+    }
     final kind = state.alertKind;
     if (kind != null && (kind == _arriving || kind == _imminent)) {
       _issued.add(kind);
@@ -115,10 +147,11 @@ class LiveActivityDestinationAlerts {
       state,
       ownerActivityId: ownerActivityId,
     );
+    if (_disposed) return LiveActivityUpdate.superseded;
     if (result != LiveActivityUpdate.updated) {
       _issued.remove(kind);
     } else if (kind == _arriving) {
-      _arrivingPublishedAt = _clock();
+      _alertHold = Timer(const Duration(seconds: 10), _finish);
     }
     return result;
   }

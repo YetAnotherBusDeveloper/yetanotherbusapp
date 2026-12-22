@@ -401,6 +401,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   @override
   void dispose() {
+    _destinationAlerts.dispose();
     if (_route != null) {
       appRouteObserver.unsubscribe(this);
     }
@@ -484,6 +485,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (state == AppLifecycleState.resumed &&
         _isIOS &&
         LiveActivityService.ownsActivity(_liveActivityId)) {
+      _destinationAlerts.onResume();
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
 
@@ -3529,13 +3531,25 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       // 60 s bus poll can otherwise see only expired fixes between requests.
       if (_liveActivityRideTracker.rideConfirmed) {
         if (path != null &&
-            _shouldAutoClearLiveActivityAtDestination(detail, path) &&
-            _destinationAlerts.allowsAutoClear(
-              // Inactive may be the start of a lock-screen transition.
-              foreground: _appLifecycleState == AppLifecycleState.resumed,
-            )) {
-          unawaited(_stopLiveActivity(preserveDismissal: true));
-          return;
+            _shouldAutoClearLiveActivityAtDestination(detail, path)) {
+          final trip = _tripSessionId;
+          final destination = _destinationStopId;
+          _destinationAlerts.requestAutoClear(
+            ownerActivityId: _liveActivityId,
+            // Inactive may be the start of a lock-screen transition.
+            foreground: _appLifecycleState == AppLifecycleState.resumed,
+            end: () {
+              if (!mounted ||
+                  !_liveActivityActive ||
+                  _tripSessionId != trip ||
+                  _destinationStopId != destination ||
+                  _currentPathId != path.pathId) {
+                return;
+              }
+              unawaited(_stopLiveActivity(preserveDismissal: true));
+            },
+          );
+          if (!_liveActivityActive) return;
         }
       } else if (_appIsForeground && path != null) {
         // Preserve departure evidence before the next scheduled poll.
@@ -3679,13 +3693,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return _nearestStopByPath[stop.pathId] == stop.stopId;
   }
 
+  void _resetDestinationAlerts() {
+    _destinationAlerts.dispose();
+    _destinationAlerts = LiveActivityDestinationAlerts();
+  }
+
   void _resetLiveActivityRideState() {
     _iosRefreshPolicy.reset();
     _liveActivityRideTracker.reset();
     _liveActivityDismissedByUser = false;
     _liveActivityBoardingArrivalAlertSent = false;
     _liveActivityDestinationSetupAlertSent = false;
-    _destinationAlerts = LiveActivityDestinationAlerts();
+    _resetDestinationAlerts();
     _desktopBoardingCheckPromptSent = false;
     _sentBoardingPromptId = null;
   }
@@ -3758,7 +3777,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityDismissedByUser = false;
     }
     _liveActivityDestinationSetupAlertSent = false;
-    _destinationAlerts = LiveActivityDestinationAlerts();
+    _resetDestinationAlerts();
   }
 
   Future<void> _startLiveActivity(
@@ -3791,7 +3810,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (startedId != null) {
       _sentBoardingPromptId = null;
-      _destinationAlerts = LiveActivityDestinationAlerts();
+      _resetDestinationAlerts();
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
       setState(() {
         _liveActivityActive = true;
@@ -3825,6 +3844,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   Future<void> _stopLiveActivity({bool preserveDismissal = false}) async {
     _liveActivityStopGeneration++;
+    _destinationAlerts.dispose();
     final endingId = _liveActivityId;
     final ownsActivity = LiveActivityService.ownsActivity(endingId);
     _stopIOSBackgroundRefreshTimer();
@@ -4521,6 +4541,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       // Respect user dismissal on the Lock Screen / Dynamic Island instead of
       // re-creating the activity on the next poll.
       _stopIOSBackgroundRefreshTimer();
+      _destinationAlerts.dispose();
       _sentBoardingPromptId = null;
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
       TripMonitorNotifications.setBoardingActionHandler(null);

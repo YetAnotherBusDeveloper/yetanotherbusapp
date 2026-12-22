@@ -88,12 +88,12 @@ void main() {
     expect(args.containsKey('etaMessage'), isFalse);
   });
 
-  test(
+  testWidgets(
     'locking during dwell publishes the destination alert before ending',
-    () async {
+    (tester) async {
       final start = DateTime.utc(2026);
-      var now = start;
-      final alerts = LiveActivityDestinationAlerts(clock: () => now);
+      final alerts = LiveActivityDestinationAlerts();
+      addTearDown(alerts.dispose);
       final tracker = IosLiveActivityRideTracker()..rideConfirmed = true;
       final owner = await LiveActivityService.startOwnedLiveActivity(
         routeName: '307',
@@ -114,19 +114,28 @@ void main() {
             return null;
           });
 
-      Future<void> fix(int second, {required bool foreground}) async {
-        now = start.add(Duration(seconds: second));
+      Future<void> fix(
+        int second, {
+        required bool foreground,
+        int nearest = 5,
+      }) async {
+        final now = start.add(Duration(seconds: second));
         final arrived = tracker.shouldAutoClearAtDestination(
-          nearestIndex: 5,
+          nearestIndex: nearest,
           destinationIndex: 5,
           destinationDistanceMeters: 30,
           userLocationTimestamp: now,
           userSpeedMetersPerSecond: 0,
           now: now,
         );
-        if (arrived && alerts.allowsAutoClear(foreground: foreground)) {
-          await LiveActivityService.endLiveActivity(ownerActivityId: owner);
-          return;
+        if (arrived) {
+          alerts.requestAutoClear(
+            ownerActivityId: owner,
+            foreground: foreground,
+            end: () => unawaited(
+              LiveActivityService.endLiveActivity(ownerActivityId: owner),
+            ),
+          );
         }
         final kind = alerts.next(
           foreground: foreground,
@@ -153,16 +162,63 @@ void main() {
       expect((log.last.arguments as Map)['ownerActivityId'], owner);
       delivered.complete(true);
       await publishing;
-      await fix(31, foreground: false);
+      // Moving to a different stop cannot revoke an already qualified end.
+      await tester.pump(const Duration(seconds: 6));
+      await fix(28, foreground: false, nearest: 6);
+      await tester.pump(const Duration(seconds: 3));
       expect(LiveActivityService.ownsActivity(owner), isTrue);
-      await fix(32, foreground: false);
+      await tester.pump(const Duration(seconds: 1));
+      expect(LiveActivityService.isActive, isFalse);
       expect(log.map((call) => call.method), [
         'startLiveActivity',
         'updateLiveActivity',
         'endLiveActivity',
       ]);
+      debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  for (final changeOwner in [false, true]) {
+    testWidgets(
+      'deferred cleanup is scoped to the destination and owner ($changeOwner)',
+      (tester) async {
+        final alerts = LiveActivityDestinationAlerts();
+        final state = LiveActivityDisplayState(
+          stopId: 5,
+          stopName: 'Destination',
+          alertKind: alerts.next(
+            foreground: false,
+            remainingStops: 0,
+            destinationDistanceMeters: 45,
+          ),
+        );
+        final owner = await LiveActivityService.startOwnedLiveActivity(
+          routeName: '307',
+          pathName: 'Outbound',
+          routeKey: 307,
+          provider: 'tpe',
+          pathId: 0,
+          state: state,
+        );
+        await alerts.publish(state, ownerActivityId: owner);
+        var ended = false;
+        alerts.requestAutoClear(
+          ownerActivityId: owner,
+          foreground: false,
+          end: () => ended = true,
+        );
+        if (changeOwner) {
+          await LiveActivityService.endLiveActivity(ownerActivityId: owner);
+        } else {
+          alerts.dispose();
+        }
+        await tester.pump(const Duration(seconds: 11));
+        expect(ended, isFalse);
+        alerts.dispose();
+        debugDefaultTargetPlatformOverride = null;
+      },
+    );
+  }
 
   test('an unavailable update does not consume the arrival alert', () async {
     final alerts = LiveActivityDestinationAlerts();
@@ -193,8 +249,15 @@ void main() {
       await alerts.publish(state, ownerActivityId: owner),
       LiveActivityUpdate.unavailable,
     );
-    expect(alerts.allowsAutoClear(foreground: false), isFalse);
+    var ended = false;
+    alerts.requestAutoClear(
+      ownerActivityId: owner,
+      foreground: false,
+      end: () => ended = true,
+    );
+    expect(ended, isFalse);
     expect(next(), 'destination_arriving');
+    alerts.dispose();
   });
 
   test('updateLiveActivity sends display-only payload when active', () async {
