@@ -42,6 +42,9 @@ class IOSWidgetIntegration {
       try {
         await _channel.invokeMethod<void>('syncFavoriteGroups', {
           'json': jsonEncode(payload),
+          // Swift dictionaries drop JSON key order; the watch shows groups in
+          // the user's order.
+          'order': favoriteGroups.keys.toList(growable: false),
         });
         return;
       } on MissingPluginException catch (error) {

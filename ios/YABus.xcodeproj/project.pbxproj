@@ -29,6 +29,39 @@
 		DA7777777777777777777777 /* LiveActivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA6666666666666666666666 /* LiveActivityBridge.swift */; };
 		E1A0C0DE0000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E1A0C0DE0000000000000001 /* PrivacyInfo.xcprivacy */; };
 		E1A0C0DE0000000000000004 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E1A0C0DE0000000000000003 /* PrivacyInfo.xcprivacy */; };
+		EA7C0000000000000000001B /* YABusWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000006 /* YABusWatchApp.swift */; };
+		EA7C0000000000000000001C /* WatchAppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000007 /* WatchAppModel.swift */; };
+		EA7C0000000000000000001D /* PhoneSyncReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000008 /* PhoneSyncReceiver.swift */; };
+		EA7C0000000000000000001E /* LiveRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000009 /* LiveRefresh.swift */; };
+		EA7C0000000000000000001F /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000001 /* WatchModels.swift */; };
+		EA7C00000000000000000020 /* WatchBusAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000002 /* WatchBusAPI.swift */; };
+		EA7C00000000000000000021 /* WatchFavoriteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000003 /* WatchFavoriteStore.swift */; };
+		EA7C00000000000000000022 /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000004 /* WatchTheme.swift */; };
+		EA7C00000000000000000023 /* RefreshPace.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000005 /* RefreshPace.swift */; };
+		EA7C00000000000000000024 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000A /* RootView.swift */; };
+		EA7C00000000000000000025 /* FavoritesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000B /* FavoritesView.swift */; };
+		EA7C00000000000000000026 /* ArrivalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000C /* ArrivalView.swift */; };
+		EA7C00000000000000000027 /* RouteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000D /* RouteView.swift */; };
+		EA7C00000000000000000028 /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000E /* StationView.swift */; };
+		EA7C00000000000000000029 /* NearbyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000000F /* NearbyView.swift */; };
+		EA7C0000000000000000002A /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000010 /* SearchView.swift */; };
+		EA7C0000000000000000002B /* YABusWatchWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000011 /* YABusWatchWidgets.swift */; };
+		EA7C0000000000000000002C /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000001 /* WatchModels.swift */; };
+		EA7C0000000000000000002D /* WatchBusAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000002 /* WatchBusAPI.swift */; };
+		EA7C0000000000000000002E /* WatchFavoriteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000003 /* WatchFavoriteStore.swift */; };
+		EA7C0000000000000000002F /* WatchTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000004 /* WatchTheme.swift */; };
+		EA7C00000000000000000030 /* RefreshPace.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000005 /* RefreshPace.swift */; };
+		EA7C00000000000000000031 /* WatchSharedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000013 /* WatchSharedTests.swift */; };
+		EA7C00000000000000000032 /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000001 /* WatchModels.swift */; };
+		EA7C00000000000000000033 /* WatchBusAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000002 /* WatchBusAPI.swift */; };
+		EA7C00000000000000000034 /* WatchFavoriteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000003 /* WatchFavoriteStore.swift */; };
+		EA7C00000000000000000035 /* RefreshPace.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000005 /* RefreshPace.swift */; };
+		EA7C00000000000000000036 /* WatchSyncBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000012 /* WatchSyncBridge.swift */; };
+		EA7C00000000000000000037 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000014 /* Assets.xcassets */; };
+		EA7C00000000000000000038 /* YABusWatchWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = EA7C0000000000000000001A /* YABusWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EA7C00000000000000000039 /* YABusWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000019 /* YABusWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		EA7C00000000000000000061 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000060 /* PrivacyInfo.xcprivacy */; };
+		EA7C00000000000000000063 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EA7C00000000000000000062 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +78,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = ABABABABABABABABABABAB02;
 			remoteInfo = YABusWidgets;
+		};
+		EA7C0000000000000000003C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EA7C0000000000000000003A;
+			remoteInfo = YABusWatch;
+		};
+		EA7C0000000000000000003D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EA7C0000000000000000003B;
+			remoteInfo = YABusWatchWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -66,6 +113,28 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A55555555555555555555555 /* YABusWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000040 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				EA7C00000000000000000039 /* YABusWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000041 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				EA7C00000000000000000038 /* YABusWatchWidgets.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -117,6 +186,34 @@
 		E33291536833C4A14C9AA0A4 /* Pods-YABus.release-yabus.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-YABus.release-yabus.xcconfig"; path = "Target Support Files/Pods-YABus/Pods-YABus.release-yabus.xcconfig"; sourceTree = "<group>"; };
 		E1A0C0DE0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E1A0C0DE0000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		EA7C00000000000000000001 /* WatchModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModels.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000002 /* WatchBusAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBusAPI.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000003 /* WatchFavoriteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchFavoriteStore.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000004 /* WatchTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTheme.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000005 /* RefreshPace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshPace.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000006 /* YABusWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YABusWatchApp.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000007 /* WatchAppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAppModel.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000008 /* PhoneSyncReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSyncReceiver.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000009 /* LiveRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRefresh.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000B /* FavoritesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesView.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000C /* ArrivalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalView.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000D /* RouteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteView.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000E /* StationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
+		EA7C0000000000000000000F /* NearbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyView.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000010 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000011 /* YABusWatchWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YABusWatchWidgets.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000012 /* WatchSyncBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncBridge.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000013 /* WatchSharedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSharedTests.swift; sourceTree = "<group>"; };
+		EA7C00000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		EA7C00000000000000000015 /* YABusWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = YABusWatch.entitlements; sourceTree = "<group>"; };
+		EA7C00000000000000000016 /* YABusWatchWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = YABusWatchWidgets.entitlements; sourceTree = "<group>"; };
+		EA7C00000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EA7C00000000000000000018 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		EA7C00000000000000000019 /* YABusWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YABusWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EA7C0000000000000000001A /* YABusWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = YABusWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EA7C00000000000000000060 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		EA7C00000000000000000062 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -143,6 +240,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EA7C00000000000000000044 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000045 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -150,6 +261,7 @@
 			isa = PBXGroup;
 			children = (
 				331C807B294A618700263BE5 /* YABusTests.swift */,
+				EA7C00000000000000000013 /* WatchSharedTests.swift */,
 			);
 			path = YABusTests;
 			sourceTree = "<group>";
@@ -180,6 +292,8 @@
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* YABus */,
 				ABABABABABABABABABABAB01 /* YABusWidgets */,
+				EA7C0000000000000000004A /* YABusWatch */,
+				EA7C0000000000000000004D /* YABusWatchWidgets */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* YABusTests */,
 				B43A0D8DA54B312E3F5D536D /* Pods */,
@@ -192,6 +306,8 @@
 			children = (
 				97C146EE1CF9000F007C117D /* YABus.app */,
 				A88888888888888888888889 /* YABusWidgets.appex */,
+				EA7C00000000000000000019 /* YABusWatch.app */,
+				EA7C0000000000000000001A /* YABusWatchWidgets.appex */,
 				331C8081294A63A400263BE5 /* YABusTests.xctest */,
 			);
 			name = Products;
@@ -211,6 +327,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A11111111111111111111112 /* AppLaunchBridge.swift */,
 				A22222222222222222222223 /* WidgetDataBridge.swift */,
+				EA7C00000000000000000012 /* WatchSyncBridge.swift */,
 				DA6666666666666666666666 /* LiveActivityBridge.swift */,
 				DA1111111111111111111111 /* BusArrivalAttributes.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
@@ -252,6 +369,60 @@
 			path = Pods;
 			sourceTree = "<group>";
 		};
+		EA7C0000000000000000004A /* YABusWatch */ = {
+			isa = PBXGroup;
+			children = (
+				EA7C00000000000000000006 /* YABusWatchApp.swift */,
+				EA7C00000000000000000007 /* WatchAppModel.swift */,
+				EA7C00000000000000000008 /* PhoneSyncReceiver.swift */,
+				EA7C00000000000000000009 /* LiveRefresh.swift */,
+				EA7C0000000000000000004B /* Shared */,
+				EA7C0000000000000000004C /* Views */,
+				EA7C00000000000000000014 /* Assets.xcassets */,
+				EA7C00000000000000000017 /* Info.plist */,
+				EA7C00000000000000000060 /* PrivacyInfo.xcprivacy */,
+				EA7C00000000000000000015 /* YABusWatch.entitlements */,
+			);
+			path = YABusWatch;
+			sourceTree = "<group>";
+		};
+		EA7C0000000000000000004B /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				EA7C00000000000000000001 /* WatchModels.swift */,
+				EA7C00000000000000000002 /* WatchBusAPI.swift */,
+				EA7C00000000000000000003 /* WatchFavoriteStore.swift */,
+				EA7C00000000000000000004 /* WatchTheme.swift */,
+				EA7C00000000000000000005 /* RefreshPace.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		EA7C0000000000000000004C /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				EA7C0000000000000000000A /* RootView.swift */,
+				EA7C0000000000000000000B /* FavoritesView.swift */,
+				EA7C0000000000000000000C /* ArrivalView.swift */,
+				EA7C0000000000000000000D /* RouteView.swift */,
+				EA7C0000000000000000000E /* StationView.swift */,
+				EA7C0000000000000000000F /* NearbyView.swift */,
+				EA7C00000000000000000010 /* SearchView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		EA7C0000000000000000004D /* YABusWatchWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				EA7C00000000000000000011 /* YABusWatchWidgets.swift */,
+				EA7C00000000000000000018 /* Info.plist */,
+				EA7C00000000000000000062 /* PrivacyInfo.xcprivacy */,
+				EA7C00000000000000000016 /* YABusWatchWidgets.entitlements */,
+			);
+			path = YABusWatchWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -285,6 +456,7 @@
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				A66666666666666666666666 /* Embed App Extensions */,
+				EA7C00000000000000000040 /* Embed Watch Content */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				E88015D88AE5AABC30CF9AB3 /* [CP] Embed Pods Frameworks */,
 				D8DA4751FC55434D285EB44D /* [CP] Copy Pods Resources */,
@@ -293,6 +465,7 @@
 			);
 			dependencies = (
 				ABABABABABABABABABABAB10 /* PBXTargetDependency */,
+				EA7C0000000000000000003E /* PBXTargetDependency */,
 			);
 			name = YABus;
 			productName = YABus;
@@ -317,6 +490,44 @@
 			productReference = A88888888888888888888889 /* YABusWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		EA7C0000000000000000003A /* YABusWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA7C00000000000000000054 /* Build configuration list for PBXNativeTarget "YABusWatch" */;
+			buildPhases = (
+				EA7C00000000000000000042 /* Sources */,
+				EA7C00000000000000000044 /* Frameworks */,
+				EA7C00000000000000000046 /* Resources */,
+				EA7C00000000000000000041 /* Embed App Extensions */,
+				EA7C00000000000000000048 /* Configure Watch Build Info */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EA7C0000000000000000003F /* PBXTargetDependency */,
+			);
+			name = YABusWatch;
+			productName = YABusWatch;
+			productReference = EA7C00000000000000000019 /* YABusWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EA7C0000000000000000003B /* YABusWatchWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA7C0000000000000000005B /* Build configuration list for PBXNativeTarget "YABusWatchWidgets" */;
+			buildPhases = (
+				EA7C00000000000000000043 /* Sources */,
+				EA7C00000000000000000045 /* Frameworks */,
+				EA7C00000000000000000047 /* Resources */,
+				EA7C00000000000000000049 /* Configure Watch Build Info */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = YABusWatchWidgets;
+			productName = YABusWatchWidgets;
+			productReference = EA7C0000000000000000001A /* YABusWatchWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -338,6 +549,12 @@
 					ABABABABABABABABABABAB02 = {
 						CreatedOnToolsVersion = 15.0;
 					};
+					EA7C0000000000000000003A = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					EA7C0000000000000000003B = {
+						CreatedOnToolsVersion = 15.0;
+					};
 				};
 			};
 			buildConfigurationList = 97C146E91CF9000F007C117D /* Build configuration list for PBXProject "YABus" */;
@@ -355,6 +572,8 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* YABus */,
 				ABABABABABABABABABABAB02 /* YABusWidgets */,
+				EA7C0000000000000000003A /* YABusWatch */,
+				EA7C0000000000000000003B /* YABusWatchWidgets */,
 				331C8080294A63A400263BE5 /* YABusTests */,
 			);
 		};
@@ -386,6 +605,23 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1A0C0DE0000000000000004 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000046 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA7C00000000000000000061 /* PrivacyInfo.xcprivacy in Resources */,
+				EA7C00000000000000000037 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000047 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA7C00000000000000000063 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -518,6 +754,40 @@
 			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
+		EA7C00000000000000000048 /* Configure Watch Build Info */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${SRCROOT}/Flutter/Generated.xcconfig",
+				"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}",
+			);
+			name = "Configure Watch Build Info";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/configure_widget_build_info.sh\"";
+			showEnvVarsInLog = 0;
+		};
+		EA7C00000000000000000049 /* Configure Watch Build Info */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${SRCROOT}/Flutter/Generated.xcconfig",
+				"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}",
+			);
+			name = "Configure Watch Build Info";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/configure_widget_build_info.sh\"";
+			showEnvVarsInLog = 0;
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -526,6 +796,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* YABusTests.swift in Sources */,
+				EA7C00000000000000000031 /* WatchSharedTests.swift in Sources */,
+				EA7C00000000000000000032 /* WatchModels.swift in Sources */,
+				EA7C00000000000000000033 /* WatchBusAPI.swift in Sources */,
+				EA7C00000000000000000034 /* WatchFavoriteStore.swift in Sources */,
+				EA7C00000000000000000035 /* RefreshPace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -536,6 +811,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A11111111111111111111111 /* AppLaunchBridge.swift in Sources */,
 				A22222222222222222222222 /* WidgetDataBridge.swift in Sources */,
+				EA7C00000000000000000036 /* WatchSyncBridge.swift in Sources */,
 				DA7777777777777777777777 /* LiveActivityBridge.swift in Sources */,
 				DA2222222222222222222222 /* BusArrivalAttributes.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
@@ -554,6 +830,42 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		EA7C00000000000000000042 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA7C0000000000000000001B /* YABusWatchApp.swift in Sources */,
+				EA7C0000000000000000001C /* WatchAppModel.swift in Sources */,
+				EA7C0000000000000000001D /* PhoneSyncReceiver.swift in Sources */,
+				EA7C0000000000000000001E /* LiveRefresh.swift in Sources */,
+				EA7C0000000000000000001F /* WatchModels.swift in Sources */,
+				EA7C00000000000000000020 /* WatchBusAPI.swift in Sources */,
+				EA7C00000000000000000021 /* WatchFavoriteStore.swift in Sources */,
+				EA7C00000000000000000022 /* WatchTheme.swift in Sources */,
+				EA7C00000000000000000023 /* RefreshPace.swift in Sources */,
+				EA7C00000000000000000024 /* RootView.swift in Sources */,
+				EA7C00000000000000000025 /* FavoritesView.swift in Sources */,
+				EA7C00000000000000000026 /* ArrivalView.swift in Sources */,
+				EA7C00000000000000000027 /* RouteView.swift in Sources */,
+				EA7C00000000000000000028 /* StationView.swift in Sources */,
+				EA7C00000000000000000029 /* NearbyView.swift in Sources */,
+				EA7C0000000000000000002A /* SearchView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EA7C00000000000000000043 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA7C0000000000000000002B /* YABusWatchWidgets.swift in Sources */,
+				EA7C0000000000000000002C /* WatchModels.swift in Sources */,
+				EA7C0000000000000000002D /* WatchBusAPI.swift in Sources */,
+				EA7C0000000000000000002E /* WatchFavoriteStore.swift in Sources */,
+				EA7C0000000000000000002F /* WatchTheme.swift in Sources */,
+				EA7C00000000000000000030 /* RefreshPace.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -566,6 +878,16 @@
 			isa = PBXTargetDependency;
 			target = ABABABABABABABABABABAB02 /* YABusWidgets */;
 			targetProxy = ABABABABABABABABABABAB09 /* PBXContainerItemProxy */;
+		};
+		EA7C0000000000000000003E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EA7C0000000000000000003A /* YABusWatch */;
+			targetProxy = EA7C0000000000000000003C /* PBXContainerItemProxy */;
+		};
+		EA7C0000000000000000003F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EA7C0000000000000000003B /* YABusWatchWidgets */;
+			targetProxy = EA7C0000000000000000003D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1331,6 +1653,358 @@
 			};
 			name = "Profile-YABus";
 		};
+		EA7C0000000000000000004E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		EA7C0000000000000000004F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		EA7C00000000000000000050 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Profile;
+		};
+		EA7C00000000000000000051 /* Debug-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Debug-YABus";
+		};
+		EA7C00000000000000000052 /* Release-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "$(YABUS_SIGN_IDENTITY)";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "$(YABUS_WATCH_PROFILE)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Release-YABus";
+		};
+		EA7C00000000000000000053 /* Profile-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatch/YABusWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatch/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Profile-YABus";
+		};
+		EA7C00000000000000000055 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		EA7C00000000000000000056 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		EA7C00000000000000000057 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Profile;
+		};
+		EA7C00000000000000000058 /* Debug-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Debug-YABus";
+		};
+		EA7C00000000000000000059 /* Release-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=watchos*]" = "$(YABUS_SIGN_IDENTITY)";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "$(YABUS_WATCH_WIDGET_PROFILE)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Release-YABus";
+		};
+		EA7C0000000000000000005A /* Profile-YABus */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = YABusWatchWidgets/YABusWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = J4ZJ9YAM8U;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = YABusWatchWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = tw.avianjay.taiwanbus.flutter.watchkitapp.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				VERSIONING_SYSTEM = "apple-generic";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = "Profile-YABus";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1382,6 +2056,32 @@
 				E77777777777777777777777 /* Debug-YABus */,
 				E88888888888888888888888 /* Release-YABus */,
 				E99999999999999999999999 /* Profile-YABus */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA7C00000000000000000054 /* Build configuration list for PBXNativeTarget "YABusWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA7C0000000000000000004E /* Debug */,
+				EA7C0000000000000000004F /* Release */,
+				EA7C00000000000000000050 /* Profile */,
+				EA7C00000000000000000051 /* Debug-YABus */,
+				EA7C00000000000000000052 /* Release-YABus */,
+				EA7C00000000000000000053 /* Profile-YABus */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA7C0000000000000000005B /* Build configuration list for PBXNativeTarget "YABusWatchWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA7C00000000000000000055 /* Debug */,
+				EA7C00000000000000000056 /* Release */,
+				EA7C00000000000000000057 /* Profile */,
+				EA7C00000000000000000058 /* Debug-YABus */,
+				EA7C00000000000000000059 /* Release-YABus */,
+				EA7C0000000000000000005A /* Profile-YABus */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -18,6 +18,8 @@ from uuid import UUID
 TEAM = "J4ZJ9YAM8U"
 APP = "tw.avianjay.taiwanbus.flutter"
 WIDGET = APP + ".widgets"
+WATCH = APP + ".watchkitapp"
+WATCH_WIDGET = WATCH + ".widgets"
 GROUP = "group.tw.avianjay.taiwanbus.flutter.adhoc"
 
 
@@ -161,8 +163,8 @@ def archive_and_export(work, profiles, identity):
             }
         )
     )
-    # Only the two Release-YABus targets consume these overrides, not Pods.
-    print("Archiving YABus and YABusWidgets with Apple Distribution", flush=True)
+    # Only the four Release-YABus targets consume these overrides, not Pods.
+    print("Archiving the iPhone and Apple Watch targets with Apple Distribution", flush=True)
     run(
         "xcodebuild",
         "archive",
@@ -182,6 +184,8 @@ def archive_and_export(work, profiles, identity):
         "YABUS_SIGN_IDENTITY=Apple Distribution",
         f"YABUS_APP_PROFILE={profiles[APP]}",
         f"YABUS_WIDGET_PROFILE={profiles[WIDGET]}",
+        f"YABUS_WATCH_PROFILE={profiles[WATCH]}",
+        f"YABUS_WATCH_WIDGET_PROFILE={profiles[WATCH_WIDGET]}",
     )
     run(
         "xcodebuild",
@@ -203,7 +207,13 @@ def verify_ipa(work, ipa, profiles):
     run("ditto", "-x", "-k", ipa, work / "unpacked")
     app = work / "unpacked/Payload/YABus.app"
     run("codesign", "--verify", "--deep", "--strict", app)
-    for bundle, path in [(APP, app), (WIDGET, app / "PlugIns/YABusWidgets.appex")]:
+    watch = app / "Watch/YABusWatch.app"
+    for bundle, path in [
+        (APP, app),
+        (WIDGET, app / "PlugIns/YABusWidgets.appex"),
+        (WATCH, watch),
+        (WATCH_WIDGET, watch / "PlugIns/YABusWatchWidgets.appex"),
+    ]:
         info = plistlib.loads((path / "Info.plist").read_bytes())
         if (
             info["CFBundleIdentifier"] != bundle
@@ -231,6 +241,8 @@ def main():
     data = {
         APP: decode("IOS_PROVISION_PROFILE_BASE64"),
         WIDGET: decode("IOS_WIDGET_PROVISION_PROFILE_BASE64"),
+        WATCH: decode("IOS_WATCH_PROVISION_PROFILE_BASE64"),
+        WATCH_WIDGET: decode("IOS_WATCH_WIDGET_PROVISION_PROFILE_BASE64"),
     }
     with tempfile.TemporaryDirectory(dir=temp) as directory, ExitStack() as cleanup:
         work = Path(directory)

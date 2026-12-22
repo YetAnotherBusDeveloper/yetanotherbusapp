@@ -36,6 +36,11 @@ final class WidgetDataBridge {
           )
           return
         }
+        // Independent of the App Group below, which unsigned installs lack.
+        WatchSyncBridge.shared.sync(
+          favoriteGroupsJSON: json,
+          order: arguments["order"] as? [String] ?? []
+        )
         self.syncFavoriteGroupsJSON(json, result: result)
       default:
         result(FlutterMethodNotImplemented)

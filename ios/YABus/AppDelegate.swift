@@ -17,6 +17,7 @@ import flutter_local_notifications
       UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     }
     GMSServices.provideAPIKey("AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8")
+    WatchSyncBridge.shared.activate()
     if let registrar = registrar(forPlugin: "YABusHostBridges") {
       configureBridges(messenger: registrar.messenger())
     }
