@@ -11,6 +11,7 @@ import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
+import '../core/nearest_city.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';

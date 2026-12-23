@@ -30,6 +30,7 @@ import 'haptic_feedback_service.dart';
 import 'ios_widget_integration.dart';
 import 'live_activity_service.dart';
 import 'models.dart';
+import 'nearest_city.dart';
 import 'smart_route_plan.dart';
 import 'smart_route_service.dart';
 import 'storage_service.dart';

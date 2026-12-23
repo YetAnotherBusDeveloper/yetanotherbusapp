@@ -8,6 +8,7 @@ import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
+import '../core/nearest_city.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'eta_badge.dart';

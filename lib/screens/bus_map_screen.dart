@@ -15,6 +15,7 @@ import '../core/app_route_observer.dart';
 import '../core/bus_map_filter.dart';
 import '../core/http_error_utils.dart';
 import '../core/models.dart';
+import '../core/nearest_city.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
