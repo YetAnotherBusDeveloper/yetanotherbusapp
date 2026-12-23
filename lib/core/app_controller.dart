@@ -30,6 +30,7 @@ import 'haptic_feedback_service.dart';
 import 'ios_widget_integration.dart';
 import 'live_activity_service.dart';
 import 'models.dart';
+import 'nearest_city.dart';
 import 'smart_route_plan.dart';
 import 'smart_route_service.dart';
 import 'storage_service.dart';
@@ -2648,13 +2649,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: true);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: true,
+      repeatsOnboarding: false,
+    );
     await _persistSettings();
     notifyListeners();
   }
 
   Future<void> setOnboardingCompleted(bool value) async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: value);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: value,
+      repeatsOnboarding: !value,
+    );
     await _persistSettings();
     notifyListeners();
   }
@@ -2798,6 +2805,8 @@ class AppController extends ChangeNotifier {
       return null;
     }
     _startupDatabaseUpdateChecked = true;
+    // The first launch may still be downloading, which is up to date already.
+    if (_downloadingDatabase) return null;
 
     final updates = await checkDatabaseUpdates();
     final availableUpdates = <BusProvider, int>{};

@@ -127,7 +127,7 @@ void main() {
       BusApp(controller: controller, analytics: controller.analytics),
     );
     await tester.pump();
-    expect(find.text('Search routes'), findsWidgets);
+    expect(find.text('Search routes or stops'), findsOneWidget);
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
       const Locale('en'),

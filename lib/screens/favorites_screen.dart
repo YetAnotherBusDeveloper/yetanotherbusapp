@@ -10,7 +10,7 @@ import '../core/app_lifecycle_gate.dart';
 import '../core/app_routes.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
-import '../core/bus_repository.dart';
+import '../core/favorite_live_times.dart';
 import '../core/models.dart';
 import '../core/refresh_backoff.dart';
 import '../l10n/app_localizations.dart';
@@ -176,14 +176,6 @@ class _FavoritesScreenState extends State<_FavoritesView>
     return encoded.join('|');
   }
 
-  String _favoriteItemKey(FavoriteStop favorite) {
-    return '${favorite.provider.name}:${favorite.routeKey}:${favorite.pathId}:${favorite.stopId}';
-  }
-
-  String _routeRequestKey(FavoriteStop favorite) {
-    return '${favorite.provider.name}:${favorite.routeKey}';
-  }
-
   void _scheduleRefresh({bool forceResolveStatic = false}) {
     if (!_isRouteVisible) {
       _forceResolveStaticOnResume =
@@ -288,9 +280,6 @@ class _FavoritesScreenState extends State<_FavoritesView>
         forceResolveStatic ||
         groupName != _loadedGroupName ||
         signature != _loadedSignature;
-    final previousItemsByKey = <String, FavoriteResolvedItem>{
-      for (final item in _items) _favoriteItemKey(item.reference): item,
-    };
     final requestId = ++_refreshRequestId;
 
     setState(() {
@@ -302,143 +291,34 @@ class _FavoritesScreenState extends State<_FavoritesView>
     });
 
     try {
-      final stationEntriesFuture = Future.wait(
-        references.whereType<FavoriteStation>().map((favorite) async {
-          try {
-            final station = await controller.repository.getStationPassby(
-              favorite.stationId,
-              provider: favorite.provider,
-            );
-            return MapEntry(favorite.stableKey, station);
-          } catch (_) {
-            return MapEntry<String, StationPassbyData?>(
-              favorite.stableKey,
-              null,
-            );
-          }
+      final result = await loadFavoriteLiveTimes(
+        controller,
+        groupName,
+        previous: FavoriteLiveTimes(stops: _items, stations: _stationDataByKey),
+        resolveStops: shouldResolveStatic,
+        isCurrent: () => mounted && requestId == _refreshRequestId,
+        onStops: (stops) => setState(() {
+          _loadedGroupName = groupName;
+          _loadedSignature = signature;
+          _items = stops;
         }),
+        onStations: (stations) => setState(() => _stationDataByKey = stations),
       );
-      unawaited(
-        stationEntriesFuture.then<void>((stationEntries) {
-          if (!mounted || requestId != _refreshRequestId) {
-            return;
-          }
-          setState(() {
-            _stationDataByKey = _resolvedStationData(stationEntries);
-          });
-        }),
-      );
-
-      final baseItems = shouldResolveStatic
-          ? await controller.resolveFavoriteGroup(groupName)
-          : _items;
-
-      if (!mounted || requestId != _refreshRequestId) {
+      if (result == null) {
         return;
       }
 
-      final uniqueRoutes = <String, FavoriteStop>{};
-      final routeSummariesByKey = <String, RouteSummary>{};
-      for (final item in baseItems) {
-        final routeRequestKey = _routeRequestKey(item.reference);
-        uniqueRoutes.putIfAbsent(routeRequestKey, () => item.reference);
-        routeSummariesByKey.putIfAbsent(routeRequestKey, () => item.route);
-      }
-
-      // --- Batch realtime fetch to avoid 429 ---
-      // Collect unique route IDs and fetch all realtime data in a single
-      // batch request.  The batch API accepts up to 25 route IDs which
-      // matches the account-sync favourite limit.
-      final routeIdByRequestKey = <String, String>{};
-      for (final entry in uniqueRoutes.entries) {
-        final routeId = entry.value.routeId?.trim();
-        final routeSummary = routeSummariesByKey[entry.key];
-        final effectiveRouteId =
-            (routeId?.isNotEmpty == true ? routeId : null) ??
-            routeSummary?.routeId;
-        if (effectiveRouteId != null && effectiveRouteId.isNotEmpty) {
-          routeIdByRequestKey[entry.key] = effectiveRouteId;
-        }
-      }
-
-      Map<String, Map<String, LiveStopPayload>> batchLiveMap;
-      if (routeIdByRequestKey.isNotEmpty) {
-        try {
-          batchLiveMap = await controller.repository.getBatchLiveStopMaps(
-            routeIdByRequestKey.values.toList(),
-          );
-        } catch (_) {
-          batchLiveMap = const {};
-        }
-      } else {
-        batchLiveMap = const {};
-      }
-
-      if (!mounted || requestId != _refreshRequestId) {
-        return;
-      }
-
-      final enrichedItems = baseItems.map((item) {
-        final requestKey = _routeRequestKey(item.reference);
-        final routeId = routeIdByRequestKey[requestKey];
-        final liveMap = routeId == null ? null : batchLiveMap[routeId];
-        final payload = liveMap?['${item.stop.pathId}:${item.stop.stopId}'];
-        if (payload != null) {
-          return _applyLivePayload(item, payload);
-        }
-
-        final previousItem =
-            previousItemsByKey[_favoriteItemKey(item.reference)];
-        if (previousItem != null && hasRealtimeStopData(previousItem.stop)) {
-          return FavoriteResolvedItem(
-            reference: item.reference,
-            route: item.route,
-            stop: previousItem.stop,
-          );
-        }
-
-        return item;
-      }).toList();
-      final liveRouteCount = routeIdByRequestKey.values
-          .where(batchLiveMap.containsKey)
-          .toSet()
-          .length;
-      final failedRouteCount = uniqueRoutes.length - liveRouteCount;
-
-      setState(() {
-        _loadedGroupName = groupName;
-        _loadedSignature = signature;
-        _items = enrichedItems;
-      });
-
-      final stationEntries = await stationEntriesFuture;
-      if (!mounted || requestId != _refreshRequestId) {
-        return;
-      }
-
-      final resolvedStationData = _resolvedStationData(stationEntries);
-      final failedStationCount =
-          stationEntries.length - resolvedStationData.length;
-      final hasStationLiveData = resolvedStationData.values.any(
-        (station) => station.nextArrival != null,
-      );
-      final refreshRequestCount = uniqueRoutes.length + stationEntries.length;
-      final failedRequestCount = failedRouteCount + failedStationCount;
-      final allRequestsFailed =
-          refreshRequestCount > 0 && failedRequestCount == refreshRequestCount;
-      final hasAnyLiveData = liveRouteCount > 0 || hasStationLiveData;
-      final nextStatusMessage = allRequestsFailed
+      final nextStatusMessage = result.allFailed
           ? l10n.favoritesRealtimeUpdateFailed
-          : refreshRequestCount == 0
+          : result.requestCount == 0
           ? null
-          : !hasAnyLiveData
+          : !result.hasLiveData
           ? l10n.favoritesNoRealtime
-          : failedRequestCount > 0
+          : result.failedCount > 0
           ? l10n.favoritesPartialUpdateFailed
           : null;
 
       setState(() {
-        _stationDataByKey = resolvedStationData;
         _isLoading = false;
         _error = null;
         _statusMessage = nextStatusMessage;
@@ -448,7 +328,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
 
       _startCountdown(
         _refreshBackoff.nextSeconds(
-          succeeded: failedRequestCount == 0,
+          succeeded: result.failedCount == 0,
           normalSeconds: controller.settings.busUpdateTime,
           errorSeconds: controller.settings.busErrorUpdateTime,
           retryAfter: controller.repository.realtimeRetryAfter,
@@ -514,45 +394,6 @@ class _FavoritesScreenState extends State<_FavoritesView>
   void didPop() {
     _isRouteVisible = false;
     _pauseRefreshLoop(invalidateRequest: true);
-  }
-
-  Map<String, StationPassbyData> _resolvedStationData(
-    List<MapEntry<String, StationPassbyData?>> entries,
-  ) {
-    return {
-      for (final entry in entries)
-        if (entry.value != null)
-          entry.key: entry.value!
-        else if (_stationDataByKey[entry.key] != null)
-          entry.key: _stationDataByKey[entry.key]!,
-    };
-  }
-
-  FavoriteResolvedItem _applyLivePayload(
-    FavoriteResolvedItem item,
-    LiveStopPayload payload,
-  ) {
-    final stop = item.stop;
-    return FavoriteResolvedItem(
-      reference: item.reference,
-      route: item.route,
-      stop: StopInfo(
-        routeKey: stop.routeKey,
-        pathId: stop.pathId,
-        stopId: stop.stopId,
-        stopName: stop.stopName,
-        sequence: stop.sequence,
-        lon: stop.lon,
-        lat: stop.lat,
-        rawStopId: stop.rawStopId,
-        sec: payload.sec,
-        msg: payload.msg,
-        t: payload.t,
-        etaReferenceAt: payload.etaReferenceAt,
-        buses: payload.buses,
-        etas: payload.etas,
-      ),
-    );
   }
 
   Future<void> _removeFavoriteItem(

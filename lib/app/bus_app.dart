@@ -49,6 +49,7 @@ import '../widgets/app_update_dialog.dart';
 import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
+import '../widgets/startup_transition.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -58,6 +59,7 @@ class BusApp extends StatelessWidget {
     required this.analytics,
     this.automaticSeedColor,
     this.automaticSeedPath,
+    this.startup,
     super.key,
   });
 
@@ -65,6 +67,9 @@ class BusApp extends StatelessWidget {
   final AppAnalytics analytics;
   final Color? automaticSeedColor;
   final String? automaticSeedPath;
+
+  /// Plays when the app opens on its home screen.
+  final StartupAnimation? startup;
 
   @override
   Widget build(BuildContext context) {
@@ -106,24 +111,8 @@ class BusApp extends StatelessWidget {
                     analytics.observer,
                   ],
                   builder: (context, child) {
-                    final theme = Theme.of(context);
-                    final isDark = theme.brightness == Brightness.dark;
                     final content = AnnotatedRegion<SystemUiOverlayStyle>(
-                      value: SystemUiOverlayStyle(
-                        statusBarColor: Colors.transparent,
-                        statusBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        statusBarBrightness: isDark
-                            ? Brightness.dark
-                            : Brightness.light,
-                        systemNavigationBarColor: theme.scaffoldBackgroundColor,
-                        systemNavigationBarDividerColor: Colors.transparent,
-                        systemNavigationBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        systemNavigationBarContrastEnforced: false,
-                      ),
+                      value: AppBarTheme.of(context).systemOverlayStyle!,
                       child: child ?? const SizedBox.shrink(),
                     );
                     final mediaQuery = MediaQuery.maybeOf(context);
@@ -143,7 +132,7 @@ class BusApp extends StatelessWidget {
                   onGenerateRoute: (settings) =>
                       _buildAppRoute(settings, controller),
                   onGenerateInitialRoutes: (initialRoute) =>
-                      _buildInitialRoutes(initialRoute, controller),
+                      _buildInitialRoutes(initialRoute, controller, startup),
                   onUnknownRoute: (_) => _buildHomeRoute(controller),
                 );
               },
@@ -218,6 +207,10 @@ class BusApp extends StatelessWidget {
         ? colorScheme.surface.withValues(alpha: overlayAlpha)
         : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface);
 
+    final systemIcons = brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
+
     return ThemeData(
       useMaterial3: true,
       pageTransitionsTheme: AppMotion.pageTransitions,
@@ -230,6 +223,17 @@ class BusApp extends StatelessWidget {
             : Colors.transparent,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
+        // An app bar takes its transparent background for a dark one, and would
+        // make the clock white on light pages.
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: systemIcons,
+          statusBarBrightness: brightness,
+          systemNavigationBarColor: scaffoldBackground ?? colorScheme.surface,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarIconBrightness: systemIcons,
+          systemNavigationBarContrastEnforced: false,
+        ),
       ),
       cardTheme: CardThemeData(
         color: hasBackgroundImage && !useAmoled
@@ -401,10 +405,11 @@ class _AutomaticBackgroundColorState extends State<_AutomaticBackgroundColor> {
 Route<dynamic> _buildHomeRoute(
   AppController controller, {
   String location = AppRoutes.home,
+  StartupAnimation? startup,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(name: location),
-    builder: (_) => _AppHome(controller: controller),
+    builder: (_) => _AppHome(controller: controller, startup: startup),
   );
 }
 
@@ -520,12 +525,16 @@ Route<dynamic>? _buildAppRoute(
 List<Route<dynamic>> _buildInitialRoutes(
   String initialRoute,
   AppController controller,
+  StartupAnimation? startup,
 ) {
   final intent = parseAppRoute(initialRoute);
   if (intent.kind == AppRouteKind.home) {
-    return [_buildHomeRoute(controller, location: intent.location)];
+    return [
+      _buildHomeRoute(controller, location: intent.location, startup: startup),
+    ];
   }
 
+  startup?.finish();
   final homeRoute = _buildHomeRoute(controller);
   final leafRoute = _buildAppRoute(
     RouteSettings(name: intent.location),
@@ -538,9 +547,10 @@ List<Route<dynamic>> _buildInitialRoutes(
 }
 
 class _AppHome extends StatefulWidget {
-  const _AppHome({required this.controller});
+  const _AppHome({required this.controller, this.startup});
 
   final AppController controller;
+  final StartupAnimation? startup;
 
   @override
   State<_AppHome> createState() => _AppHomeState();
@@ -569,6 +579,9 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _pendingLaunchAction = AppLaunchService.instance.takePendingInitialAction();
     _pendingAnnouncementOpenId = AnnouncementPushService.instance
         .takePendingAnnouncementId();
+    if (_pendingLaunchAction != null || _pendingAnnouncementOpenId != null) {
+      widget.startup?.finish();
+    }
     _launchSubscription = AppLaunchService.instance.actions.listen((action) {
       _pendingLaunchAction = action;
       _maybeScheduleLaunchAction();
@@ -581,7 +594,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
           _maybeScheduleAnnouncementOpen();
         });
     _scheduleIOSWidgetSync();
-    _scheduleStartupPermissionPrompt();
+    if (!widget.controller.needsOnboarding) _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
   }
 
@@ -791,13 +804,20 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _maybeScheduleLaunchAction() {
-    if (_pendingLaunchAction == null || widget.controller.needsOnboarding) {
+    final action = _pendingLaunchAction;
+    // Signing in is part of the first launch. Everything else opens a page, so
+    // it waits.
+    if (action == null ||
+        (widget.controller.needsOnboarding &&
+            action.target != AppLaunchTarget.authCallback)) {
       return;
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _consumeLaunchAction();
     });
+    // Nothing may be moving on the screen that somebody comes back to.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _maybeScheduleAnnouncementOpen() {
@@ -1216,9 +1236,17 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
-    return controller.needsOnboarding
+    final home = controller.needsOnboarding
         ? const OnboardingScreen()
         : const MainTransitShell();
+    final startup = widget.startup;
+    return startup == null
+        ? home
+        : StartupTransition(
+            startup: startup,
+            isFirstLaunch: controller.needsOnboarding,
+            child: home,
+          );
   }
 }
 

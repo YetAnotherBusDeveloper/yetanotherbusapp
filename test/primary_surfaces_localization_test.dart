@@ -34,7 +34,6 @@ void main() {
       locale: Locale('zh', 'TW'),
       bus: '公車',
       metro: '捷運',
-      search: '搜尋路線',
       searchScreen: '搜尋路線或站牌',
       searchHint: '搜尋公車路線或站牌名稱',
       keypad: '路線字首與號碼',
@@ -47,7 +46,6 @@ void main() {
       locale: Locale('en'),
       bus: 'Bus',
       metro: 'Metro',
-      search: 'Search routes',
       searchScreen: 'Search routes or stops',
       searchHint: 'Search by bus route or stop name',
       keypad: 'Route prefixes and numbers',
@@ -75,7 +73,7 @@ void main() {
 
           expect(find.text(language.bus), findsOneWidget);
           expect(find.text(language.metro), findsOneWidget);
-          expect(find.text(language.search), findsOneWidget);
+          expect(find.text(language.searchScreen), findsOneWidget);
           expect(find.byType(NavigationBar), findsOneWidget);
           expect(tester.takeException(), isNull);
         } finally {

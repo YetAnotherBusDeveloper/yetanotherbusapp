@@ -18,6 +18,10 @@ class StartupPermissionService {
       'startup_permissions.notifications_prompt_attempted';
 
   Future<void>? _inProgress;
+  Future<void>? _readyToAsk;
+
+  /// Holds the questions back until the first screen stands still.
+  void deferUntil(Future<void>? readiness) => _readyToAsk = readiness;
 
   // The launch UI and APNs registration must wait for the same prompt.
   Future<void> requestInitialPermissions() {
@@ -86,6 +90,7 @@ class StartupPermissionService {
     }
 
     try {
+      await _readyToAsk;
       await permission.request();
       await prefs.setBool(preferenceKey, true);
       return true;

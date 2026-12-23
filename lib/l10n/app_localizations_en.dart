@@ -425,6 +425,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'See buses across the region and open a vehicle to view its route and stops.';
 
   @override
+  String get homeUsualTag => 'Usual';
+
+  @override
+  String homeNextBus(String route) {
+    return 'Next: $route';
+  }
+
+  @override
+  String get homeAutoUpdating => 'Updates automatically';
+
+  @override
+  String get homeAutoUpdateOff => 'Auto-update is off';
+
+  @override
+  String homeLastUpdated(String time) {
+    return 'Last updated $time. Pull down to update.';
+  }
+
+  @override
+  String get homeBusMapShortcut => 'Bus map';
+
+  @override
+  String get homeManageFavorites => 'Manage favorites';
+
+  @override
+  String get homeSaveStopsTitle => 'Keep your usual stops here';
+
+  @override
+  String get homeSaveStopsDescription =>
+      'Tap a heart, and the next bus is there whenever you open YABus.';
+
+  @override
+  String get homeFindNearby => 'Find nearby stops';
+
+  @override
   String get homeOverviewTitle => 'Overview';
 
   @override
@@ -1277,44 +1312,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get databaseAutoUpdateCellular => 'Auto-update on mobile data only';
 
   @override
-  String get onboardingLocationServiceDisabled =>
-      'Location services are off. You can still select databases manually.';
-
-  @override
-  String get onboardingLocationPermissionDenied =>
-      'Location permission was not granted. Select databases manually instead.';
-
-  @override
-  String get onboardingLocationUnavailable =>
-      'Location permission was granted, but your location is temporarily unavailable. Select databases manually instead.';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return 'Nearest database selected automatically: $provider.';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return 'Location setup failed ($error). Select databases manually instead.';
-  }
-
-  @override
   String get onboardingWelcome => 'Welcome to YABus';
-
-  @override
-  String get onboardingSearchDescription =>
-      'Enter a bus name or number to open live stop information.';
-
-  @override
-  String get onboardingFavoritesTitle => 'Save stops';
-
-  @override
-  String get onboardingFavoritesDescription =>
-      'Organize regular stops into groups and return with one tap.';
-
-  @override
-  String get onboardingNearbyDescription =>
-      'Use location access to quickly find nearby stops.';
 
   @override
   String get onboardingLegalPrefix => 'By continuing, you agree to our ';
@@ -1326,69 +1324,91 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingLegalSuffix => '.';
 
   @override
-  String get onboardingStart => 'Start setup';
-
-  @override
-  String get onboardingLocationTitle => 'Location access';
-
-  @override
-  String get onboardingLocationDescription =>
-      'Location access helps us find the nearest bus stops.';
-
-  @override
-  String get onboardingLocationConsent =>
-      'Allowing access means you agree to let the app process your location to find nearby stops.';
-
-  @override
-  String get onboardingLocationServerUse =>
-      'Your location is sent to the server only when no local database is available.';
-
-  @override
-  String get onboardingProcessing => 'Working...';
-
-  @override
-  String get onboardingAllowContinue => 'Allow and continue';
+  String get onboardingStart => 'Get started';
 
   @override
   String get onboardingContinue => 'Continue';
 
   @override
-  String get onboardingChooseManually => 'Select databases manually';
+  String get onboardingTagline =>
+      'See when your next bus comes. Just open the app.';
 
   @override
-  String get onboardingDownloadTitle => 'Download databases';
-
-  @override
-  String get onboardingDownloadDescription =>
-      'Select one or more regional databases to use on this device.';
-
-  @override
-  String get onboardingRegionList => 'Regions';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return 'Nearest suggestion: $provider';
+  String onboardingProgress(int step, int total) {
+    return 'Step $step of $total';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return 'Default data source: $provider';
+  String get onboardingStopWelcome => 'Welcome';
+
+  @override
+  String get onboardingStopCity => 'Your city';
+
+  @override
+  String get onboardingStopFavorite => 'Your stop';
+
+  @override
+  String get onboardingCityTitle => 'Where do you take the bus?';
+
+  @override
+  String get onboardingCityDescription =>
+      'Your location picks the city and finds the stops around you.';
+
+  @override
+  String get onboardingCityWithoutLocation =>
+      'It works without your location too. Just choose your city.';
+
+  @override
+  String get onboardingLocationUse =>
+      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.';
+
+  @override
+  String get onboardingLocating => 'Finding your location…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return 'Continue in $city';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return 'Selected databases: $providers';
+  String get onboardingChooseCity => 'Choose the city myself';
+
+  @override
+  String get onboardingCitySheetTitle => 'Choose your cities';
+
+  @override
+  String get onboardingCitySheetDescription =>
+      'You can pick more than one, and change them later in Settings.';
+
+  @override
+  String get onboardingStopTitle => 'Which stop do you use?';
+
+  @override
+  String get onboardingStopDescription =>
+      'Tap a heart to save it. It will be there whenever you open the app.';
+
+  @override
+  String get onboardingStopWithoutLocation =>
+      'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.';
+
+  @override
+  String get onboardingSignIn =>
+      'Have an account? Sign in to restore your favorites';
+
+  @override
+  String get onboardingLookAround => 'Look around first';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return 'Offline data is downloading ($percent%). You can go ahead.';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return 'Downloaded $downloaded of $total databases';
-  }
+  String get onboardingDownloaded => 'Offline data is ready';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return 'Download failed: $error';
-  }
+  String get onboardingDownloadProblem =>
+      'The offline data was not fully downloaded';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {
