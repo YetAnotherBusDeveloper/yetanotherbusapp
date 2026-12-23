@@ -87,4 +87,45 @@ void main() {
     expect(lookup.keys, ['G01']);
     expect(lookup['G01']!.lat, 24.95);
   });
+
+  test('the destination decides which way a train runs', () {
+    MetroLiveBoardEntry train(String station, String destination) =>
+        MetroLiveBoardEntry(
+          stationId: station,
+          stationName: station,
+          lineId: 'BL',
+          destinationId: destination,
+          destinationName: destination,
+          // What the live feed sends for every train.
+          direction: 0,
+          tripHeadSign: '',
+          estimatedTime: 60,
+          serviceStatus: 0,
+        );
+    final [outbound, inbound] = buildMetroDirections(
+      lineId: 'BL',
+      stationOfLine: [
+        MetroStationOfLine(
+          lineId: 'BL',
+          direction: 0,
+          stations: [
+            _sequence('BL01', 1),
+            _sequence('BL02', 2),
+            _sequence('BL05', 3),
+            _sequence('BL23', 4),
+          ],
+        ),
+      ],
+    );
+
+    expect(metroEntryRunsTowards(train('BL02', 'BL23'), outbound), isTrue);
+    expect(metroEntryRunsTowards(train('BL02', 'BL23'), inbound), isFalse);
+    expect(metroEntryRunsTowards(train('BL02', 'BL01'), outbound), isFalse);
+    expect(metroEntryRunsTowards(train('BL02', 'BL01'), inbound), isTrue);
+    // A train that turns back early still runs this way.
+    expect(metroEntryRunsTowards(train('BL02', 'BL05'), outbound), isTrue);
+    // An unknown destination leaves only the feed's own direction.
+    expect(metroEntryRunsTowards(train('BL02', 'X99'), outbound), isTrue);
+    expect(metroEntryRunsTowards(train('BL02', 'X99'), inbound), isFalse);
+  });
 }

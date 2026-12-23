@@ -593,35 +593,13 @@ class _MetroScreenState extends State<MetroScreen> {
     MetroStationOfLine direction,
     MetroStationSequence station,
   ) {
-    final matches = <MetroLiveBoardEntry>[];
-    final destination = direction.stations.isNotEmpty
-        ? direction.stations.last
-        : null;
-
-    for (final entry in _etaEntries) {
-      if (entry.stationId != station.stationId) {
-        continue;
-      }
-      if (destination != null &&
-          (entry.destinationId == destination.stationId ||
-              entry.direction == direction.direction ||
-              entry.tripHeadSign.contains(destination.name))) {
-        matches.add(entry);
-      }
-    }
-
-    if (matches.isEmpty) {
-      for (final entry in _etaEntries) {
-        if (entry.stationId == station.stationId) {
-          matches.add(entry);
-        }
-      }
-    }
-    if (matches.isEmpty) {
-      return null;
-    }
-    matches.sort(_compareEntries);
-    return matches.first;
+    final matches = [
+      for (final entry in _etaEntries)
+        if (entry.stationId == station.stationId &&
+            metroEntryRunsTowards(entry, direction))
+          entry,
+    ]..sort(_compareEntries);
+    return matches.firstOrNull;
   }
 
   Color _parseLineColor(String hex) {
@@ -652,6 +630,23 @@ class _MetroScreenState extends State<MetroScreen> {
         title: Text(l10n.transitMetro),
         automaticallyImplyLeading: false,
         actions: [
+          IconButton(
+            key: const ValueKey('metro_locate_nearest'),
+            tooltip: l10n.metroLocateNearest,
+            onPressed:
+                _loading || _loadingSystem || _locating || _systems.isEmpty
+                ? null
+                : _locateNearestStation,
+            icon: _locating
+                ? SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: l10n.metroLocating,
+                    ),
+                  )
+                : const Icon(Icons.my_location_rounded),
+          ),
           IconButton(
             tooltip: l10n.commonRefresh,
             onPressed: _selectedSystem == null
@@ -690,12 +685,22 @@ class _MetroScreenState extends State<MetroScreen> {
                                 ),
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                             children: [
                               _buildSystemSelector(theme),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 8),
                               _buildLineSelector(theme),
-                              const SizedBox(height: 16),
+                              // Always reserved, so loading never moves the page.
+                              SizedBox(
+                                height: 16,
+                                child: _loadingSystem || _loadingEta
+                                    ? const Center(
+                                        child: LinearProgressIndicator(
+                                          minHeight: 2,
+                                        ),
+                                      )
+                                    : null,
+                              ),
                               if (_lineError != null) ...[
                                 Text(
                                   _lineError!,
@@ -703,11 +708,7 @@ class _MetroScreenState extends State<MetroScreen> {
                                     color: theme.colorScheme.error,
                                   ),
                                 ),
-                                const SizedBox(height: 16),
-                              ],
-                              if (_selectedLine != null) ...[
-                                _buildSourceBanner(theme),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 12),
                               ],
                               _MetroPanelButtons(
                                 current: _panel,
@@ -716,7 +717,7 @@ class _MetroScreenState extends State<MetroScreen> {
                                   setState(() => _panel = panel);
                                 },
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               AppContentTransition(
                                 state: _panel,
                                 child: switch (_panel) {
@@ -742,150 +743,97 @@ class _MetroScreenState extends State<MetroScreen> {
   }
 
   Widget _buildSystemSelector(ThemeData theme) {
-    final l10n = AppLocalizations.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.metroSystem,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _selectedSystem == null
-                  ? '先選擇城市，再挑選路線。'
-                  : '${_selectedSystem!.city} · ${_selectedSystem!.name}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.tonalIcon(
-              key: const ValueKey('metro_locate_nearest'),
-              onPressed:
-                  _loading || _loadingSystem || _locating || _systems.isEmpty
-                  ? null
-                  : _locateNearestStation,
-              icon: _locating
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.my_location_rounded),
-              label: Text(
-                _locating ? l10n.metroLocating : l10n.metroLocateNearest,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: _systems
-                  .map((system) {
-                    final selected = system.system == _selectedSystem?.system;
-                    return ChoiceChip(
-                      label: Text(system.name),
-                      selected: selected,
-                      avatar: Icon(_systemIcon(system.system), size: 18),
-                      onSelected: _loadingSystem
-                          ? null
-                          : (_) => _loadSystemData(system: system),
-                    );
-                  })
-                  .toList(growable: false),
-            ),
-            if (_loadingSystem) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+    final colors = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          // Scrolls out to the screen edges, not to the page padding.
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              for (final (index, system) in _systems.indexed) ...[
+                if (index > 0) const SizedBox(width: 8),
+                ChoiceChip(
+                  label: Text(system.name),
+                  selected: system.system == _selectedSystem?.system,
+                  showCheckmark: false,
+                  side: BorderSide.none,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  // Four systems fit side by side on a large iPhone.
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 8,
+                  ),
+                  // Also covers the disabled state while a system loads.
+                  color: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? colors.primaryContainer
+                        : colors.surfaceContainerHighest.withValues(alpha: 0.6),
+                  ),
+                  labelStyle: theme.textTheme.labelLarge?.copyWith(
+                    color: system.system == _selectedSystem?.system
+                        ? colors.onPrimaryContainer
+                        : colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  onSelected: _loadingSystem
+                      ? null
+                      : (_) => _loadSystemData(system: system),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
+        if (_selectedSystem == null)
+          Text(
+            AppLocalizations.of(context).metroChooseSystem,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+      ],
     );
   }
 
   Widget _buildLineSelector(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _selectedLine == null
-                        ? l10n.metroNoLineSelected
-                        : _selectedLine!.name,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                if (_selectedLine != null)
-                  FilledButton.tonalIcon(
-                    onPressed: _loadingEta ? null : () => _loadLineEta(),
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: Text(l10n.metroUpdateEta),
-                  ),
-              ],
-            ),
-            if (_selectedLine != null && _selectedLine!.nameEn.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                _selectedLine!.nameEn,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            if (_lines.isEmpty)
-              TransitEmptyPanel(
-                icon: Icons.directions_transit_rounded,
-                label: l10n.metroNoLines,
-              )
-            else
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: _lines
-                    .map((line) {
-                      final selected = line.lineId == _selectedLine?.lineId;
-                      return _LinePill(
-                        line: line,
-                        selected: selected,
-                        onTap: _loadingSystem
-                            ? null
-                            : () {
-                                _cancelNearestLookup();
-                                unawaited(_loadLineEta(line: line));
-                              },
-                      );
-                    })
-                    .toList(growable: false),
-              ),
-            if (_loadingEta) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-          ],
-        ),
-      ),
+    if (_lines.isEmpty) {
+      return TransitEmptyPanel(
+        icon: Icons.directions_transit_rounded,
+        label: l10n.metroNoLines,
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _lines
+          .map((line) {
+            final selected = line.lineId == _selectedLine?.lineId;
+            return _LinePill(
+              line: line,
+              selected: selected,
+              onTap: _loadingSystem
+                  ? null
+                  : () {
+                      _cancelNearestLookup();
+                      unawaited(_loadLineEta(line: line));
+                    },
+            );
+          })
+          .toList(growable: false),
     );
   }
 
-  Widget _buildSourceBanner(ThemeData theme) {
+  /// A caption for times that are not live; null when there is nothing to say.
+  Widget? _buildSourceBanner(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
     final currentHeadway = _currentHeadway;
     final message = switch (_etaSource) {
+      'liveboard' => _etaMessage,
       'timetable' => _etaMessage ?? l10n.metroTimetableEstimate,
       'frequency' =>
         currentHeadway == null
@@ -894,36 +842,35 @@ class _MetroScreenState extends State<MetroScreen> {
                 currentHeadway.minHeadway,
                 currentHeadway.maxHeadway,
               ),
-      _ => _etaMessage ?? l10n.metroEtaUnknown,
+      _ => _etaMessage ?? (_etaEntries.isEmpty ? null : l10n.metroEtaUnknown),
     };
+    if (message == null || message.isEmpty) {
+      return null;
+    }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(
             _etaSource == 'liveboard'
                 ? Icons.wifi_tethering_rounded
                 : Icons.schedule_rounded,
-            color: theme.colorScheme.primary,
+            size: MediaQuery.textScalerOf(context).scale(14),
+            color: theme.colorScheme.onSurfaceVariant,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            message,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -951,9 +898,14 @@ class _MetroScreenState extends State<MetroScreen> {
       orElse: () => directions.first,
     );
 
+    // A frequency line states its headway once, in the caption.
+    final headway = _currentHeadway;
+    final isFrequency = _etaSource == 'frequency';
+    final caption = _buildSourceBanner(theme);
+
     return Column(
       key: const ValueKey('metro_live'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (directions.length > 1) ...[
           MetroDirectionSelector(
@@ -964,16 +916,15 @@ class _MetroScreenState extends State<MetroScreen> {
               setState(() => _selectedDirection = value);
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
         ],
+        if (caption != null) ...[caption, const SizedBox(height: 12)],
         AppContentTransition(
           state: direction.direction,
           child: _DirectionSection(
             key: ValueKey('metro_direction_${direction.direction}'),
             direction: direction,
             lineColor: _parseLineColor(_selectedLine!.color),
-            headway: _currentHeadway,
-            etaSource: _etaSource,
             onStationTap: (stationId) {
               _cancelNearestLookup();
               setState(() {
@@ -981,18 +932,23 @@ class _MetroScreenState extends State<MetroScreen> {
                 _panel = _MetroPanel.map;
               });
             },
-            stationBuilder: (station) => _MetroStationRow(
-              station: station,
-              entry: _nearestEntry(direction, station),
-              lineColor: _parseLineColor(_selectedLine!.color),
-              frequencyLabel: _currentHeadway == null
-                  ? null
-                  : l10n.metroHeadway(
-                      _currentHeadway!.minHeadway,
-                      _currentHeadway!.maxHeadway,
-                    ),
-            ),
-            initiallyExpanded: true,
+            stationBuilder: (station) {
+              final entry = _nearestEntry(direction, station);
+              final terminalId = direction.stations.last.stationId;
+              // Nothing leaves the last stop in this direction.
+              final isTerminal = station.stationId == terminalId;
+              return _MetroStationRow(
+                station: station,
+                entry: entry,
+                turnsBackEarly: entry?.destinationId != terminalId,
+                showBadge:
+                    entry != null ||
+                    !isTerminal && (!isFrequency || headway == null),
+                frequencyLabel: headway == null || isFrequency
+                    ? null
+                    : l10n.metroHeadway(headway.minHeadway, headway.maxHeadway),
+              );
+            },
           ),
         ),
       ],
@@ -1022,60 +978,40 @@ class _MetroScreenState extends State<MetroScreen> {
         })
         .toList(growable: false);
 
+    final data = _selectedStationCardData;
+    // Without arrivals the station card already says it is a headway estimate.
+    final caption = data != null && data.$2.isEmpty && _currentHeadway != null
+        ? null
+        : _buildSourceBanner(theme);
+
     return Column(
       key: const ValueKey('metro_map'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.metroRouteMap,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () {
-                        _cancelNearestLookup();
-                        setState(() => _panel = _MetroPanel.live);
-                      },
-                      icon: const Icon(Icons.access_time_filled_rounded),
-                      label: Text(l10n.metroViewEta),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '點選站點即可查看最近班次；拖曳地圖可以瀏覽整條路線。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TransitStationMap(
-                  points: points,
-                  selectedPointId: _selectedStationId,
-                  onPointSelected: (point) {
-                    _cancelNearestLookup();
-                    setState(() => _selectedStationId = point.id);
-                  },
-                  height: 360,
-                  emptyLabel: l10n.metroNoCoordinates,
-                ),
-              ],
-            ),
+        Text(
+          l10n.metroMapHint,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 12),
-        if (_selectedStationCardData case final data?)
+        Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: TransitStationMap(
+            points: points,
+            selectedPointId: _selectedStationId,
+            onPointSelected: (point) {
+              _cancelNearestLookup();
+              setState(() => _selectedStationId = point.id);
+            },
+            height: 360,
+            emptyLabel: l10n.metroNoCoordinates,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (caption != null) ...[caption, const SizedBox(height: 12)],
+        if (data != null)
           _SelectedMetroStationCard(
             name: TransitName(
               zh: data.$1.name,
@@ -1084,7 +1020,6 @@ class _MetroScreenState extends State<MetroScreen> {
             ),
             entries: data.$2,
             headway: _currentHeadway,
-            onRefresh: _loadLineEta,
           ),
       ],
     );
@@ -1103,14 +1038,19 @@ class _MetroScreenState extends State<MetroScreen> {
     }
     return null;
   }
+}
 
-  IconData _systemIcon(String system) => switch (system) {
-    'TRTC' => Icons.subway_rounded,
-    'KRTC' => Icons.tram_rounded,
-    'TYMC' => Icons.airport_shuttle_rounded,
-    'TMRT' => Icons.directions_railway_rounded,
-    _ => Icons.directions_transit_rounded,
-  };
+/// Some line colours nearly vanish on the dark themes; lighten just enough.
+Color _visibleLineColor(Color color, ColorScheme colors) {
+  if (colors.brightness != Brightness.dark) {
+    return color;
+  }
+  final floor = 3 * (colors.surface.computeLuminance() + 0.05) - 0.05;
+  var visible = color;
+  for (var step = 1; step <= 10 && visible.computeLuminance() < floor; step++) {
+    visible = Color.lerp(color, Colors.white, step / 20)!;
+  }
+  return visible;
 }
 
 class _MetroPanelButtons extends StatelessWidget {
@@ -1122,26 +1062,21 @@ class _MetroPanelButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.access_time_filled_rounded,
-            label: l10n.metroLiveArrivals,
-            selected: current == _MetroPanel.live,
-            onPressed: () => onChanged(_MetroPanel.live),
-          ),
+    return TransitSegmentedControl<_MetroPanel>(
+      segments: [
+        TransitSegment(
+          value: _MetroPanel.live,
+          icon: Icons.access_time_filled_rounded,
+          label: l10n.metroLiveArrivals,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.map_rounded,
-            label: l10n.metroStationMap,
-            selected: current == _MetroPanel.map,
-            onPressed: () => onChanged(_MetroPanel.map),
-          ),
+        TransitSegment(
+          value: _MetroPanel.map,
+          icon: Icons.map_rounded,
+          label: l10n.metroStationMap,
         ),
       ],
+      selected: current,
+      onChanged: onChanged,
     );
   }
 }
@@ -1161,41 +1096,54 @@ class _LinePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final lineColor = _parseLineColor(line.color);
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Black or white, whichever contrasts more with the line colour.
+    final onLineColor = lineColor.computeLuminance() > 0.179
+        ? Colors.black
+        : Colors.white;
+    final radius = BorderRadius.circular(14);
 
-    return Material(
-      color: selected ? lineColor.withValues(alpha: 0.12) : Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? lineColor : theme.colorScheme.outlineVariant,
-              width: selected ? 1.8 : 1,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected
+            ? lineColor
+            : colors.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!selected) ...[
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: _visibleLineColor(lineColor, colors),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      line.name,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: selected ? onLineColor : colors.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: lineColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                line.name,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -1228,62 +1176,21 @@ class MetroDirectionSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final buttons = <Widget>[];
-    for (final entry in directions.indexed) {
-      final index = entry.$1;
-      final direction = entry.$2;
-      final label = direction.stations.isEmpty
-          ? l10n.directionNumber(direction.direction + 1)
-          : l10n.metroDirectionHeading(direction.stations.last.name);
-      if (buttons.isNotEmpty) {
-        buttons.add(const SizedBox(width: 12));
-      }
-      buttons.add(
-        Expanded(
-          child: TransitPanelButton(
-            key: ValueKey('metro_direction_button_${direction.direction}'),
-            icon: index == 1
-                ? Icons.arrow_back_rounded
-                : Icons.arrow_forward_rounded,
-            label: label,
-            selected: direction.direction == selectedDirection,
-            onPressed: () => onChanged(direction.direction),
-          ),
-        ),
-      );
-    }
-    return Card(
+    return TransitSegmentedControl<int>(
       key: const ValueKey('metro_direction_selector'),
-      margin: const EdgeInsets.only(top: 8),
-      color: theme.colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.swap_horiz_rounded,
-                  size: 20,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.metroTravelDirection,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(children: buttons),
-          ],
-        ),
-      ),
+      segments: [
+        for (final direction in directions)
+          TransitSegment(
+            key: ValueKey('metro_direction_button_${direction.direction}'),
+            value: direction.direction,
+            label: direction.stations.isEmpty
+                ? l10n.directionNumber(direction.direction + 1)
+                : l10n.metroDirectionHeading(direction.stations.last.name),
+          ),
+      ],
+      selected: selectedDirection,
+      onChanged: onChanged,
     );
   }
 }
@@ -1292,222 +1199,219 @@ class _DirectionSection extends StatelessWidget {
   const _DirectionSection({
     required this.direction,
     required this.lineColor,
-    required this.headway,
-    required this.etaSource,
     required this.stationBuilder,
     required this.onStationTap,
-    required this.initiallyExpanded,
     super.key,
   });
 
   final MetroStationOfLine direction;
   final Color lineColor;
-  final MetroHeadway? headway;
-  final String etaSource;
   final Widget Function(MetroStationSequence station) stationBuilder;
   final ValueChanged<String> onStationTap;
-  final bool initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final directionLabel = direction.stations.isNotEmpty
-        ? l10n.metroDirectionHeading(direction.stations.last.name)
-        : l10n.directionNumber(direction.direction + 1);
+    final color = _visibleLineColor(lineColor, Theme.of(context).colorScheme);
+    final stations = direction.stations;
 
     return Card(
+      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        initiallyExpanded: initiallyExpanded,
-        tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-        childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-        leading: Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(color: lineColor, shape: BoxShape.circle),
-        ),
-        title: Text(
-          directionLabel,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        trailing: etaSource == 'frequency' && headway != null
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Chip(
-                    label: Text(
-                      l10n.metroHeadway(
-                        headway!.minHeadway,
-                        headway!.maxHeadway,
-                      ),
-                    ),
-                  ),
-                  const Icon(Icons.expand_more_rounded),
-                ],
-              )
-            : null,
-        children: direction.stations
-            .map((station) {
-              return InkWell(
-                borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, station) in stations.indexed)
+              InkWell(
                 onTap: () => onStationTap(station.stationId),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                child: CustomPaint(
+                  painter: _LineStopPainter(
+                    color: color,
+                    isFirst: index == 0,
+                    isLast: index == stations.length - 1,
+                  ),
                   child: stationBuilder(station),
                 ),
-              );
-            })
-            .toList(growable: false),
+              ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// One stop of the line diagram: a ring on the line, which starts at the first
+/// stop and ends at the last.
+class _LineStopPainter extends CustomPainter {
+  const _LineStopPainter({
+    required this.color,
+    required this.isFirst,
+    required this.isLast,
+  });
+
+  static const _centerX = 24.0;
+  static const _radius = 7.0;
+
+  final Color color;
+  final bool isFirst;
+  final bool isLast;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(_centerX, size.height / 2);
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 4;
+    if (!isFirst) {
+      canvas.drawLine(
+        const Offset(_centerX, 0),
+        center.translate(0, -_radius),
+        paint,
+      );
+    }
+    if (!isLast) {
+      canvas.drawLine(
+        center.translate(0, _radius),
+        Offset(_centerX, size.height),
+        paint,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      _radius,
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LineStopPainter oldDelegate) =>
+      color != oldDelegate.color ||
+      isFirst != oldDelegate.isFirst ||
+      isLast != oldDelegate.isLast;
 }
 
 class _MetroStationRow extends StatelessWidget {
   const _MetroStationRow({
     required this.station,
     required this.entry,
-    required this.lineColor,
+    required this.turnsBackEarly,
+    required this.showBadge,
     required this.frequencyLabel,
   });
 
   final MetroStationSequence station;
   final MetroLiveBoardEntry? entry;
-  final Color lineColor;
+
+  /// The other trains only repeat the direction chosen above the list.
+  final bool turnsBackEarly;
+  final bool showBadge;
   final String? frequencyLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        GenericEtaBadge(
-          seconds: entry?.estimatedTime,
-          message: entry == null ? frequencyLabel : null,
-          size: 56,
-          darkBackground: true,
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Row(
-            children: [
-              Container(
-                width: 4,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: lineColor,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TransitStationName(
-                      name: TransitName(
-                        zh: station.name,
-                        en: station.nameEn,
-                        stableId: station.stationId,
-                      ),
-                      primaryStyle: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                      secondaryStyle: theme.textTheme.bodySmall?.copyWith(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(48, 6, 12, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TransitStationName(
+                    name: TransitName(
+                      zh: station.name,
+                      en: station.nameEn,
+                      stableId: station.stationId,
+                    ),
+                    primaryMaxLines: 2,
+                    primaryStyle: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    secondaryStyle: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (turnsBackEarly && entry != null)
+                    Text(
+                      entry!.tripHeadSign,
+                      style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    if (entry != null && entry!.tripHeadSign.isNotEmpty)
-                      Text(
-                        entry!.tripHeadSign,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
+                ],
               ),
-              const Icon(Icons.chevron_right_rounded),
+            ),
+            if (showBadge) ...[
+              const SizedBox(width: 12),
+              GenericEtaBadge(
+                seconds: entry?.estimatedTime,
+                message: entry == null ? frequencyLabel : null,
+                size: _metroBadgeSize(context),
+                darkBackground: true,
+              ),
             ],
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
+
+double _metroBadgeSize(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(40).clamp(48.0, 64.0);
 
 class _SelectedMetroStationCard extends StatelessWidget {
   const _SelectedMetroStationCard({
     required this.name,
     required this.entries,
     required this.headway,
-    required this.onRefresh,
   });
 
   final TransitName name;
   final List<MetroLiveBoardEntry> entries;
   final MetroHeadway? headway;
-  final Future<void> Function({MetroLine? line, bool resetTimer}) onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TransitStationName(
-                        name: name,
-                        primaryStyle: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () => onRefresh(),
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(l10n.commonRefresh),
-                ),
-              ],
+    return TransitListCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: TransitStationName(
+            name: name,
+            primaryMaxLines: 2,
+            primaryStyle: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
-            const SizedBox(height: 12),
-            if (entries.isEmpty)
-              Text(
-                headway == null
-                    ? l10n.metroNoLiveArrivals
-                    : l10n.metroFrequencyOnlyEstimate(
-                        headway!.minHeadway,
-                        headway!.maxHeadway,
-                      ),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              )
-            else
-              ...entries.take(4).map((entry) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _MetroArrivalTile(entry: entry),
-                );
-              }),
-          ],
+          ),
         ),
-      ),
+        if (entries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Text(
+              headway == null
+                  ? l10n.metroNoLiveArrivals
+                  : l10n.metroFrequencyOnlyEstimate(
+                      headway!.minHeadway,
+                      headway!.maxHeadway,
+                    ),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          for (final entry in entries.take(4)) _MetroArrivalTile(entry: entry),
+      ],
     );
   }
 }
@@ -1521,41 +1425,38 @@ class _MetroArrivalTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.45,
-        ),
-        borderRadius: BorderRadius.circular(18),
-      ),
+    final headSign = entry.tripHeadSign;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
       child: Row(
         children: [
-          GenericEtaBadge(
-            seconds: entry.estimatedTime,
-            size: 52,
-            darkBackground: true,
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  entry.tripHeadSign.isEmpty
-                      ? entry.destinationName
-                      : entry.tripHeadSign,
-                  style: theme.textTheme.titleSmall,
+                  headSign.isEmpty
+                      ? l10n.metroDestination(entry.destinationName)
+                      : headSign,
+                  style: theme.textTheme.titleMedium,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  l10n.metroDestination(entry.destinationName),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                // Most head signs already name the destination.
+                if (headSign.isNotEmpty &&
+                    !headSign.contains(entry.destinationName))
+                  Text(
+                    l10n.metroDestination(entry.destinationName),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
+          ),
+          const SizedBox(width: 12),
+          GenericEtaBadge(
+            seconds: entry.estimatedTime,
+            size: _metroBadgeSize(context),
+            darkBackground: true,
           ),
         ],
       ),

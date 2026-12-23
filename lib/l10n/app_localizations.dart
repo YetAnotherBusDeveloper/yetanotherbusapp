@@ -5776,23 +5776,17 @@ abstract class AppLocalizations {
   /// **'Standard {general} · 2.0E {electric} · Docks {returns}'**
   String youBikeAvailability(int general, int electric, int returns);
 
-  /// No description provided for @metroSystem.
+  /// No description provided for @metroChooseSystem.
   ///
   /// In en, this message translates to:
-  /// **'Metro system'**
-  String get metroSystem;
+  /// **'Choose a city, then a line.'**
+  String get metroChooseSystem;
 
-  /// No description provided for @metroNoLineSelected.
+  /// No description provided for @metroMapHint.
   ///
   /// In en, this message translates to:
-  /// **'No line selected'**
-  String get metroNoLineSelected;
-
-  /// No description provided for @metroUpdateEta.
-  ///
-  /// In en, this message translates to:
-  /// **'Update ETA'**
-  String get metroUpdateEta;
+  /// **'Tap a station for its next trains. Drag the map to follow the line.'**
+  String get metroMapHint;
 
   /// No description provided for @metroNoLines.
   ///
@@ -5848,29 +5842,11 @@ abstract class AppLocalizations {
   /// **'No station sequence is currently available for this line.'**
   String get metroNoStationSequence;
 
-  /// No description provided for @metroRouteMap.
-  ///
-  /// In en, this message translates to:
-  /// **'Line map'**
-  String get metroRouteMap;
-
-  /// No description provided for @metroViewEta.
-  ///
-  /// In en, this message translates to:
-  /// **'View ETA'**
-  String get metroViewEta;
-
   /// No description provided for @metroNoCoordinates.
   ///
   /// In en, this message translates to:
   /// **'No station coordinates are currently available for this metro line.'**
   String get metroNoCoordinates;
-
-  /// No description provided for @metroTravelDirection.
-  ///
-  /// In en, this message translates to:
-  /// **'Direction of travel'**
-  String get metroTravelDirection;
 
   /// No description provided for @metroDirectionHeading.
   ///
@@ -6116,12 +6092,6 @@ abstract class AppLocalizations {
   /// **'{origin} → {destination}'**
   String railStationRange(String origin, String destination);
 
-  /// No description provided for @railTimeRange.
-  ///
-  /// In en, this message translates to:
-  /// **'{departure} → {arrival}'**
-  String railTimeRange(String departure, String arrival);
-
   /// No description provided for @traServices.
   ///
   /// In en, this message translates to:
@@ -6181,12 +6151,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View tomorrow\'s trains'**
   String get traViewTomorrow;
-
-  /// No description provided for @traViewServices.
-  ///
-  /// In en, this message translates to:
-  /// **'View trains'**
-  String get traViewServices;
 
   /// No description provided for @traMapHint.
   ///
@@ -6260,12 +6224,6 @@ abstract class AppLocalizations {
   /// **'Data updated {time}'**
   String traDataUpdated(String time);
 
-  /// No description provided for @thsrSeatOverview.
-  ///
-  /// In en, this message translates to:
-  /// **'Live seat overview'**
-  String get thsrSeatOverview;
-
   /// No description provided for @thsrObservedStation.
   ///
   /// In en, this message translates to:
@@ -6278,29 +6236,11 @@ abstract class AppLocalizations {
   /// **'Choose station'**
   String get thsrChooseStation;
 
-  /// No description provided for @thsrSelectStationForSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a station to view seat availability for upcoming HSR trains.'**
-  String get thsrSelectStationForSeats;
-
-  /// No description provided for @thsrNoStationSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'No live seat information is available for {station} right now.'**
-  String thsrNoStationSeats(String station);
-
   /// No description provided for @thsrSearchServices.
   ///
   /// In en, this message translates to:
   /// **'Search trains'**
   String get thsrSearchServices;
-
-  /// No description provided for @thsrNotSearched.
-  ///
-  /// In en, this message translates to:
-  /// **'No train search yet'**
-  String get thsrNotSearched;
 
   /// No description provided for @thsrServicesSummary.
   ///
@@ -6320,18 +6260,6 @@ abstract class AppLocalizations {
   /// **'All trains for this day have departed.'**
   String get thsrDayDeparted;
 
-  /// No description provided for @thsrSeatTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Non-reserved and business class seats'**
-  String get thsrSeatTitle;
-
-  /// No description provided for @thsrQueryStation.
-  ///
-  /// In en, this message translates to:
-  /// **'Station'**
-  String get thsrQueryStation;
-
   /// No description provided for @thsrSelectStationSeats.
   ///
   /// In en, this message translates to:
@@ -6349,12 +6277,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Station map'**
   String get thsrMapTitle;
-
-  /// No description provided for @thsrViewSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'View seats'**
-  String get thsrViewSeats;
 
   /// No description provided for @thsrMapNoCoordinates.
   ///
@@ -6404,17 +6326,29 @@ abstract class AppLocalizations {
   /// **'Not provided'**
   String get thsrNotProvided;
 
+  /// No description provided for @thsrSeatAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get thsrSeatAvailable;
+
+  /// No description provided for @thsrSeatLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Few left'**
+  String get thsrSeatLimited;
+
+  /// No description provided for @thsrSeatSoldOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sold out'**
+  String get thsrSeatSoldOut;
+
   /// No description provided for @thsrStationNoSeats.
   ///
   /// In en, this message translates to:
   /// **'No seat information is available for this station right now.'**
   String get thsrStationNoSeats;
-
-  /// No description provided for @thsrDepartureTime.
-  ///
-  /// In en, this message translates to:
-  /// **'Departs {time}'**
-  String thsrDepartureTime(String time);
 
   /// No description provided for @stopActionEtaAccuracy.
   ///

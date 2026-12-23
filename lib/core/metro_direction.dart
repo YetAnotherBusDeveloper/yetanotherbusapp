@@ -65,3 +65,23 @@ Map<String, MetroStation> buildMetroStationLookup({
   }
   return lookup;
 }
+
+/// Whether the train in [entry] runs the way [direction] does.
+///
+/// The live feed marks every train as direction 0, whichever way it goes, so
+/// the destination decides: it has to lie ahead of the station. The feed's own
+/// flag only settles trains whose destination is not on the line.
+bool metroEntryRunsTowards(
+  MetroLiveBoardEntry entry,
+  MetroStationOfLine direction,
+) {
+  final stationIds = [
+    for (final station in direction.stations) station.stationId,
+  ];
+  final here = stationIds.indexOf(entry.stationId);
+  final destination = stationIds.indexOf(entry.destinationId);
+  if (here < 0 || destination < 0) {
+    return entry.direction == direction.direction;
+  }
+  return destination > here;
+}

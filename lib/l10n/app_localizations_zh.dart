@@ -3241,13 +3241,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get metroSystem => '捷運系統';
+  String get metroChooseSystem => '先選擇城市，再挑選路線。';
 
   @override
-  String get metroNoLineSelected => '尚未選擇路線';
-
-  @override
-  String get metroUpdateEta => '更新 ETA';
+  String get metroMapHint => '點選站點即可查看最近班次；拖曳地圖可以瀏覽整條路線。';
 
   @override
   String get metroNoLines => '這個捷運系統目前沒有可用路線。';
@@ -3279,16 +3276,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get metroNoStationSequence => '這條路線目前沒有站序資料。';
 
   @override
-  String get metroRouteMap => '路線地圖';
-
-  @override
-  String get metroViewEta => '看 ETA';
-
-  @override
   String get metroNoCoordinates => '這條捷運路線目前沒有可用站點座標。';
-
-  @override
-  String get metroTravelDirection => '行駛方向';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -3452,11 +3440,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => '班次';
 
   @override
@@ -3489,9 +3472,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get traViewTomorrow => '看明天的班次';
-
-  @override
-  String get traViewServices => '看班次';
 
   @override
   String get traMapHint => '點站牌可設為出發站或到達站，點紅色列車標記看估算中的列車位置。';
@@ -3544,27 +3524,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get thsrSeatOverview => '座位即時概況';
-
-  @override
   String get thsrObservedStation => '觀察車站';
 
   @override
   String get thsrChooseStation => '選擇車站';
 
   @override
-  String get thsrSelectStationForSeats => '先選一個車站，再看最近幾班高鐵的座位狀況。';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return '目前沒有 $station 的座位即時資料。';
-  }
-
-  @override
   String get thsrSearchServices => '查詢班次';
-
-  @override
-  String get thsrNotSearched => '尚未查詢班次';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -3578,12 +3544,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thsrDayDeparted => '這一天的班次都開完了。';
 
   @override
-  String get thsrSeatTitle => '自由座與商務車座位';
-
-  @override
-  String get thsrQueryStation => '查詢站點';
-
-  @override
   String get thsrSelectStationSeats => '先選一個站，再看各班次座位餘量。';
 
   @override
@@ -3591,9 +3551,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get thsrMapTitle => '站點地圖';
-
-  @override
-  String get thsrViewSeats => '看座位';
 
   @override
   String get thsrMapNoCoordinates => '高鐵站點目前沒有可用座標。';
@@ -3622,12 +3579,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thsrNotProvided => '未提供';
 
   @override
-  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
+  String get thsrSeatAvailable => '有座位';
 
   @override
-  String thsrDepartureTime(String time) {
-    return '$time 發車';
-  }
+  String get thsrSeatLimited => '座位有限';
+
+  @override
+  String get thsrSeatSoldOut => '已售完';
+
+  @override
+  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
 
   @override
   String get stopActionEtaAccuracy => '預估準不準';
@@ -6948,13 +6909,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get metroSystem => '捷運系統';
+  String get metroChooseSystem => '先選擇城市，再挑選路線。';
 
   @override
-  String get metroNoLineSelected => '尚未選擇路線';
-
-  @override
-  String get metroUpdateEta => '更新 ETA';
+  String get metroMapHint => '點選站點即可查看最近班次；拖曳地圖可以瀏覽整條路線。';
 
   @override
   String get metroNoLines => '這個捷運系統目前沒有可用路線。';
@@ -6986,16 +6944,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get metroNoStationSequence => '這條路線目前沒有站序資料。';
 
   @override
-  String get metroRouteMap => '路線地圖';
-
-  @override
-  String get metroViewEta => '看 ETA';
-
-  @override
   String get metroNoCoordinates => '這條捷運路線目前沒有可用站點座標。';
-
-  @override
-  String get metroTravelDirection => '行駛方向';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -7159,11 +7108,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => '班次';
 
   @override
@@ -7196,9 +7140,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get traViewTomorrow => '看明天的班次';
-
-  @override
-  String get traViewServices => '看班次';
 
   @override
   String get traMapHint => '點站牌可設為出發站或到達站，點紅色列車標記看估算中的列車位置。';
@@ -7251,27 +7192,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get thsrSeatOverview => '座位即時概況';
-
-  @override
   String get thsrObservedStation => '觀察車站';
 
   @override
   String get thsrChooseStation => '選擇車站';
 
   @override
-  String get thsrSelectStationForSeats => '先選一個車站，再看最近幾班高鐵的座位狀況。';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return '目前沒有 $station 的座位即時資料。';
-  }
-
-  @override
   String get thsrSearchServices => '查詢班次';
-
-  @override
-  String get thsrNotSearched => '尚未查詢班次';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -7285,12 +7212,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get thsrDayDeparted => '這一天的班次都開完了。';
 
   @override
-  String get thsrSeatTitle => '自由座與商務車座位';
-
-  @override
-  String get thsrQueryStation => '查詢站點';
-
-  @override
   String get thsrSelectStationSeats => '先選一個站，再看各班次座位餘量。';
 
   @override
@@ -7298,9 +7219,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get thsrMapTitle => '站點地圖';
-
-  @override
-  String get thsrViewSeats => '看座位';
 
   @override
   String get thsrMapNoCoordinates => '高鐵站點目前沒有可用座標。';
@@ -7329,12 +7247,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get thsrNotProvided => '未提供';
 
   @override
-  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
+  String get thsrSeatAvailable => '有座位';
 
   @override
-  String thsrDepartureTime(String time) {
-    return '$time 發車';
-  }
+  String get thsrSeatLimited => '座位有限';
+
+  @override
+  String get thsrSeatSoldOut => '已售完';
+
+  @override
+  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
 
   @override
   String get stopActionEtaAccuracy => '預估準不準';
