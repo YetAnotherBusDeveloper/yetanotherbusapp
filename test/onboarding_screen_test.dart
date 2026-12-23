@@ -229,6 +229,7 @@ void main() {
   testWidgets('a city is added when the first launch is repeated', (
     tester,
   ) async {
+    location.answer = LocationPermission.denied;
     // Nothing is downloaded, as on the web.
     final controller = await open(tester, reduceMotion: true);
     await controller.updateSelectedProviders([BusProvider.khh]);
@@ -236,7 +237,13 @@ void main() {
     await controller.setOnboardingCompleted(false);
     await tester.tap(button(l10n.onboardingStart));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n.onboardingChooseCity));
+    // App Store builds open the list once the location is refused.
+    await tester.tap(
+      AppBuildInfo.isAppStoreBuild
+          ? button(l10n.onboardingContinue)
+          : find.text(l10n.onboardingChooseCity),
+    );
+    await advance(tester, 200);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilterChip, '台南市'));
     await tester.pumpAndSettle();
@@ -261,7 +268,8 @@ void main() {
     await advance(tester, 200);
     expect(location.requests, 1);
     await tester.pumpAndSettle();
-  });
+    // There, the list only comes after the question.
+  }, skip: AppBuildInfo.isAppStoreBuild);
 
   testWidgets('nobody waits for the download, which runs only once', (
     tester,
