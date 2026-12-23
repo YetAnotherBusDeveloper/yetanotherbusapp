@@ -1,0 +1,1087 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+
+import '../app/bus_app.dart';
+import '../core/app_controller.dart';
+import '../core/app_lifecycle_gate.dart';
+import '../core/app_route_observer.dart';
+import '../core/app_routes.dart';
+import '../core/favorite_live_times.dart';
+import '../core/haptic_feedback_service.dart';
+import '../core/models.dart';
+import '../core/refresh_backoff.dart';
+import '../core/route_direction_label.dart';
+import '../core/storage_service.dart';
+import '../core/user_location.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/localized_labels.dart';
+import '../widgets/ad_banner_widget.dart';
+import '../widgets/app_content_transition.dart';
+import '../widgets/auto_favorited_snack_bar.dart';
+import '../widgets/eta_badge.dart';
+import '../widgets/nearby_station_picker.dart';
+import '../widgets/route_name_badge.dart';
+import 'bus_map_screen.dart';
+import 'favorites_screen.dart';
+import 'nearby_screen.dart';
+import 'route_detail_navigation.dart';
+import 'search_screen.dart';
+
+/// The home screen on phones: the saved stops with live times, so the next bus
+/// is there the moment the app opens. Search, nearby stops and the bus map stay
+/// one tap away around them.
+class HomeFavoritesView extends StatefulWidget {
+  const HomeFavoritesView({super.key});
+
+  @override
+  State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
+}
+
+/// The bus usually taken around this time of day.
+typedef _UsualBus = ({FavoriteResolvedItem item, RouteDetailData detail});
+
+class _HomeFavoritesViewState extends State<HomeFavoritesView>
+    with WidgetsBindingObserver, RouteAware {
+  final _backoff = RefreshBackoff();
+
+  /// Ticks once a second, so times keep running down between two updates.
+  final _clock = ValueNotifier<int>(0);
+  Timer? _ticker;
+  int _secondsToRefresh = 0;
+  int _refreshRequest = 0;
+  bool _refreshing = false;
+  bool _resolveStops = false;
+
+  ModalRoute<dynamic>? _route;
+  bool _routeVisible = true;
+
+  bool _preparing = false;
+  bool _ready = false;
+  Object? _preparationError;
+  String? _groupName;
+  String _signature = '';
+  FavoriteLiveTimes _live = const FavoriteLiveTimes();
+  String? _loadedSignature;
+  String? _problem;
+
+  _UsualBus? _usual;
+  Object? _usualKey;
+  int _usualRequest = 0;
+
+  /// Whether every shown favorite has been asked about. Until then a missing
+  /// time means "loading", not "no bus".
+  bool get _hasLoaded => _loadedSignature == _signature;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_route != route) {
+      if (_route != null) appRouteObserver.unsubscribe(this);
+      _route = route;
+      if (route != null) appRouteObserver.subscribe(this, route);
+      _routeVisible = route?.isCurrent ?? true;
+    }
+    final controller = AppControllerScope.of(context);
+    if (!_ready && !_preparing) unawaited(_prepare());
+    _syncFavorites(controller);
+    _syncUsualBus(controller);
+    _syncTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // The times on screen are as old as the last visit, and another bus may be
+    // the usual one by now.
+    _syncUsualBus(AppControllerScope.read(context));
+    if (_ticker != null) unawaited(_refresh());
+  }
+
+  @override
+  void didPushNext() {
+    _routeVisible = false;
+    _syncTicker();
+  }
+
+  @override
+  void didPopNext() {
+    _routeVisible = true;
+    _syncTicker();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_route != null) appRouteObserver.unsubscribe(this);
+    _ticker?.cancel();
+    _clock.dispose();
+    super.dispose();
+  }
+
+  Future<void> _prepare() async {
+    final controller = AppControllerScope.read(context);
+    _preparing = true;
+    try {
+      final remembered = await StorageService().loadHomeFavoriteGroup();
+      await controller.ensureFavoritesReady();
+      if (!mounted) return;
+      setState(() {
+        _groupName = remembered;
+        _ready = true;
+        _preparationError = null;
+      });
+      _syncFavorites(controller);
+    } catch (error) {
+      if (mounted) setState(() => _preparationError = error);
+    } finally {
+      _preparing = false;
+    }
+  }
+
+  static List<String> _groupsWithFavorites(AppController controller) => [
+    for (final group in controller.favoriteGroupNames)
+      if (controller.favoritesInGroup(group).isNotEmpty) group,
+  ];
+
+  /// Loads the shown group again when its contents changed. The order does not
+  /// count: sorting favorites needs no new data.
+  void _syncFavorites(AppController controller) {
+    if (!_ready) return;
+    final groups = _groupsWithFavorites(controller);
+    if (!groups.contains(_groupName)) _groupName = groups.firstOrNull;
+    final group = _groupName;
+    final signature = group == null
+        ? ''
+        : [
+            group,
+            ...controller
+                .favoritesInGroup(group)
+                .map((favorite) => jsonEncode(favorite.toJson()))
+                .toList()
+              ..sort(),
+          ].join('|');
+    if (signature == _signature) return;
+    _signature = signature;
+    _resolveStops = true;
+    _refreshAfterFrame();
+  }
+
+  void _syncUsualBus(AppController controller) {
+    final settings = controller.settings;
+    final key = (
+      settings.enableSmartRecommendations,
+      settings.provider,
+      controller.databaseReady,
+      controller.recommendationRevision,
+      DateTime.now().hour,
+    );
+    if (key == _usualKey) return;
+    _usualKey = key;
+    unawaited(_loadUsualBus(controller));
+  }
+
+  Future<void> _loadUsualBus(AppController controller) async {
+    final request = ++_usualRequest;
+    bool isCurrent() => mounted && request == _usualRequest;
+    _UsualBus? usual;
+    if (controller.settings.enableSmartRecommendations) {
+      try {
+        await controller.ensureProviderDatabaseState(
+          controller.settings.provider,
+        );
+        await controller.ensureRecommendationDataReady();
+        if (!isCurrent()) return;
+        if (controller.databaseReady &&
+            controller.routeUsageProfiles.isNotEmpty) {
+          final suggestions = await controller.getSmartRouteSuggestions(
+            position: await knownUserPosition(),
+            limit: 1,
+          );
+          usual = suggestions.isEmpty ? null : _usualBusOf(suggestions.first);
+        }
+      } catch (_) {
+        // The list is complete without it.
+        return;
+      }
+    }
+    if (!isCurrent() || (usual == null && _usual == null)) return;
+    setState(() => _usual = usual);
+    _refreshAfterFrame();
+  }
+
+  static _UsualBus? _usualBusOf(SmartRouteSuggestion suggestion) {
+    final detail = suggestion.detail;
+    final stop = suggestion.recommendedStop;
+    if (detail == null || stop == null) return null;
+    final route = detail.route;
+    final path = suggestion.recommendedPath;
+    return (
+      detail: detail,
+      item: FavoriteResolvedItem(
+        reference: FavoriteStop(
+          provider: suggestion.profile.provider,
+          routeKey: suggestion.profile.routeKey,
+          pathId: path?.pathId ?? stop.pathId,
+          stopId: stop.stopId,
+          rawStopId: stop.rawStopId,
+          routeId: route.routeId,
+          routeName: suggestion.profile.routeName,
+          stopName: stop.stopName,
+        ),
+        route: RouteSummary(
+          sourceProvider: route.sourceProvider,
+          hashMd5: route.hashMd5,
+          routeKey: route.routeKey,
+          routeId: route.routeId,
+          routeName: route.routeName,
+          officialRouteName: route.officialRouteName,
+          description: path?.name ?? route.description,
+          category: route.category,
+          sequence: route.sequence,
+          rtrip: route.rtrip,
+          usesRouteIdAsName: route.usesRouteIdAsName,
+          routeNameEn: route.routeNameEn,
+          pathNameEn: path == null ? route.pathNameEn : path.nameEn,
+        ),
+        stop: stop,
+      ),
+    );
+  }
+
+  /// Asks for new times only while somebody can see them.
+  void _syncTicker() {
+    final visible = _routeVisible && TickerMode.valuesOf(context).enabled;
+    if (visible == (_ticker != null)) return;
+    if (!visible) {
+      _ticker!.cancel();
+      _ticker = null;
+      return;
+    }
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (appIsInBackground) return;
+      _clock.value++;
+      if (_refreshing) return;
+      _secondsToRefresh--;
+      if (_secondsToRefresh <= 0) unawaited(_refresh());
+    });
+    _refreshAfterFrame();
+  }
+
+  void _refreshAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_refresh());
+    });
+  }
+
+  Future<void> _refresh() async {
+    final group = _groupName;
+    final usual = _usual;
+    // Out of sight, the ticker asks again as soon as the list is back.
+    if (!_ready || _ticker == null || (group == null && usual == null)) return;
+    final controller = AppControllerScope.read(context);
+    final l10n = AppLocalizations.of(context);
+    final request = ++_refreshRequest;
+    final signature = _signature;
+    bool isCurrent() => mounted && request == _refreshRequest;
+    _refreshing = true;
+
+    var succeeded = false;
+    String? problem;
+    try {
+      final result = await loadFavoriteLiveTimes(
+        controller,
+        group ?? '',
+        extra: usual?.item,
+        previous: _live,
+        resolveStops: _resolveStops,
+        isCurrent: isCurrent,
+        onStops: (stops) => setState(
+          () =>
+              _live = FavoriteLiveTimes(stops: stops, stations: _live.stations),
+        ),
+        onStations: (stations) => setState(
+          () =>
+              _live = FavoriteLiveTimes(stops: _live.stops, stations: stations),
+        ),
+      );
+      if (result == null) return;
+      _resolveStops = false;
+      succeeded = result.failedCount == 0;
+      problem = result.allFailed
+          ? l10n.favoritesRealtimeUpdateFailed
+          : succeeded
+          ? null
+          : l10n.favoritesPartialUpdateFailed;
+    } catch (_) {
+      if (!isCurrent()) return;
+      problem = l10n.favoritesRealtimeUpdateFailed;
+    }
+    setState(() {
+      _refreshing = false;
+      _loadedSignature = signature;
+      _problem = problem;
+    });
+    _secondsToRefresh = _backoff.nextSeconds(
+      succeeded: succeeded,
+      normalSeconds: controller.settings.busUpdateTime,
+      errorSeconds: controller.settings.busErrorUpdateTime,
+      retryAfter: controller.repository.realtimeRetryAfter,
+    );
+  }
+
+  void _selectGroup(String group) {
+    if (group == _groupName) return;
+    unawaited(AppHaptics.selectionClick());
+    setState(() => _groupName = group);
+    unawaited(StorageService().saveHomeFavoriteGroup(group));
+    _syncFavorites(AppControllerScope.read(context));
+  }
+
+  void _push(String name, Widget page) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: name),
+          builder: (_) => page,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openStop(FavoriteStop favorite, {required bool saved}) async {
+    final controller = AppControllerScope.read(context);
+    final resolved = _resolvedStop(favorite);
+    final usual = _usual;
+    final detail = usual != null && usual.item.reference.sameAs(favorite)
+        ? usual.detail
+        : null;
+    final routeName = resolved?.route.routeName ?? favorite.routeName ?? '';
+    unawaited(AppHaptics.selectionClick());
+    unawaited(() async {
+      final autoFavorited = await controller.recordRouteSelection(
+        provider: favorite.provider,
+        routeKey: favorite.routeKey,
+        routeName: routeName,
+        favorite: saved ? favorite : null,
+        source: saved ? 'favorite' : 'smart_suggestion',
+        pathId: favorite.pathId,
+        stopId: favorite.stopId,
+        stopName: favorite.stopName ?? resolved?.stop.stopName,
+      );
+      if (mounted && autoFavorited != null) {
+        showAutoFavoritedSnackBar(context, controller, autoFavorited);
+      }
+    }());
+    await openRouteDetailPage(
+      context,
+      routeKey: favorite.routeKey,
+      provider: favorite.provider,
+      routeIdHint: favorite.routeId ?? resolved?.route.routeId,
+      routeNameHint: routeName,
+      initialPathId: favorite.pathId,
+      initialStopId: favorite.stopId,
+      initialDestinationPathId: favorite.destinationPathId,
+      initialDestinationStopId: favorite.destinationStopId,
+      initialTopologyFuture: detail == null ? null : Future.value(detail),
+    );
+  }
+
+  Future<void> _openRoute(FavoriteRoute favorite) async {
+    unawaited(AppHaptics.selectionClick());
+    unawaited(
+      AppControllerScope.read(context).recordRouteSelection(
+        provider: favorite.provider,
+        routeKey: favorite.routeKey,
+        routeName: favorite.routeName,
+        source: 'favorite_route',
+      ),
+    );
+    await openRouteDetailPage(
+      context,
+      routeKey: favorite.routeKey,
+      provider: favorite.provider,
+      routeIdHint: favorite.routeId,
+      routeNameHint: favorite.routeName,
+      suppressAutoDestinationSelection: true,
+    );
+  }
+
+  void _openStation(BusProvider provider, String stationId) {
+    unawaited(AppHaptics.selectionClick());
+    unawaited(
+      Navigator.of(context).pushNamed(
+        AppRoutes.stationDetailPath(provider: provider, stationId: stationId),
+      ),
+    );
+  }
+
+  FavoriteResolvedItem? _resolvedStop(FavoriteStop favorite) {
+    for (final item in _live.stops) {
+      if (item.reference.sameAs(favorite)) return item;
+    }
+    final usual = _usual?.item;
+    return usual != null && usual.reference.sameAs(favorite) ? usual : null;
+  }
+
+  Widget _buildBadge(StopInfo? stop, {required bool alwaysShowSeconds}) =>
+      ValueListenableBuilder(
+        valueListenable: _clock,
+        builder: (context, _, _) => EtaBadge(
+          stop: stop ?? _noTimes,
+          isLoading: stop == null && !_hasLoaded,
+          alwaysShowSeconds: alwaysShowSeconds,
+          size: _badgeSize(context),
+        ),
+      );
+
+  Widget _buildRow(
+    AppController controller,
+    FavoriteItem favorite, {
+    required bool isUsual,
+    required bool saved,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final showSeconds = controller.settings.alwaysShowSeconds;
+    final key = ValueKey('home-favorite-${favorite.stableKey}');
+    switch (favorite) {
+      case FavoriteStop():
+        final resolved = _resolvedStop(favorite);
+        final destination = favorite.destinationStopName?.trim() ?? '';
+        return _FavoriteRow(
+          key: key,
+          leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
+          name:
+              resolved?.route.transitName.displayForLocale(locale) ??
+              favorite.routeName ??
+              l10n.routeIdFallback(favorite.routeKey),
+          suffix:
+              resolved?.stop.transitName.stationDisplayForLocale(locale) ??
+              favorite.stopName ??
+              l10n.stopIdFallback(favorite.stopId),
+          details: [
+            if (resolved != null)
+              routeDirectionLabelForLocale(
+                route: resolved.route,
+                pathId: favorite.pathId,
+                locale: locale,
+              ),
+            if (destination.isNotEmpty) l10n.destinationValue(destination),
+          ].join(' · '),
+          isUsual: isUsual,
+          onTap: () => _openStop(favorite, saved: saved),
+        );
+      case FavoriteStation():
+        final arrival = _live.stations[favorite.stableKey]?.nextArrival;
+        final route = arrival?.result.route;
+        return _FavoriteRow(
+          key: key,
+          leading: _buildBadge(
+            arrival?.result.matchedStop,
+            alwaysShowSeconds: showSeconds,
+          ),
+          name: favorite.stationName,
+          suffix: l10n.favoriteTypeStation,
+          details: route != null
+              ? [
+                  l10n.homeNextBus(route.transitName.displayForLocale(locale)),
+                  routeDirectionLabelForLocale(
+                    route: route,
+                    pathId: arrival!.result.matchedStop.pathId,
+                    locale: locale,
+                  ),
+                ].join(' · ')
+              : _hasLoaded
+              ? l10n.favoriteNoUpcomingArrivals
+              : l10n.favoriteFetchingRealtime,
+          onTap: () => _openStation(favorite.provider, favorite.stationId),
+        );
+      case FavoriteRoute():
+        return _FavoriteRow(
+          key: key,
+          leading: RouteNameBadge(
+            name: favorite.routeName,
+            size: _badgeSize(context),
+          ),
+          name: favorite.routeName,
+          details: favorite.routeDescription ?? favorite.provider.label,
+          onTap: () => _openRoute(favorite),
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  List<Widget> _buildFavorites(AppController controller) {
+    final group = _groupName;
+    final favorites = group == null
+        ? const <FavoriteItem>[]
+        : controller.favoritesInGroup(group);
+    final usual = _usual?.item.reference;
+    // The saved copy knows the destination, whichever group it is in.
+    final savedUsual = usual == null
+        ? null
+        : controller.favoriteGroupNames
+              .expand(controller.favoritesInGroup)
+              .where((favorite) => favorite.sameAs(usual))
+              .firstOrNull;
+    final rows = [
+      if (usual != null)
+        _buildRow(
+          controller,
+          savedUsual ?? usual,
+          isUsual: true,
+          saved: savedUsual != null,
+        ),
+      for (final favorite in favorites)
+        if (usual == null || !favorite.sameAs(usual))
+          _buildRow(controller, favorite, isUsual: false, saved: true),
+    ];
+    return [
+      if (group != null) ...[
+        _GroupBar(
+          groups: _groupsWithFavorites(controller),
+          selected: group,
+          onSelected: _selectGroup,
+          onManage: () => _push(
+            AppRoutes.favorites,
+            FavoritesScreen(initialGroupName: group),
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      AppContentTransition(
+        state: group,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, row) in rows.indexed) ...[
+              if (index > 0) const SizedBox(height: 8),
+              row,
+            ],
+          ],
+        ),
+      ),
+      if (group == null) ...[
+        if (rows.isNotEmpty) const SizedBox(height: 16),
+        _NearbyStarter(
+          onOpenStation: (station) =>
+              _openStation(station.provider, station.stationId),
+        ),
+      ],
+    ];
+  }
+
+  Widget _buildUpdateStatus() {
+    final theme = Theme.of(context);
+    final problem = _problem;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Text(
+        problem ?? AppLocalizations.of(context).homeAutoUpdating,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: problem == null
+              ? theme.colorScheme.onSurfaceVariant
+              : theme.colorScheme.error,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPreparationError(Object error) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Column(
+        children: [
+          Text(
+            localizedFriendlyError(l10n, error),
+            textAlign: TextAlign.center,
+          ),
+          TextButton(
+            onPressed: () => unawaited(_prepare()),
+            child: Text(l10n.commonRetry),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppControllerScope.of(context);
+    final l10n = AppLocalizations.of(context);
+    final error = _preparationError;
+    // Side by side while both labels fit.
+    final wideShortcuts = MediaQuery.textScalerOf(context).scale(10) <= 14;
+    final shortcuts = [
+      _Shortcut(
+        icon: Icons.near_me_outlined,
+        label: l10n.homeNearbyTitle,
+        onTap: () => _push(AppRoutes.nearby, const NearbyScreen()),
+      ),
+      _Shortcut(
+        icon: Icons.map_outlined,
+        label: l10n.homeBusMapTitle,
+        onTap: () => _push('bus_map', const BusMapScreen()),
+      ),
+    ];
+    return MediaQuery.removePadding(
+      context: context,
+      removeBottom: true,
+      child: RefreshIndicator.adaptive(
+        onRefresh: () {
+          _resolveStops = true;
+          return _refresh();
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          children: [
+            _SearchBar(
+              onTap: () => _push(AppRoutes.search, const SearchScreen()),
+            ),
+            const SizedBox(height: 12),
+            if (error != null)
+              _buildPreparationError(error)
+            else if (_ready)
+              ..._buildFavorites(controller),
+            const AdBannerWidget(minimumDensity: 2, isInline: true),
+            const SizedBox(height: 14),
+            if (wideShortcuts)
+              Row(
+                children: [
+                  Expanded(child: shortcuts.first),
+                  const SizedBox(width: 8),
+                  Expanded(child: shortcuts.last),
+                ],
+              )
+            else
+              for (final shortcut in shortcuts) ...[
+                shortcut,
+                const SizedBox(height: 8),
+              ],
+            if (_groupName != null) _buildUpdateStatus(),
+            const AdBannerWidget(isInline: true),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+const _noTimes = StopInfo(
+  routeKey: 0,
+  pathId: 0,
+  stopId: 0,
+  stopName: '',
+  sequence: 0,
+  lon: 0,
+  lat: 0,
+);
+
+double _badgeSize(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(46).clamp(50.0, 72.0);
+
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      button: true,
+      child: Material(
+        color: theme.cardTheme.color,
+        shape: StadiumBorder(side: BorderSide(color: colors.outlineVariant)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, color: colors.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      AppLocalizations.of(context).searchTitle,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The groups as buttons, or a heading when there is nothing to choose, with
+/// the way to sorting and removing at the end.
+class _GroupBar extends StatelessWidget {
+  const _GroupBar({
+    required this.groups,
+    required this.selected,
+    required this.onSelected,
+    required this.onManage,
+  });
+
+  final List<String> groups;
+  final String selected;
+  final ValueChanged<String> onSelected;
+  final VoidCallback onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = AppLocalizations.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: groups.length < 2
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 4),
+                  child: Text(
+                    l10n.favoritesTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (index, group) in groups.indexed) ...[
+                        if (index > 0) const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text(group),
+                          selected: group == selected,
+                          showCheckmark: false,
+                          onSelected: (_) => onSelected(group),
+                          shape: StadiumBorder(
+                            side: BorderSide(
+                              color: group == selected
+                                  ? colors.primary
+                                  : colors.outlineVariant,
+                            ),
+                          ),
+                          color: WidgetStateProperty.resolveWith(
+                            (states) => states.contains(WidgetState.selected)
+                                ? colors.primary
+                                : theme.cardTheme.color,
+                          ),
+                          labelStyle: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: group == selected
+                                ? colors.onPrimary
+                                : colors.onSurface,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+        IconButton(
+          tooltip: l10n.homeManageFavorites,
+          onPressed: onManage,
+          icon: const Icon(Icons.edit_outlined),
+        ),
+      ],
+    );
+  }
+}
+
+class _FavoriteRow extends StatelessWidget {
+  const _FavoriteRow({
+    required this.leading,
+    required this.name,
+    required this.details,
+    required this.onTap,
+    this.suffix,
+    this.isUsual = false,
+    super.key,
+  });
+
+  final Widget leading;
+  final String name;
+
+  /// Quieter text behind [name], such as the stop of a route.
+  final String? suffix;
+  final String details;
+  final bool isUsual;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(
+          color: isUsual ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+              child: Row(
+                children: [
+                  leading,
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: name,
+                                style: TextStyle(
+                                  color: colors.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (suffix != null) TextSpan(text: ' $suffix'),
+                            ],
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        if (details.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            details,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (isUsual) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Text(
+                        AppLocalizations.of(context).homeUsualTag,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 20, color: colors.onPrimaryContainer),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fills the place of the list while nothing is saved: the stops around the
+/// rider with hearts. It asks for the location only when tapped.
+class _NearbyStarter extends StatefulWidget {
+  const _NearbyStarter({required this.onOpenStation});
+
+  final void Function(StationPassbyData station) onOpenStation;
+
+  @override
+  State<_NearbyStarter> createState() => _NearbyStarterState();
+}
+
+class _NearbyStarterState extends State<_NearbyStarter> {
+  Position? _position;
+  bool _locating = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_lookQuietly());
+  }
+
+  Future<void> _lookQuietly() async {
+    final position = await knownUserPosition();
+    if (!mounted) return;
+    setState(() {
+      _position = position;
+      _locating = false;
+    });
+  }
+
+  Future<void> _locate() async {
+    setState(() {
+      _locating = true;
+      _error = null;
+    });
+    try {
+      final position = await resolveUserPosition();
+      if (mounted) setState(() => _position = position);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final position = _position;
+    final error = _error;
+    final blocked = error is LocationFailure && error.deniedForever && !kIsWeb;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l10n.homeSaveStopsTitle,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l10n.homeSaveStopsDescription,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (position != null)
+          NearbyStationPicker(position: position, onOpen: widget.onOpenStation)
+        else ...[
+          if (error != null) ...[
+            Text(
+              localizedFriendlyError(l10n, error),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+            const SizedBox(height: 8),
+          ],
+          FilledButton.icon(
+            onPressed: _locating
+                ? null
+                : blocked
+                ? () => unawaited(Geolocator.openAppSettings())
+                : _locate,
+            icon: const Icon(Icons.near_me_rounded),
+            label: Text(
+              blocked ? l10n.nearbyPermissionSettings : l10n.homeFindNearby,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

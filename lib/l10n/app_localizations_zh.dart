@@ -375,6 +375,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
 
   @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String homeNextBus(String route) {
+    return '下一班 $route';
+  }
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeManageFavorites => '管理最愛';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String get homeFindNearby => '找附近的站牌';
+
+  @override
   String get homeOverviewTitle => '總覽';
 
   @override
@@ -4080,6 +4103,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String homeNextBus(String route) {
+    return '下一班 $route';
+  }
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeManageFavorites => '管理最愛';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String get homeFindNearby => '找附近的站牌';
 
   @override
   String get homeOverviewTitle => '總覽';

@@ -789,6 +789,48 @@ abstract class AppLocalizations {
   /// **'See buses across the region and open a vehicle to view its route and stops.'**
   String get homeBusMapDescription;
 
+  /// No description provided for @homeUsualTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual'**
+  String get homeUsualTag;
+
+  /// No description provided for @homeNextBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Next: {route}'**
+  String homeNextBus(String route);
+
+  /// No description provided for @homeAutoUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates automatically'**
+  String get homeAutoUpdating;
+
+  /// No description provided for @homeManageFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage favorites'**
+  String get homeManageFavorites;
+
+  /// No description provided for @homeSaveStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your usual stops here'**
+  String get homeSaveStopsTitle;
+
+  /// No description provided for @homeSaveStopsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
+  String get homeSaveStopsDescription;
+
+  /// No description provided for @homeFindNearby.
+  ///
+  /// In en, this message translates to:
+  /// **'Find nearby stops'**
+  String get homeFindNearby;
+
   /// No description provided for @homeOverviewTitle.
   ///
   /// In en, this message translates to:

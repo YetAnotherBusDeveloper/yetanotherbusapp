@@ -425,6 +425,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'See buses across the region and open a vehicle to view its route and stops.';
 
   @override
+  String get homeUsualTag => 'Usual';
+
+  @override
+  String homeNextBus(String route) {
+    return 'Next: $route';
+  }
+
+  @override
+  String get homeAutoUpdating => 'Updates automatically';
+
+  @override
+  String get homeManageFavorites => 'Manage favorites';
+
+  @override
+  String get homeSaveStopsTitle => 'Keep your usual stops here';
+
+  @override
+  String get homeSaveStopsDescription =>
+      'Tap a heart, and the next bus is there whenever you open YABus.';
+
+  @override
+  String get homeFindNearby => 'Find nearby stops';
+
+  @override
   String get homeOverviewTitle => 'Overview';
 
   @override

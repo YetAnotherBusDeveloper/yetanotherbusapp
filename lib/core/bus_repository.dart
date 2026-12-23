@@ -2117,9 +2117,11 @@ class BusRepository {
     int limit = 20,
   }) async {
     final city = _providerDatabaseName(provider);
+    // The server answers a larger limit with an error, not with fewer stops.
+    final allowedLimit = math.min(limit, 50);
     final uri = Uri.parse(
       '$_apiBaseUrl/api/v1/cities/${Uri.encodeComponent(city)}/stops/nearby'
-      '?lat=$latitude&lon=$longitude&radius=$radiusMeters&limit=$limit',
+      '?lat=$latitude&lon=$longitude&radius=$radiusMeters&limit=$allowedLimit',
     );
     final response = await _client.get(uri, headers: _apiJsonHeaders);
     if (response.statusCode == 429) {

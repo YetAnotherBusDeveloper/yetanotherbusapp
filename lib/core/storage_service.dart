@@ -24,6 +24,7 @@ class StorageService {
       'favorite_groups_last_modified_at_ms';
   static const _accountSyncStateKeyPrefix = 'account_sync_state';
   static const _railOdSelectionKeyPrefix = 'rail_od_selection';
+  static const _homeFavoriteGroupKey = 'home_favorite_group';
   static const _backgroundColorCacheKey = 'background_color_cache';
 
   Future<void> migrateLegacyApiDataIfNeeded() async {
@@ -116,6 +117,18 @@ class StorageService {
     } catch (_) {
       return (origin: null, dest: null);
     }
+  }
+
+  /// The favorites group last opened on the home screen. It stays on this
+  /// device: which group is handy depends on where the phone is used.
+  Future<String?> loadHomeFavoriteGroup() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_homeFavoriteGroupKey);
+  }
+
+  Future<void> saveHomeFavoriteGroup(String groupName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_homeFavoriteGroupKey, groupName);
   }
 
   Future<void> saveRailOdSelection(

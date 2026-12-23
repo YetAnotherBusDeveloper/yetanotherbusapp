@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -50,6 +52,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    await _saveRoutes(8);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -69,7 +72,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await _pumpHomeData(tester);
 
     final navigation = find.byType(NavigationBar);
     final navigationSafeArea = find.ancestor(
@@ -82,15 +85,12 @@ void main() {
     expect(tester.getBottomLeft(navigation).dy, 476);
     expect(tester.getBottomLeft(navigationSafeArea).dy, 500);
     expect(
-      find.ancestor(
-        of: navigation,
-        matching: find.byType(SingleChildScrollView),
-      ),
+      find.ancestor(of: navigation, matching: find.byType(ListView)),
       findsNothing,
     );
 
     final navigationTop = tester.getTopLeft(navigation);
-    final pageScrollView = find.byType(SingleChildScrollView).first;
+    final pageScrollView = find.byType(ListView).first;
     final scrollable = tester.state<ScrollableState>(
       find.descendant(of: pageScrollView, matching: find.byType(Scrollable)),
     );
@@ -147,7 +147,7 @@ void main() {
     expect(_modeOpacity(tester, TransitMode.metro), 1);
   });
 
-  testWidgets('mobile home feature cards use one vertical spacing rule', (
+  testWidgets('mobile home blocks share their edges and spacing', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 700);
@@ -155,6 +155,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await controller.updateEnableSmartRecommendations(false);
+    await _saveRoutes(3);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -167,32 +168,32 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await _pumpHomeData(tester);
 
-    final cards = [
-      for (final title in ['搜尋路線', '我的最愛', '附近站牌', '全公車地圖'])
-        find.ancestor(of: find.text(title), matching: find.byType(Card)).first,
-    ];
-    for (var index = 1; index < cards.length; index++) {
-      expect(
-        tester.getTopLeft(cards[index]).dy -
-            tester.getBottomLeft(cards[index - 1]).dy,
-        8,
-      );
-    }
-    for (final card in cards) {
-      expect(tester.widget<Card>(card).margin, EdgeInsets.zero);
-    }
-    final scrollView = find.byType(SingleChildScrollView);
-    expect(
-      tester.widget<SingleChildScrollView>(scrollView).padding,
-      const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    final search = tester.getRect(
+      find
+          .ancestor(of: find.text('搜尋路線或站牌'), matching: find.byType(Material))
+          .first,
     );
-    final cardGroupCenter =
-        (tester.getTopLeft(cards.first).dy +
-            tester.getBottomLeft(cards.last).dy) /
-        2;
-    expect(cardGroupCenter, closeTo(tester.getCenter(scrollView).dy, 0.01));
+    Rect card(Finder content) => tester.getRect(
+      find.ancestor(of: content, matching: find.byType(Card)).first,
+    );
+    // The badge repeats the name, so it is found by the row's description.
+    final favorites = [
+      for (var index = 0; index < 3; index++) card(find.text('往 終點 $index')),
+    ];
+    for (final (index, favorite) in favorites.indexed) {
+      // Cards draw their border inside a margin of zero.
+      expect(favorite.left, search.left);
+      expect(favorite.right, search.right);
+      if (index > 0) expect(favorite.top - favorites[index - 1].bottom, 8);
+    }
+    final nearby = card(find.text('附近站牌'));
+    final map = card(find.text('全公車地圖'));
+    expect(nearby.left, search.left);
+    expect(map.right, search.right);
+    expect(nearby.top, map.top);
+    expect(nearby.width, map.width);
   });
 
   for (final layout in [
@@ -314,6 +315,34 @@ double _modeOpacity(WidgetTester tester, TransitMode mode) {
     matching: find.byType(Opacity),
   );
   return tester.widget<Opacity>(layer.first).opacity;
+}
+
+/// Saved routes need no live times, so the list is complete without a network.
+Future<void> _saveRoutes(int count) async {
+  final preferences = await SharedPreferences.getInstance();
+  await preferences.setString(
+    'favorite_groups',
+    jsonEncode({
+      '收藏': [
+        for (var index = 0; index < count; index++)
+          {
+            'type': 'route',
+            'provider': 'tpe',
+            'routeKey': index + 1,
+            'routeId': 'TPE$index',
+            'routeName': '路線 $index',
+            'routeDescription': '往 終點 $index',
+          },
+      ],
+    }),
+  );
+}
+
+/// The home screen reads its favorites after the first frame.
+Future<void> _pumpHomeData(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
 }
 
 Future<AppController> _buildController() async {
