@@ -635,32 +635,51 @@ class RailStationField extends StatelessWidget {
     final selected = station;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: const Icon(Icons.train_rounded),
-          suffixIcon: const Icon(Icons.expand_more_rounded),
-          border: const OutlineInputBorder(),
-        ),
-        child: selected == null
-            ? Text(
-                placeholder,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            : TransitStationName(
-                name: TransitName(
-                  zh: selected.name,
-                  en: selected.nameEn,
-                  stableId: selected.stationId,
-                ),
-                primaryStyle: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontWeight: FontWeight.w700,
-                ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  if (selected == null)
+                    Text(
+                      placeholder,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    TransitStationName(
+                      name: TransitName(
+                        zh: selected.name,
+                        en: selected.nameEn,
+                        stableId: selected.stationId,
+                      ),
+                      primaryStyle: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
               ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              Icons.expand_more_rounded,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
       ),
     );
   }

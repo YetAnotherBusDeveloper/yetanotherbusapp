@@ -3560,13 +3560,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get metroSystem => 'Metro system';
+  String get metroChooseSystem => 'Choose a city, then a line.';
 
   @override
-  String get metroNoLineSelected => 'No line selected';
-
-  @override
-  String get metroUpdateEta => 'Update ETA';
+  String get metroMapHint =>
+      'Tap a station for its next trains. Drag the map to follow the line.';
 
   @override
   String get metroNoLines =>
@@ -3602,17 +3600,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'No station sequence is currently available for this line.';
 
   @override
-  String get metroRouteMap => 'Line map';
-
-  @override
-  String get metroViewEta => 'View ETA';
-
-  @override
   String get metroNoCoordinates =>
       'No station coordinates are currently available for this metro line.';
-
-  @override
-  String get metroTravelDirection => 'Direction of travel';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -3823,11 +3812,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => 'Trains';
 
   @override
@@ -3869,9 +3853,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get traViewTomorrow => 'View tomorrow\'s trains';
-
-  @override
-  String get traViewServices => 'View trains';
 
   @override
   String get traMapHint =>
@@ -3926,28 +3907,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get thsrSeatOverview => 'Live seat overview';
-
-  @override
   String get thsrObservedStation => 'Station to watch';
 
   @override
   String get thsrChooseStation => 'Choose station';
 
   @override
-  String get thsrSelectStationForSeats =>
-      'Choose a station to view seat availability for upcoming HSR trains.';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return 'No live seat information is available for $station right now.';
-  }
-
-  @override
   String get thsrSearchServices => 'Search trains';
-
-  @override
-  String get thsrNotSearched => 'No train search yet';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -3974,12 +3940,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thsrDayDeparted => 'All trains for this day have departed.';
 
   @override
-  String get thsrSeatTitle => 'Non-reserved and business class seats';
-
-  @override
-  String get thsrQueryStation => 'Station';
-
-  @override
   String get thsrSelectStationSeats =>
       'Choose a station to view seat availability by train.';
 
@@ -3988,9 +3948,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get thsrMapTitle => 'Station map';
-
-  @override
-  String get thsrViewSeats => 'View seats';
 
   @override
   String get thsrMapNoCoordinates =>
@@ -4020,13 +3977,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thsrNotProvided => 'Not provided';
 
   @override
-  String get thsrStationNoSeats =>
-      'No seat information is available for this station right now.';
+  String get thsrSeatAvailable => 'Available';
 
   @override
-  String thsrDepartureTime(String time) {
-    return 'Departs $time';
-  }
+  String get thsrSeatLimited => 'Few left';
+
+  @override
+  String get thsrSeatSoldOut => 'Sold out';
+
+  @override
+  String get thsrStationNoSeats =>
+      'No seat information is available for this station right now.';
 
   @override
   String get stopActionEtaAccuracy => 'ETA accuracy';

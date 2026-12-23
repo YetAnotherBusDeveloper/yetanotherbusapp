@@ -22,6 +22,13 @@ import '../widgets/transit_station_name.dart';
 
 enum _TraPanel { query, map }
 
+/// TDX appends equipment notes, as in 自強(推拉式自強號且無自行車車廂), which would
+/// take a whole row. (3000) stays because riders know that train by it.
+String _shortTrainType(String type) {
+  final name = type.split('(').first.trim();
+  return type.contains('(3000)') ? '$name(3000)' : name;
+}
+
 class TraScreen extends StatefulWidget {
   const TraScreen({
     required this.isActive,
@@ -589,16 +596,16 @@ class _TraScreenState extends State<TraScreen> {
                           onRefresh: () => _loadInitialData(refresh: true),
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                             children: [
                               if (_alerts.isNotEmpty) ...[
                                 RailAlertCard(alerts: _alerts),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 12),
                               ],
                               _buildOdCard(theme, rows),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               _buildPanelButtons(),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               AppContentTransition(
                                 state: _panel,
                                 child: _panel == _TraPanel.query
@@ -624,98 +631,61 @@ class _TraScreenState extends State<TraScreen> {
 
   Widget _buildPanelButtons() {
     final l10n = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.schedule_rounded,
-            label: l10n.traServices,
-            selected: _panel == _TraPanel.query,
-            onPressed: () => setState(() => _panel = _TraPanel.query),
-          ),
+    return TransitSegmentedControl<_TraPanel>(
+      segments: [
+        TransitSegment(
+          value: _TraPanel.query,
+          label: l10n.traServices,
+          icon: Icons.schedule_rounded,
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.map_rounded,
-            label: l10n.traStationMap,
-            selected: _panel == _TraPanel.map,
-            onPressed: () => setState(() => _panel = _TraPanel.map),
-          ),
+        TransitSegment(
+          value: _TraPanel.map,
+          label: l10n.traStationMap,
+          icon: Icons.map_rounded,
         ),
       ],
+      selected: _panel,
+      onChanged: (panel) => setState(() => _panel = panel),
     );
   }
 
   Widget _buildOdCard(ThemeData theme, List<_TraOdRow> rows) {
     final l10n = AppLocalizations.of(context);
     final upcoming = rows.where((row) => !row.isPast).length;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            RailStationField(
-              key: const ValueKey('tra-origin-selector'),
-              label: l10n.railOrigin,
-              station: _origin,
-              placeholder: l10n.railChooseOrigin,
-              onTap: _pickerGroups.isEmpty ? null : _chooseOrigin,
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: IconButton(
-                key: const ValueKey('tra-swap'),
-                onPressed: (_origin == null && _dest == null)
-                    ? null
-                    : _swapStations,
-                icon: const Icon(Icons.swap_vert_rounded),
-                tooltip: l10n.railSwapStations,
+    return RailRoutePicker(
+      origin: RailStationField(
+        key: const ValueKey('tra-origin-selector'),
+        label: l10n.railOrigin,
+        station: _origin,
+        placeholder: l10n.railChooseOrigin,
+        onTap: _pickerGroups.isEmpty ? null : _chooseOrigin,
+      ),
+      destination: RailStationField(
+        key: const ValueKey('tra-dest-selector'),
+        label: l10n.railDestination,
+        station: _dest,
+        placeholder: l10n.railChooseDestination,
+        onTap: _pickerGroups.isEmpty ? null : _chooseDest,
+      ),
+      swapKey: const ValueKey('tra-swap'),
+      onSwap: (_origin == null && _dest == null) ? null : _swapStations,
+      dateKey: const ValueKey('tra-date'),
+      date: l10n.scheduleDateLabel(
+        _date.month,
+        _date.day,
+        localizedRailWeekday(l10n, _date.weekday),
+      ),
+      onPickDate: _pickDate,
+      trailing: _odTrains.isEmpty
+          ? null
+          : Text(
+              l10n.traRemainingServices(upcoming),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.primary,
               ),
             ),
-            RailStationField(
-              key: const ValueKey('tra-dest-selector'),
-              label: l10n.railDestination,
-              station: _dest,
-              placeholder: l10n.railChooseDestination,
-              onTap: _pickerGroups.isEmpty ? null : _chooseDest,
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const ValueKey('tra-date'),
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_rounded),
-                    label: Text(
-                      l10n.scheduleDateLabel(
-                        _date.month,
-                        _date.day,
-                        localizedRailWeekday(l10n, _date.weekday),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                if (_odTrains.isNotEmpty)
-                  Text(
-                    l10n.traRemainingServices(upcoming),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-              ],
-            ),
-            if (_loadingOd || _loadingBoard) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-          ],
-        ),
-      ),
+      busy: _loadingOd || _loadingBoard,
     );
   }
 
@@ -759,21 +729,13 @@ class _TraScreenState extends State<TraScreen> {
               onToggle: () =>
                   setState(() => _showPastTrains = !_showPastTrains),
             ),
-            const SizedBox(height: 10),
-            if (_showPastTrains)
-              ...past.map(
-                (row) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _TraOdTile(
-                    row: row,
-                    origin: _origin!,
-                    dest: _dest!,
-                    onTap: () => _showTrainOnMap(row.train.trainNo),
-                  ),
-                ),
-              ),
+            const SizedBox(height: 4),
           ],
-          if (upcoming.isEmpty)
+          if (upcoming.isEmpty) ...[
+            if (_showPastTrains) ...[
+              _buildTrainList(past),
+              const SizedBox(height: 12),
+            ],
             TransitEmptyPanel(
               icon: Icons.nightlight_round,
               label: l10n.traAllServicesDeparted(
@@ -791,20 +753,24 @@ class _TraScreenState extends State<TraScreen> {
                 icon: const Icon(Icons.east_rounded),
                 label: Text(l10n.traViewTomorrow),
               ),
-            )
-          else
-            ...upcoming.map(
-              (row) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _TraOdTile(
-                  row: row,
-                  origin: _origin!,
-                  dest: _dest!,
-                  onTap: () => _showTrainOnMap(row.train.trainNo),
-                ),
-              ),
             ),
+          ] else
+            _buildTrainList([if (_showPastTrains) ...past, ...upcoming]),
         ],
+      ],
+    );
+  }
+
+  Widget _buildTrainList(List<_TraOdRow> rows) {
+    return TransitListCard(
+      children: [
+        for (final row in rows)
+          _TraOdTile(
+            row: row,
+            origin: _origin!,
+            dest: _dest!,
+            onTap: () => _showTrainOnMap(row.train.trainNo),
+          ),
       ],
     );
   }
@@ -859,56 +825,40 @@ class _TraScreenState extends State<TraScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.traStationMap,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () {
-                        setState(() => _panel = _TraPanel.query);
-                      },
-                      icon: const Icon(Icons.schedule_rounded),
-                      label: Text(l10n.traViewServices),
-                    ),
-                  ],
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TransitStationMap(
+                points: mapPoints,
+                selectedPointId: selectedPointId,
+                onPointSelected: (point) {
+                  if (point.id.startsWith('train:')) {
+                    setState(() => _selectedTrainNo = point.id.substring(6));
+                    return;
+                  }
+                  final station = _pickStation(_stations, point.id);
+                  if (station != null) {
+                    unawaited(_assignFromMap(station));
+                  }
+                },
+                height: 360,
+                emptyLabel: l10n.traMapNoCoordinates,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
                 ),
-                const SizedBox(height: 8),
-                Text(
+                child: Text(
                   l10n.traMapHint,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 16),
-                TransitStationMap(
-                  points: mapPoints,
-                  selectedPointId: selectedPointId,
-                  onPointSelected: (point) {
-                    if (point.id.startsWith('train:')) {
-                      setState(() => _selectedTrainNo = point.id.substring(6));
-                      return;
-                    }
-                    final station = _pickStation(_stations, point.id);
-                    if (station != null) {
-                      unawaited(_assignFromMap(station));
-                    }
-                  },
-                  height: 360,
-                  emptyLabel: l10n.traMapNoCoordinates,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         if (_selectedTrainPosition != null) ...[
@@ -976,29 +926,9 @@ class _TraOdTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final cs = theme.colorScheme;
     final train = row.train;
-    final isPast = row.isPast;
-
-    // Past rows drop one step fainter than a normal row rather than being
-    // wrapped in Opacity: cards are already translucent when a background image
-    // is set (bus_app.dart:161-176), and compositing twice goes muddy.
-    final rowBackground = isPast
-        ? cs.surfaceContainerHighest.withValues(alpha: 0.22)
-        : cs.surfaceContainerHighest.withValues(alpha: 0.45);
-    final chipBackground = isPast
-        ? cs.surfaceContainerHighest
-        : cs.primaryContainer;
-    final chipForeground = isPast ? cs.onSurfaceVariant : cs.onPrimaryContainer;
-
-    final duration = localizedRailDuration(
-      l10n,
-      train.originDeparture,
-      train.destArrival,
-    );
-    final status = _status(cs, l10n);
+    final status = _status(l10n);
     final headline = l10n.railRouteWithTimes(
       origin.name,
       train.originDeparture,
@@ -1016,117 +946,25 @@ class _TraOdTile extends StatelessWidget {
               headline,
               status.text,
             ),
-      child: InkWell(
+      child: RailTripTile(
         key: ValueKey('tra-train-${train.trainNo}'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: rowBackground,
-            borderRadius: BorderRadius.circular(18),
-            border: isPast
-                ? Border.all(color: cs.outlineVariant.withValues(alpha: 0.5))
-                : null,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 62,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                decoration: BoxDecoration(
-                  color: chipBackground,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      train.trainNo,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: chipForeground,
-                      ),
-                    ),
-                    Text(
-                      train.trainType,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: chipForeground,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      headline,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: isPast ? cs.onSurfaceVariant : cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      [
-                        l10n.directionTo(train.endStation),
-                        if (duration.isNotEmpty) duration,
-                      ].join(' · '),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: isPast ? cs.outline : cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (status != null) ...[
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: status.background,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(status.icon, size: 13, color: status.foreground),
-                          const SizedBox(width: 4),
-                          Text(
-                            status.text,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: status.foreground,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (status.detail != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        status.detail!,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ],
-          ),
+        departure: train.originDeparture,
+        arrival: train.destArrival,
+        duration: localizedRailDuration(
+          l10n,
+          train.originDeparture,
+          train.destArrival,
         ),
+        service: '${_shortTrainType(train.trainType)} ${train.trainNo}'.trim(),
+        detail: [
+          l10n.directionTo(train.endStation),
+          ?status?.detail,
+        ].join(' · '),
+        status: status == null
+            ? null
+            : TransitStatusPill(text: status.text, tone: status.tone),
+        isPast: row.isPast,
+        onTap: onTap,
       ),
     );
   }
@@ -1136,16 +974,11 @@ class _TraOdTile extends StatelessWidget {
   /// Returns `null` for a far-future train rather than claiming 準點 for a
   /// service the live board has never reported on — which is what the old tile
   /// did for every train with `delayMinutes <= 0`.
-  _TraStatus? _status(ColorScheme cs, AppLocalizations l10n) {
+  _TraStatus? _status(AppLocalizations l10n) {
     // A delay is meaningless once the train has gone, and a red 晚3分 on an
     // uncatchable train reads as "hurry", the opposite of the truth.
     if (row.isPast) {
-      return _TraStatus(
-        text: l10n.railDeparted,
-        icon: Icons.history_rounded,
-        background: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-        foreground: cs.onSurfaceVariant,
-      );
+      return _TraStatus(text: l10n.railDeparted);
     }
 
     final live = row.live;
@@ -1153,9 +986,7 @@ class _TraOdTile extends StatelessWidget {
       final actual = row.effectiveDeparture;
       return _TraStatus(
         text: l10n.railDelayedMinutes(live.delayMinutes),
-        icon: Icons.trending_down_rounded,
-        background: cs.errorContainer,
-        foreground: cs.onErrorContainer,
+        tone: TransitTone.negative,
         detail: actual == null
             ? null
             : l10n.railDepartsAt(
@@ -1166,22 +997,12 @@ class _TraOdTile extends StatelessWidget {
     }
 
     if (live != null) {
-      return _TraStatus(
-        text: l10n.railOnTime,
-        icon: Icons.check_circle_outline_rounded,
-        background: cs.tertiaryContainer,
-        foreground: cs.onTertiaryContainer,
-      );
+      return _TraStatus(text: l10n.railOnTime, tone: TransitTone.positive);
     }
 
     final minutes = row.minutesUntilDeparture;
     if (minutes != null && minutes <= 30) {
-      return _TraStatus(
-        text: l10n.railMinutesUntilDeparture(minutes),
-        icon: Icons.schedule_rounded,
-        background: cs.secondaryContainer.withValues(alpha: 0.6),
-        foreground: cs.onSecondaryContainer,
-      );
+      return _TraStatus(text: l10n.railMinutesUntilDeparture(minutes));
     }
 
     return null;
@@ -1191,16 +1012,12 @@ class _TraOdTile extends StatelessWidget {
 class _TraStatus {
   const _TraStatus({
     required this.text,
-    required this.icon,
-    required this.background,
-    required this.foreground,
+    this.tone = TransitTone.neutral,
     this.detail,
   });
 
   final String text;
-  final IconData icon;
-  final Color background;
-  final Color foreground;
+  final TransitTone tone;
   final String? detail;
 }
 
@@ -1214,40 +1031,31 @@ class _SelectedTraTrainCard extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     final delayed = position.delayMinutes > 0;
+    final trainType = position.trainType.isEmpty
+        ? l10n.traTrainPositionEstimate
+        : _shortTrainType(position.trainType);
+    // TDX sends a full ISO timestamp; only the time of day is worth showing.
+    final updated = DateTime.tryParse(position.updatedAt)?.toLocal();
+    final updatedText = updated == null
+        ? position.updatedAt
+        : '${updated.hour.toString().padLeft(2, '0')}:'
+              '${updated.minute.toString().padLeft(2, '0')}';
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    position.trainNo,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.onErrorContainer,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        position.trainType.isEmpty
-                            ? l10n.traTrainPositionEstimate
-                            : position.trainType,
+                        '$trainType ${position.trainNo}',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -1265,32 +1073,16 @@ class _SelectedTraTrainCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: delayed
-                        ? theme.colorScheme.errorContainer
-                        : theme.colorScheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    delayed
-                        ? l10n.railDelayedMinutes(position.delayMinutes)
-                        : l10n.railOnTime,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: delayed
-                          ? theme.colorScheme.onErrorContainer
-                          : theme.colorScheme.onTertiaryContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                const SizedBox(width: 8),
+                TransitStatusPill(
+                  text: delayed
+                      ? l10n.railDelayedMinutes(position.delayMinutes)
+                      : l10n.railOnTime,
+                  tone: delayed ? TransitTone.negative : TransitTone.positive,
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Text(switch (position.status) {
               'between_stations' => l10n.traEstimatedBetween(
                 position.currentStationName,
@@ -1319,7 +1111,7 @@ class _SelectedTraTrainCard extends StatelessWidget {
             if (position.updatedAt.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
-                l10n.traDataUpdated(position.updatedAt),
+                l10n.traDataUpdated(updatedText),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

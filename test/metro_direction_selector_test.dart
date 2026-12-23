@@ -54,11 +54,13 @@ void main() {
     expect(find.text('往 象山'), findsOneWidget);
     expect(find.textContaining('去程'), findsNothing);
     expect(find.textContaining('返程'), findsNothing);
-    expect(find.text('行駛方向'), findsOneWidget);
-    expect(find.byType(SegmentedButton<int>), findsNothing);
-    expect(find.byType(FilledButton), findsNWidgets(2));
+    expect(find.text('行駛方向'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('metro_direction_selector')),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.text('往 象山'));
+    await tester.tap(find.byKey(const ValueKey('metro_direction_button_1')));
     await tester.pump();
 
     expect(selectedDirection, 1);

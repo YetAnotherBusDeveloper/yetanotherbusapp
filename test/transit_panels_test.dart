@@ -117,10 +117,11 @@ void main() {
         ),
       );
 
-      expect(find.text('營運公告'), findsOneWidget);
-      expect(find.text('• 一'), findsOneWidget);
-      expect(find.text('• 三'), findsOneWidget);
-      expect(find.text('• 四'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('營運公告')), findsOneWidget);
+      expect(find.text('一'), findsOneWidget);
+      expect(find.text('二'), findsOneWidget);
+      expect(find.text('三'), findsOneWidget);
+      expect(find.text('四'), findsNothing);
     });
 
     testWidgets('stays legible in dark mode', (tester) async {
@@ -132,9 +133,11 @@ void main() {
         brightness: Brightness.dark,
       );
 
-      final title = tester.widget<Text>(find.text('營運公告'));
+      final title = tester.widget<Text>(find.text('延誤'));
       final lightness = HSLColor.fromColor(title.style!.color!).lightness;
       expect(lightness, greaterThan(0.5));
+      final icon = tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded));
+      expect(icon.color, title.style!.color);
     });
   });
 
@@ -163,27 +166,122 @@ void main() {
     });
   });
 
-  group('TransitPanelButton', () {
-    testWidgets('keeps a long label on one line', (tester) async {
+  group('TransitSegmentedControl', () {
+    const segments = [
+      TransitSegment(value: 0, label: '班次', icon: Icons.schedule_rounded),
+      TransitSegment(value: 1, label: '座位', icon: Icons.event_seat_rounded),
+      TransitSegment(value: 2, label: '車站地圖', icon: Icons.map_rounded),
+    ];
+
+    testWidgets('reports the value of the tapped segment', (tester) async {
+      final chosen = <int>[];
       await _pump(
         tester,
-        SizedBox(
-          width: 140,
-          child: TransitPanelButton(
-            icon: Icons.arrow_forward_rounded,
-            label: 'To Taipei Nangang Exhibition Center',
-            selected: true,
-            onPressed: () {},
+        TransitSegmentedControl<int>(
+          segments: segments,
+          selected: 0,
+          onChanged: chosen.add,
+        ),
+      );
+
+      await tester.tap(find.text('車站地圖'));
+      await tester.tap(find.text('座位'));
+      expect(chosen, [2, 1]);
+    });
+
+    testWidgets('exposes the selected segment to accessibility', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(
+        tester,
+        TransitSegmentedControl<int>(
+          segments: segments,
+          selected: 1,
+          onChanged: (_) {},
+        ),
+      );
+
+      for (final segment in segments) {
+        expect(
+          tester.getSemantics(find.text(segment.label)),
+          isSemantics(
+            label: segment.label,
+            isButton: true,
+            isSelected: segment.value == 1,
+          ),
+        );
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('fits three segments at large text on a narrow phone', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(
+        tester,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: TransitSegmentedControl<int>(
+            segments: segments,
+            selected: 2,
+            onChanged: (_) {},
           ),
         ),
       );
 
-      final label = tester.widget<Text>(
-        find.text('To Taipei Nangang Exhibition Center'),
-      );
-      expect(label.maxLines, 1);
-      expect(label.overflow, TextOverflow.ellipsis);
       expect(tester.takeException(), isNull);
+      final control = tester.getRect(
+        find.byType(TransitSegmentedControl<int>),
+      );
+      for (final segment in segments) {
+        final label = tester.getRect(find.text(segment.label));
+        expect(label.left, greaterThanOrEqualTo(control.left));
+        expect(label.right, lessThanOrEqualTo(control.right));
+      }
     });
+  });
+
+  group('TransitStatusPill', () {
+    double contrast(Color a, Color b) {
+      final first = a.computeLuminance() + 0.05;
+      final second = b.computeLuminance() + 0.05;
+      return first > second ? first / second : second / first;
+    }
+
+    for (final brightness in Brightness.values) {
+      for (final tone in TransitTone.values) {
+        testWidgets('${tone.name} text is readable in ${brightness.name}', (
+          tester,
+        ) async {
+          await _pump(
+            tester,
+            TransitStatusPill(text: '準點', tone: tone),
+            brightness: brightness,
+          );
+
+          final pill = find.byType(TransitStatusPill);
+          final box = tester.widget<Container>(
+            find.descendant(of: pill, matching: find.byType(Container)),
+          );
+          final text = tester.widget<Text>(
+            find.descendant(of: pill, matching: find.byType(Text)),
+          );
+          final background = Color.alphaBlend(
+            (box.decoration! as BoxDecoration).color!,
+            Theme.of(tester.element(pill)).colorScheme.surface,
+          );
+          expect(
+            contrast(text.style!.color!, background),
+            greaterThanOrEqualTo(4.5),
+          );
+        });
+      }
+    }
   });
 }

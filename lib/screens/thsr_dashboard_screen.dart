@@ -47,7 +47,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
   String? _pageError;
   String? _queryError;
   String? _seatError;
-  _ThsrPanel _panel = _ThsrPanel.timetable;
+  _ThsrPanel _panel = _ThsrPanel.seats;
 
   List<RailStation> _stations = [];
   List<RailPickerLine> _pickerGroups = const [];
@@ -59,6 +59,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
   List<ThsrOdTrain> _results = [];
   List<ThsrSeatInfo> _seatInfos = [];
   bool _showPastTrains = false;
+  bool _showPastSeats = false;
 
   /// Wall clock behind every "has this train left?" decision, ticked by
   /// [_clockTimer] so rows grey out between the 30s seat refreshes.
@@ -214,6 +215,11 @@ class _ThsrScreenState extends State<ThsrScreen> {
     }
     final request = _seatsRequest.next();
     setState(() {
+      if (activeStation.stationId != _selectedStation?.stationId) {
+        // Another station's trains must not stand under this one's name.
+        _selectedStation = activeStation;
+        _seatInfos = const [];
+      }
       _loadingSeats = true;
       _seatError = null;
     });
@@ -222,10 +228,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
       if (!mounted || !_seatsRequest.isCurrent(request)) {
         return;
       }
-      setState(() {
-        _selectedStation = activeStation;
-        _seatInfos = seatInfos;
-      });
+      setState(() => _seatInfos = seatInfos);
       if (resetTimer && widget.isActive) {
         _seatRefreshTimer?.cancel();
         _seatRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -245,11 +248,10 @@ class _ThsrScreenState extends State<ThsrScreen> {
         return;
       }
       setState(() {
-        _selectedStation = activeStation;
-         _seatError = localizedFriendlyError(
-           AppLocalizations.of(context),
-           error,
-         );
+        _seatError = localizedFriendlyError(
+          AppLocalizations.of(context),
+          error,
+        );
       });
     } finally {
       if (mounted && _seatsRequest.isCurrent(request)) {
@@ -440,20 +442,36 @@ class _ThsrScreenState extends State<ThsrScreen> {
                           onRefresh: () => _loadInitialData(refresh: true),
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.all(16),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                             children: [
                               if (_alerts.isNotEmpty) ...[
                                 RailAlertCard(alerts: _alerts),
                                 const SizedBox(height: 16),
                               ],
-                              _buildSeatOverview(theme),
-                              const SizedBox(height: 16),
-                              _ThsrPanelButtons(
-                                current: _panel,
+                              TransitSegmentedControl<_ThsrPanel>(
+                                segments: [
+                                  TransitSegment(
+                                    value: _ThsrPanel.seats,
+                                    label: l10n.thsrSeats,
+                                    icon: Icons
+                                        .airline_seat_recline_normal_rounded,
+                                  ),
+                                  TransitSegment(
+                                    value: _ThsrPanel.timetable,
+                                    label: l10n.thsrTimetable,
+                                    icon: Icons.schedule_rounded,
+                                  ),
+                                  TransitSegment(
+                                    value: _ThsrPanel.map,
+                                    label: l10n.thsrMapTitle,
+                                    icon: Icons.map_rounded,
+                                  ),
+                                ],
+                                selected: _panel,
                                 onChanged: (panel) =>
                                     setState(() => _panel = panel),
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
                               AppContentTransition(
                                 state: _panel,
                                 child: switch (_panel) {
@@ -481,107 +499,6 @@ class _ThsrScreenState extends State<ThsrScreen> {
     );
   }
 
-  Widget _buildSeatOverview(ThemeData theme) {
-    final l10n = AppLocalizations.of(context);
-    final selectedStation = _selectedStation;
-    final previewInfos = _seatInfos.take(3).toList(growable: false);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.thsrSeatOverview,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      // const SizedBox(height: 4),
-                      // Text(
-                      //   '先看站點座位餘量，再決定要不要切到時刻表查下一班。',
-                      //   style: theme.textTheme.bodySmall?.copyWith(
-                      //     color: theme.colorScheme.onSurfaceVariant,
-                      //   ),
-                      // ),
-                    ],
-                  ),
-                ),
-                if (selectedStation != null)
-                  Chip(
-                    avatar: const Icon(Icons.location_on_rounded, size: 18),
-                    label: TransitStationName(
-                      name: _railStationName(selectedStation),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            RailStationField(
-              key: const ValueKey('thsr-observed-selector'),
-              label: l10n.thsrObservedStation,
-              station: selectedStation,
-              placeholder: l10n.thsrChooseStation,
-              onTap: _pickerGroups.isEmpty ? null : _chooseObservedStation,
-            ),
-            if (_loadingSeats) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-            if (_seatError != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _seatError!,
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 12),
-            if (selectedStation == null)
-              Text(
-                l10n.thsrSelectStationForSeats,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              )
-            else if (previewInfos.isEmpty)
-              Text(
-                l10n.thsrNoStationSeats(selectedStation.name),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              )
-            else
-              Column(
-                children: previewInfos
-                    .map((info) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _ThsrSeatTile(
-                          info: info,
-                          station: selectedStation,
-                          // Seat data is live, so it is always about today.
-                          isPast: _isTrainPast(
-                            info.departureTime,
-                            serviceDate: DateTime.now(),
-                          ),
-                        ),
-                      );
-                    })
-                    .toList(growable: false),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildTimetablePanel(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
     final past = _results
@@ -590,95 +507,66 @@ class _ThsrScreenState extends State<ThsrScreen> {
     final upcoming = _results
         .where((train) => !_isTrainPast(train.originDeparture))
         .toList(growable: false);
+    final rows = [
+      if (_showPastTrains)
+        ...past.map((train) => _ThsrTimetableTile(train: train, isPast: true)),
+      ...upcoming.map((train) => _ThsrTimetableTile(train: train)),
+    ];
 
     return Column(
       key: const ValueKey('timetable'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              children: [
-                RailStationField(
-                  key: const ValueKey('thsr-origin-selector'),
-                  label: l10n.railOrigin,
-                  station: _origin,
-                  placeholder: l10n.railChooseOrigin,
-                  onTap: _pickerGroups.isEmpty ? null : _chooseOrigin,
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    onPressed: _swapStations,
-                    icon: const Icon(Icons.swap_vert_rounded),
-                    tooltip: l10n.railSwapStations,
-                  ),
-                ),
-                RailStationField(
-                  key: const ValueKey('thsr-dest-selector'),
-                  label: l10n.railDestination,
-                  station: _dest,
-                  placeholder: l10n.railChooseDestination,
-                  onTap: _pickerGroups.isEmpty ? null : _chooseDest,
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _pickDate,
-                        icon: const Icon(Icons.calendar_today_rounded),
-                        label: Text(
-                          l10n.scheduleDateLabel(
-                            _date.month,
-                            _date.day,
-                            localizedRailWeekday(l10n, _date.weekday),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    FilledButton.icon(
-                      onPressed: _searching ? null : _search,
-                      icon: _searching
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.search_rounded),
-                      label: Text(l10n.thsrSearchServices),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        RailRoutePicker(
+          origin: RailStationField(
+            key: const ValueKey('thsr-origin-selector'),
+            label: l10n.railOrigin,
+            station: _origin,
+            placeholder: l10n.railChooseOrigin,
+            onTap: _pickerGroups.isEmpty ? null : _chooseOrigin,
           ),
+          destination: RailStationField(
+            key: const ValueKey('thsr-dest-selector'),
+            label: l10n.railDestination,
+            station: _dest,
+            placeholder: l10n.railChooseDestination,
+            onTap: _pickerGroups.isEmpty ? null : _chooseDest,
+          ),
+          onSwap: _swapStations,
+          date: l10n.scheduleDateLabel(
+            _date.month,
+            _date.day,
+            localizedRailWeekday(l10n, _date.weekday),
+          ),
+          onPickDate: _pickDate,
+          trailing: FilledButton.icon(
+            onPressed: _searching ? null : _search,
+            icon: const Icon(Icons.search_rounded),
+            label: Text(l10n.thsrSearchServices),
+          ),
+          busy: _searching,
         ),
         if (_queryError != null) ...[
           const SizedBox(height: 12),
           Text(_queryError!, style: TextStyle(color: theme.colorScheme.error)),
         ],
         const SizedBox(height: 16),
-        Text(
-          _results.isEmpty
-              ? l10n.thsrNotSearched
-              : l10n.thsrServicesSummary(upcoming.length, _results.length),
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
         if (_results.isEmpty)
           TransitEmptyPanel(
             icon: Icons.schedule_rounded,
             label: l10n.thsrQueryPrompt,
           )
         else ...[
-          if (past.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              l10n.thsrServicesSummary(upcoming.length, _results.length),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (past.isNotEmpty)
             PastTrainsDisclosure(
               key: const ValueKey('thsr-past-toggle'),
               count: past.length,
@@ -686,27 +574,15 @@ class _ThsrScreenState extends State<ThsrScreen> {
               onToggle: () =>
                   setState(() => _showPastTrains = !_showPastTrains),
             ),
-            const SizedBox(height: 10),
-            if (_showPastTrains)
-              ...past.map(
-                (train) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _ThsrTimetableTile(train: train, isPast: true),
-                ),
-              ),
-          ],
-          if (upcoming.isEmpty)
+          const SizedBox(height: 8),
+          if (rows.isNotEmpty) TransitListCard(children: rows),
+          if (upcoming.isEmpty) ...[
+            if (rows.isNotEmpty) const SizedBox(height: 12),
             TransitEmptyPanel(
               icon: Icons.nightlight_round,
               label: l10n.thsrDayDeparted,
-            )
-          else
-            ...upcoming.map(
-              (train) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _ThsrTimetableTile(train: train),
-              ),
             ),
+          ],
         ],
       ],
     );
@@ -714,90 +590,105 @@ class _ThsrScreenState extends State<ThsrScreen> {
 
   Widget _buildSeatPanel(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
+    final station = _selectedStation;
+    final trains = _seatsByDeparture();
+    final past = trains.where(_isSeatTrainPast).toList(growable: false);
+    final upcoming = trains
+        .where((info) => !_isSeatTrainPast(info))
+        .toList(growable: false);
+    final rows = [
+      if (station != null) ...[
+        if (_showPastSeats)
+          ...past.map((info) => _seatTile(info, station, isPast: true)),
+        ...upcoming.map((info) => _seatTile(info, station)),
+      ],
+    ];
+
     return Column(
       key: const ValueKey('seats'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.thsrSeatTitle,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: _selectedStation == null
-                          ? null
-                          : () => _loadSeats(station: _selectedStation),
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: Text(l10n.commonRefresh),
-                    ),
-                  ],
-                ),
-                // const SizedBox(height: 8),
-                // Text(
-                //   '這裡直接看站點即時座位資訊；想換站時，地圖面板會比較直覺。',
-                //   style: theme.textTheme.bodySmall?.copyWith(
-                //     color: theme.colorScheme.onSurfaceVariant,
-                //   ),
-                // ),
-                const SizedBox(height: 16),
-                RailStationField(
-                  key: const ValueKey('thsr-seat-selector'),
-                  label: l10n.thsrQueryStation,
-                  station: _selectedStation,
-                  placeholder: l10n.thsrChooseStation,
-                  onTap: _pickerGroups.isEmpty ? null : _chooseObservedStation,
-                ),
-                if (_loadingSeats) ...[
-                  const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
-                ],
-              ],
-            ),
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: RailStationField(
+            key: const ValueKey('thsr-observed-selector'),
+            label: l10n.thsrObservedStation,
+            station: station,
+            placeholder: l10n.thsrChooseStation,
+            onTap: _pickerGroups.isEmpty ? null : _chooseObservedStation,
           ),
         ),
-        if (_seatError != null) ...[
-          const SizedBox(height: 12),
-          Text(_seatError!, style: TextStyle(color: theme.colorScheme.error)),
-        ],
-        const SizedBox(height: 16),
-        if (_selectedStation == null)
+        ..._buildSeatStatus(theme, gap: past.isEmpty ? 12 : 8),
+        if (station == null)
           TransitEmptyPanel(
             icon: Icons.airline_seat_recline_normal_rounded,
             label: l10n.thsrSelectStationSeats,
           )
-        else if (_seatInfos.isEmpty)
-          TransitEmptyPanel(
-            icon: Icons.airline_seat_recline_normal_rounded,
-            label: l10n.thsrNoSeatData,
-          )
-        else
-          ..._seatInfos.map((info) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _ThsrSeatTile(
-                info: info,
-                station: _selectedStation!,
-                isPast: _isTrainPast(
-                  info.departureTime,
-                  serviceDate: DateTime.now(),
-                ),
-              ),
-            );
-          }),
+        else if (_seatInfos.isEmpty) ...[
+          // While they load, "no data" would be a guess.
+          if (!_loadingSeats && _seatError == null)
+            TransitEmptyPanel(
+              icon: Icons.airline_seat_recline_normal_rounded,
+              label: l10n.thsrNoSeatData,
+            ),
+        ] else ...[
+          if (past.isNotEmpty) ...[
+            PastTrainsDisclosure(
+              key: const ValueKey('thsr-seats-past-toggle'),
+              count: past.length,
+              expanded: _showPastSeats,
+              onToggle: () => setState(() => _showPastSeats = !_showPastSeats),
+            ),
+            const SizedBox(height: 4),
+          ],
+          if (rows.isNotEmpty) TransitListCard(children: rows),
+          if (upcoming.isEmpty) ...[
+            if (rows.isNotEmpty) const SizedBox(height: 12),
+            TransitEmptyPanel(
+              icon: Icons.nightlight_round,
+              label: l10n.thsrDayDeparted,
+            ),
+          ],
+        ],
       ],
     );
   }
+
+  /// The gap under the card above also holds the refresh bar, so rows do not
+  /// jump on every 30s reload.
+  List<Widget> _buildSeatStatus(ThemeData theme, {double gap = 12}) => [
+    SizedBox(
+      height: gap,
+      child: _loadingSeats
+          ? const Center(child: LinearProgressIndicator(minHeight: 2))
+          : null,
+    ),
+    if (_seatError != null) ...[
+      Text(_seatError!, style: TextStyle(color: theme.colorScheme.error)),
+      const SizedBox(height: 12),
+    ],
+  ];
+
+  List<ThsrSeatInfo> _seatsByDeparture() =>
+      [..._seatInfos]
+        ..sort((a, b) => a.departureTime.compareTo(b.departureTime));
+
+  // Seat data is live, so it is always about today.
+  bool _isSeatTrainPast(ThsrSeatInfo info) =>
+      _isTrainPast(info.departureTime, serviceDate: DateTime.now());
+
+  Widget _seatTile(
+    ThsrSeatInfo info,
+    RailStation station, {
+    bool isPast = false,
+  }) => _ThsrSeatTile(
+    // Keeps a row open across refreshes, but not across stations.
+    key: ValueKey('thsr-seat-${station.stationId}-${info.trainNo}'),
+    info: info,
+    station: station,
+    isPast: isPast,
+  );
 
   Widget _buildMapPanel(ThemeData theme) {
     final l10n = AppLocalizations.of(context);
@@ -807,8 +698,8 @@ class _ThsrScreenState extends State<ThsrScreen> {
           (station) => TransitMapPoint(
             id: station.stationId,
             label: station.name,
-             subtitle: station.nameEn,
-             name: _railStationName(station),
+            subtitle: station.nameEn,
+            name: _railStationName(station),
             latitude: station.lat,
             longitude: station.lon,
             color: Colors.orange.shade700,
@@ -816,67 +707,63 @@ class _ThsrScreenState extends State<ThsrScreen> {
         )
         .toList(growable: false);
 
+    final station = _selectedStation;
+    final upcoming = _seatsByDeparture()
+        .where((info) => !_isSeatTrainPast(info))
+        .toList(growable: false);
+
     return Column(
       key: const ValueKey('map'),
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.thsrMapTitle,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          setState(() => _panel = _ThsrPanel.seats),
-                      icon: const Icon(
-                        Icons.airline_seat_recline_normal_rounded,
-                      ),
-                      label: Text(l10n.thsrViewSeats),
-                    ),
-                  ],
-                ),
-                // const SizedBox(height: 8),
-                // Text(
-                //   '點一下站點就能把下面的座位資訊切過去，動線比先選列表再回上一頁快。',
-                //   style: theme.textTheme.bodySmall?.copyWith(
-                //     color: theme.colorScheme.onSurfaceVariant,
-                //   ),
-                // ),
-                const SizedBox(height: 16),
-                TransitStationMap(
-                  points: mapPoints,
-                  selectedPointId: _selectedStation?.stationId,
-                  onPointSelected: (point) {
-                    final station = _pickStation(_stations, point.id);
-                    if (station != null) {
-                      _loadSeats(station: station);
-                    }
-                  },
-                  height: 360,
-                  emptyLabel: l10n.thsrMapNoCoordinates,
-                ),
-              ],
-            ),
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: TransitStationMap(
+            points: mapPoints,
+            selectedPointId: _selectedStation?.stationId,
+            onPointSelected: (point) {
+              final station = _pickStation(_stations, point.id);
+              if (station != null) {
+                _loadSeats(station: station);
+              }
+            },
+            height: 360,
+            emptyLabel: l10n.thsrMapNoCoordinates,
           ),
         ),
-        const SizedBox(height: 12),
-        if (_selectedStation != null)
-          _SelectedThsrStationCard(
-            station: _selectedStation!,
-            loading: _loadingSeats,
-            infos: _seatInfos,
-            onRefresh: _loadSeats,
+        ..._buildSeatStatus(theme),
+        if (station != null)
+          TransitListCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: TransitStationName(
+                  name: _railStationName(station),
+                  primaryStyle: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (upcoming.isEmpty) ...[
+                if (!_loadingSeats && _seatError == null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      _seatInfos.isEmpty
+                          ? l10n.thsrStationNoSeats
+                          : l10n.thsrDayDeparted,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ] else
+                ...upcoming.take(5).map((info) => _seatTile(info, station)),
+            ],
           ),
       ],
     );
@@ -889,48 +776,6 @@ class _ThsrScreenState extends State<ThsrScreen> {
   );
 }
 
-class _ThsrPanelButtons extends StatelessWidget {
-  const _ThsrPanelButtons({required this.current, required this.onChanged});
-
-  final _ThsrPanel current;
-  final ValueChanged<_ThsrPanel> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.schedule_rounded,
-            label: l10n.thsrTimetable,
-            selected: current == _ThsrPanel.timetable,
-            onPressed: () => onChanged(_ThsrPanel.timetable),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.airline_seat_recline_normal_rounded,
-            label: l10n.thsrSeats,
-            selected: current == _ThsrPanel.seats,
-            onPressed: () => onChanged(_ThsrPanel.seats),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: TransitPanelButton(
-            icon: Icons.map_rounded,
-            label: l10n.thsrMapTitle,
-            selected: current == _ThsrPanel.map,
-            onPressed: () => onChanged(_ThsrPanel.map),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _ThsrTimetableTile extends StatelessWidget {
   const _ThsrTimetableTile({required this.train, this.isPast = false});
 
@@ -939,125 +784,29 @@ class _ThsrTimetableTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-
-    // Past rows drop the high-speed-rail amber for the app's neutral "nothing
-    // useful to say" pair, rather than being wrapped in Opacity — cards are
-    // already translucent when a background image is set.
-    final chipBackground = isPast
-        ? cs.surfaceContainerHighest
-        : (isDark
-              ? Colors.orange.shade900.withValues(alpha: 0.35)
-              : Colors.orange.shade100);
-    final chipForeground = isPast
-        ? cs.onSurfaceVariant
-        : (isDark ? Colors.orange.shade200 : Colors.orange.shade900);
-
-    return Card(
-      color: isPast ? cs.surfaceContainerHighest.withValues(alpha: 0.22) : null,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            Container(
-              width: 72,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              decoration: BoxDecoration(
-                color: chipBackground,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    train.trainNo,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: chipForeground,
-                    ),
-                  ),
-                  Text(
-                    l10n.thsrTrainLabel,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: chipForeground,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.railTimeRange(
-                      train.originDeparture,
-                      train.destArrival,
-                    ),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: isPast ? cs.onSurfaceVariant : cs.onSurface,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    l10n.railStationRange(
-                      train.startStation,
-                      train.endStation,
-                    ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: isPast ? cs.outline : cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (isPast)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.history_rounded,
-                    size: 13,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    l10n.railDeparted,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                 localizedRailDuration(
-                   l10n,
-                   train.originDeparture,
-                   train.destArrival,
-                 ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: cs.primary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-          ],
-        ),
+    return RailTripTile(
+      departure: train.originDeparture,
+      arrival: train.destArrival,
+      duration: localizedRailDuration(
+        l10n,
+        train.originDeparture,
+        train.destArrival,
       ),
+      service: '${l10n.thsrTrainLabel} ${train.trainNo}',
+      detail: l10n.railStationRange(train.startStation, train.endStation),
+      status: isPast ? TransitStatusPill(text: l10n.railDeparted) : null,
+      isPast: isPast,
     );
   }
 }
 
-class _ThsrSeatTile extends StatelessWidget {
+class _ThsrSeatTile extends StatefulWidget {
   const _ThsrSeatTile({
     required this.info,
     required this.station,
     this.isPast = false,
+    super.key,
   });
 
   final ThsrSeatInfo info;
@@ -1067,257 +816,275 @@ class _ThsrSeatTile extends StatelessWidget {
   final bool isPast;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final cs = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final seat = _seatForStation();
-    final chipBackground = isPast
-        ? cs.surfaceContainerHighest
-        : (isDark
-              ? Colors.orange.shade900.withValues(alpha: 0.35)
-              : Colors.orange.shade100);
-
-    return Card(
-      color: isPast ? cs.surfaceContainerHighest.withValues(alpha: 0.22) : null,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 58,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: chipBackground,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    info.trainNo,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: isPast
-                          ? cs.onSurfaceVariant
-                          : (isDark
-                                ? Colors.orange.shade200
-                                : Colors.orange.shade900),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.thsrDepartureTime(info.departureTime),
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        l10n.directionTo(info.destination),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (seat == null)
-              Text(
-                l10n.thsrNoSeatField(station.name),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _SeatStatusChip(
-                    label: l10n.thsrStandardCar,
-                    value: seat.standardSeat,
-                  ),
-                  _SeatStatusChip(
-                    label: l10n.thsrBusinessCar,
-                    value: seat.businessSeat,
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  ThsrCarSeat? _seatForStation() {
-    for (final seat in info.seatInfo) {
-      if (seat.stationId == station.stationId) {
-        return seat;
-      }
-    }
-    if (info.seatInfo.isEmpty) {
-      return null;
-    }
-    return info.seatInfo.first;
-  }
+  State<_ThsrSeatTile> createState() => _ThsrSeatTileState();
 }
 
-class _SeatStatusChip extends StatelessWidget {
-  const _SeatStatusChip({required this.label, required this.value});
-
-  final String label;
-  final String value;
+class _ThsrSeatTileState extends State<_ThsrSeatTile> {
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final style = _statusStyle(value);
+    final material = MaterialLocalizations.of(context);
+    final cs = theme.colorScheme;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final info = widget.info;
+    // Each entry answers "is there a seat from here to that stop", so the last
+    // one is the ride to the destination shown in this row.
+    final stops = info.seatInfo;
+    final canExpand = !widget.isPast && stops.isNotEmpty;
+    final expanded = canExpand && _expanded;
+    final foreground = widget.isPast ? cs.onSurfaceVariant : cs.onSurface;
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: cs.onSurfaceVariant,
+    );
+    final timeStyle = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: foreground,
+    );
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: style.background,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: style.foreground.withValues(alpha: 0.25)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+    final Widget status;
+    if (widget.isPast) {
+      status = TransitStatusPill(text: l10n.railDeparted);
+    } else if (stops.isEmpty) {
+      status = Text(l10n.thsrNoSeatField(widget.station.name), style: quiet);
+    } else {
+      status = Wrap(
+        spacing: 6,
+        runSpacing: 4,
         children: [
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: style.foreground,
-              fontWeight: FontWeight.w700,
+          _SeatStatusPill(
+            label: l10n.thsrStandardCar,
+            value: stops.last.standardSeat,
+          ),
+          _SeatStatusPill(
+            label: l10n.thsrBusinessCar,
+            value: stops.last.businessSeat,
+          ),
+        ],
+      );
+    }
+    // At very large text the pills no longer fit beside the time.
+    final statusBelow = textScaler.scale(10) > 16;
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    ConstrainedBox(
+                      // Wide enough for any time, so the column lines up.
+                      constraints: BoxConstraints(
+                        minWidth:
+                            textScaler.scale(timeStyle?.fontSize ?? 22) * 3,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            info.departureTime,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: timeStyle,
+                          ),
+                          Text(
+                            info.trainNo,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: quiet,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.directionTo(info.destination),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: foreground,
+                            ),
+                          ),
+                          if (!statusBelow) ...[
+                            const SizedBox(height: 6),
+                            status,
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (statusBelow) ...[const SizedBox(height: 8), status],
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            value.isEmpty ? l10n.thsrNotProvided : value,
-            style: theme.textTheme.bodySmall?.copyWith(color: style.foreground),
-          ),
+          if (canExpand) ...[
+            const SizedBox(width: 4),
+            Icon(
+              expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+              color: cs.onSurfaceVariant,
+            ),
+          ],
         ],
       ),
     );
+
+    if (!canExpand) {
+      return MergeSemantics(child: header);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MergeSemantics(
+          child: Semantics(
+            button: true,
+            expanded: expanded,
+            onTapHint: expanded
+                ? material.expandedIconTapHint
+                : material.collapsedIconTapHint,
+            child: InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: header,
+            ),
+          ),
+        ),
+        if (expanded) _buildStops(theme, l10n, stops, stacked: statusBelow),
+      ],
+    );
   }
 
-  _SeatChipStyle _statusStyle(String rawValue) {
-    final value = rawValue.toLowerCase();
-    if (value.contains('滿') ||
-        value.contains('無') ||
-        value.contains('full') ||
-        value.contains('sold')) {
-      return _SeatChipStyle(
-        foreground: Colors.red.shade700,
-        background: Colors.red.shade50,
-      );
-    }
-    if (value.contains('少') ||
-        value.contains('緊') ||
-        value.contains('limited') ||
-        value.contains('few')) {
-      return _SeatChipStyle(
-        foreground: Colors.orange.shade900,
-        background: Colors.orange.shade50,
-      );
-    }
-    return _SeatChipStyle(
-      foreground: Colors.green.shade800,
-      background: Colors.green.shade50,
+  Widget _buildStops(
+    ThemeData theme,
+    AppLocalizations l10n,
+    List<ThsrCarSeat> stops, {
+    required bool stacked,
+  }) {
+    final heading = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    Widget cell(Widget child) => Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: stacked ? 0 : 10,
+        end: stacked ? 8 : 0,
+        top: 3,
+        bottom: 3,
+      ),
+      child: Align(alignment: AlignmentDirectional.centerStart, child: child),
+    );
+    Widget seatCell(String carType, String value) =>
+        cell(_SeatStatusPill(value: value, semanticsPrefix: carType));
+
+    final standardHeading = cell(Text(l10n.thsrStandardCar, style: heading));
+    final businessHeading = cell(Text(l10n.thsrBusinessCar, style: heading));
+    Widget name(ThsrCarSeat stop) =>
+        Text(stop.stationName, style: theme.textTheme.bodyMedium);
+    List<Widget> seats(ThsrCarSeat stop) => [
+      seatCell(l10n.thsrStandardCar, stop.standardSeat),
+      seatCell(l10n.thsrBusinessCar, stop.businessSeat),
+    ];
+    Widget pair(List<Widget> cells) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [for (final child in cells) Expanded(child: child)],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      // At very large text three columns would squeeze the stop names, so each
+      // name gets its own line above its two statuses.
+      child: stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                pair([standardHeading, businessHeading]),
+                for (final stop in stops) ...[
+                  const SizedBox(height: 8),
+                  name(stop),
+                  pair(seats(stop)),
+                ],
+              ],
+            )
+          : Table(
+              columnWidths: const {
+                1: IntrinsicColumnWidth(),
+                2: IntrinsicColumnWidth(),
+              },
+              defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+              children: [
+                TableRow(
+                  children: [
+                    const SizedBox.shrink(),
+                    standardHeading,
+                    businessHeading,
+                  ],
+                ),
+                for (final stop in stops)
+                  TableRow(children: [name(stop), ...seats(stop)]),
+              ],
+            ),
     );
   }
 }
 
-class _SeatChipStyle {
-  const _SeatChipStyle({required this.foreground, required this.background});
-
-  final Color foreground;
-  final Color background;
-}
-
-class _SelectedThsrStationCard extends StatelessWidget {
-  const _SelectedThsrStationCard({
-    required this.station,
-    required this.loading,
-    required this.infos,
-    required this.onRefresh,
+class _SeatStatusPill extends StatelessWidget {
+  const _SeatStatusPill({
+    required this.value,
+    this.label,
+    this.semanticsPrefix,
   });
 
-  final RailStation station;
-  final bool loading;
-  final List<ThsrSeatInfo> infos;
-  final Future<void> Function({RailStation? station, bool resetTimer})
-  onRefresh;
+  final String value;
+  final String? label;
+
+  /// Car type read aloud where only a column heading shows it.
+  final String? semanticsPrefix;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                       TransitStationName(
-                         name: TransitName(
-                           zh: station.name,
-                           en: station.nameEn,
-                           stableId: station.stationId,
-                         ),
-                         primaryStyle: theme.textTheme.titleLarge?.copyWith(
-                           fontWeight: FontWeight.w700,
-                         ),
-                       ),
-                    ],
-                  ),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () => onRefresh(station: station),
-                  icon: const Icon(Icons.refresh_rounded),
-                   label: Text(l10n.commonRefresh),
-                ),
-              ],
-            ),
-            if (loading) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-            const SizedBox(height: 12),
-            if (infos.isEmpty)
-              Text(
-                l10n.thsrStationNoSeats,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.outline,
-                ),
-              )
-            else
-              ...infos.take(5).map((info) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: _ThsrSeatTile(info: info, station: station),
-                );
-              }),
-          ],
-        ),
-      ),
+    final (text, tone) = _status(l10n);
+    final pill = TransitStatusPill(label: label, text: text, tone: tone);
+    if (semanticsPrefix == null) {
+      return pill;
+    }
+    return Semantics(
+      label: '$semanticsPrefix $text',
+      excludeSemantics: true,
+      child: pill,
     );
+  }
+
+  /// The server sends O, L or X; words are accepted too. Anything else stays
+  /// neutral so that it is never mistaken for a free seat.
+  (String, TransitTone) _status(AppLocalizations l10n) {
+    final code = value.trim().toLowerCase();
+    if (code == 'x' ||
+        code.contains('滿') ||
+        code.contains('無') ||
+        code.contains('full') ||
+        code.contains('sold')) {
+      return (l10n.thsrSeatSoldOut, TransitTone.negative);
+    }
+    if (code == 'l' ||
+        code.contains('少') ||
+        code.contains('緊') ||
+        code.contains('limited') ||
+        code.contains('few')) {
+      return (l10n.thsrSeatLimited, TransitTone.warning);
+    }
+    if (code == 'o') {
+      return (l10n.thsrSeatAvailable, TransitTone.positive);
+    }
+    return (code.isEmpty ? l10n.thsrNotProvided : value, TransitTone.neutral);
   }
 }
