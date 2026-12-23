@@ -501,7 +501,9 @@ jobs:
 
   build-macos:
     name: Build macOS
-    runs-on: macos-latest
+    # Intel: the free Apple silicon Macs are often full, and then a job is
+    # cancelled after 15 minutes without starting.
+    runs-on: macos-26-intel
     needs: verify
 
     steps:
@@ -554,7 +556,9 @@ jobs:
 
   build-ios-ipa:
     name: Build iOS unsigned IPA
-    runs-on: macos-latest
+    # Intel: the free Apple silicon Macs are often full, and then a job is
+    # cancelled after 15 minutes without starting.
+    runs-on: macos-26-intel
     needs: verify
 
     steps:
