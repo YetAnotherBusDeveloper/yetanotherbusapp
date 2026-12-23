@@ -807,6 +807,24 @@ abstract class AppLocalizations {
   /// **'Updates automatically'**
   String get homeAutoUpdating;
 
+  /// No description provided for @homeAutoUpdateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-update is off'**
+  String get homeAutoUpdateOff;
+
+  /// No description provided for @homeLastUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Last updated {time}. Pull down to update.'**
+  String homeLastUpdated(String time);
+
+  /// No description provided for @homeBusMapShortcut.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus map'**
+  String get homeBusMapShortcut;
+
   /// No description provided for @homeManageFavorites.
   ///
   /// In en, this message translates to:

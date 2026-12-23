@@ -386,6 +386,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeAutoUpdating => '自動更新中';
 
   @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String homeLastUpdated(String time) {
+    return '上次更新 $time，下拉可更新';
+  }
+
+  @override
+  String get homeBusMapShortcut => '公車地圖';
+
+  @override
   String get homeManageFavorites => '管理最愛';
 
   @override
@@ -4114,6 +4125,17 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String homeLastUpdated(String time) {
+    return '上次更新 $time，下拉可更新';
+  }
+
+  @override
+  String get homeBusMapShortcut => '公車地圖';
 
   @override
   String get homeManageFavorites => '管理最愛';

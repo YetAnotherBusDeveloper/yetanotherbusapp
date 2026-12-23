@@ -189,7 +189,7 @@ void main() {
       if (index > 0) expect(favorite.top - favorites[index - 1].bottom, 8);
     }
     final nearby = card(find.text('附近站牌'));
-    final map = card(find.text('全公車地圖'));
+    final map = card(find.text('公車地圖'));
     expect(nearby.left, search.left);
     expect(map.right, search.right);
     expect(nearby.top, map.top);

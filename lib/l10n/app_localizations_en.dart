@@ -436,6 +436,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeAutoUpdating => 'Updates automatically';
 
   @override
+  String get homeAutoUpdateOff => 'Auto-update is off';
+
+  @override
+  String homeLastUpdated(String time) {
+    return 'Last updated $time. Pull down to update.';
+  }
+
+  @override
+  String get homeBusMapShortcut => 'Bus map';
+
+  @override
   String get homeManageFavorites => 'Manage favorites';
 
   @override

@@ -225,6 +225,58 @@ void main() {
     expect(repository.liveRequests, greaterThan(requests));
     expect(find.text('9分'), findsOneWidget);
     expect(find.text('即時資訊更新失敗'), findsOneWidget);
+    expect(find.text('自動更新中'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('updates by itself only while the switch is on', (tester) async {
+    final repository = _repository();
+    await pumpHome(
+      tester,
+      repository,
+      favorites: {
+        '通勤': [_stop(2, '234', '捷運西門站')],
+      },
+    );
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump(const Duration(milliseconds: 50));
+    final requests = repository.liveRequests;
+    expect(requests, greaterThan(1));
+
+    await tester.tap(find.text('自動更新中'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('自動更新已關閉'), findsOneWidget);
+    // Old times stop running down, so their age is shown.
+    expect(find.textContaining('上次更新'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    await tester.pump(const Duration(seconds: 60));
+    expect(repository.liveRequests, requests);
+
+    // Pulling down still updates.
+    await tester.fling(find.text('往 板橋'), const Offset(0, 400), 1000);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(repository.liveRequests, requests + 1);
+    await close(tester);
+
+    // The choice is kept for the next time.
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('home_auto_update'), isFalse);
+    final later = _repository();
+    await pumpHome(
+      tester,
+      later,
+      favorites: {
+        '通勤': [_stop(2, '234', '捷運西門站')],
+      },
+      preferences: {'home_auto_update': false},
+    );
+    // Opening the screen always asks once.
+    expect(find.text('9分'), findsOneWidget);
+    expect(later.liveRequests, 1);
+    await tester.pump(const Duration(seconds: 60));
+    expect(later.liveRequests, 1);
     await close(tester);
   });
 

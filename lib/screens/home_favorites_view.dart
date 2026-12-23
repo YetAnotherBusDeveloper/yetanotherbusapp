@@ -52,6 +52,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   final _clock = ValueNotifier<int>(0);
   Timer? _ticker;
   int _secondsToRefresh = 0;
+
+  /// Switched off, times are updated on opening the screen or pulling down.
+  bool _autoUpdate = true;
   int _refreshRequest = 0;
   bool _refreshing = false;
   bool _resolveStops = false;
@@ -67,6 +70,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   FavoriteLiveTimes _live = const FavoriteLiveTimes();
   String? _loadedSignature;
   String? _problem;
+  DateTime? _updatedAt;
 
   _UsualBus? _usual;
   Object? _usualKey;
@@ -133,11 +137,14 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     final controller = AppControllerScope.read(context);
     _preparing = true;
     try {
-      final remembered = await StorageService().loadHomeFavoriteGroup();
+      final storage = StorageService();
+      final remembered = await storage.loadHomeFavoriteGroup();
+      final autoUpdate = await storage.loadHomeAutoUpdate();
       await controller.ensureFavoritesReady();
       if (!mounted) return;
       setState(() {
         _groupName = remembered;
+        _autoUpdate = autoUpdate;
         _ready = true;
         _preparationError = null;
       });
@@ -271,7 +278,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (appIsInBackground) return;
       _clock.value++;
-      if (_refreshing) return;
+      if (_refreshing || !_autoUpdate) return;
       _secondsToRefresh--;
       if (_secondsToRefresh <= 0) unawaited(_refresh());
     });
@@ -297,6 +304,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     _refreshing = true;
 
     var succeeded = false;
+    DateTime? updatedAt;
     String? problem;
     try {
       final result = await loadFavoriteLiveTimes(
@@ -318,6 +326,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       if (result == null) return;
       _resolveStops = false;
       succeeded = result.failedCount == 0;
+      if (!result.allFailed) updatedAt = DateTime.now();
       problem = result.allFailed
           ? l10n.favoritesRealtimeUpdateFailed
           : succeeded
@@ -331,6 +340,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       _refreshing = false;
       _loadedSignature = signature;
       _problem = problem;
+      _updatedAt = updatedAt ?? _updatedAt;
     });
     _secondsToRefresh = _backoff.nextSeconds(
       succeeded: succeeded,
@@ -346,6 +356,13 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     setState(() => _groupName = group);
     unawaited(StorageService().saveHomeFavoriteGroup(group));
     _syncFavorites(AppControllerScope.read(context));
+  }
+
+  void _setAutoUpdate(bool enabled) {
+    unawaited(AppHaptics.selectionClick());
+    setState(() => _autoUpdate = enabled);
+    unawaited(StorageService().saveHomeAutoUpdate(enabled));
+    if (enabled) unawaited(_refresh());
   }
 
   void _push(String name, Widget page) {
@@ -583,20 +600,76 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     ];
   }
 
-  Widget _buildUpdateStatus() {
+  Widget _buildUpdateSwitch() {
     final theme = Theme.of(context);
-    final problem = _problem;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Text(
-        problem ?? AppLocalizations.of(context).homeAutoUpdating,
-        textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: problem == null
-              ? theme.colorScheme.onSurfaceVariant
-              : theme.colorScheme.error,
+    final l10n = AppLocalizations.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final updatedAt = _updatedAt;
+    // Times stop running down when they get old, so say how old they are.
+    final note =
+        _problem ??
+        (_autoUpdate || updatedAt == null
+            ? null
+            : l10n.homeLastUpdated(
+                MaterialLocalizations.of(context).formatTimeOfDay(
+                  TimeOfDay.fromDateTime(updatedAt),
+                  alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                    context,
+                  ),
+                ),
+              ));
+    return Column(
+      children: [
+        MergeSemantics(
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () => _setAutoUpdate(!_autoUpdate),
+              borderRadius: BorderRadius.circular(22),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _autoUpdate
+                              ? l10n.homeAutoUpdating
+                              : l10n.homeAutoUpdateOff,
+                          style: quiet,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      // Small, because it belongs to the line of text.
+                      SizedBox(
+                        height: 22,
+                        child: FittedBox(
+                          child: Switch(
+                            value: _autoUpdate,
+                            onChanged: _setAutoUpdate,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
+        if (note != null)
+          Text(
+            note,
+            textAlign: TextAlign.center,
+            style: _problem == null
+                ? quiet
+                : quiet?.copyWith(color: theme.colorScheme.error),
+          ),
+      ],
     );
   }
 
@@ -634,7 +707,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       ),
       _Shortcut(
         icon: Icons.map_outlined,
-        label: l10n.homeBusMapTitle,
+        label: l10n.homeBusMapShortcut,
         onTap: () => _push('bus_map', const BusMapScreen()),
       ),
     ];
@@ -673,7 +746,10 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                 shortcut,
                 const SizedBox(height: 8),
               ],
-            if (_groupName != null) _buildUpdateStatus(),
+            if (_groupName != null) ...[
+              const SizedBox(height: 4),
+              _buildUpdateSwitch(),
+            ],
             const AdBannerWidget(isInline: true),
           ],
         ),
