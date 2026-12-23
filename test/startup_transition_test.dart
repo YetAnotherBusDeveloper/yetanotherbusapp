@@ -94,12 +94,13 @@ void main() {
     Future<void> Function(WidgetTester tester, StartupAnimation startup) body, {
     Brightness brightness = Brightness.light,
     bool reduceMotion = false,
+    bool isFirstLaunch = false,
     Future<void> Function()? before,
   }) {
     testWidgets(description, (tester) async {
       SharedPreferences.setMockInitialValues({
         'app_settings': jsonEncode({
-          'hasCompletedOnboarding': true,
+          'hasCompletedOnboarding': !isFirstLaunch,
           'showWeatherInAppBar': false,
           // Not the host machine's Discord.
           'desktopDiscordPresenceEnabled': false,
@@ -174,6 +175,15 @@ void main() {
 
   final search = find.text('搜尋路線或站牌');
 
+  test('the logo keeps its windows on every platform', () {
+    const window = Offset(137, 122);
+    const wall = Offset(137, 165);
+    expect(YabusLogo.body.contains(window), isFalse);
+    expect(YabusLogo.body.contains(wall), isTrue);
+    // The web would otherwise fill the windows of the combined path.
+    expect(YabusLogo.body.fillType, PathFillType.evenOdd);
+  });
+
   test('the logo is the one of the asset', () {
     final asset = File('assets/branding/icon.svg').readAsStringSync();
     expect(YabusLogo.pathData, [
@@ -181,47 +191,55 @@ void main() {
     ]);
   });
 
-  for (final brightness in Brightness.values) {
-    startupTest('the first frame is the launch screen in ${brightness.name}', (
-      tester,
-      startup,
-    ) async {
-      expect(opacityOf(tester, search), 0);
-      const picture = Size.square(200);
-      final part = Alignment.center.inscribe(picture, Offset.zero & _screen);
-      // `LaunchScreen.storyboard` centres this picture on a plain colour.
-      final launch = await tester.runAsync(() async {
-        final folder =
-            'ios/YABus/Assets.xcassets/LaunchImage.imageset/LaunchImage';
-        final dark = brightness == Brightness.dark ? 'Dark' : '';
-        final codec = await ui.instantiateImageCodec(
-          await File('$folder$dark@3x.png').readAsBytes(),
+  for (final (brightness, isFirstLaunch) in [
+    for (final brightness in Brightness.values) ...[
+      (brightness, false),
+      (brightness, true),
+    ],
+  ]) {
+    startupTest(
+      'the first frame is the launch screen in ${brightness.name}, '
+      'first launch: $isFirstLaunch',
+      (tester, startup) async {
+        expect(opacityOf(tester, isFirstLaunch ? find.text('開始') : search), 0);
+        const picture = Size.square(200);
+        final part = Alignment.center.inscribe(picture, Offset.zero & _screen);
+        // `LaunchScreen.storyboard` centres this picture on a plain colour.
+        final launch = await tester.runAsync(() async {
+          final folder =
+              'ios/YABus/Assets.xcassets/LaunchImage.imageset/LaunchImage';
+          final dark = brightness == Brightness.dark ? 'Dark' : '';
+          final codec = await ui.instantiateImageCodec(
+            await File('$folder$dark@3x.png').readAsBytes(),
+          );
+          final recorder = ui.PictureRecorder();
+          final pixels = picture * _pixelRatio;
+          final canvas = Canvas(recorder)
+            ..drawColor(_launchBackground(brightness), BlendMode.src);
+          paintImage(
+            canvas: canvas,
+            rect: Offset.zero & pixels,
+            image: (await codec.getNextFrame()).image,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+          );
+          final image = await recorder.endRecording().toImage(
+            pixels.width.round(),
+            pixels.height.round(),
+          );
+          return (await image.toByteData())!.buffer.asUint8List();
+        });
+        // The logo covers about 98,000 pixels here. Only its edges may differ:
+        // half a point off already makes 3,000 differences.
+        expect(
+          _differences(await _pixels(tester, part), launch!),
+          lessThan(2000),
         );
-        final recorder = ui.PictureRecorder();
-        final pixels = picture * _pixelRatio;
-        final canvas = Canvas(recorder)
-          ..drawColor(_launchBackground(brightness), BlendMode.src);
-        paintImage(
-          canvas: canvas,
-          rect: Offset.zero & pixels,
-          image: (await codec.getNextFrame()).image,
-          fit: BoxFit.contain,
-          filterQuality: FilterQuality.medium,
-        );
-        final image = await recorder.endRecording().toImage(
-          pixels.width.round(),
-          pixels.height.round(),
-        );
-        return (await image.toByteData())!.buffer.asUint8List();
-      });
-      // The logo covers about 98,000 pixels here. Only its edges may differ:
-      // half a point off already makes 3,000 differences.
-      expect(
-        _differences(await _pixels(tester, part), launch!),
-        lessThan(2000),
-      );
-      await advance(tester, 1100);
-    }, brightness: brightness);
+        await advance(tester, 2300);
+      },
+      brightness: brightness,
+      isFirstLaunch: isFirstLaunch,
+    );
   }
 
   startupTest('the logo lands in the title without a jump', (
@@ -259,6 +277,39 @@ void main() {
     await advance(tester, 700);
     expect(find.byType(SearchScreen), findsOneWidget);
   });
+
+  startupTest('the bus of the first launch drives into the title', (
+    tester,
+    startup,
+  ) async {
+    const title = Rect.fromLTWH(0, 59, 200, 56);
+    final arriving = find.descendant(
+      of: find.byType(StartupWordmark),
+      matching: find.byType(ClipPath),
+    );
+    await tester.pump();
+    // Nobody has to wait for the city to light up.
+    await advance(tester, 1100);
+    expect(startup.isSettled, isFalse);
+    await tester.tap(find.text('開始'));
+    await advance(tester, 1200);
+    expect(startup.isSettled, isTrue);
+    await tester.tap(find.text('繼續'));
+    await advance(tester, 2800);
+    await tester.tap(find.text('完成'));
+    // The pages step aside first.
+    for (var i = 0; i < 10 && arriving.evaluate().isEmpty; i++) {
+      await advance(tester, 50);
+    }
+    expect(arriving, findsNWidgets(5));
+    late Uint8List landed;
+    while (arriving.evaluate().isNotEmpty) {
+      landed = await _pixels(tester, title);
+      await advance(tester, 50);
+    }
+    expect(_differences(await _pixels(tester, title), landed), 0);
+    expect(opacityOf(tester, search), 1);
+  }, isFirstLaunch: true);
 
   startupTest('Reduce Motion only fades the launch screen out', (
     tester,

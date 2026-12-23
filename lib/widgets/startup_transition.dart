@@ -44,7 +44,7 @@ abstract final class _Cue {
   static const letters = (start: .51, length: .22);
   static const actions = (start: .57, length: .20);
   static const homeSettled = .95;
-  static const firstLaunchSettled = 1.15;
+  static const firstLaunchSettled = 2.1;
 }
 
 double _progress(double time, double start, double length, [Curve? curve]) =>
@@ -58,16 +58,19 @@ abstract final class _LaunchScreen {
       ? const Color(0xFF0F1416)
       : const Color(0xFFF5F7F2);
 
-  static Color logo(Brightness brightness) =>
-      brightness == Brightness.dark ? Colors.white : const Color(0xFF1C1B1D);
-
-  /// The logo inside the 200 pt picture in the middle of the screen.
-  static Rect logoRect(Size screen) => Rect.fromLTWH(
-    screen.width / 2 - 71.85,
-    screen.height / 2 - 69.53,
-    153.63,
-    142.69,
-  );
+  static ({Rect rect, Color color}) logo(Size screen, Brightness brightness) =>
+      (
+        // The logo inside the 200 pt picture in the middle of the screen.
+        rect: Rect.fromLTWH(
+          screen.width / 2 - 71.85,
+          screen.height / 2 - 69.53,
+          153.63,
+          142.69,
+        ),
+        color: brightness == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF1C1B1D),
+      );
 }
 
 /// Plays the arrival of [child]: the logo flies from the launch screen to the
@@ -93,6 +96,14 @@ class StartupTransition extends StatefulWidget {
   /// Seconds into the arrival, or null once everything stands still.
   static Animation<double>? timeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Arrival>()?.time;
+
+  /// The flying logo's box on the screen, for whoever moves along with it.
+  /// Ask while painting, when the layout is done.
+  static Rect? flyingLogoOf(BuildContext context) {
+    final state = context.getInheritedWidgetOfExactType<_Arrival>()?.state;
+    final box = state?.context.findRenderObject() as RenderBox?;
+    return box == null ? null : state!._logoAt(box.size)?.rect;
+  }
 
   @override
   State<StartupTransition> createState() => _StartupTransitionState();
@@ -150,6 +161,29 @@ class _StartupTransitionState extends State<StartupTransition>
     widget.startup.finish();
     _time.dispose();
     super.dispose();
+  }
+
+  /// Where the logo is on its way, and its colour.
+  ({Rect rect, Color color})? _logoAt(
+    Size size, [
+    Brightness brightness = Brightness.light,
+  ]) {
+    final place = _place;
+    final target = place?.logoRectIn(context.findRenderObject());
+    if (place == null || target == null || !place._visible) return null;
+    final origin = _origin ?? _LaunchScreen.logo(size, brightness);
+    final flown = _progress(
+      _time.value,
+      _Cue.hold,
+      _Cue.flight,
+      Curves.easeInOutCubic,
+    );
+    return (
+      rect: Rect.lerp(origin.rect, target, flown)!,
+      color: place.widget.reveal == null
+          ? Color.lerp(origin.color, place.widget.color, flown)!
+          : origin.color,
+    );
   }
 
   void _play({double from = 0, required double to}) {
@@ -221,12 +255,6 @@ class _FlyingLogoPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final time = state._time.value;
-    final origin =
-        state._origin ??
-        (
-          rect: _LaunchScreen.logoRect(size),
-          color: _LaunchScreen.logo(brightness),
-        );
     if (state._origin == null) {
       final fadeStart = state._reduced ? _Cue.hold : 0.0;
       final opacity = 1 - _progress(time, fadeStart, _Cue.backdrop);
@@ -238,30 +266,27 @@ class _FlyingLogoPainter extends CustomPainter {
         );
       }
       if (state._reduced) {
+        final logo = _LaunchScreen.logo(size, brightness);
         YabusLogo.paint(
           canvas,
-          origin.rect,
-          origin.color.withValues(alpha: opacity),
+          logo.rect,
+          logo.color.withValues(alpha: opacity),
         );
         return;
       }
     }
-
     // Read while painting: layout is done, and the place may have moved.
-    final place = state._place;
-    final target = place?.logoRectIn(state.context.findRenderObject());
-    if (place == null || target == null || !place._visible) return;
-    final flown = _progress(
-      time,
-      _Cue.hold,
-      _Cue.flight,
-      Curves.easeInOutCubic,
-    );
-    YabusLogo.paint(
-      canvas,
-      Rect.lerp(origin.rect, target, flown)!,
-      Color.lerp(origin.color, place.widget.color, flown)!,
-    );
+    final logo = state._logoAt(size, brightness);
+    if (logo == null) return;
+    YabusLogo.paint(canvas, logo.rect, logo.color);
+    final place = state._place!.widget;
+    final reveal = place.reveal;
+    if (reveal == null) return;
+    canvas
+      ..save()
+      ..clipPath(reveal(size));
+    YabusLogo.paint(canvas, logo.rect, place.color);
+    canvas.restore();
   }
 
   @override
@@ -275,12 +300,19 @@ class StartupLogoPlace extends StatefulWidget {
     required this.logoRect,
     required this.color,
     required this.child,
+    this.reveal,
     super.key,
   });
 
-  /// The logo's box in a [child] of the given size.
-  final Rect Function(Size size) logoRect;
+  /// The logo's box in a [child] of the given size, or null once [child] draws
+  /// the logo itself.
+  final Rect? Function(Size size) logoRect;
   final Color color;
+
+  /// The part of a full screen that [child] already shows. The logo has its
+  /// [color] in there and that of the launch screen around it. Without this it
+  /// changes from one to the other on its way.
+  final Path Function(Size size)? reveal;
   final Widget child;
 
   @override
@@ -310,10 +342,9 @@ class _StartupLogoPlaceState extends State<StartupLogoPlace> {
   Rect? logoRectIn(RenderObject? ancestor) {
     final box = context.findRenderObject() as RenderBox?;
     if (ancestor == null || box == null || !box.hasSize) return null;
-    return MatrixUtils.transformRect(
-      box.getTransformTo(ancestor),
-      widget.logoRect(box.size),
-    );
+    final rect = widget.logoRect(box.size);
+    if (rect == null) return null;
+    return MatrixUtils.transformRect(box.getTransformTo(ancestor), rect);
   }
 
   @override
@@ -321,7 +352,7 @@ class _StartupLogoPlaceState extends State<StartupLogoPlace> {
 }
 
 /// Lets a part of the first screen fade in from [offset] on a fresh start, and
-/// does nothing at any other time.
+/// does nothing at any other time. With [clock] it runs on that instead.
 class StartupEntrance extends StatelessWidget {
   const StartupEntrance({
     required this.start,
@@ -329,6 +360,7 @@ class StartupEntrance extends StatelessWidget {
     required this.child,
     this.offset = Offset.zero,
     this.fades = true,
+    this.clock,
     super.key,
   });
 
@@ -337,13 +369,15 @@ class StartupEntrance extends StatelessWidget {
     : start = _Cue.blocks.start + .045 * math.min(order, 5),
       length = _Cue.blocks.length,
       offset = const Offset(0, 46),
-      fades = true;
+      fades = true,
+      clock = null;
 
   StartupEntrance.bottomBar({required this.child, super.key})
     : start = _Cue.bottomBar.start,
       length = _Cue.bottomBar.length,
       offset = const Offset(0, 120),
-      fades = false;
+      fades = false,
+      clock = null;
 
   /// The buttons of a title bar.
   static List<Widget> actions(List<Widget> actions) => [
@@ -360,15 +394,16 @@ class StartupEntrance extends StatelessWidget {
   final double length;
   final Offset offset;
   final bool fades;
+  final Animation<double>? clock;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final arrival = context.dependOnInheritedWidgetOfExactType<_Arrival>();
-    if (arrival == null) return child;
+    if (arrival == null && clock == null) return child;
     // The same widgets stay in place afterwards, so [child] keeps its state.
     final progress =
-        arrival.time?.drive(
+        (clock ?? arrival!.time)?.drive(
           Animatable<double>.fromCallback(
             (time) => _progress(time, start, length, Curves.easeOutCubic),
           ),

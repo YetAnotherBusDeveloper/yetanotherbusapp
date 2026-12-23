@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 
@@ -33,6 +35,12 @@ class MemoryBusRepository extends BusRepository {
 
   /// Whether the city database counts as downloaded.
   bool downloaded;
+
+  /// The cities that were downloaded, in that order.
+  final downloads = <BusProvider>[];
+
+  /// Holds a download back at 40% until this completes.
+  Completer<void>? downloadsHeld;
 
   /// Routes by key, each with the stop a favorite of it points to.
   final routes = <int, (RouteSummary, StopInfo)>{};
@@ -102,6 +110,14 @@ class MemoryBusRepository extends BusRepository {
 
   @override
   Future<bool> databaseExists(BusProvider provider) async => downloaded;
+
+  @override
+  Future<void> downloadDatabase(BusProvider provider) async {
+    downloads.add(provider);
+    databaseDownloadProgress.value = .4;
+    await downloadsHeld?.future;
+    databaseDownloadProgress.value = null;
+  }
 
   @override
   Future<bool> routeMetadataDatabaseExists() async => downloaded;

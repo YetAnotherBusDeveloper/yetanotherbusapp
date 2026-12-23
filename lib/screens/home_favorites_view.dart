@@ -533,7 +533,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
             size: _badgeSize(context),
           ),
           name: favorite.routeName,
-          details: favorite.routeDescription ?? favorite.provider.label,
+          details:
+              favorite.routeDescription ??
+              localizedBusProvider(l10n, favorite.provider),
           onTap: () => _openRoute(favorite),
         );
       default:

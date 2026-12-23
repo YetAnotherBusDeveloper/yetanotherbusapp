@@ -2799,6 +2799,8 @@ class AppController extends ChangeNotifier {
       return null;
     }
     _startupDatabaseUpdateChecked = true;
+    // The first launch may still be downloading, which is up to date already.
+    if (_downloadingDatabase) return null;
 
     final updates = await checkDatabaseUpdates();
     final availableUpdates = <BusProvider, int>{};

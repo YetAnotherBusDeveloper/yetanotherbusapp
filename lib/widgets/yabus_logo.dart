@@ -17,28 +17,30 @@ abstract final class YabusLogo {
     'M347.035 207.116C349.135 204.398 348.457 200.448 345.544 198.628C342.981 197.027 339.609 197.678 337.844 200.13C326.46 215.946 322.048 224.087 319.749 233.373C321.494 233.93 323.167 234.648 324.749 235.511C326.214 236.31 327.602 237.233 328.898 238.265C335.248 223.742 336.92 220.208 347.035 207.116Z',
   ];
 
-  /// The headlights are holes in the bus. Scenes light them from behind.
-  static const headlights = [Offset(77.35, 227.36), Offset(197.66, 227.36)];
-  static const headlightRadius = 26.2;
+  /// The body without the hand, which is 275 of the 351 units wide.
+  static const bodyWidth = 275.0;
 
   /// The ears only touch the bus, which would leave a hairline between them.
   static const _seams =
-      'M33.09 25.99L69.4 14.87L60 32L45 36Z'
-      'M206.9 14.22L243.21 25.33L230 36L216 32Z';
+      'M35 22.8L62 13.3L67.5 14.4L69 20L36 32Z'
+      'M208.8 13.75L214.3 12.65L241.3 22.15L240.3 31.35L207.3 19.35Z';
 
-  static final path = parse(pathData.join() + _seams);
-
-  /// The outline of the bus without its windows and headlights.
-  static final silhouette = parse(
-    pathData.first.substring(0, pathData.first.indexOf('Z') + 1),
-  );
+  /// On the web a combined path forgets which of its contours are holes. None of
+  /// them overlap, so that this rule keeps the windows open everywhere.
+  static final body = Path.combine(
+    PathOperation.union,
+    parse(pathData.take(3).join()),
+    parse(_seams),
+  )..fillType = PathFillType.evenOdd;
+  static final hand = parse(pathData.skip(3).join());
 
   static void paint(Canvas canvas, Rect rect, Color color) {
     canvas
       ..save()
       ..translate(rect.left, rect.top)
       ..scale(rect.width / size.width, rect.height / size.height)
-      ..drawPath(path, Paint()..color = color)
+      ..drawPath(body, Paint()..color = color)
+      ..drawPath(hand, Paint()..color = color)
       ..restore();
   }
 

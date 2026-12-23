@@ -1175,38 +1175,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingLocationServiceDisabled => '定位服務尚未開啓。你仍可手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationPermissionDenied => '沒有取得定位權限。請改為手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationUnavailable => '定位權限已授權，但暫時無法取得位置。請改為手動選擇資料庫。';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return '已自動選擇最近的資料庫：$provider。';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return '定位設定失敗（$error）。請改為手動選擇資料庫。';
-  }
-
-  @override
   String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
-
-  @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -1218,65 +1187,83 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
-
-  @override
-  String get onboardingLocationTitle => '定位權限';
-
-  @override
-  String get onboardingLocationDescription => '我們需要定位權限來取得最近的站牌資訊。';
-
-  @override
-  String get onboardingLocationConsent => '允許即代表你同意將定位資訊提供給程式進行處理。（用於取得最近站牌）';
-
-  @override
-  String get onboardingLocationServerUse => '僅在無資料庫可用時才會將位置提供給伺服器。';
-
-  @override
-  String get onboardingProcessing => '處理中...';
-
-  @override
-  String get onboardingAllowContinue => '授權並繼續';
+  String get onboardingStart => '開始';
 
   @override
   String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingChooseManually => '手動選擇資料庫';
+  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
 
   @override
-  String get onboardingDownloadTitle => '下載資料庫';
-
-  @override
-  String get onboardingDownloadDescription => '可複選要在這台裝置使用的縣市資料庫。';
-
-  @override
-  String get onboardingRegionList => '縣市清單';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return '最近建議：$provider';
+  String onboardingProgress(int step, int total) {
+    return '第 $step 步，共 $total 步';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return '預設資料來源：$provider';
+  String get onboardingStopWelcome => '歡迎';
+
+  @override
+  String get onboardingStopCity => '你的縣市';
+
+  @override
+  String get onboardingStopFavorite => '常搭的站牌';
+
+  @override
+  String get onboardingCityTitle => '你在哪裡搭車？';
+
+  @override
+  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
+
+  @override
+  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+
+  @override
+  String get onboardingLocationUse =>
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+
+  @override
+  String get onboardingLocating => '正在找你的位置…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return '$city，繼續';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return '已選資料庫：$providers';
+  String get onboardingChooseCity => '自己選縣市';
+
+  @override
+  String get onboardingCitySheetTitle => '選擇縣市';
+
+  @override
+  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+
+  @override
+  String get onboardingStopTitle => '你常搭哪個站牌？';
+
+  @override
+  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+
+  @override
+  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+
+  @override
+  String get onboardingSignIn => '已有帳號？登入還原最愛';
+
+  @override
+  String get onboardingLookAround => '先逛逛';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return '離線資料在背景下載 $percent%，可以先用';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return '已下載 $downloaded / $total 份資料庫';
-  }
+  String get onboardingDownloaded => '離線資料下載好了';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return '下載失敗：$error';
-  }
+  String get onboardingDownloadProblem => '離線資料沒有下載完';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {
@@ -4916,38 +4903,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingLocationServiceDisabled => '定位服務尚未開啓。你仍可手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationPermissionDenied => '沒有取得定位權限。請改為手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationUnavailable => '定位權限已授權，但暫時無法取得位置。請改為手動選擇資料庫。';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return '已自動選擇最近的資料庫：$provider。';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return '定位設定失敗（$error）。請改為手動選擇資料庫。';
-  }
-
-  @override
   String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
-
-  @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -4959,65 +4915,83 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
-
-  @override
-  String get onboardingLocationTitle => '定位權限';
-
-  @override
-  String get onboardingLocationDescription => '我們需要定位權限來取得最近的站牌資訊。';
-
-  @override
-  String get onboardingLocationConsent => '允許即代表你同意將定位資訊提供給程式進行處理。（用於取得最近站牌）';
-
-  @override
-  String get onboardingLocationServerUse => '僅在無資料庫可用時才會將位置提供給伺服器。';
-
-  @override
-  String get onboardingProcessing => '處理中...';
-
-  @override
-  String get onboardingAllowContinue => '授權並繼續';
+  String get onboardingStart => '開始';
 
   @override
   String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingChooseManually => '手動選擇資料庫';
+  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
 
   @override
-  String get onboardingDownloadTitle => '下載資料庫';
-
-  @override
-  String get onboardingDownloadDescription => '可複選要在這台裝置使用的縣市資料庫。';
-
-  @override
-  String get onboardingRegionList => '縣市清單';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return '最近建議：$provider';
+  String onboardingProgress(int step, int total) {
+    return '第 $step 步，共 $total 步';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return '預設資料來源：$provider';
+  String get onboardingStopWelcome => '歡迎';
+
+  @override
+  String get onboardingStopCity => '你的縣市';
+
+  @override
+  String get onboardingStopFavorite => '常搭的站牌';
+
+  @override
+  String get onboardingCityTitle => '你在哪裡搭車？';
+
+  @override
+  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
+
+  @override
+  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+
+  @override
+  String get onboardingLocationUse =>
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+
+  @override
+  String get onboardingLocating => '正在找你的位置…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return '$city，繼續';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return '已選資料庫：$providers';
+  String get onboardingChooseCity => '自己選縣市';
+
+  @override
+  String get onboardingCitySheetTitle => '選擇縣市';
+
+  @override
+  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+
+  @override
+  String get onboardingStopTitle => '你常搭哪個站牌？';
+
+  @override
+  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+
+  @override
+  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+
+  @override
+  String get onboardingSignIn => '已有帳號？登入還原最愛';
+
+  @override
+  String get onboardingLookAround => '先逛逛';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return '離線資料在背景下載 $percent%，可以先用';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return '已下載 $downloaded / $total 份資料庫';
-  }
+  String get onboardingDownloaded => '離線資料下載好了';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return '下載失敗：$error';
-  }
+  String get onboardingDownloadProblem => '離線資料沒有下載完';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {

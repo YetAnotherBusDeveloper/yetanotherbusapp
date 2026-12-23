@@ -302,6 +302,9 @@ class BusRepository {
     return versions[provider.name];
   }
 
+  /// How far the running download is, from 0 to 1, or null when there is none.
+  final databaseDownloadProgress = ValueNotifier<double?>(null);
+
   Future<void> downloadDatabase(BusProvider provider) async {
     invalidateRouteData();
     if (!provider.supportsLocalDatabase) {
@@ -320,6 +323,7 @@ class BusRepository {
     await _recoverPreviousDatabaseFile(metadataFile, previousMetadataFile);
     await _recoverPreviousDatabaseFile(cityFile, previousCityFile);
     try {
+      databaseDownloadProgress.value = 0;
       await _deleteDatabaseArtifacts(tempMetadataFile);
       await _deleteDatabaseArtifacts(tempCityFile);
       await _downloadRouteMetadataDatabase(tempMetadataFile);
@@ -338,6 +342,7 @@ class BusRepository {
       await _deleteDatabaseArtifacts(previousMetadataFile);
       await _deleteDatabaseArtifacts(previousCityFile);
     } finally {
+      databaseDownloadProgress.value = null;
       invalidateRouteData();
       await _deleteDatabaseArtifacts(tempMetadataFile);
       await _deleteDatabaseArtifacts(tempCityFile);
@@ -2761,6 +2766,8 @@ class BusRepository {
     final response = await _streamDatabaseDownload(
       Uri.parse('$_apiBaseUrl/downloads/${Uri.encodeComponent(cityName)}.db'),
       targetFile,
+      progressFrom: _metadataShareOfDownload,
+      progressTo: 1,
     );
     if (response.statusCode == 429) {
       throw const HttpException(rateLimitedErrorMessage);
@@ -2776,6 +2783,8 @@ class BusRepository {
     final response = await _streamDatabaseDownload(
       Uri.parse('$_apiBaseUrl/downloads/bus.db'),
       targetFile,
+      progressFrom: 0,
+      progressTo: _metadataShareOfDownload,
     );
     if (response.statusCode == 429) {
       throw const HttpException(rateLimitedErrorMessage);
@@ -4812,10 +4821,15 @@ class BusRepository {
     }
   }
 
+  /// A city's database is about three times as big as the shared one.
+  static const _metadataShareOfDownload = .25;
+
   Future<http.StreamedResponse> _streamDatabaseDownload(
     Uri uri,
-    File targetFile,
-  ) async {
+    File targetFile, {
+    required double progressFrom,
+    required double progressTo,
+  }) async {
     final request = http.Request('GET', uri)
       ..headers.addAll(ApiUserAgent.applyTo(const <String, String>{}));
     final response = await _client.sendStreaming(request);
@@ -4826,8 +4840,21 @@ class BusRepository {
 
     await targetFile.parent.create(recursive: true);
     final output = targetFile.openWrite();
+    final total = response.contentLength ?? 0;
+    var received = 0;
     try {
-      await response.stream.timeout(apiDownloadIdleTimeout).pipe(output);
+      await response.stream
+          .timeout(apiDownloadIdleTimeout)
+          .map((chunk) {
+            received += chunk.length;
+            if (total > 0) {
+              databaseDownloadProgress.value =
+                  progressFrom +
+                  (progressTo - progressFrom) * math.min(1, received / total);
+            }
+            return chunk;
+          })
+          .pipe(output);
     } catch (_) {
       await _deleteDatabaseArtifacts(targetFile);
       rethrow;

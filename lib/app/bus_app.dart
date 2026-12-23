@@ -595,7 +595,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
           _maybeScheduleAnnouncementOpen();
         });
     _scheduleIOSWidgetSync();
-    _scheduleStartupPermissionPrompt();
+    if (!widget.controller.needsOnboarding) _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
   }
 

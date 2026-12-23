@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
+import '../core/app_motion.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
 import '../core/nearest_city.dart';
@@ -39,6 +40,10 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
   static const _refreshInterval = Duration(seconds: 20);
 
   List<({StationPassbyData station, double distance})>? _stations;
+
+  /// Hearts that were just tapped. They change at once, while saving also
+  /// refreshes the widgets and the watch.
+  final _tapped = <String, bool>{};
   bool _failed = false;
   bool _loadedOffline = false;
   bool _visible = true;
@@ -162,7 +167,10 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
   }
 
   Future<void> _toggle(StationPassbyData station) async {
+    final id = station.stationId;
+    if (_tapped.containsKey(id)) return;
     final controller = AppControllerScope.read(context);
+    setState(() => _tapped[id] = !isFavoriteStation(controller, station));
     final favorite = FavoriteStation(
       provider: station.provider,
       stationId: station.stationId,
@@ -180,6 +188,8 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
           ),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _tapped.remove(id));
     }
   }
 
@@ -218,7 +228,9 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
           _StationCard(
             station: entry.station,
             distance: entry.distance,
-            saved: isFavoriteStation(controller, entry.station),
+            saved:
+                _tapped[entry.station.stationId] ??
+                isFavoriteStation(controller, entry.station),
             alwaysShowSeconds: controller.settings.alwaysShowSeconds,
             onToggle: () => _toggle(entry.station),
             onOpen: widget.onOpen == null
@@ -355,13 +367,21 @@ class _StationCard extends StatelessWidget {
                       child: IconButton(
                         tooltip: l10n.routeDetailFavoriteStation,
                         onPressed: onToggle,
-                        icon: Icon(
-                          saved
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          color: saved
-                              ? favoriteHeartColor(theme.brightness)
-                              : colors.onSurfaceVariant,
+                        icon: AnimatedSwitcher(
+                          duration: AppMotion.duration(context),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: const Threshold(1),
+                          transitionBuilder: (child, animation) =>
+                              ScaleTransition(scale: animation, child: child),
+                          child: Icon(
+                            saved
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            key: ValueKey(saved),
+                            color: saved
+                                ? favoriteHeartColor(theme.brightness)
+                                : colors.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),

@@ -54,6 +54,9 @@ Future<void> main(List<String> args) async {
     AdService.instance.deferUntil(widgetsBinding.waitUntilFirstFrameRasterized);
     final startup = StartupAnimation.forThisDevice();
     StartupPermissionService.instance.deferUntil(startup?.settled);
+    // The first launch asks for the location and nothing else. Notifications
+    // have their turn the next time the app starts.
+    final isFirstLaunch = controller.needsOnboarding;
     runApp(
       BusApp(
         controller: controller,
@@ -71,6 +74,7 @@ Future<void> main(List<String> args) async {
           unawaited(
             Future.value(startup?.settled).then((_) => analytics.start()),
           );
+          if (isFirstLaunch) return;
           unawaited(
             AnnouncementPushService.instance.initialize().catchError(
               (Object _) {},

@@ -2181,65 +2181,11 @@ abstract class AppLocalizations {
   /// **'Auto-update on mobile data only'**
   String get databaseAutoUpdateCellular;
 
-  /// No description provided for @onboardingLocationServiceDisabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Location services are off. You can still select databases manually.'**
-  String get onboardingLocationServiceDisabled;
-
-  /// No description provided for @onboardingLocationPermissionDenied.
-  ///
-  /// In en, this message translates to:
-  /// **'Location permission was not granted. Select databases manually instead.'**
-  String get onboardingLocationPermissionDenied;
-
-  /// No description provided for @onboardingLocationUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Location permission was granted, but your location is temporarily unavailable. Select databases manually instead.'**
-  String get onboardingLocationUnavailable;
-
-  /// No description provided for @onboardingProviderSelected.
-  ///
-  /// In en, this message translates to:
-  /// **'Nearest database selected automatically: {provider}.'**
-  String onboardingProviderSelected(String provider);
-
-  /// No description provided for @onboardingLocationFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Location setup failed ({error}). Select databases manually instead.'**
-  String onboardingLocationFailed(String error);
-
   /// No description provided for @onboardingWelcome.
   ///
   /// In en, this message translates to:
   /// **'Welcome to YABus'**
   String get onboardingWelcome;
-
-  /// No description provided for @onboardingSearchDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a bus name or number to open live stop information.'**
-  String get onboardingSearchDescription;
-
-  /// No description provided for @onboardingFavoritesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Save stops'**
-  String get onboardingFavoritesTitle;
-
-  /// No description provided for @onboardingFavoritesDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Organize regular stops into groups and return with one tap.'**
-  String get onboardingFavoritesDescription;
-
-  /// No description provided for @onboardingNearbyDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Use location access to quickly find nearby stops.'**
-  String get onboardingNearbyDescription;
 
   /// No description provided for @onboardingLegalPrefix.
   ///
@@ -2262,44 +2208,8 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingStart.
   ///
   /// In en, this message translates to:
-  /// **'Start setup'**
+  /// **'Get started'**
   String get onboardingStart;
-
-  /// No description provided for @onboardingLocationTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Location access'**
-  String get onboardingLocationTitle;
-
-  /// No description provided for @onboardingLocationDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Location access helps us find the nearest bus stops.'**
-  String get onboardingLocationDescription;
-
-  /// No description provided for @onboardingLocationConsent.
-  ///
-  /// In en, this message translates to:
-  /// **'Allowing access means you agree to let the app process your location to find nearby stops.'**
-  String get onboardingLocationConsent;
-
-  /// No description provided for @onboardingLocationServerUse.
-  ///
-  /// In en, this message translates to:
-  /// **'Your location is sent to the server only when no local database is available.'**
-  String get onboardingLocationServerUse;
-
-  /// No description provided for @onboardingProcessing.
-  ///
-  /// In en, this message translates to:
-  /// **'Working...'**
-  String get onboardingProcessing;
-
-  /// No description provided for @onboardingAllowContinue.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow and continue'**
-  String get onboardingAllowContinue;
 
   /// No description provided for @onboardingContinue.
   ///
@@ -2307,59 +2217,137 @@ abstract class AppLocalizations {
   /// **'Continue'**
   String get onboardingContinue;
 
-  /// No description provided for @onboardingChooseManually.
+  /// No description provided for @onboardingTagline.
   ///
   /// In en, this message translates to:
-  /// **'Select databases manually'**
-  String get onboardingChooseManually;
+  /// **'See when your next bus comes. Just open the app.'**
+  String get onboardingTagline;
 
-  /// No description provided for @onboardingDownloadTitle.
+  /// No description provided for @onboardingProgress.
   ///
   /// In en, this message translates to:
-  /// **'Download databases'**
-  String get onboardingDownloadTitle;
+  /// **'Step {step} of {total}'**
+  String onboardingProgress(int step, int total);
 
-  /// No description provided for @onboardingDownloadDescription.
+  /// No description provided for @onboardingStopWelcome.
   ///
   /// In en, this message translates to:
-  /// **'Select one or more regional databases to use on this device.'**
-  String get onboardingDownloadDescription;
+  /// **'Welcome'**
+  String get onboardingStopWelcome;
 
-  /// No description provided for @onboardingRegionList.
+  /// No description provided for @onboardingStopCity.
   ///
   /// In en, this message translates to:
-  /// **'Regions'**
-  String get onboardingRegionList;
+  /// **'Your city'**
+  String get onboardingStopCity;
 
-  /// No description provided for @onboardingNearestSuggestion.
+  /// No description provided for @onboardingStopFavorite.
   ///
   /// In en, this message translates to:
-  /// **'Nearest suggestion: {provider}'**
-  String onboardingNearestSuggestion(String provider);
+  /// **'Your stop'**
+  String get onboardingStopFavorite;
 
-  /// No description provided for @onboardingDefaultSource.
+  /// No description provided for @onboardingCityTitle.
   ///
   /// In en, this message translates to:
-  /// **'Default data source: {provider}'**
-  String onboardingDefaultSource(String provider);
+  /// **'Where do you take the bus?'**
+  String get onboardingCityTitle;
 
-  /// No description provided for @onboardingSelectedDatabases.
+  /// No description provided for @onboardingCityDescription.
   ///
   /// In en, this message translates to:
-  /// **'Selected databases: {providers}'**
-  String onboardingSelectedDatabases(String providers);
+  /// **'Your location picks the city and finds the stops around you.'**
+  String get onboardingCityDescription;
 
-  /// No description provided for @onboardingDatabaseProgress.
+  /// No description provided for @onboardingCityWithoutLocation.
   ///
   /// In en, this message translates to:
-  /// **'Downloaded {downloaded} of {total} databases'**
-  String onboardingDatabaseProgress(int downloaded, int total);
+  /// **'It works without your location too. Just choose your city.'**
+  String get onboardingCityWithoutLocation;
 
-  /// No description provided for @onboardingDownloadFailed.
+  /// No description provided for @onboardingLocationUse.
   ///
   /// In en, this message translates to:
-  /// **'Download failed: {error}'**
-  String onboardingDownloadFailed(String error);
+  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.'**
+  String get onboardingLocationUse;
+
+  /// No description provided for @onboardingLocating.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding your location…'**
+  String get onboardingLocating;
+
+  /// No description provided for @onboardingContinueIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue in {city}'**
+  String onboardingContinueIn(String city);
+
+  /// No description provided for @onboardingChooseCity.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the city myself'**
+  String get onboardingChooseCity;
+
+  /// No description provided for @onboardingCitySheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your cities'**
+  String get onboardingCitySheetTitle;
+
+  /// No description provided for @onboardingCitySheetDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'You can pick more than one, and change them later in Settings.'**
+  String get onboardingCitySheetDescription;
+
+  /// No description provided for @onboardingStopTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Which stop do you use?'**
+  String get onboardingStopTitle;
+
+  /// No description provided for @onboardingStopDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart to save it. It will be there whenever you open the app.'**
+  String get onboardingStopDescription;
+
+  /// No description provided for @onboardingStopWithoutLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.'**
+  String get onboardingStopWithoutLocation;
+
+  /// No description provided for @onboardingSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Have an account? Sign in to restore your favorites'**
+  String get onboardingSignIn;
+
+  /// No description provided for @onboardingLookAround.
+  ///
+  /// In en, this message translates to:
+  /// **'Look around first'**
+  String get onboardingLookAround;
+
+  /// No description provided for @onboardingDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline data is downloading ({percent}%). You can go ahead.'**
+  String onboardingDownloading(int percent);
+
+  /// No description provided for @onboardingDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline data is ready'**
+  String get onboardingDownloaded;
+
+  /// No description provided for @onboardingDownloadProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'The offline data was not fully downloaded'**
+  String get onboardingDownloadProblem;
 
   /// No description provided for @shellWebUpdateAvailable.
   ///
