@@ -29,6 +29,7 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 
 - Android
 - iOS
+- Apple Watch（watchOS 10 以上，可透過 Wi-Fi 或行動網路獨立使用）
 - Windows
 - macOS
 - Linux
@@ -197,15 +198,15 @@ YABus 直接使用 APNs，不使用 FCM token 註冊 iOS 裝置。先部署支�
 建立 GitHub Release 草稿後，即使勾選 pre-release，也會自動執行 `upload-testflight`：
 
 - GitHub 草稿仍附上可自行簽署的未簽名 `YABus-X.Y.Z.ipa`。
-- 另一台 macOS runner 以 `APP_BUILD_APP_STORE=true` 重新建置並簽署。主程式和 Widget
+- 另一台 macOS runner 以 `APP_BUILD_APP_STORE=true` 重新建置並簽署。主程式、Widget 和 Apple Watch App
   使用相同的發布版本與 `github.run_number.github.run_attempt` 建置號（例如 `26.1`，重跑為 `26.2`）。
   驗證匯出的 IPA 後只上傳至 App Store Connect，不附加到 GitHub。上傳不會送審或自動上架。
 - 一般 push、PR 和 nightly 不會上傳。若簽署或上傳失敗，草稿仍保留；修正後可重跑失敗的工作。
 
-先在 Apple Developer 的 Team `J4ZJ9YAM8U` 設定兩個明確的 App ID，共用 App Group
+先在 Apple Developer 的 Team `J4ZJ9YAM8U` 設定下表四個明確的 App ID，共用 App Group
 `group.tw.avianjay.taiwanbus.flutter.adhoc`。主程式另需 Push Notifications（production）、
 Sign in with Apple（Default）和 Associated Domains。啟用後使用**同一張 Apple Distribution 憑證**
-分別建立兩份 **App Store Connect** 描述檔（不是 Ad Hoc），並在 App Store Connect 建立對應的 App。
+分別建立四份 **App Store Connect** 描述檔（不是 Ad Hoc），並在 App Store Connect 建立對應的 App。
 
 在 GitHub **Settings → Secrets and variables → Actions** 設定：
 
@@ -213,6 +214,8 @@ Sign in with Apple（Default）和 Associated Domains。啟用後使用**同一�
 | --- | --- |
 | `IOS_PROVISION_PROFILE_BASE64` | 主程式 `tw.avianjay.taiwanbus.flutter` 的 `.mobileprovision`，Base64 |
 | `IOS_WIDGET_PROVISION_PROFILE_BASE64` | Widget `tw.avianjay.taiwanbus.flutter.widgets` 的 `.mobileprovision`，Base64 |
+| `IOS_WATCH_PROVISION_PROFILE_BASE64` | Apple Watch App `tw.avianjay.taiwanbus.flutter.watchkitapp` 的 `.mobileprovision`，Base64 |
+| `IOS_WATCH_WIDGET_PROVISION_PROFILE_BASE64` | 錶面小工具 `tw.avianjay.taiwanbus.flutter.watchkitapp.widgets` 的 `.mobileprovision`，Base64 |
 | `IOS_DISTRIBUTION_CERTIFICATE_BASE64` | 含私鑰、以密碼保護的 Apple Distribution `.p12`，Base64 |
 | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | 匯出 `.p12` 時設定的密碼原文 |
 | `APP_STORE_CONNECT_API_KEY_BASE64` | 有權上傳此 App 的 App Store Connect 團隊 API Key `.p8`，Base64（不是 APNs 金鑰） |
@@ -220,7 +223,7 @@ Sign in with Apple（Default）和 Associated Domains。啟用後使用**同一�
 | `APP_STORE_CONNECT_ISSUER_ID` | 同一團隊的 Issuer ID（UUID，不是 Team ID） |
 
 Base64 欄位請使用完整原始檔案的單行編碼。不要將金鑰、密碼或描述檔提交到 Git，也不要貼到工作流程或日誌。
-更新憑證或權限後請一併更新兩份描述檔。開發時可執行 `python3 -m unittest discover -s ios/scripts`
+更新憑證或權限後請一併更新四份描述檔。開發時可執行 `python3 -m unittest discover -s ios/scripts`
 測試簽署檢查，不需憑證，也不會上傳。
 
 發布前請核對網站 `/.well-known/apple-app-site-association` 的 `applinks` 包含簽署後的

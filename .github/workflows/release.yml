@@ -506,7 +506,6 @@ jobs:
             -workspace ios/YABus.xcworkspace \
             -scheme ${{ env.IOS_FLAVOR }} \
             -configuration Release-${{ env.IOS_FLAVOR }} \
-            -sdk iphoneos \
             -destination generic/platform=iOS \
             -archivePath build/ipa/YABus.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
@@ -737,6 +736,8 @@ jobs:
         env:
           IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
           IOS_WIDGET_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROVISION_PROFILE_BASE64 }}
+          IOS_WATCH_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WATCH_PROVISION_PROFILE_BASE64 }}
+          IOS_WATCH_WIDGET_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WATCH_WIDGET_PROVISION_PROFILE_BASE64 }}
           IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
           IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
         run: python3 ios/scripts/build_app_store.py
