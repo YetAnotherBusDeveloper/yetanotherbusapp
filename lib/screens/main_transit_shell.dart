@@ -8,6 +8,7 @@ import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/startup_transition.dart';
 import '../widgets/transit_drawer.dart';
 import 'home_screen.dart';
 import 'metro_dashboard_screen.dart';
@@ -144,7 +145,7 @@ class _MainTransitShellState extends State<MainTransitShell>
       return Column(
         children: [
           Expanded(child: mobileModeStack),
-          _buildModeNavigation(),
+          StartupEntrance.bottomBar(child: _buildModeNavigation()),
         ],
       );
     }

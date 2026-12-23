@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
@@ -18,6 +17,7 @@ import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/startup_transition.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
 import 'adaptive_settings_presenter.dart';
@@ -279,15 +279,8 @@ class _HomeScreenState extends State<HomeScreen> {
           titleWidth: isDesktop ? 144 : 96,
           titleWidget: Transform.translate(
             offset: Offset(0, isDesktop ? -2 : 0),
-            child: SvgPicture.asset(
-              'assets/branding/YABus-black.svg',
-              width: isDesktop ? 144 : 96,
-              height: isDesktop ? 32 : 21,
-              semanticsLabel: 'YABus',
-              colorFilter: ColorFilter.mode(
-                colorScheme.onSurface,
-                BlendMode.srcIn,
-              ),
+            child: StartupWordmark(
+              size: isDesktop ? const Size(144, 32) : const Size(96, 21),
             ),
           ),
           // The chip already has a fix; pass it on so the page loads at once.
@@ -307,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
         titleSpacing: 24,
         automaticallyImplyLeading: false,
         actionsPadding: const EdgeInsets.only(right: 16),
-        actions: [
+        actions: StartupEntrance.actions([
           if (kIsWeb) const _WebPwaInstallButton(),
           if (!kIsWeb && (isDesktop || !_hideDatabaseForWeatherOverflow))
             IconButton(
@@ -349,32 +342,33 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => openAdaptiveSettingsScreen(context),
             icon: const Icon(Icons.settings_outlined),
           ),
-        ],
+        ]),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
-          return Container(
-            decoration: BoxDecoration(
-              color: _shouldShowHomeBackground(controller)
-                  ? colorScheme.primaryContainer.withValues(
-                      alpha: controller.settings.homeBackgroundOpacity,
-                    )
-                  : null,
-            ),
+          return StartupPanel(
+            color: _shouldShowHomeBackground(controller)
+                ? colorScheme.primaryContainer.withValues(
+                    alpha: controller.settings.homeBackgroundOpacity,
+                  )
+                : null,
             child: isWideLayout
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _buildDesktopMainPanel(context, controller),
-                      ),
-                      SizedBox(
-                        width: HomeScreen._desktopSidebarWidth,
-                        child: _buildDesktopSidebar(context, controller),
-                      ),
-                    ],
+                ? StartupEntrance.block(
+                    0,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _buildDesktopMainPanel(context, controller),
+                        ),
+                        SizedBox(
+                          width: HomeScreen._desktopSidebarWidth,
+                          child: _buildDesktopSidebar(context, controller),
+                        ),
+                      ],
+                    ),
                   )
                 : const HomeFavoritesView(),
           );

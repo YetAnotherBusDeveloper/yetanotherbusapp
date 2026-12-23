@@ -25,6 +25,7 @@ import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/nearby_station_picker.dart';
 import '../widgets/route_name_badge.dart';
+import '../widgets/startup_transition.dart';
 import 'bus_map_screen.dart';
 import 'favorites_screen.dart';
 import 'nearby_screen.dart';
@@ -567,13 +568,16 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     ];
     return [
       if (group != null) ...[
-        _GroupBar(
-          groups: _groupsWithFavorites(controller),
-          selected: group,
-          onSelected: _selectGroup,
-          onManage: () => _push(
-            AppRoutes.favorites,
-            FavoritesScreen(initialGroupName: group),
+        StartupEntrance.block(
+          1,
+          child: _GroupBar(
+            groups: _groupsWithFavorites(controller),
+            selected: group,
+            onSelected: _selectGroup,
+            onManage: () => _push(
+              AppRoutes.favorites,
+              FavoritesScreen(initialGroupName: group),
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -585,16 +589,19 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           children: [
             for (final (index, row) in rows.indexed) ...[
               if (index > 0) const SizedBox(height: 8),
-              row,
+              StartupEntrance.block(2 + index, child: row),
             ],
           ],
         ),
       ),
       if (group == null) ...[
         if (rows.isNotEmpty) const SizedBox(height: 16),
-        _NearbyStarter(
-          onOpenStation: (station) =>
-              _openStation(station.provider, station.stationId),
+        StartupEntrance.block(
+          2,
+          child: _NearbyStarter(
+            onOpenStation: (station) =>
+                _openStation(station.provider, station.stationId),
+          ),
         ),
       ],
     ];
@@ -723,8 +730,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           children: [
-            _SearchBar(
-              onTap: () => _push(AppRoutes.search, const SearchScreen()),
+            StartupEntrance.block(
+              0,
+              child: _SearchBar(
+                onTap: () => _push(AppRoutes.search, const SearchScreen()),
+              ),
             ),
             const SizedBox(height: 12),
             if (error != null)
@@ -733,22 +743,28 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
               ..._buildFavorites(controller),
             const AdBannerWidget(minimumDensity: 2, isInline: true),
             const SizedBox(height: 14),
-            if (wideShortcuts)
-              Row(
-                children: [
-                  Expanded(child: shortcuts.first),
-                  const SizedBox(width: 8),
-                  Expanded(child: shortcuts.last),
-                ],
-              )
-            else
-              for (final shortcut in shortcuts) ...[
-                shortcut,
-                const SizedBox(height: 8),
-              ],
+            StartupEntrance.block(
+              5,
+              child: wideShortcuts
+                  ? Row(
+                      children: [
+                        Expanded(child: shortcuts.first),
+                        const SizedBox(width: 8),
+                        Expanded(child: shortcuts.last),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        shortcuts.first,
+                        const SizedBox(height: 8),
+                        shortcuts.last,
+                      ],
+                    ),
+            ),
             if (_groupName != null) ...[
               const SizedBox(height: 4),
-              _buildUpdateSwitch(),
+              StartupEntrance.block(5, child: _buildUpdateSwitch()),
             ],
             const AdBannerWidget(isInline: true),
           ],

@@ -49,6 +49,7 @@ import '../widgets/app_update_dialog.dart';
 import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
+import '../widgets/startup_transition.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -58,6 +59,7 @@ class BusApp extends StatelessWidget {
     required this.analytics,
     this.automaticSeedColor,
     this.automaticSeedPath,
+    this.startup,
     super.key,
   });
 
@@ -65,6 +67,9 @@ class BusApp extends StatelessWidget {
   final AppAnalytics analytics;
   final Color? automaticSeedColor;
   final String? automaticSeedPath;
+
+  /// Plays when the app opens on its home screen.
+  final StartupAnimation? startup;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +148,7 @@ class BusApp extends StatelessWidget {
                   onGenerateRoute: (settings) =>
                       _buildAppRoute(settings, controller),
                   onGenerateInitialRoutes: (initialRoute) =>
-                      _buildInitialRoutes(initialRoute, controller),
+                      _buildInitialRoutes(initialRoute, controller, startup),
                   onUnknownRoute: (_) => _buildHomeRoute(controller),
                 );
               },
@@ -401,10 +406,11 @@ class _AutomaticBackgroundColorState extends State<_AutomaticBackgroundColor> {
 Route<dynamic> _buildHomeRoute(
   AppController controller, {
   String location = AppRoutes.home,
+  StartupAnimation? startup,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(name: location),
-    builder: (_) => _AppHome(controller: controller),
+    builder: (_) => _AppHome(controller: controller, startup: startup),
   );
 }
 
@@ -520,12 +526,16 @@ Route<dynamic>? _buildAppRoute(
 List<Route<dynamic>> _buildInitialRoutes(
   String initialRoute,
   AppController controller,
+  StartupAnimation? startup,
 ) {
   final intent = parseAppRoute(initialRoute);
   if (intent.kind == AppRouteKind.home) {
-    return [_buildHomeRoute(controller, location: intent.location)];
+    return [
+      _buildHomeRoute(controller, location: intent.location, startup: startup),
+    ];
   }
 
+  startup?.finish();
   final homeRoute = _buildHomeRoute(controller);
   final leafRoute = _buildAppRoute(
     RouteSettings(name: intent.location),
@@ -538,9 +548,10 @@ List<Route<dynamic>> _buildInitialRoutes(
 }
 
 class _AppHome extends StatefulWidget {
-  const _AppHome({required this.controller});
+  const _AppHome({required this.controller, this.startup});
 
   final AppController controller;
+  final StartupAnimation? startup;
 
   @override
   State<_AppHome> createState() => _AppHomeState();
@@ -569,6 +580,9 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _pendingLaunchAction = AppLaunchService.instance.takePendingInitialAction();
     _pendingAnnouncementOpenId = AnnouncementPushService.instance
         .takePendingAnnouncementId();
+    if (_pendingLaunchAction != null || _pendingAnnouncementOpenId != null) {
+      widget.startup?.finish();
+    }
     _launchSubscription = AppLaunchService.instance.actions.listen((action) {
       _pendingLaunchAction = action;
       _maybeScheduleLaunchAction();
@@ -1216,9 +1230,17 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
-    return controller.needsOnboarding
+    final home = controller.needsOnboarding
         ? const OnboardingScreen()
         : const MainTransitShell();
+    final startup = widget.startup;
+    return startup == null
+        ? home
+        : StartupTransition(
+            startup: startup,
+            isFirstLaunch: controller.needsOnboarding,
+            child: home,
+          );
   }
 }
 
