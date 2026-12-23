@@ -111,24 +111,8 @@ class BusApp extends StatelessWidget {
                     analytics.observer,
                   ],
                   builder: (context, child) {
-                    final theme = Theme.of(context);
-                    final isDark = theme.brightness == Brightness.dark;
                     final content = AnnotatedRegion<SystemUiOverlayStyle>(
-                      value: SystemUiOverlayStyle(
-                        statusBarColor: Colors.transparent,
-                        statusBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        statusBarBrightness: isDark
-                            ? Brightness.dark
-                            : Brightness.light,
-                        systemNavigationBarColor: theme.scaffoldBackgroundColor,
-                        systemNavigationBarDividerColor: Colors.transparent,
-                        systemNavigationBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        systemNavigationBarContrastEnforced: false,
-                      ),
+                      value: AppBarTheme.of(context).systemOverlayStyle!,
                       child: child ?? const SizedBox.shrink(),
                     );
                     final mediaQuery = MediaQuery.maybeOf(context);
@@ -223,6 +207,10 @@ class BusApp extends StatelessWidget {
         ? colorScheme.surface.withValues(alpha: overlayAlpha)
         : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface);
 
+    final systemIcons = brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
+
     return ThemeData(
       useMaterial3: true,
       pageTransitionsTheme: AppMotion.pageTransitions,
@@ -235,6 +223,17 @@ class BusApp extends StatelessWidget {
             : Colors.transparent,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
+        // An app bar takes its transparent background for a dark one, and would
+        // make the clock white on light pages.
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: systemIcons,
+          statusBarBrightness: brightness,
+          systemNavigationBarColor: scaffoldBackground ?? colorScheme.surface,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarIconBrightness: systemIcons,
+          systemNavigationBarContrastEnforced: false,
+        ),
       ),
       cardTheme: CardThemeData(
         color: hasBackgroundImage && !useAmoled

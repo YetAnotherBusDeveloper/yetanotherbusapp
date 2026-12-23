@@ -243,6 +243,16 @@ void main() {
     );
   }
 
+  for (final brightness in Brightness.values) {
+    startupTest('the clock of the phone is readable in ${brightness.name}', (
+      tester,
+      startup,
+    ) async {
+      await advance(tester, 1200);
+      expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
+    }, brightness: brightness);
+  }
+
   startupTest('the logo lands in the title without a jump', (
     tester,
     startup,
