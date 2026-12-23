@@ -442,58 +442,109 @@ class RailTripTile extends StatelessWidget {
     final line = Expanded(
       child: Container(height: 1, color: colors.outlineVariant),
     );
-    // Large text leaves no room between the two times.
-    final durationInline = MediaQuery.textScalerOf(context).scale(10) <= 15;
+    final arrow = Icon(
+      Icons.arrow_right_rounded,
+      size: 18,
+      color: colors.outline,
+    );
     return InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // What the two times leave for the line between them. That depends
+            // on the screen, the text size and the language together.
+            final free =
+                constraints.maxWidth -
+                _widthOf(context, departure, timeStyle) -
+                _widthOf(context, arrival, timeStyle) -
+                32;
+            final durationInline =
+                duration.isNotEmpty &&
+                free >= _widthOf(context, duration, quiet) + 40;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(departure, style: timeStyle),
-                const SizedBox(width: 10),
-                line,
-                if (durationInline && duration.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(duration, style: quiet),
-                  const SizedBox(width: 8),
-                  line,
-                ],
-                Icon(
-                  Icons.arrow_right_rounded,
-                  size: 18,
-                  color: colors.outline,
-                ),
-                const SizedBox(width: 4),
-                Text(arrival, style: timeStyle),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                if (free < 12)
+                  Wrap(
+                    spacing: 10,
                     children: [
-                      TransitStatusPill(text: service),
-                      if (!durationInline && duration.isNotEmpty)
+                      Text(departure, style: timeStyle),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          arrow,
+                          const SizedBox(width: 4),
+                          Text(arrival, style: timeStyle),
+                        ],
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Text(departure, style: timeStyle),
+                      const SizedBox(width: 10),
+                      line,
+                      if (durationInline) ...[
+                        const SizedBox(width: 8),
                         Text(duration, style: quiet),
-                      Text(detail, style: quiet),
+                        const SizedBox(width: 8),
+                        line,
+                      ],
+                      arrow,
+                      const SizedBox(width: 4),
+                      Text(arrival, style: timeStyle),
                     ],
                   ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          TransitStatusPill(text: service),
+                          if (!durationInline && duration.isNotEmpty)
+                            Text(duration, style: quiet),
+                          Text(detail, style: quiet),
+                        ],
+                      ),
+                    ),
+                    if (status != null) ...[const SizedBox(width: 8), status!],
+                  ],
                 ),
-                if (status != null) ...[const SizedBox(width: 8), status!],
               ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
+  }
+
+  /// The width of [text] on one line, as a [Text] would draw it.
+  static double _widthOf(BuildContext context, String text, TextStyle? style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style
+            .merge(style)
+            .merge(
+              MediaQuery.boldTextOf(context)
+                  ? const TextStyle(fontWeight: FontWeight.bold)
+                  : null,
+            ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 }
 

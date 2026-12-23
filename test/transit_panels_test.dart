@@ -5,7 +5,11 @@ import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/widgets/rail_station_picker.dart';
 import 'package:taiwanbus_flutter/widgets/transit_panels.dart';
 
-Future<void> _pump(WidgetTester tester, Widget child, {Brightness? brightness}) {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child, {
+  Brightness? brightness,
+}) {
   return tester.pumpWidget(
     MaterialApp(
       locale: const Locale('zh', 'TW'),
@@ -23,6 +27,44 @@ Future<void> _pump(WidgetTester tester, Widget child, {Brightness? brightness}) 
 }
 
 void main() {
+  group('RailTripTile', () {
+    for (final (width, textScale) in const [
+      (320.0, 1.0),
+      (320.0, 1.5),
+      (320.0, 2.0),
+      (390.0, 1.0),
+      (390.0, 1.5),
+      (700.0, 1.5),
+    ]) {
+      testWidgets('shows both times at $width px and ${textScale}x text', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+            child: SizedBox(
+              width: width,
+              child: const RailTripTile(
+                departure: '08:10',
+                arrival: '10:40',
+                duration: '2 hrs 30 min',
+                service: 'Tze-Chiang 123',
+                detail: 'to Hualien',
+              ),
+            ),
+          ),
+        );
+        final tile = tester.getRect(find.byType(RailTripTile));
+        for (final text in ['08:10', '2 hrs 30 min', '10:40']) {
+          final rect = tester.getRect(find.text(text));
+          expect(rect.left, greaterThanOrEqualTo(tile.left + 16));
+          expect(rect.right, lessThanOrEqualTo(tile.right - 16));
+        }
+      });
+    }
+  });
+
   group('PastTrainsDisclosure', () {
     testWidgets('labels itself by state and reports taps', (tester) async {
       var toggles = 0;
@@ -112,9 +154,7 @@ void main() {
     testWidgets('caps how many alerts it lists', (tester) async {
       await _pump(
         tester,
-        RailAlertCard(
-          alerts: [alert('一'), alert('二'), alert('三'), alert('四')],
-        ),
+        RailAlertCard(alerts: [alert('一'), alert('二'), alert('三'), alert('四')]),
       );
 
       expect(find.bySemanticsLabel(RegExp('營運公告')), findsOneWidget);
@@ -136,7 +176,9 @@ void main() {
       final title = tester.widget<Text>(find.text('延誤'));
       final lightness = HSLColor.fromColor(title.style!.color!).lightness;
       expect(lightness, greaterThan(0.5));
-      final icon = tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded));
+      final icon = tester.widget<Icon>(
+        find.byIcon(Icons.warning_amber_rounded),
+      );
       expect(icon.color, title.style!.color);
     });
   });
@@ -236,9 +278,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      final control = tester.getRect(
-        find.byType(TransitSegmentedControl<int>),
-      );
+      final control = tester.getRect(find.byType(TransitSegmentedControl<int>));
       for (final segment in segments) {
         final label = tester.getRect(find.text(segment.label));
         expect(label.left, greaterThanOrEqualTo(control.left));
