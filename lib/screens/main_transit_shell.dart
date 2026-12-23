@@ -29,24 +29,30 @@ class MainTransitShell extends StatefulWidget {
 class _MainTransitShellState extends State<MainTransitShell>
     with SingleTickerProviderStateMixin {
   TransitMode _currentMode = TransitMode.bus;
-  TransitMode? _outgoingMode;
   final Set<TransitMode> _loadedModes = {TransitMode.bus};
+
+  /// The pages as last built. Handing out the same widget again keeps a switch
+  /// from rebuilding the pages that have nothing to do with it.
+  final Map<TransitMode, ({bool isActive, bool isMobile, Widget page})> _pages =
+      {};
   late final AnimationController _modeTransitionController;
 
   static const _desktopRailExtendedBreakpoint = 1280.0;
   static const _compactNavigationHeight = 64.0;
-  static const _switchDuration = AppMotion.standard;
+  static const _switchDuration = AppMotion.quick;
+
+  late final Animation<double> _arrival = _modeTransitionController.drive(
+    CurveTween(curve: Curves.easeOutCubic),
+  );
 
   @override
   void initState() {
     super.initState();
-    _modeTransitionController =
-        AnimationController(vsync: this, duration: _switchDuration)
-          ..addStatusListener((status) {
-            if (status == AnimationStatus.completed && mounted) {
-              setState(() => _outgoingMode = null);
-            }
-          });
+    _modeTransitionController = AnimationController(
+      vsync: this,
+      duration: _switchDuration,
+      value: 1,
+    );
   }
 
   @override
@@ -67,15 +73,16 @@ class _MainTransitShellState extends State<MainTransitShell>
     if (mode == _currentMode) {
       return;
     }
-    final outgoingMode = _currentMode;
-    final animate = !MediaQuery.disableAnimationsOf(context);
-
     setState(() {
       _loadedModes.add(mode);
-      _outgoingMode = animate ? outgoingMode : null;
       _currentMode = mode;
     });
-    if (animate) _modeTransitionController.forward(from: 0);
+    // A native map cannot fade without being copied for every frame.
+    if (mode == TransitMode.youbike || AppMotion.isReduced(context)) {
+      _modeTransitionController.value = 1;
+    } else {
+      unawaited(_modeTransitionController.forward(from: 0));
+    }
     unawaited(_syncDesktopPresenceForMode(mode));
   }
 
@@ -116,19 +123,14 @@ class _MainTransitShellState extends State<MainTransitShell>
         .map(
           (destination) => (
             mode: destination.mode,
-            child: _buildScreenForMode(destination.mode, isMobile: isMobile),
+            child: _pageForMode(destination.mode, isMobile: isMobile),
           ),
         )
         .toList();
-    final orderedScreens = [
-      ...screens.where((screen) => screen.mode != _currentMode),
-      ...screens.where((screen) => screen.mode == _currentMode),
-    ];
-
     final modeStack = Stack(
       fit: StackFit.expand,
       children: [
-        for (final screen in orderedScreens)
+        for (final screen in screens)
           KeyedSubtree(
             key: ValueKey(screen.mode),
             child: _buildModeLayer(mode: screen.mode, child: screen.child),
@@ -246,6 +248,24 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
   }
 
+  Widget _pageForMode(TransitMode mode, {required bool isMobile}) {
+    final isActive = mode == _currentMode;
+    final last = _pages[mode];
+    if (last != null &&
+        last.isActive == isActive &&
+        last.isMobile == isMobile) {
+      return last.page;
+    }
+    final page = BackgroundImageWrapper(
+      // All 5 transit modes share the 'bus' (main/home) page key
+      // so the background image is shared across the home page tabs.
+      pageKey: 'bus',
+      child: _buildScreenForMode(mode, isMobile: isMobile),
+    );
+    _pages[mode] = (isActive: isActive, isMobile: isMobile, page: page);
+    return page;
+  }
+
   Widget _buildScreenForMode(TransitMode mode, {required bool isMobile}) {
     return switch (mode) {
       TransitMode.bus => const HomeScreen(),
@@ -268,31 +288,21 @@ class _MainTransitShellState extends State<MainTransitShell>
     };
   }
 
+  /// The page that is left goes at once, so that only one page is drawn while
+  /// the next comes in.
   Widget _buildModeLayer({required TransitMode mode, required Widget child}) {
     final isActive = mode == _currentMode;
-    final isOutgoing = mode == _outgoingMode;
-    // All 5 transit modes share the 'bus' (main/home) page key
-    // so the background image is shared across the home page tabs.
-    const pageKey = 'bus';
-    final content = BackgroundImageWrapper(pageKey: pageKey, child: child);
-
     return Offstage(
-      offstage: !isActive && !isOutgoing,
+      offstage: !isActive,
       child: IgnorePointer(
         ignoring: !isActive,
         child: ExcludeSemantics(
           excluding: !isActive,
           child: TickerMode(
             enabled: isActive,
-            child: AnimatedBuilder(
-              animation: _modeTransitionController,
-              child: content,
-              builder: (context, child) {
-                final opacity = isActive && _outgoingMode != null
-                    ? AppMotion.curve.transform(_modeTransitionController.value)
-                    : 1.0;
-                return Opacity(opacity: opacity, child: child);
-              },
+            child: FadeTransition(
+              opacity: isActive ? _arrival : kAlwaysCompleteAnimation,
+              child: RepaintBoundary(child: child),
             ),
           ),
         ),

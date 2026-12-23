@@ -400,10 +400,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+  String get homeBusDue => '即將到站';
 
   @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveHint => '點愛心，下次打開就看得到';
+
+  @override
+  String homeStopsLeft(int count) {
+    return '還有 $count 站';
+  }
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -4089,10 +4094,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+  String get homeBusDue => '即將到站';
 
   @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveHint => '點愛心，下次打開就看得到';
+
+  @override
+  String homeStopsLeft(int count) {
+    return '還有 $count 站';
+  }
 
   @override
   String get homeFindNearby => '找附近的站牌';

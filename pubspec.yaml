@@ -77,6 +77,8 @@ dependencies:
   emoji_picker_flutter: ^4.4.0
   sign_in_with_apple: ^8.1.0
   crypto: ^3.0.8
+  video_player: ^2.14.1
+  sensors_plus: ^7.1.1
 
 dev_dependencies:
   flutter_test:
@@ -108,6 +110,7 @@ flutter:
     - assets/branding/YABus-black.svg
     - assets/branding/icon.svg
     - assets/branding/icon.png
+    - assets/welcome/
     - assets/branding/icon_transparent.png
     - assets/cat_cry.png
     - assets/cat_laugh.png

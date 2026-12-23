@@ -18,6 +18,7 @@ import 'package:taiwanbus_flutter/widgets/startup_transition.dart';
 import 'package:taiwanbus_flutter/widgets/yabus_logo.dart';
 
 import 'support/ad_test_controller.dart';
+import 'support/fake_gyroscope.dart';
 import 'support/fake_location.dart';
 import 'support/memory_bus_repository.dart';
 
@@ -78,6 +79,7 @@ void main() {
   final originalLocation = GeolocatorPlatform.instance;
 
   setUp(() {
+    fakeGyroscope();
     DynamicColorTestingUtils.setMockDynamicColors();
     GeolocatorPlatform.instance = FakeLocation();
     messenger.setMockMethodCallHandler(homeChannel, (_) async => null);

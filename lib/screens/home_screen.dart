@@ -351,7 +351,14 @@ class _HomeScreenState extends State<HomeScreen> {
           return StartupPanel(
             color: _shouldShowHomeBackground(controller)
                 ? colorScheme.primaryContainer.withValues(
-                    alpha: controller.settings.homeBackgroundOpacity,
+                    alpha:
+                        controller.settings.homeBackgroundOpacity *
+                        // Around the map, a full colour is all one would see.
+                        (isWideLayout
+                            ? 1
+                            : theme.brightness == Brightness.dark
+                            ? .3
+                            : .1),
                   )
                 : null,
             child: isWideLayout

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -162,7 +163,10 @@ void main() {
     expect(find.text('9分'), findsOneWidget);
     expect(find.text('12分'), findsOneWidget);
     expect(find.text('往 撫遠街'), findsOneWidget);
-    expect(find.text('下一班 669 · 往 臺大醫院'), findsOneWidget);
+    expect(find.text('669'), findsOneWidget);
+    expect(find.text('往 臺大醫院'), findsOneWidget);
+    // Said once for each place, not in every row.
+    expect(find.text('捷運西門站'), findsOneWidget);
     expect(find.text('常搭'), findsOneWidget);
     // Lifted to the top, not listed twice; the others keep their order.
     expect(top(tester, 'tpe:1:0:1'), lessThan(top(tester, 'tpe:2:0:1')));
@@ -210,6 +214,43 @@ void main() {
       tester.element(find.byType(HomeFavoritesView)),
     );
     expect((page as RouteDetailScreen).initialDestinationStopId, 9);
+    // Gone before the page is ever built.
+    await close(tester);
+  });
+
+  testWidgets('a tap shows a bus on the map, and another one opens its route', (
+    tester,
+  ) async {
+    final pushes = _Pushes();
+    await pumpHome(
+      tester,
+      _repository(),
+      favorites: {
+        '通勤': [_stop(2, '234', '捷運西門站'), _stop(1, '307', '捷運西門站')],
+      },
+      observer: pushes,
+    );
+    final home = pushes.last;
+    final slow = find.byKey(const ValueKey('home-favorite-tpe:2:0:1'));
+    final soon = find.byKey(const ValueKey('home-favorite-tpe:1:0:1'));
+    SemanticsNode row(Finder finder) => tester.getSemantics(
+      find.descendant(of: finder, matching: find.byType(InkWell)),
+    );
+    // The bus that comes first is the one to look at.
+    expect(row(soon), isSemantics(isSelected: true));
+    expect(row(slow), isSemantics(isSelected: false));
+
+    await tester.tap(slow);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(row(slow), isSemantics(isSelected: true));
+    expect(row(soon), isSemantics(isSelected: false));
+    expect(pushes.last, same(home));
+
+    await tester.tap(slow);
+    final page = (pushes.last! as MaterialPageRoute<void>).builder(
+      tester.element(find.byType(HomeFavoritesView)),
+    );
+    expect((page as RouteDetailScreen).routeKey, 2);
     // Gone before the page is ever built.
     await close(tester);
   });
@@ -304,7 +345,10 @@ void main() {
     expect(find.text('自動更新已關閉'), findsOneWidget);
     // Old times stop running down, so their age is shown.
     expect(find.textContaining('上次更新'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester.getSemantics(find.text('自動更新已關閉')),
+      isSemantics(isToggled: false),
+    );
     await tester.pump(const Duration(seconds: 60));
     expect(repository.liveRequests, requests);
 

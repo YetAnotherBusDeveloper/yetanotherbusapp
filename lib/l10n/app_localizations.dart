@@ -831,17 +831,23 @@ abstract class AppLocalizations {
   /// **'Manage favorites'**
   String get homeManageFavorites;
 
-  /// No description provided for @homeSaveStopsTitle.
+  /// No description provided for @homeBusDue.
   ///
   /// In en, this message translates to:
-  /// **'Keep your usual stops here'**
-  String get homeSaveStopsTitle;
+  /// **'Due'**
+  String get homeBusDue;
 
-  /// No description provided for @homeSaveStopsDescription.
+  /// No description provided for @homeSaveHint.
   ///
   /// In en, this message translates to:
-  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
-  String get homeSaveStopsDescription;
+  /// **'Tap a heart to see it here next time'**
+  String get homeSaveHint;
+
+  /// No description provided for @homeStopsLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 stop away} other{{count} stops away}}'**
+  String homeStopsLeft(int count);
 
   /// No description provided for @homeFindNearby.
   ///

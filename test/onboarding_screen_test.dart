@@ -15,6 +15,7 @@ import 'package:taiwanbus_flutter/l10n/localized_labels.dart';
 import 'package:taiwanbus_flutter/screens/onboarding_screen.dart';
 
 import 'support/ad_test_controller.dart';
+import 'support/fake_gyroscope.dart';
 import 'support/fake_location.dart';
 import 'support/memory_bus_repository.dart';
 
@@ -30,6 +31,7 @@ void main() {
   late AppLocalizations l10n;
 
   setUp(() {
+    fakeGyroscope();
     SharedPreferences.setMockInitialValues({
       'app_settings': jsonEncode({
         // Not the host machine's Discord.

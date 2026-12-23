@@ -47,7 +47,9 @@ class AppFadePageTransitionsBuilder extends PageTransitionsBuilder {
   ) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
     return FadeTransition(
-      opacity: animation.drive(CurveTween(curve: AppMotion.curve)),
+      // Shows something right after the tap, where a curve that starts slowly
+      // feels like a page that hangs.
+      opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
       child: child,
     );
   }

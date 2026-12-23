@@ -450,11 +450,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeManageFavorites => 'Manage favorites';
 
   @override
-  String get homeSaveStopsTitle => 'Keep your usual stops here';
+  String get homeBusDue => 'Due';
 
   @override
-  String get homeSaveStopsDescription =>
-      'Tap a heart, and the next bus is there whenever you open YABus.';
+  String get homeSaveHint => 'Tap a heart to see it here next time';
+
+  @override
+  String homeStopsLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count stops away',
+      one: '1 stop away',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get homeFindNearby => 'Find nearby stops';

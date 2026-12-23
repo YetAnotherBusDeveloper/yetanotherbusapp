@@ -20,6 +20,7 @@ import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/widgets/background_image_wrapper.dart';
 import 'package:taiwanbus_flutter/screens/home_screen.dart';
 import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
+import 'package:taiwanbus_flutter/screens/metro_dashboard_screen.dart';
 import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
 
 void main() {
@@ -85,12 +86,16 @@ void main() {
     expect(tester.getBottomLeft(navigation).dy, 476);
     expect(tester.getBottomLeft(navigationSafeArea).dy, 500);
     expect(
-      find.ancestor(of: navigation, matching: find.byType(ListView)),
+      find.ancestor(of: navigation, matching: find.byType(Scrollable)),
       findsNothing,
     );
 
     final navigationTop = tester.getTopLeft(navigation);
-    final pageScrollView = find.byType(ListView).first;
+    final pageScrollView = find.byWidgetPredicate(
+      (widget) =>
+          widget is SingleChildScrollView &&
+          widget.scrollDirection == Axis.vertical,
+    );
     final scrollable = tester.state<ScrollableState>(
       find.descendant(of: pageScrollView, matching: find.byType(Scrollable)),
     );
@@ -170,30 +175,50 @@ void main() {
     );
     await _pumpHomeData(tester);
 
-    final search = tester.getRect(
-      find
-          .ancestor(of: find.text('搜尋路線或站牌'), matching: find.byType(Material))
-          .first,
+    Rect around(Finder content) => tester.getRect(
+      find.ancestor(of: content, matching: find.byType(Material)).first,
     );
-    Rect card(Finder content) => tester.getRect(
-      find.ancestor(of: content, matching: find.byType(Card)).first,
-    );
-    // The badge repeats the name, so it is found by the row's description.
+    final search = around(find.text('搜尋路線或站牌'));
+    final nearby = around(find.byIcon(Icons.near_me_rounded));
+    final map = around(find.byIcon(Icons.map_rounded));
     final favorites = [
-      for (var index = 0; index < 3; index++) card(find.text('往 終點 $index')),
+      for (var index = 0; index < 3; index++) around(find.text('往 終點 $index')),
     ];
     for (final (index, favorite) in favorites.indexed) {
-      // Cards draw their border inside a margin of zero.
       expect(favorite.left, search.left);
-      expect(favorite.right, search.right);
+      expect(favorite.right, nearby.right);
       if (index > 0) expect(favorite.top - favorites[index - 1].bottom, 8);
     }
-    final nearby = card(find.text('附近站牌'));
-    final map = card(find.text('公車地圖'));
-    expect(nearby.left, search.left);
-    expect(map.right, search.right);
-    expect(nearby.top, map.top);
-    expect(nearby.width, map.width);
+    expect(nearby.center.dy, search.center.dy);
+    expect(map.right, nearby.right);
+    expect(map.bottom, lessThan(favorites.first.top));
+  });
+
+  testWidgets('switching builds only the pages it is about', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh', 'TW'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AppControllerScope(
+          controller: controller,
+          child: const MainTransitShell(),
+        ),
+      ),
+    );
+    Future<void> open(String name) async {
+      await tester.tap(find.text(name));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await open('捷運');
+    await open('高鐵');
+    Widget page(Type type) =>
+        tester.widget(find.byType(type, skipOffstage: false));
+    final metro = page(MetroScreen);
+    await open('公車');
+    expect(page(MetroScreen), same(metro));
   });
 
   for (final layout in [
@@ -312,9 +337,9 @@ void main() {
 double _modeOpacity(WidgetTester tester, TransitMode mode) {
   final layer = find.descendant(
     of: find.byKey(ValueKey<TransitMode>(mode)),
-    matching: find.byType(Opacity),
+    matching: find.byType(FadeTransition),
   );
-  return tester.widget<Opacity>(layer.first).opacity;
+  return tester.widget<FadeTransition>(layer.first).opacity.value;
 }
 
 /// Saved routes need no live times, so the list is complete without a network.
