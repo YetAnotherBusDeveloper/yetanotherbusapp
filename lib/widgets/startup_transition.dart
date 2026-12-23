@@ -111,7 +111,7 @@ class StartupTransition extends StatefulWidget {
 
 class _StartupTransitionState extends State<StartupTransition>
     with SingleTickerProviderStateMixin {
-  late final _time = AnimationController.unbounded(vsync: this);
+  late final AnimationController _time;
   late bool _playing = !widget.startup.isSettled;
   bool _reduced = false;
   _StartupLogoPlaceState? _place;
@@ -122,6 +122,7 @@ class _StartupTransitionState extends State<StartupTransition>
   @override
   void initState() {
     super.initState();
+    _time = AnimationController.unbounded(vsync: this);
     if (!_playing) return;
     // The first tick then starts the clock, however long the first frame took.
     WidgetsBinding.instance.addPostFrameCallback((_) {
