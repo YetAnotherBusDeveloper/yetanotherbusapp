@@ -17,6 +17,7 @@ import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/christmas_theme_prompt.dart';
 import '../widgets/startup_transition.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
@@ -83,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.fromLTRB(24, 32, 12, 32),
       children: [
         const AdBannerWidget(minimumDensity: 2, isInline: true),
+        const ChristmasThemePrompt(padding: EdgeInsets.only(bottom: 16)),
         SizedBox(
           height: 196,
           child: Row(

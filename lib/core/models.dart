@@ -348,6 +348,8 @@ class AppSettings {
     required this.wearSmartSuggestionsEnabled,
     required this.enableAds,
     this.adDensity = 1,
+    this.christmasThemeYear = 0,
+    this.christmasPromptYear = 0,
   }) : interfaceScale = interfaceScale != interfaceScale
            ? defaultInterfaceScale
            : interfaceScale < minInterfaceScale
@@ -549,6 +551,12 @@ class AppSettings {
       adDensity: json['adDensity'] is int
           ? (json['adDensity'] as int).clamp(1, 4)
           : 1,
+      christmasThemeYear: json['christmasThemeYear'] is int
+          ? json['christmasThemeYear'] as int
+          : 0,
+      christmasPromptYear: json['christmasPromptYear'] is int
+          ? json['christmasPromptYear'] as int
+          : 0,
     );
   }
 
@@ -605,6 +613,13 @@ class AppSettings {
   final bool enableAds;
   final int adDensity;
 
+  /// The December the Christmas theme was switched on for, or 0. Holding the
+  /// year rather than a flag lets every season start by asking again.
+  final int christmasThemeYear;
+
+  /// The December the Christmas prompt was last answered in, or 0.
+  final int christmasPromptYear;
+
   AppSettings copyWith({
     BusProvider? provider,
     List<BusProvider>? selectedProviders,
@@ -651,6 +666,8 @@ class AppSettings {
     bool? wearSmartSuggestionsEnabled,
     bool? enableAds,
     int? adDensity,
+    int? christmasThemeYear,
+    int? christmasPromptYear,
   }) {
     return AppSettings(
       provider: provider ?? this.provider,
@@ -722,6 +739,8 @@ class AppSettings {
           wearSmartSuggestionsEnabled ?? this.wearSmartSuggestionsEnabled,
       enableAds: enableAds ?? this.enableAds,
       adDensity: (adDensity ?? this.adDensity).clamp(1, 4),
+      christmasThemeYear: christmasThemeYear ?? this.christmasThemeYear,
+      christmasPromptYear: christmasPromptYear ?? this.christmasPromptYear,
     );
   }
 
@@ -774,6 +793,8 @@ class AppSettings {
       'wearSmartSuggestionsEnabled': wearSmartSuggestionsEnabled,
       'enableAds': enableAds,
       'adDensity': adDensity,
+      'christmasThemeYear': christmasThemeYear,
+      'christmasPromptYear': christmasPromptYear,
     };
   }
 }

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
+import '../core/christmas_theme.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
@@ -123,6 +124,31 @@ class PersonalizationScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
 
+              // ── 聖誕節主題（12 月限定）──────────────────────
+              if (ChristmasTheme.isSeason(seasonalClock())) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 6,
+                    ),
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.ac_unit_rounded),
+                      title: Text(l10n.christmasThemeTitle),
+                      subtitle: Text(
+                        settings.enableCompactMode
+                            ? l10n.christmasThemeDescriptionCompact
+                            : l10n.christmasThemeDescription,
+                      ),
+                      value: controller.christmasThemeActive,
+                      onChanged: controller.updateChristmasThemeEnabled,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
               // ── 配色 ──────────────────────────────────────
               Card(
                 child: InkWell(
@@ -149,7 +175,9 @@ class PersonalizationScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                _colorSubtitle(l10n, settings),
+                                controller.christmasThemeActive
+                                    ? l10n.personalizationColorChristmasOverride
+                                    : _colorSubtitle(l10n, settings),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],

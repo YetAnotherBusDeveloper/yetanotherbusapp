@@ -19,6 +19,7 @@ import '../core/desktop_discord_presence_service.dart';
 import '../core/desktop_discord_route_observer.dart';
 import '../core/app_route_observer.dart';
 import '../core/auth_token_store.dart';
+import '../core/christmas_theme.dart';
 import '../core/ios_widget_integration.dart';
 import '../core/interface_scale_text_scaler.dart';
 import '../core/models.dart';
@@ -157,7 +158,11 @@ class BusApp extends StatelessWidget {
       AppColorSource.automatic => automaticSeedColor,
       AppColorSource.system => null,
     };
-    var colorScheme = seedColor != null
+    // The Christmas theme only borrows the colours. What was chosen stays
+    // saved, and is back the moment the theme is switched off.
+    var colorScheme = ChristmasTheme.isActive(settings)
+        ? ChristmasTheme.colorScheme(brightness)
+        : seedColor != null
         ? ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness)
         : (dynamicColorScheme ??
               ColorScheme.fromSeed(
@@ -660,6 +665,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
+      widget.controller.refreshSeasonalTheme();
     }
   }
 

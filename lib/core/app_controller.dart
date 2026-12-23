@@ -24,6 +24,7 @@ import 'auth_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
+import 'christmas_theme.dart';
 import 'desktop_discord_presence_service.dart';
 import 'friendly_error.dart';
 import 'haptic_feedback_service.dart';
@@ -150,6 +151,7 @@ class AppController extends ChangeNotifier {
   StreamSubscription<Map<String, Object?>>? _wearEventSubscription;
   final ValueNotifier<int> _rootRevision = ValueNotifier<int>(0);
   late _RootSettings _lastRootSettings;
+  DateTime _seasonalDay = DateUtils.dateOnly(seasonalClock());
   bool _postFrameInitializationStarted = false;
   bool _disposed = false;
   Future<void>? _bootstrapFuture;
@@ -274,6 +276,11 @@ class AppController extends ChangeNotifier {
   bool get checkingDatabase => _checkingDatabase;
   bool get downloadingDatabase => _downloadingDatabase;
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
+  bool get christmasThemeActive => ChristmasTheme.isActive(_settings);
+
+  /// Waits until onboarding is done, which asks enough on its own.
+  bool get shouldOfferChristmasTheme =>
+      !needsOnboarding && ChristmasTheme.shouldPrompt(_settings);
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
 
@@ -2185,6 +2192,32 @@ class AppController extends ChangeNotifier {
     _settings = _settings.copyWith(useAmoledDark: value);
     await _persistSettings();
     await analytics.logAmoledPreferenceChanged(value);
+    notifyListeners();
+  }
+
+  /// Switches the Christmas theme on or off for this December. Either way the
+  /// home card has its answer, and stays away until next year.
+  Future<void> updateChristmasThemeEnabled(
+    bool value, {
+    bool fromPrompt = false,
+  }) async {
+    final year = seasonalClock().year;
+    _settings = _settings.copyWith(
+      christmasThemeYear: value ? year : 0,
+      christmasPromptYear: year,
+    );
+    // Each device is asked for itself, so this stays out of account sync.
+    await _persistSettings(scheduleSync: false);
+    await analytics.logChristmasThemeChanged(value, fromPrompt: fromPrompt);
+    notifyListeners();
+  }
+
+  /// December can begin or end while the app waits in the background.
+  void refreshSeasonalTheme() {
+    final today = DateUtils.dateOnly(seasonalClock());
+    if (today == _seasonalDay) return;
+    _seasonalDay = today;
+    // The prompt and the switch follow the date as well, not only the theme.
     notifyListeners();
   }
 
@@ -4943,6 +4976,7 @@ class _RootSettings {
     required this.seedColor,
     required this.overlayOpacity,
     required this.backgroundImagePaths,
+    required this.christmasThemeActive,
   });
 
   factory _RootSettings.from(AppSettings settings) {
@@ -4957,6 +4991,7 @@ class _RootSettings {
       backgroundImagePaths: Map<String, String>.unmodifiable(
         settings.pageBackgroundImagePaths,
       ),
+      christmasThemeActive: ChristmasTheme.isActive(settings),
     );
   }
 
@@ -4968,6 +5003,7 @@ class _RootSettings {
   final Color? seedColor;
   final double overlayOpacity;
   final Map<String, String> backgroundImagePaths;
+  final bool christmasThemeActive;
 
   @override
   bool operator ==(Object other) {
@@ -4979,6 +5015,7 @@ class _RootSettings {
         other.colorSource == colorSource &&
         other.seedColor == seedColor &&
         other.overlayOpacity == overlayOpacity &&
+        other.christmasThemeActive == christmasThemeActive &&
         mapEquals(other.backgroundImagePaths, backgroundImagePaths);
   }
 
@@ -4991,6 +5028,7 @@ class _RootSettings {
     colorSource,
     seedColor,
     overlayOpacity,
+    christmasThemeActive,
     Object.hashAll(
       backgroundImagePaths.entries
           .map((entry) => '${entry.key}:${entry.value}')

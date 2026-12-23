@@ -12,6 +12,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
+  String get christmasPromptTitle => '一年一度的聖誕節又快到啦 🎄';
+
+  @override
+  String get christmasPromptTitleChristmasDay => '今天是聖誕節啦，聖誕快樂！🎄';
+
+  @override
+  String get christmasPromptBody => '要不要幫畫面換上聖誕配色跟飄雪？試試聖誕節主題吧，不習慣隨時都能關掉喔！';
+
+  @override
+  String get christmasPromptAccept => '好啊，換！';
+
+  @override
+  String get christmasPromptDecline => '先不用';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12 月限定！開啟後會換上聖誕配色跟飄雪，陪你一起開心等車 🎄';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12 月限定，換上聖誕配色與飄雪';
+
+  @override
+  String get christmasThemeEnabledMessage => '換上聖誕主題啦！可到「設定 › 個人化」關掉';
+
+  @override
+  String get christmasThemeDeclinedMessage => '沒問題！想換再來「設定 › 個人化」開啟就好';
+
+  @override
+  String get personalizationColorChristmasOverride => '聖誕節主題開著，改配色先不會生效，關掉就恢復';
+
+  @override
   String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
 
   @override
@@ -3699,6 +3732,39 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get appTitle => 'YetAnotherBusApp';
+
+  @override
+  String get christmasPromptTitle => '一年一度的聖誕節又快到啦 🎄';
+
+  @override
+  String get christmasPromptTitleChristmasDay => '今天是聖誕節啦，聖誕快樂！🎄';
+
+  @override
+  String get christmasPromptBody => '要不要幫畫面換上聖誕配色跟飄雪？試試聖誕節主題吧，不習慣隨時都能關掉喔！';
+
+  @override
+  String get christmasPromptAccept => '好啊，換！';
+
+  @override
+  String get christmasPromptDecline => '先不用';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12 月限定！開啟後會換上聖誕配色跟飄雪，陪你一起開心等車 🎄';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12 月限定，換上聖誕配色與飄雪';
+
+  @override
+  String get christmasThemeEnabledMessage => '換上聖誕主題啦！可到「設定 › 個人化」關掉';
+
+  @override
+  String get christmasThemeDeclinedMessage => '沒問題！想換再來「設定 › 個人化」開啟就好';
+
+  @override
+  String get personalizationColorChristmasOverride => '聖誕節主題開著，改配色先不會生效，關掉就恢復';
 
   @override
   String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';

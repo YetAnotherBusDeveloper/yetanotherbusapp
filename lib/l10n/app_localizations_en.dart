@@ -12,6 +12,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
+  String get christmasPromptTitle => 'Christmas is almost here again! 🎄';
+
+  @override
+  String get christmasPromptTitleChristmasDay =>
+      'It\'s Christmas Day! Merry Christmas 🎄';
+
+  @override
+  String get christmasPromptBody =>
+      'Want to switch to our Christmas theme with festive colors and falling snow? You can turn it off anytime.';
+
+  @override
+  String get christmasPromptAccept => 'Yes, switch';
+
+  @override
+  String get christmasPromptDecline => 'Not now';
+
+  @override
+  String get christmasThemeTitle => 'Christmas theme';
+
+  @override
+  String get christmasThemeDescription =>
+      'December only! Adds Christmas colors and falling snow while you wait for your ride. 🎄';
+
+  @override
+  String get christmasThemeDescriptionCompact =>
+      'Dec only: festive colors & snow';
+
+  @override
+  String get christmasThemeEnabledMessage =>
+      'Christmas theme is on! Turn it off anytime in Settings › Personalization.';
+
+  @override
+  String get christmasThemeDeclinedMessage =>
+      'No problem! You can turn it on anytime in Settings › Personalization.';
+
+  @override
+  String get personalizationColorChristmasOverride =>
+      'Paused while Christmas theme is on—turn it off to apply your color.';
+
+  @override
   String get settingsAppearanceDescription =>
       'Language, theme, interface size and personalization';
 
