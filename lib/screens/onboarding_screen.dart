@@ -213,6 +213,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   /// Whether the only city is one that nobody chose or downloaded.
   bool _hasOnlyDefaultCity(AppController controller) =>
+      !controller.settings.repeatsOnboarding &&
       !_choseCity &&
       _location == null &&
       controller.selectedProviders.length == 1 &&
@@ -230,17 +231,19 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   Future<void> _openCities() async {
     _advance?.cancel();
-    await showModalBottomSheet<void>(
+    final done = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
       builder: (_) => _CitySheet(
         replacesDefault: _hasOnlyDefaultCity(AppControllerScope.read(context)),
+        onChosen: () => _choseCity = true,
       ),
     );
     if (!mounted) return;
-    setState(() => _choseCity = true);
+    // Closed without a choice, the location can still find the city.
+    setState(() => _choseCity |= done ?? false);
     if (_step == 2) unawaited(_downloadCities());
   }
 
@@ -1572,10 +1575,11 @@ class _CityChip extends StatelessWidget {
 }
 
 class _CitySheet extends StatefulWidget {
-  const _CitySheet({required this.replacesDefault});
+  const _CitySheet({required this.replacesDefault, required this.onChosen});
 
   /// Whether the first choice takes the place of the selected city.
   final bool replacesDefault;
+  final VoidCallback onChosen;
 
   @override
   State<_CitySheet> createState() => _CitySheetState();
@@ -1587,6 +1591,7 @@ class _CitySheetState extends State<_CitySheet> {
   void _toggle(BusProvider city, bool selected) {
     final controller = AppControllerScope.read(context);
     unawaited(AppHaptics.selectionClick());
+    widget.onChosen();
     if (_replacesDefault) {
       _replacesDefault = false;
       // Tapping the default itself keeps it.
@@ -1645,7 +1650,7 @@ class _CitySheetState extends State<_CitySheet> {
               ),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(context).pop(true),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(54),
               ),

@@ -2649,13 +2649,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: true);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: true,
+      repeatsOnboarding: false,
+    );
     await _persistSettings();
     notifyListeners();
   }
 
   Future<void> setOnboardingCompleted(bool value) async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: value);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: value,
+      repeatsOnboarding: !value,
+    );
     await _persistSettings();
     notifyListeners();
   }

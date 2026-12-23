@@ -226,6 +226,43 @@ void main() {
     );
   });
 
+  testWidgets('a city is added when the first launch is repeated', (
+    tester,
+  ) async {
+    // Nothing is downloaded, as on the web.
+    final controller = await open(tester, reduceMotion: true);
+    await controller.updateSelectedProviders([BusProvider.khh]);
+    await controller.completeOnboarding();
+    await controller.setOnboardingCompleted(false);
+    await tester.tap(button(l10n.onboardingStart));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.onboardingChooseCity));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, '台南市'));
+    await tester.pumpAndSettle();
+    expect(
+      controller.selectedProviders,
+      unorderedEquals([BusProvider.khh, BusProvider.tnn]),
+    );
+  });
+
+  testWidgets('closing the list without a choice still offers the location', (
+    tester,
+  ) async {
+    await open(tester, reduceMotion: true);
+    await tester.tap(button(l10n.onboardingStart));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n.onboardingChooseCity));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(195, 30));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilterChip), findsNothing);
+    await tester.tap(button(l10n.onboardingContinue));
+    await advance(tester, 200);
+    expect(location.requests, 1);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('nobody waits for the download, which runs only once', (
     tester,
   ) async {

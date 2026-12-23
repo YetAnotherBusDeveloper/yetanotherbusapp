@@ -334,6 +334,7 @@ class AppSettings {
     required this.busErrorUpdateTime,
     required this.maxHistory,
     required this.hasCompletedOnboarding,
+    this.repeatsOnboarding = false,
     required this.databaseAutoUpdateMode,
     required this.appUpdateChannel,
     required this.appUpdateCheckMode,
@@ -501,6 +502,7 @@ class AppSettings {
       busErrorUpdateTime: json['busErrorUpdateTime'] as int? ?? 3,
       maxHistory: json['maxHistory'] as int? ?? 10,
       hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
+      repeatsOnboarding: json['repeatsOnboarding'] as bool? ?? false,
       databaseAutoUpdateMode: databaseAutoUpdateModeFromString(
         json['databaseAutoUpdateMode'] as String? ?? 'wifiOnly',
       ),
@@ -580,6 +582,10 @@ class AppSettings {
   final int busErrorUpdateTime;
   final int maxHistory;
   final bool hasCompletedOnboarding;
+
+  /// Whether the first launch was asked for again in the settings, so that the
+  /// selected cities are somebody's choice and not the default.
+  final bool repeatsOnboarding;
   final DatabaseAutoUpdateMode databaseAutoUpdateMode;
   final AppUpdateChannel appUpdateChannel;
   final AppUpdateCheckMode appUpdateCheckMode;
@@ -631,6 +637,7 @@ class AppSettings {
     int? busErrorUpdateTime,
     int? maxHistory,
     bool? hasCompletedOnboarding,
+    bool? repeatsOnboarding,
     DatabaseAutoUpdateMode? databaseAutoUpdateMode,
     AppUpdateChannel? appUpdateChannel,
     AppUpdateCheckMode? appUpdateCheckMode,
@@ -693,6 +700,7 @@ class AppSettings {
       maxHistory: maxHistory ?? this.maxHistory,
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      repeatsOnboarding: repeatsOnboarding ?? this.repeatsOnboarding,
       databaseAutoUpdateMode:
           databaseAutoUpdateMode ?? this.databaseAutoUpdateMode,
       appUpdateChannel: appUpdateChannel ?? this.appUpdateChannel,
@@ -752,6 +760,7 @@ class AppSettings {
       'busErrorUpdateTime': busErrorUpdateTime,
       'maxHistory': maxHistory,
       'hasCompletedOnboarding': hasCompletedOnboarding,
+      'repeatsOnboarding': repeatsOnboarding,
       'databaseAutoUpdateMode': databaseAutoUpdateMode.name,
       'appUpdateChannel': appUpdateChannel.name,
       'appUpdateCheckMode': appUpdateCheckMode.name,

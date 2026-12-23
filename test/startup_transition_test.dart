@@ -12,6 +12,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/app_launch_service.dart';
+import 'package:taiwanbus_flutter/screens/onboarding_screen.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/widgets/startup_transition.dart';
 import 'package:taiwanbus_flutter/widgets/yabus_logo.dart';
@@ -324,7 +325,8 @@ void main() {
     expect(startup.isSettled, isTrue);
   }, reduceMotion: true);
 
-  // Last, because the service reads the launch action once per process.
+  // The service reads the launch action once per process, and only listens from
+  // then on, so these two come last and in this order.
   startupTest(
     'a page opened from a widget comes without it',
     (tester, startup) async {
@@ -342,5 +344,28 @@ void main() {
       );
       await AppLaunchService.instance.initialize();
     },
+  );
+
+  startupTest(
+    'signing in works before the first launch is finished',
+    (tester, startup) async {
+      Future<void> receive(Map<String, Object> action) =>
+          messenger.handlePlatformMessage(
+            launchChannel.name,
+            launchChannel.codec.encodeMethodCall(
+              MethodCall('onLaunchAction', action),
+            ),
+            (_) {},
+          );
+      await receive({'target': 'internal_location', 'location': '/search'});
+      await advance(tester, 600);
+      expect(find.byType(SearchScreen), findsNothing);
+      await receive({'target': 'auth_callback', 'error': 'refused'});
+      await advance(tester, 600);
+      expect(find.textContaining('登入失敗'), findsOneWidget);
+      expect(find.byType(OnboardingScreen), findsOneWidget);
+    },
+    isFirstLaunch: true,
+    reduceMotion: true,
   );
 }

@@ -805,13 +805,20 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _maybeScheduleLaunchAction() {
-    if (_pendingLaunchAction == null || widget.controller.needsOnboarding) {
+    final action = _pendingLaunchAction;
+    // Signing in is part of the first launch. Everything else opens a page, so
+    // it waits.
+    if (action == null ||
+        (widget.controller.needsOnboarding &&
+            action.target != AppLaunchTarget.authCallback)) {
       return;
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _consumeLaunchAction();
     });
+    // Nothing may be moving on the screen that somebody comes back to.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _maybeScheduleAnnouncementOpen() {
