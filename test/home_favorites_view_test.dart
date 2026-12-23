@@ -9,7 +9,9 @@ import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
 import 'package:taiwanbus_flutter/core/app_route_observer.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/favorites_screen.dart';
 import 'package:taiwanbus_flutter/screens/home_favorites_view.dart';
+import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
 
 import 'support/ad_test_controller.dart';
 import 'support/fake_location.dart';
@@ -24,6 +26,13 @@ Map<String, Object> _stop(int key, String route, String name) => {
   'routeId': 'TPE$key',
   'routeName': route,
   'stopName': name,
+};
+
+/// The same boarding stop with the stop to get off at.
+Map<String, Object> _trip(int key, String route, String name, int to) => {
+  ..._stop(key, route, name),
+  'destinationPathId': 0,
+  'destinationStopId': to,
 };
 
 Map<String, Object> _station(String id, String name) => {
@@ -62,6 +71,14 @@ MemoryBusRepository _repository() => MemoryBusRepository()
     arrivals: [('234', '板橋', 570), ('307', '撫遠街', 130)],
   );
 
+class _Pushes extends NavigatorObserver {
+  Route<dynamic>? last;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      last = route;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -88,6 +105,7 @@ void main() {
     Map<String, List<Map<String, Object>>> favorites = const {},
     String? usage,
     Map<String, Object> preferences = const {},
+    NavigatorObserver? observer,
   }) async {
     SharedPreferences.setMockInitialValues({
       'favorite_groups': jsonEncode(favorites),
@@ -107,7 +125,7 @@ void main() {
           locale: const Locale('zh', 'TW'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          navigatorObservers: [appRouteObserver],
+          navigatorObservers: [appRouteObserver, ?observer],
           home: const Scaffold(body: HomeFavoritesView()),
         ),
       ),
@@ -170,6 +188,44 @@ void main() {
 
     expect(find.text('常搭'), findsOneWidget);
     expect(repository.liveRouteIds.last, unorderedEquals(['TPE1', 'TPE2']));
+    await close(tester);
+  });
+
+  testWidgets('the usual bus goes where the open group goes', (tester) async {
+    final pushes = _Pushes();
+    await pumpHome(
+      tester,
+      _repository(),
+      favorites: {
+        '上班': [_trip(1, '307', '捷運西門站', 7)],
+        '回家': [_trip(1, '307', '捷運西門站', 9)],
+      },
+      usage: _usual307(),
+      preferences: {'home_favorite_group': '回家'},
+      observer: pushes,
+    );
+    expect(find.text('常搭'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-favorite-tpe:1:0:1')));
+    final page = (pushes.last! as MaterialPageRoute<void>).builder(
+      tester.element(find.byType(HomeFavoritesView)),
+    );
+    expect((page as RouteDetailScreen).initialDestinationStopId, 9);
+    // Gone before the page is ever built.
+    await close(tester);
+  });
+
+  testWidgets('empty groups can still be managed', (tester) async {
+    await pumpHome(tester, _repository(), favorites: {'通勤': []});
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    expect(find.byType(FavoritesScreen), findsOneWidget);
+    await close(tester);
+
+    // Somebody new has nothing to manage.
+    await pumpHome(tester, _repository());
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
     await close(tester);
   });
 

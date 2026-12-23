@@ -549,11 +549,15 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         ? const <FavoriteItem>[]
         : controller.favoritesInGroup(group);
     final usual = _usual?.item.reference;
-    // The saved copy knows the destination, whichever group it is in.
+    // The saved copy knows the destination, which each group has its own of.
     final savedUsual = usual == null
         ? null
-        : controller.favoriteGroupNames
-              .expand(controller.favoritesInGroup)
+        : favorites
+              .followedBy(
+                controller.favoriteGroupNames.expand(
+                  controller.favoritesInGroup,
+                ),
+              )
               .where((favorite) => favorite.sameAs(usual))
               .firstOrNull;
     final rows = [
@@ -569,7 +573,8 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           _buildRow(controller, favorite, isUsual: false, saved: true),
     ];
     return [
-      if (group != null) ...[
+      // Empty groups have no button here, but are still there to be managed.
+      if (controller.favoriteGroupNames.isNotEmpty) ...[
         StartupEntrance.block(
           1,
           child: _GroupBar(
@@ -843,7 +848,7 @@ class _GroupBar extends StatelessWidget {
   });
 
   final List<String> groups;
-  final String selected;
+  final String? selected;
   final ValueChanged<String> onSelected;
   final VoidCallback onManage;
 
