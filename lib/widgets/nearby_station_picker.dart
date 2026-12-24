@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
@@ -22,19 +23,19 @@ class NearbyStationPicker extends StatefulWidget {
   const NearbyStationPicker({
     required this.position,
     this.maxStations = 5,
+    this.isCard = true,
     this.onOpen,
-    this.onFound,
     super.key,
   });
 
   final Position position;
   final int maxStations;
 
+  /// Whether the list has a ground of its own.
+  final bool isCard;
+
   /// Opens a tapped station. Without it, a tap anywhere on a card saves it.
   final void Function(StationPassbyData station)? onOpen;
-
-  /// Hears about the stations once they are there.
-  final void Function(List<StationPassbyData> stations)? onFound;
 
   @override
   State<NearbyStationPicker> createState() => _NearbyStationPickerState();
@@ -147,9 +148,6 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
         // A second, fuller look must not empty the list it was to extend.
         if (stations.isNotEmpty || _stations == null) _stations = stations;
       });
-      widget.onFound?.call([
-        for (final entry in _worthShowing(_stations!)) entry.station,
-      ]);
     } catch (_) {
       if (!mounted || request != _request) return;
       setState(() => _failed = _stations?.isNotEmpty != true);
@@ -169,7 +167,10 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
             nextStationArrivals(entry.station).isNotEmpty)
           entry,
     ];
-    return (busy.isEmpty ? stations : busy).take(widget.maxStations).toList();
+    final isQuiet = stations.every(
+      (entry) => nextStationArrivals(entry.station).isEmpty,
+    );
+    return (isQuiet ? stations : busy).take(widget.maxStations).toList();
   }
 
   Future<void> _refreshTimes() async {
@@ -248,24 +249,43 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
     }
     if (stations.isEmpty) return _PickerMessage(text: l10n.nearbyEmpty);
     final theme = Theme.of(context);
+    final inset = widget.isCard ? 18.0 : 0.0;
+    final shown = _worthShowing(stations);
+    // Late in the evening, once is enough to say it.
+    final allQuiet = shown.every(
+      (entry) => nextStationArrivals(entry.station).isEmpty,
+    );
     return Material(
-      color: theme.cardTheme.color ?? theme.colorScheme.surface,
-      borderRadius: BorderRadius.circular(24),
+      color: widget.isCard
+          ? theme.cardTheme.color ?? theme.colorScheme.surface
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(widget.isCard ? 24 : 0),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (index, entry) in _worthShowing(stations).indexed) ...[
+          if (allQuiet)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+              child: Text(
+                l10n.favoriteNoUpcomingArrivals,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          for (final (index, entry) in shown.indexed) ...[
             if (index > 0)
               Divider(
                 height: 1,
-                indent: 18,
-                endIndent: 18,
+                indent: inset,
+                endIndent: inset,
                 color: theme.colorScheme.outlineVariant.withValues(alpha: .5),
               ),
             _StationRow(
               station: entry.station,
               distance: entry.distance,
+              saysNothingComes: !allQuiet,
               saved:
                   _tapped[entry.station.stationId] ??
                   isFavoriteStation(controller, entry.station),
@@ -308,11 +328,29 @@ class _PickerMessage extends StatelessWidget {
   }
 }
 
+/// Until a bus that is only known by the time on its schedule, such as 22:16.
+int? _untilDeparture(StopInfo stop, DateTime now) {
+  final time = RegExp(
+    r'^(\d{1,2}):(\d{2})$',
+  ).firstMatch(stop.msg?.trim() ?? '');
+  if (time == null) return null;
+  // Taiwan has no summer time, and the phone may be in another country.
+  final here = now.toUtc().add(const Duration(hours: 8));
+  final minutes =
+      int.parse(time[1]!) * 60 +
+      int.parse(time[2]!) -
+      (here.hour * 60 + here.minute);
+  // One that has just left is late. Anything else before now is tomorrow.
+  return (minutes < -30 ? minutes + 24 * 60 : math.max(0, minutes)) * 60;
+}
+
 /// The next bus of each route at a station, soonest first.
 List<StationRouteArrival> nextStationArrivals(StationPassbyData station) {
+  final now = DateTime.now();
   final soonest = <String, (int, StationRouteArrival)>{};
   for (final arrival in station.routes) {
-    final seconds = effectiveStopEtaSeconds(arrival.result.matchedStop);
+    final stop = arrival.result.matchedStop;
+    final seconds = effectiveStopEtaSeconds(stop) ?? _untilDeparture(stop, now);
     if (seconds == null || seconds < 0) continue;
     final best = soonest[arrival.result.route.routeName];
     if (best == null || seconds < best.$1) {
@@ -329,6 +367,7 @@ class _StationRow extends StatelessWidget {
   const _StationRow({
     required this.station,
     required this.distance,
+    required this.saysNothingComes,
     required this.saved,
     required this.onToggle,
     required this.onOpen,
@@ -336,6 +375,7 @@ class _StationRow extends StatelessWidget {
 
   final StationPassbyData station;
   final double distance;
+  final bool saysNothingComes;
   final bool saved;
   final VoidCallback onToggle;
   final VoidCallback? onOpen;
@@ -379,10 +419,11 @@ class _StationRow extends StatelessWidget {
                       Text(formatDistance(distance), style: quiet),
                     ],
                   ),
-                  const SizedBox(height: 9),
-                  if (arrivals.isEmpty)
+                  if (arrivals.isNotEmpty || saysNothingComes)
+                    const SizedBox(height: 9),
+                  if (arrivals.isEmpty && saysNothingComes)
                     Text(l10n.favoriteNoUpcomingArrivals, style: quiet)
-                  else
+                  else if (arrivals.isNotEmpty)
                     Wrap(
                       spacing: 22,
                       runSpacing: 8,

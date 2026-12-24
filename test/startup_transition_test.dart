@@ -246,12 +246,12 @@ void main() {
   }
 
   for (final brightness in Brightness.values) {
-    startupTest('the clock of the phone is readable in ${brightness.name}', (
+    startupTest('the clock is white on the header in ${brightness.name}', (
       tester,
       startup,
     ) async {
       await advance(tester, 1200);
-      expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
+      expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
     }, brightness: brightness);
   }
 
@@ -259,7 +259,7 @@ void main() {
     tester,
     startup,
   ) async {
-    const title = Rect.fromLTWH(0, 59, 200, 56);
+    const title = Rect.fromLTWH(0, 118, 200, 46);
     await tester.pump();
     await advance(tester, 900);
     expect(startup.isSettled, isFalse);
@@ -295,7 +295,7 @@ void main() {
     tester,
     startup,
   ) async {
-    const title = Rect.fromLTWH(0, 59, 200, 56);
+    const title = Rect.fromLTWH(0, 118, 200, 46);
     final arriving = find.descendant(
       of: find.byType(StartupWordmark),
       matching: find.byType(ClipPath),

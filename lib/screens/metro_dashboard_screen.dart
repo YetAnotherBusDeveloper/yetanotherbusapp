@@ -685,7 +685,13 @@ class _MetroScreenState extends State<MetroScreen> {
                                 ),
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                            // The bottom bar of phones floats on the list.
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              4,
+                              16,
+                              24 + MediaQuery.paddingOf(context).bottom,
+                            ),
                             children: [
                               _buildSystemSelector(theme),
                               const SizedBox(height: 8),

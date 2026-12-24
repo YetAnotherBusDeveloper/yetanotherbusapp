@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +19,6 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/widgets/background_image_wrapper.dart';
-import 'package:taiwanbus_flutter/screens/home_screen.dart';
 import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
 import 'package:taiwanbus_flutter/screens/metro_dashboard_screen.dart';
 import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
@@ -46,7 +46,7 @@ void main() {
     );
   });
 
-  testWidgets('mobile navigation stays below the scrollable page', (
+  testWidgets('mobile navigation floats on the scrollable page', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 500);
@@ -76,15 +76,9 @@ void main() {
     await _pumpHomeData(tester);
 
     final navigation = find.byType(NavigationBar);
-    final navigationSafeArea = find.ancestor(
-      of: navigation,
-      matching: find.byType(SafeArea),
-    );
     expect(navigation, findsOneWidget);
-    expect(navigationSafeArea, findsOneWidget);
     expect(tester.getSize(navigation).height, 64);
-    expect(tester.getBottomLeft(navigation).dy, 476);
-    expect(tester.getBottomLeft(navigationSafeArea).dy, 500);
+    expect(tester.getBottomLeft(navigation), const Offset(14, 488));
     expect(
       find.ancestor(of: navigation, matching: find.byType(Scrollable)),
       findsNothing,
@@ -92,10 +86,9 @@ void main() {
 
     final navigationTop = tester.getTopLeft(navigation);
     final pageScrollView = find.byWidgetPredicate(
-      (widget) =>
-          widget is SingleChildScrollView &&
-          widget.scrollDirection == Axis.vertical,
+      (widget) => widget is ListView && widget.scrollDirection == Axis.vertical,
     );
+    expect(tester.getBottomLeft(pageScrollView).dy, 500);
     final scrollable = tester.state<ScrollableState>(
       find.descendant(of: pageScrollView, matching: find.byType(Scrollable)),
     );
@@ -104,6 +97,13 @@ void main() {
     await tester.pump();
     expect(scrollable.position.pixels, greaterThan(initialScrollOffset));
     expect(tester.getTopLeft(navigation), navigationTop);
+    // The last row can be scrolled out from under the bar.
+    await tester.drag(pageScrollView, const Offset(0, -900));
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      tester.getRect(find.text('路線 7')).bottom,
+      lessThan(navigationTop.dy),
+    );
 
     await tester.tap(find.text('捷運'));
     await tester.pump(const Duration(milliseconds: 250));
@@ -150,48 +150,6 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 250));
     expect(_modeOpacity(tester, TransitMode.metro), 1);
-  });
-
-  testWidgets('mobile home blocks share their edges and spacing', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 700);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await controller.updateEnableSmartRecommendations(false);
-    await _saveRoutes(3);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('zh', 'TW'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: AppControllerScope(
-          controller: controller,
-          child: const HomeScreen(),
-        ),
-      ),
-    );
-    await _pumpHomeData(tester);
-
-    Rect around(Finder content) => tester.getRect(
-      find.ancestor(of: content, matching: find.byType(Material)).first,
-    );
-    final search = around(find.text('搜尋路線或站牌'));
-    final nearby = around(find.byIcon(Icons.near_me_rounded));
-    final map = around(find.byIcon(Icons.map_rounded));
-    final favorites = [
-      for (var index = 0; index < 3; index++) around(find.text('往 終點 $index')),
-    ];
-    for (final (index, favorite) in favorites.indexed) {
-      expect(favorite.left, search.left);
-      expect(favorite.right, nearby.right);
-      if (index > 0) expect(favorite.top - favorites[index - 1].bottom, 8);
-    }
-    expect(nearby.center.dy, search.center.dy);
-    expect(map.right, nearby.right);
-    expect(map.bottom, lessThan(favorites.first.top));
   });
 
   testWidgets('switching builds only the pages it is about', (tester) async {
@@ -285,42 +243,35 @@ void main() {
         expect(
           tester.getRect(navigation),
           Rect.fromLTWH(
-            layout.padding.left,
-            layout.size.height - layout.padding.bottom - 64,
-            layout.size.width - layout.padding.horizontal,
+            layout.padding.left + 14,
+            layout.size.height - max(10, layout.padding.bottom - 12) - 64,
+            layout.size.width - layout.padding.horizontal - 28,
             64,
           ),
         );
         final page = find.byType(Scaffold);
         expect(page, findsOneWidget);
-        expect(tester.getBottomLeft(page).dy, tester.getTopLeft(navigation).dy);
+        // Only the bicycle map, the last page, ends above the bar.
+        expect(
+          tester.getBottomLeft(page).dy,
+          index < 4
+              ? layout.size.height
+              : tester.getTopLeft(navigation).dy - 10,
+        );
         expect(
           MediaQuery.paddingOf(tester.element(page)).top,
           layout.padding.top,
         );
-        expect(MediaQuery.paddingOf(tester.element(page)).bottom, 0);
+        expect(
+          MediaQuery.paddingOf(tester.element(page)).bottom,
+          index < 4 ? layout.size.height - tester.getTopLeft(navigation).dy : 0,
+        );
 
-        // The navigation surface covers the full width and gesture inset,
-        // independently of each page's cards, tint and background image.
         final surface = find
             .ancestor(of: navigation, matching: find.byType(Material))
             .first;
-        expect(
-          tester.getRect(surface),
-          Rect.fromLTWH(
-            0,
-            layout.size.height - layout.padding.bottom - 64,
-            layout.size.width,
-            64 + layout.padding.bottom,
-          ),
-        );
-        final material = tester.widget<Material>(surface);
-        final colors = Theme.of(tester.element(navigation)).colorScheme;
-        expect(material.color, colors.surfaceContainerHigh);
-        expect(
-          material.shape,
-          Border(top: BorderSide(color: colors.outlineVariant)),
-        );
+        expect(tester.getRect(surface), tester.getRect(navigation));
+        expect(tester.widget<Material>(surface).shape, isA<StadiumBorder>());
         for (final type in [ListView, Card, BackgroundImageWrapper]) {
           expect(
             find.ancestor(of: navigation, matching: find.byType(type)),

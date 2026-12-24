@@ -159,7 +159,6 @@ class StreetMap extends StatefulWidget {
     required this.focus,
     required this.builder,
     this.padding = EdgeInsets.zero,
-    this.fade = 0,
     this.tiles,
     super.key,
   });
@@ -167,9 +166,6 @@ class StreetMap extends StatefulWidget {
   /// The places that have to be seen.
   final List<LatLng> focus;
   final EdgeInsets padding;
-
-  /// The height at the lower edge in which the ground disappears.
-  final double fade;
   final StreetTiles? tiles;
   final Widget Function(BuildContext context, StreetCamera camera) builder;
 
@@ -262,21 +258,15 @@ class _StreetMapState extends State<StreetMap> {
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)..scale(_pixelRatio);
-    _paintStreets(
-      canvas,
-      camera,
-      [
-        for (final (origin, tile) in loaded)
-          (
-            (origin - StreetCamera._world(camera.center)) * camera._scale +
-                camera.size.center(Offset.zero),
-            camera._scale / count,
-            tile,
-          ),
-      ],
-      colors,
-      widget.fade,
-    );
+    _paintStreets(canvas, camera, [
+      for (final (origin, tile) in loaded)
+        (
+          (origin - StreetCamera._world(camera.center)) * camera._scale +
+              camera.size.center(Offset.zero),
+          camera._scale / count,
+          tile,
+        ),
+    ], colors);
     final picture = recorder.endRecording();
     final image = await picture.toImage(
       (camera.size.width * _pixelRatio).ceil(),
@@ -358,7 +348,6 @@ void _paintStreets(
   StreetCamera camera,
   List<(Offset, double, StreetTile)> tiles,
   StreetColors colors,
-  double fade,
 ) {
   final everything = Offset.zero & camera.size;
   canvas
@@ -437,18 +426,4 @@ void _paintStreets(
         ..strokeWidth = width,
     );
   }
-
-  if (fade <= 0) return;
-  final height = camera.size.height;
-  canvas.drawRect(
-    everything,
-    Paint()
-      ..blendMode = BlendMode.dstIn
-      ..shader = ui.Gradient.linear(
-        Offset(0, height - fade),
-        Offset(0, height),
-        const [Color(0xFF000000), Color(0x99000000), Color(0x00000000)],
-        const [0, .45, 1],
-      ),
-  );
 }

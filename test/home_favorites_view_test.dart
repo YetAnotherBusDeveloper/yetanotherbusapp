@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -140,12 +139,33 @@ void main() {
   Future<void> close(WidgetTester tester) =>
       tester.pumpWidget(const SizedBox.shrink());
 
-  double top(WidgetTester tester, String favorite) =>
-      tester.getTopLeft(find.byKey(ValueKey('home-favorite-$favorite'))).dy;
+  Finder row(String favorite) =>
+      find.byKey(ValueKey('home-favorite-$favorite'));
 
-  testWidgets('shows live times at once, with the usual bus first', (
-    tester,
-  ) async {
+  Finder within(String favorite, String text) => find.descendant(
+    of: row(favorite),
+    matching: find.text(text, findRichText: true),
+  );
+
+  Future<void> openTab(WidgetTester tester, String name) async {
+    await tester.tap(find.text(name));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<void> openMore(WidgetTester tester, String action) async {
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    await tester.tap(find.text(action));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+  }
+
+  testWidgets('shows the saved stops with live times at once', (tester) async {
     await pumpHome(
       tester,
       _repository(),
@@ -159,25 +179,31 @@ void main() {
       usage: _usual307(),
     );
 
-    expect(find.text('2分'), findsOneWidget);
-    expect(find.text('9分'), findsOneWidget);
-    expect(find.text('12分'), findsOneWidget);
-    expect(find.text('往 撫遠街'), findsOneWidget);
-    expect(find.text('669'), findsOneWidget);
-    expect(find.text('往 臺大醫院'), findsOneWidget);
-    // Said once for each place, not in every row.
-    expect(find.text('捷運西門站'), findsOneWidget);
-    expect(find.text('常搭'), findsOneWidget);
-    // Lifted to the top, not listed twice; the others keep their order.
-    expect(top(tester, 'tpe:1:0:1'), lessThan(top(tester, 'tpe:2:0:1')));
+    final (slow, station, soon) = (
+      'tpe:2:0:1',
+      'station:tpe:station-10',
+      'tpe:1:0:1',
+    );
+    for (final (favorite, time, bus, place) in [
+      (slow, '9分', '234 往 板橋', '捷運西門站'),
+      (station, '12分', '669 往 臺大醫院', '臺北車站'),
+      (soon, '2分', '307 往 撫遠街', '捷運西門站'),
+    ]) {
+      expect(within(favorite, time), findsOneWidget);
+      expect(within(favorite, bus), findsOneWidget);
+      expect(within(favorite, place), findsOneWidget);
+    }
+    // In the order they were saved, one below the other, time first.
+    expect(tester.getRect(row(slow)).bottom, tester.getRect(row(station)).top);
+    expect(tester.getRect(row(station)).bottom, tester.getRect(row(soon)).top);
     expect(
-      top(tester, 'tpe:2:0:1'),
-      lessThan(top(tester, 'station:tpe:station-10')),
+      tester.getRect(within(slow, '9分')).right,
+      lessThan(tester.getRect(within(slow, '捷運西門站')).left),
     );
     await close(tester);
   });
 
-  testWidgets('a usual bus from outside the group is updated in one request', (
+  testWidgets('the usual bus is in the first tab, above the stops around', (
     tester,
   ) async {
     final repository = _repository();
@@ -189,13 +215,27 @@ void main() {
       },
       usage: _usual307(),
     );
+    // The app opens with what was saved, and asks only about that.
+    expect(row('tpe:1:0:1'), findsNothing);
+    expect(repository.liveRouteIds.last, ['TPE2']);
 
-    expect(find.text('常搭'), findsOneWidget);
-    expect(repository.liveRouteIds.last, unorderedEquals(['TPE1', 'TPE2']));
+    await openTab(tester, '推薦');
+    expect(within('tpe:1:0:1', '2分'), findsOneWidget);
+    expect(repository.liveRouteIds.last, ['TPE1']);
+    expect(
+      tester.getRect(row('tpe:1:0:1')).bottom,
+      lessThan(tester.getRect(find.text('臺北車站')).top),
+    );
     await close(tester);
+
+    // Looking around does not change what the app opens with.
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('home_favorite_group'), isNull);
   });
 
-  testWidgets('the usual bus goes where the open group goes', (tester) async {
+  testWidgets('the usual bus goes where the last open group goes', (
+    tester,
+  ) async {
     final pushes = _Pushes();
     await pumpHome(
       tester,
@@ -208,8 +248,8 @@ void main() {
       preferences: {'home_favorite_group': '回家'},
       observer: pushes,
     );
-    expect(find.text('常搭'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('home-favorite-tpe:1:0:1')));
+    await openTab(tester, '推薦');
+    await tester.tap(row('tpe:1:0:1'));
     final page = (pushes.last! as MaterialPageRoute<void>).builder(
       tester.element(find.byType(HomeFavoritesView)),
     );
@@ -218,9 +258,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a tap shows a bus on the map, and another one opens its route', (
-    tester,
-  ) async {
+  testWidgets('a tap opens the route', (tester) async {
     final pushes = _Pushes();
     await pumpHome(
       tester,
@@ -230,23 +268,7 @@ void main() {
       },
       observer: pushes,
     );
-    final home = pushes.last;
-    final slow = find.byKey(const ValueKey('home-favorite-tpe:2:0:1'));
-    final soon = find.byKey(const ValueKey('home-favorite-tpe:1:0:1'));
-    SemanticsNode row(Finder finder) => tester.getSemantics(
-      find.descendant(of: finder, matching: find.byType(InkWell)),
-    );
-    // The bus that comes first is the one to look at.
-    expect(row(soon), isSemantics(isSelected: true));
-    expect(row(slow), isSemantics(isSelected: false));
-
-    await tester.tap(slow);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(row(slow), isSemantics(isSelected: true));
-    expect(row(soon), isSemantics(isSelected: false));
-    expect(pushes.last, same(home));
-
-    await tester.tap(slow);
+    await tester.tap(row('tpe:2:0:1'));
     final page = (pushes.last! as MaterialPageRoute<void>).builder(
       tester.element(find.byType(HomeFavoritesView)),
     );
@@ -255,22 +277,68 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('empty groups can still be managed', (tester) async {
-    await pumpHome(tester, _repository(), favorites: {'通勤': []});
-    await tester.tap(find.byIcon(Icons.edit_outlined));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 80));
-    }
-    expect(find.byType(FavoritesScreen), findsOneWidget);
-    await close(tester);
-
-    // Somebody new has nothing to manage.
-    await pumpHome(tester, _repository());
-    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+  testWidgets('the list gets at least twice the room of the header', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(393, 852)
+      ..devicePixelRatio = 1
+      ..padding = const FakeViewPadding(top: 59, bottom: 34);
+    addTearDown(tester.view.reset);
+    await pumpHome(
+      tester,
+      _repository(),
+      favorites: {
+        '通勤': [_stop(2, '234', '捷運西門站')],
+      },
+    );
+    final list = tester.getRect(find.byType(TabBarView));
+    expect(list.height, greaterThanOrEqualTo(list.top * 2));
+    expect(tester.getRect(row('tpe:2:0:1')).top, list.top);
     await close(tester);
   });
 
-  testWidgets('groups are buttons, and the last one opens next time', (
+  testWidgets('large text fits', (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await pumpHome(
+      tester,
+      _repository(),
+      favorites: {
+        '通勤': [_stop(2, '234', '捷運西門站'), _station('10', '臺北車站')],
+      },
+    );
+    expect(tester.takeException(), isNull);
+    await openTab(tester, '推薦');
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
+  testWidgets('empty groups can still be managed', (tester) async {
+    await pumpHome(tester, _repository(), favorites: {'通勤': []});
+    expect(find.text('通勤'), findsNothing);
+    await openMore(tester, '管理最愛');
+    expect(find.byType(FavoritesScreen), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the menu has everything else', (tester) async {
+    await pumpHome(tester, _repository());
+    await tester.tap(find.byIcon(Icons.menu_rounded));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    for (final name in ['附近站牌', '公車地圖', '公告', '資料庫與下載', '設定']) {
+      expect(find.text(name).hitTestable(), findsOneWidget);
+    }
+    await close(tester);
+  });
+
+  testWidgets('groups are tabs, and the last one opens next time', (
     tester,
   ) async {
     final favorites = {
@@ -282,8 +350,9 @@ void main() {
     expect(find.text('空的'), findsNothing);
     expect(find.text('2分'), findsOneWidget);
 
-    await tester.tap(find.text('回家'));
-    for (var i = 0; i < 4; i++) {
+    // Swiping goes to the next one, like a tap on it.
+    await tester.fling(find.byType(TabBarView), const Offset(-300, 0), 1200);
+    for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 80));
     }
     expect(find.text('2分'), findsNothing);
@@ -313,7 +382,6 @@ void main() {
         '通勤': [_stop(2, '234', '捷運西門站')],
       },
     );
-    expect(find.text('自動更新中'), findsOneWidget);
     final requests = repository.liveRequests;
 
     repository.offline = true;
@@ -322,7 +390,6 @@ void main() {
     expect(repository.liveRequests, greaterThan(requests));
     expect(find.text('9分'), findsOneWidget);
     expect(find.text('即時資訊更新失敗'), findsOneWidget);
-    expect(find.text('自動更新中'), findsOneWidget);
     await close(tester);
   });
 
@@ -337,23 +404,17 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 11));
     await tester.pump(const Duration(milliseconds: 50));
-    final requests = repository.liveRequests;
-    expect(requests, greaterThan(1));
+    expect(repository.liveRequests, greaterThan(1));
 
-    await tester.tap(find.text('自動更新中'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('自動更新已關閉'), findsOneWidget);
+    await openMore(tester, '自動更新');
+    final requests = repository.liveRequests;
     // Old times stop running down, so their age is shown.
     expect(find.textContaining('上次更新'), findsOneWidget);
-    expect(
-      tester.getSemantics(find.text('自動更新已關閉')),
-      isSemantics(isToggled: false),
-    );
     await tester.pump(const Duration(seconds: 60));
     expect(repository.liveRequests, requests);
 
     // Pulling down still updates.
-    await tester.fling(find.text('往 板橋'), const Offset(0, 400), 1000);
+    await tester.fling(row('tpe:2:0:1'), const Offset(0, 400), 1000);
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 400));
     }
@@ -430,11 +491,30 @@ void main() {
       controller.favoritesInGroup('收藏').single.stableKey,
       'station:tpe:station-11',
     );
-    expect(
-      find.byKey(const ValueKey('home-favorite-station:tpe:station-11')),
-      findsOneWidget,
+    // The other one can still be saved, and the saved one has its own tab.
+    expect(find.text('臺北車站'), findsOneWidget);
+    await openTab(tester, '收藏');
+    expect(within('station:tpe:station-11', '2分'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('at night a saved stop does not hide the ones around it', (
+    tester,
+  ) async {
+    await pumpHome(
+      tester,
+      MemoryBusRepository()
+        ..addStation('10', '臺北車站', arrivals: [('669', '臺大醫院', null)])
+        ..addStation('11', '捷運西門站', arrivals: [('234', '板橋', null)]),
+      favorites: {
+        '通勤': [_station('11', '捷運西門站')],
+      },
     );
-    expect(find.text('臺北車站'), findsNothing);
+    await openTab(tester, '推薦');
+    expect(find.text('臺北車站'), findsOneWidget);
+    expect(find.text('捷運西門站'), findsOneWidget);
+    // Said once for all of them.
+    expect(find.text('目前沒有即將抵達班次'), findsOneWidget);
     await close(tester);
   });
 

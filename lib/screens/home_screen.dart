@@ -42,27 +42,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  bool _hideDatabaseForWeatherOverflow = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final controller = AppControllerScope.of(context);
-    final isDesktop =
-        MediaQuery.sizeOf(context).width >=
-        HomeScreen._desktopSidebarBreakpoint;
-    if (isDesktop || !controller.settings.showWeatherInAppBar) {
-      _hideDatabaseForWeatherOverflow = false;
-    }
-  }
-
-  void _handleWeatherOverflow() {
-    if (_hideDatabaseForWeatherOverflow || !mounted) {
-      return;
-    }
-    setState(() => _hideDatabaseForWeatherOverflow = true);
-  }
-
   Future<void> _openDatabaseSettings(
     BuildContext context,
     AppController controller,
@@ -273,87 +252,86 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     return Scaffold(
       backgroundColor: hasBusBackgroundImage ? Colors.transparent : null,
-      appBar: AppBar(
-        title: WeatherAppBarTitle(
-          title: 'YABus',
-          titleWidth: isDesktop ? 144 : 96,
-          titleWidget: Transform.translate(
-            offset: Offset(0, isDesktop ? -2 : 0),
-            child: StartupWordmark(
-              size: isDesktop ? const Size(144, 32) : const Size(96, 21),
-            ),
-          ),
-          // The chip already has a fix; pass it on so the page loads at once.
-          onTap: (latitude, longitude) => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  WeatherScreen(latitude: latitude, longitude: longitude),
-            ),
-          ),
-          // Keep the database shortcut when everything fits. On a narrow
-          // mobile app bar, let weather claim that space after it has real
-          // data and can prove the complete title would overflow.
-          onOverflow: !kIsWeb && !isDesktop && !_hideDatabaseForWeatherOverflow
-              ? _handleWeatherOverflow
-              : null,
-        ),
-        titleSpacing: 24,
-        automaticallyImplyLeading: false,
-        actionsPadding: const EdgeInsets.only(right: 16),
-        actions: StartupEntrance.actions([
-          if (kIsWeb) const _WebPwaInstallButton(),
-          if (!kIsWeb && (isDesktop || !_hideDatabaseForWeatherOverflow))
-            IconButton(
-              tooltip: l10n.databaseDownloadsTitle,
-              onPressed: () => _openDatabaseSettings(context, controller),
-              icon: controller.downloadingDatabase
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Badge(
-                      isLabelVisible: controller.hasPendingDatabaseUpdates,
-                      child: Icon(
-                        controller.databaseReady
-                            ? Icons.storage_rounded
-                            : Icons.cloud_download_outlined,
-                      ),
-                    ),
-            ),
-          IconButton(
-            tooltip: l10n.announcementsTitle,
-            onPressed: () {
-              Navigator.of(context).pushNamed(AppRoutes.announcements);
-            },
-            icon:
-                controller.announcementsLoading &&
-                    controller.announcements.isEmpty
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Badge(
-                    isLabelVisible: controller.hasUnreadAnnouncements,
-                    child: const Icon(Icons.campaign_outlined),
+      // Phones have a header of their own, which belongs to the list.
+      appBar: !isDesktop
+          ? null
+          : AppBar(
+              title: WeatherAppBarTitle(
+                title: 'YABus',
+                titleWidth: 144,
+                titleWidget: Transform.translate(
+                  offset: const Offset(0, -2),
+                  child: const StartupWordmark(size: Size(144, 32)),
+                ),
+                // The chip already has a fix; pass it on so the page loads at once.
+                onTap: (latitude, longitude) => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        WeatherScreen(latitude: latitude, longitude: longitude),
                   ),
-          ),
-          IconButton(
-            tooltip: l10n.commonSettings,
-            onPressed: () => openAdaptiveSettingsScreen(context),
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        ]),
-      ),
+                ),
+              ),
+              titleSpacing: 24,
+              automaticallyImplyLeading: false,
+              actionsPadding: const EdgeInsets.only(right: 16),
+              actions: StartupEntrance.actions([
+                if (kIsWeb) const _WebPwaInstallButton(),
+                if (!kIsWeb)
+                  IconButton(
+                    tooltip: l10n.databaseDownloadsTitle,
+                    onPressed: () => _openDatabaseSettings(context, controller),
+                    icon: controller.downloadingDatabase
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Badge(
+                            isLabelVisible:
+                                controller.hasPendingDatabaseUpdates,
+                            child: Icon(
+                              controller.databaseReady
+                                  ? Icons.storage_rounded
+                                  : Icons.cloud_download_outlined,
+                            ),
+                          ),
+                  ),
+                IconButton(
+                  tooltip: l10n.announcementsTitle,
+                  onPressed: () {
+                    Navigator.of(context).pushNamed(AppRoutes.announcements);
+                  },
+                  icon:
+                      controller.announcementsLoading &&
+                          controller.announcements.isEmpty
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Badge(
+                          isLabelVisible: controller.hasUnreadAnnouncements,
+                          child: const Icon(Icons.campaign_outlined),
+                        ),
+                ),
+                IconButton(
+                  tooltip: l10n.commonSettings,
+                  onPressed: () => openAdaptiveSettingsScreen(context),
+                  icon: const Icon(Icons.settings_outlined),
+                ),
+              ]),
+            ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
           return StartupPanel(
-            color: _shouldShowHomeBackground(controller)
+            color: !isWideLayout && hasBusBackgroundImage
+                // The list has no cards to keep it readable on a picture.
+                ? theme.cardTheme.color
+                : _shouldShowHomeBackground(controller)
                 ? colorScheme.primaryContainer.withValues(
                     alpha:
                         controller.settings.homeBackgroundOpacity *
-                        // Around the map, a full colour is all one would see.
+                        // Without cards, a full colour is all one would see.
                         (isWideLayout
                             ? 1
                             : theme.brightness == Brightness.dark
@@ -377,7 +355,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   )
-                : const HomeFavoritesView(),
+                : HomeFavoritesView(
+                    action: kIsWeb ? const _WebPwaInstallButton() : null,
+                  ),
           );
         },
       ),

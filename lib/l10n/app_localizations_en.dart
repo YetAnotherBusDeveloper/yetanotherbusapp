@@ -425,18 +425,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'See buses across the region and open a vehicle to view its route and stops.';
 
   @override
-  String get homeUsualTag => 'Usual';
-
-  @override
   String homeNextBus(String route) {
     return 'Next: $route';
   }
 
   @override
-  String get homeAutoUpdating => 'Updates automatically';
+  String get homeRecommendedTab => 'For you';
 
   @override
-  String get homeAutoUpdateOff => 'Auto-update is off';
+  String get homeMenu => 'Menu';
+
+  @override
+  String get homeMore => 'More';
+
+  @override
+  String get homeAutoUpdate => 'Update automatically';
 
   @override
   String homeLastUpdated(String time) {
@@ -454,17 +457,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeSaveHint => 'Tap a heart to see it here next time';
-
-  @override
-  String homeStopsLeft(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count stops away',
-      one: '1 stop away',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get homeFindNearby => 'Find nearby stops';

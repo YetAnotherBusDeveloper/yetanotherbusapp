@@ -789,29 +789,35 @@ abstract class AppLocalizations {
   /// **'See buses across the region and open a vehicle to view its route and stops.'**
   String get homeBusMapDescription;
 
-  /// No description provided for @homeUsualTag.
-  ///
-  /// In en, this message translates to:
-  /// **'Usual'**
-  String get homeUsualTag;
-
   /// No description provided for @homeNextBus.
   ///
   /// In en, this message translates to:
   /// **'Next: {route}'**
   String homeNextBus(String route);
 
-  /// No description provided for @homeAutoUpdating.
+  /// No description provided for @homeRecommendedTab.
   ///
   /// In en, this message translates to:
-  /// **'Updates automatically'**
-  String get homeAutoUpdating;
+  /// **'For you'**
+  String get homeRecommendedTab;
 
-  /// No description provided for @homeAutoUpdateOff.
+  /// No description provided for @homeMenu.
   ///
   /// In en, this message translates to:
-  /// **'Auto-update is off'**
-  String get homeAutoUpdateOff;
+  /// **'Menu'**
+  String get homeMenu;
+
+  /// No description provided for @homeMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get homeMore;
+
+  /// No description provided for @homeAutoUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update automatically'**
+  String get homeAutoUpdate;
 
   /// No description provided for @homeLastUpdated.
   ///
@@ -842,12 +848,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap a heart to see it here next time'**
   String get homeSaveHint;
-
-  /// No description provided for @homeStopsLeft.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 stop away} other{{count} stops away}}'**
-  String homeStopsLeft(int count);
 
   /// No description provided for @homeFindNearby.
   ///

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -39,6 +40,7 @@ class _MainTransitShellState extends State<MainTransitShell>
 
   static const _desktopRailExtendedBreakpoint = 1280.0;
   static const _compactNavigationHeight = 64.0;
+  static const _navigationMargin = 10.0;
   static const _switchDuration = AppMotion.quick;
 
   late final Animation<double> _arrival = _modeTransitionController.drive(
@@ -139,16 +141,19 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
 
     if (isMobile) {
-      final mobileModeStack = MediaQuery.removePadding(
-        context: context,
-        removeBottom: true,
-        child: modeStack,
-      );
-      return Column(
-        children: [
-          Expanded(child: mobileModeStack),
-          StartupEntrance.bottomBar(child: _buildModeNavigation()),
-        ],
+      // The bar floats, and the lists go on under it.
+      return ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            modeStack,
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: StartupEntrance.bottomBar(child: _buildModeNavigation()),
+            ),
+          ],
+        ),
       );
     }
 
@@ -207,18 +212,32 @@ class _MainTransitShellState extends State<MainTransitShell>
   Widget _buildModeNavigation() {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    // NavigationBar has its own SafeArea. The status-bar inset belongs to
-    // the page above, not to this bottom bar; keep the other insets intact.
-    return MediaQuery.removePadding(
-      context: context,
-      removeTop: true,
-      child: Material(
-        color: theme.colorScheme.surfaceContainerHigh,
-        elevation: 8,
-        shadowColor: theme.colorScheme.shadow.withValues(alpha: 0.2),
-        shape: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
-        child: SafeArea(
-          top: false,
+    final colors = theme.colorScheme;
+    final insets = MediaQuery.paddingOf(context);
+    final shape = StadiumBorder(
+      side: BorderSide(color: colors.outlineVariant.withValues(alpha: .6)),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        insets.left + 14,
+        0,
+        insets.right + 14,
+        _navigationBottom(context),
+      ),
+      // NavigationBar has its own SafeArea, but the insets are around the bar.
+      child: MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        removeTop: true,
+        removeRight: true,
+        removeBottom: true,
+        child: Material(
+          color: colors.surfaceContainerHigh.withValues(alpha: .96),
+          elevation: 10,
+          shadowColor: Colors.black.withValues(alpha: .5),
+          surfaceTintColor: Colors.transparent,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
           child: NavigationBar(
             animationDuration: AppMotion.duration(context),
             height: _compactNavigationHeight,
@@ -248,6 +267,36 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
   }
 
+  /// Phones without a home button leave more room below than the bar needs.
+  double _navigationBottom(BuildContext context) =>
+      math.max(_navigationMargin, MediaQuery.paddingOf(context).bottom - 12);
+
+  /// The lists end above the bar, but show under it. The bicycle map has its
+  /// buttons down there, and stays above.
+  Widget _aboveNavigation(TransitMode mode, Widget page) => Builder(
+    builder: (context) {
+      final height = _compactNavigationHeight + _navigationBottom(context);
+      if (mode == TransitMode.youbike) {
+        return Padding(
+          padding: EdgeInsets.only(bottom: height + _navigationMargin),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: page,
+          ),
+        );
+      }
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(
+          padding: media.padding.copyWith(bottom: height),
+          viewPadding: media.viewPadding.copyWith(bottom: height),
+        ),
+        child: page,
+      );
+    },
+  );
+
   Widget _pageForMode(TransitMode mode, {required bool isMobile}) {
     final isActive = mode == _currentMode;
     final last = _pages[mode];
@@ -260,7 +309,9 @@ class _MainTransitShellState extends State<MainTransitShell>
       // All 5 transit modes share the 'bus' (main/home) page key
       // so the background image is shared across the home page tabs.
       pageKey: 'bus',
-      child: _buildScreenForMode(mode, isMobile: isMobile),
+      child: isMobile
+          ? _aboveNavigation(mode, _buildScreenForMode(mode, isMobile: true))
+          : _buildScreenForMode(mode, isMobile: false),
     );
     _pages[mode] = (isActive: isActive, isMobile: isMobile, page: page);
     return page;

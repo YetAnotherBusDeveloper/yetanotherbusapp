@@ -442,7 +442,13 @@ class _ThsrScreenState extends State<ThsrScreen> {
                           onRefresh: () => _loadInitialData(refresh: true),
                           child: ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                            // The bottom bar of phones floats on the list.
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              4,
+                              16,
+                              24 + MediaQuery.paddingOf(context).bottom,
+                            ),
                             children: [
                               if (_alerts.isNotEmpty) ...[
                                 RailAlertCard(alerts: _alerts),

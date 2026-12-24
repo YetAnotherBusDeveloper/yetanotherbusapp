@@ -44,6 +44,7 @@ import '../widgets/route_bus_map_sheet.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
 import '../widgets/stop_transfer_sheet.dart';
+import '../widgets/stop_name_line.dart';
 import '../widgets/transit_station_name.dart';
 import 'favorite_groups_screen.dart';
 
@@ -200,7 +201,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   _RouteDetailStatus? _status;
   RouteDetailData? _detail;
   Timer? _countdownTimer;
-  late final AnimationController _countdownProgressController;
+
+  /// How much of the time until the next update has passed, from 0 to 1.
+  final _countdownProgress = ValueNotifier<double>(0);
+  Timer? _countdownProgressTimer;
+
+  /// Completes when the stops stop moving. Null while they stand still.
+  Completer<void>? _scrolling;
+
+  /// Goes up when only the line below the stops has something new to say.
+  final _statusRevision = ValueNotifier<int>(0);
   late final AnimationController _initialStopsRevealController;
   late final Animation<double> _initialStopsOpacity;
   Timer? _initialStopsRevealTimer;
@@ -310,7 +320,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
     _liveMapFamilyRouteIds = ValueNotifier<List<String>>(const <String>[]);
     _remainingSeconds = ValueNotifier<int>(0);
-    _countdownProgressController = AnimationController(vsync: this);
     _initialStopsRevealController = AnimationController(
       vsync: this,
       duration: AppMotion.standard,
@@ -413,7 +422,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _routeVisitTimer?.cancel();
     _etaAccuracyRetryTimer?.cancel();
     _initialStopsRevealTimer?.cancel();
-    _countdownProgressController.dispose();
+    _countdownProgressTimer?.cancel();
+    _countdownProgress.dispose();
+    _statusRevision.dispose();
     _initialStopsRevealController.dispose();
     _selectedMapPathId.dispose();
     _liveMapStopsByPath.dispose();
@@ -503,6 +514,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  /// For changes that only the line below the stops shows. The list, which may
+  /// be under a moving finger, is left alone.
+  void _updateStatus(VoidCallback change) {
+    if (_detail == null) {
+      setState(change);
+      return;
+    }
+    change();
+    _statusRevision.value++;
+  }
+
+  bool _handleStopsScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical) {
+      if (notification is ScrollStartNotification) {
+        _scrolling ??= Completer<void>();
+      } else if (notification is ScrollEndNotification) {
+        _scrolling?.complete();
+        _scrolling = null;
+      }
+    }
+    return false;
+  }
+
+  /// New times change every row at once, which is the most work this page has.
+  /// It can wait a moment for a list that is moving.
+  Future<void> _whenStopsRest() async =>
+      _scrolling?.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+
   Future<void> _refresh({bool setLoadingState = true}) async {
     if (_shouldSuspendForegroundRefreshes) {
       return;
@@ -519,7 +558,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         );
 
     if (setLoadingState) {
-      setState(() {
+      _updateStatus(() {
         _isLoading = true;
         _isFamilyLoading = false;
         _error = null;
@@ -598,6 +637,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         Error.throwWithStackTrace(error, primaryResult.stackTrace!);
       }
       var fetchedDetail = primaryResult.detail!;
+      await _whenStopsRest();
       if (!mounted ||
           requestId != _refreshRequestId ||
           !_canApplyPendingForegroundResult) {
@@ -616,6 +656,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           fetchedDetail,
           provider: widget.provider,
         );
+        await _whenStopsRest();
         if (!mounted ||
             requestId != _refreshRequestId ||
             !_canApplyPendingForegroundResult) {
@@ -737,7 +778,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (!mounted || requestId != _refreshRequestId) {
       return;
     }
-    setState(() {
+    _updateStatus(() {
       _isFamilyLoading = true;
       _status = _RouteDetailStatus.loadingFamily;
     });
@@ -745,6 +786,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       final enriched = await AppControllerScope.read(
         context,
       ).enrichRouteWithFamily(selected, provider: widget.provider);
+      if (!identical(enriched, _detail)) await _whenStopsRest();
       if (!mounted ||
           requestId != _refreshRequestId ||
           !_canApplyPendingForegroundResult) {
@@ -752,7 +794,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
       _syncLiveMapData(enriched, replaceFamilyRouteIds: true);
       _syncTabController(enriched);
-      setState(() {
+      // Most routes have no variants, and the stops are the same as before.
+      final update = identical(enriched, _detail) ? _updateStatus : setState;
+      update(() {
         _detail = enriched;
         _isFamilyLoading = false;
         _status = enriched.hasLiveData
@@ -768,7 +812,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (!mounted || requestId != _refreshRequestId) {
         return;
       }
-      setState(() {
+      _updateStatus(() {
         _isFamilyLoading = false;
         _status = selected.hasLiveData
             ? null
@@ -1500,12 +1544,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   void _startCountdown(int seconds) {
     _countdownTimer?.cancel();
     _remainingSeconds.value = seconds;
-    _countdownProgressController
-      ..stop()
-      ..duration = Duration(seconds: seconds <= 0 ? 1 : seconds)
-      ..value = 0;
+    _countdownProgressTimer?.cancel();
+    _countdownProgress.value = 0;
     if (seconds > 0) {
-      unawaited(_countdownProgressController.forward(from: 0));
+      // The bar moves a few points a second. Drawing every frame for that
+      // would keep the phone busy for as long as the page is open.
+      const step = Duration(milliseconds: 50);
+      final steps = Duration(seconds: seconds).inMilliseconds ~/ 50;
+      _countdownProgressTimer = Timer.periodic(step, (timer) {
+        _countdownProgress.value = math.min(1, timer.tick / steps);
+        if (timer.tick >= steps) timer.cancel();
+      });
     }
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -1917,12 +1966,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           state: loading,
           child: loading
               ? const LinearProgressIndicator(minHeight: 4)
-              : AnimatedBuilder(
-                  animation: _countdownProgressController,
-                  builder: (context, child) => LinearProgressIndicator(
-                    value: _countdownProgressController.value,
-                    minHeight: 4,
-                  ),
+              : ValueListenableBuilder<double>(
+                  valueListenable: _countdownProgress,
+                  builder: (context, value, child) =>
+                      LinearProgressIndicator(value: value, minHeight: 4),
                 ),
         );
       },
@@ -2074,7 +2121,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   void _pauseForegroundRefreshLoop({bool invalidateRequest = false}) {
     _countdownTimer?.cancel();
-    _countdownProgressController.stop();
+    _countdownProgressTimer?.cancel();
     if (invalidateRequest) {
       _refreshRequestId += 1;
     }
@@ -6751,45 +6798,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
-  double _measureMaxLineWidth(
-    BuildContext context,
-    String text,
-    TextStyle? style,
-  ) {
-    final textDirection = Directionality.of(context);
-    var maxWidth = 0.0;
-    for (final line in text.split('\n')) {
-      final painter = TextPainter(
-        text: TextSpan(text: line, style: style),
-        maxLines: 1,
-        textDirection: textDirection,
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      maxWidth = math.max(maxWidth, painter.width);
-    }
-    return maxWidth;
-  }
-
-  double _estimateRouteStatusPillWidth(
-    BuildContext context, {
-    required IconData icon,
-    String? label,
-    bool showStackedBuses = false,
-  }) {
-    final hasLabel = label != null && label.trim().isNotEmpty;
-    final labelWidth = hasLabel
-        ? _measureMaxLineWidth(
-            context,
-            label,
-            const TextStyle(fontWeight: FontWeight.w700),
-          )
-        : 0.0;
-    final horizontalPadding = hasLabel ? 28.0 : 20.0;
-    final gap = hasLabel ? 8.0 : 0.0;
-    final iconWidth = showStackedBuses ? 22.0 : 18.0;
-    return horizontalPadding + iconWidth + gap + labelWidth;
-  }
-
   Widget _buildVehicleMenuItem(BuildContext context, BusVehicle vehicle) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
@@ -6958,17 +6966,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required bool isNearest,
     required bool isDestination,
   }) {
-    final l10n = AppLocalizations.of(context);
     final stopNameStyle = theme.textTheme.headlineSmall?.copyWith(
       fontSize: 18,
       fontWeight: FontWeight.w600,
       color: theme.colorScheme.primary,
       height: 1.2,
-    );
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final stopNamePrimary = stop.transitName.chinesePrimary;
-    final stopNameSecondary = stop.transitName.foreignSecondaryForLocale(
-      locale,
     );
     final stopNameSecondaryStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -6977,7 +6979,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           : (stopNameStyle!.fontSize! * 0.72).clamp(11.0, 14.0),
       height: 1.15,
     );
-    final hasAlert = _stopHasAlert(stop);
     final hasPinnedBus = _stopHasPinnedBus(stop);
 
     return Material(
@@ -7019,170 +7020,38 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final trailingStatus = _buildTrailingStatus(
-                            context,
-                            theme,
-                            stop,
-                            isNearest: isNearest,
-                            isDestination: isDestination,
-                          );
-                          final vehicleStatusStyle = stop.buses.isEmpty
-                              ? null
-                              : _vehicleStatusStyle(
-                                  theme,
-                                  stop,
-                                  isNearest: isNearest,
-                                );
-                          final trailingStatusWidth = switch ((
-                            isNearest,
-                            isDestination,
-                            stop.buses.isNotEmpty,
-                          )) {
-                            (true, _, true) =>
-                              _estimateRouteStatusPillWidth(
-                                    context,
-                                    icon: vehicleStatusStyle!.icon,
-                                    showStackedBuses:
-                                        vehicleStatusStyle.showStackedBuses,
-                                  ) +
-                                  8.0 +
-                                  _estimateRouteStatusPillWidth(
-                                    context,
-                                    icon: Icons.gps_fixed_rounded,
-                                  ),
-                            (true, _, false) => _estimateRouteStatusPillWidth(
-                              context,
-                              icon: Icons.gps_fixed_rounded,
-                            ),
-                            (false, true, _) => _estimateRouteStatusPillWidth(
-                              context,
-                              icon: Icons.flag_rounded,
-                              label: l10n.routeDetailDestinationStop,
-                            ),
-                            (false, false, true) =>
-                              _estimateRouteStatusPillWidth(
-                                context,
-                                icon: vehicleStatusStyle!.icon,
-                                label: null,
-                                showStackedBuses:
-                                    vehicleStatusStyle.showStackedBuses,
-                              ),
-                            _ => 0.0,
-                          };
-                          final stopNameMaxWidth = math.max(
-                            0.0,
-                            constraints.maxWidth -
-                                trailingStatusWidth -
-                                (trailingStatus == null ? 0.0 : 8.0) -
-                                (hasAlert ? 16.0 : 0.0) -
-                                4.0,
-                          );
-                          final stopNameWidth = math.min(
-                            math.max(
-                              _measureMaxLineWidth(
-                                context,
-                                stopNamePrimary,
-                                stopNameStyle,
-                              ),
-                              stopNameSecondary == null
-                                  ? 0.0
-                                  : _measureMaxLineWidth(
-                                      context,
-                                      stopNameSecondary,
-                                      stopNameSecondaryStyle,
-                                    ),
-                            ),
-                            math.min(stopNameMaxWidth, constraints.maxWidth),
-                          );
-                          final dividerLeftOffset =
-                              stopNameWidth +
-                              16.0 +
-                              (hasAlert ? 16.0 + 6.0 : 0.0);
-                          final dividerRightOffset = trailingStatus == null
-                              ? 0.0
-                              : trailingStatusWidth + 8.0;
-                          final showDivider =
-                              constraints.maxWidth -
-                                  dividerLeftOffset -
-                                  dividerRightOffset >=
-                              24.0;
-
-                          return SizedBox(
-                            width: constraints.maxWidth,
-                            child: Stack(
-                              alignment: Alignment.centerLeft,
-                              children: [
-                                if (showDivider)
-                                  Positioned(
-                                    left: dividerLeftOffset,
-                                    right: dividerRightOffset,
-                                    child: Container(
-                                      height: 1,
-                                      color: theme.colorScheme.outlineVariant,
-                                    ),
-                                  ),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    minHeight: 40,
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: [
-                                      Flexible(
-                                        fit: FlexFit.loose,
-                                        child: SizedBox(
-                                          width: stopNameWidth,
-                                          child: TransitStationName(
-                                            name: stop.transitName,
-                                            primaryStyle: stopNameStyle,
-                                            secondaryStyle:
-                                                stopNameSecondaryStyle,
-                                            verticalSpacing: 3,
-                                          ),
-                                        ),
-                                      ),
-                                      if (hasAlert) ...[
-                                        const SizedBox(width: 6),
-                                        GestureDetector(
-                                          onTap: _showAlertsDialog,
-                                          child: Container(
-                                            width: 10,
-                                            height: 10,
-                                            decoration: BoxDecoration(
-                                              color: _alertColorForStop(stop),
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color:
-                                                    theme.colorScheme.surface,
-                                                width: 1,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                  child: StopNameLine(
+                    lineColor: theme.colorScheme.outlineVariant,
+                    name: TransitStationName(
+                      name: stop.transitName,
+                      primaryStyle: stopNameStyle,
+                      secondaryStyle: stopNameSecondaryStyle,
+                      verticalSpacing: 3,
+                    ),
+                    mark: !_stopHasAlert(stop)
+                        ? null
+                        : GestureDetector(
+                            onTap: _showAlertsDialog,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: _alertColorForStop(stop),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: theme.colorScheme.surface,
+                                  width: 1,
                                 ),
-                                if (trailingStatus != null)
-                                  Positioned(
-                                    top: 0,
-                                    right: 0,
-                                    bottom: 0,
-                                    child: trailingStatus,
-                                  ),
-                              ],
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                    ],
+                          ),
+                    trailing: _buildTrailingStatus(
+                      context,
+                      theme,
+                      stop,
+                      isNearest: isNearest,
+                      isDestination: isDestination,
+                    ),
                   ),
                 ),
               ],
@@ -7251,93 +7120,100 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                       ),
                     ),
                   )
-                : TabBarView(
-                    controller: _tabController,
-                    children: detail.paths.map((path) {
-                      final pathStops =
-                          detail.stopsByPath[path.pathId] ?? const <StopInfo>[];
-                      if (pathStops.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: CatStateCard(
-                              mood: CatStateMood.sad,
-                              title: l10n.routeDetailNoStopsTitle,
-                              message: l10n.routeDetailNoStopsMessage,
+                : NotificationListener<ScrollNotification>(
+                    onNotification: _handleStopsScroll,
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: detail.paths.map((path) {
+                        final pathStops =
+                            detail.stopsByPath[path.pathId] ??
+                            const <StopInfo>[];
+                        if (pathStops.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: CatStateCard(
+                                mood: CatStateMood.sad,
+                                title: l10n.routeDetailNoStopsTitle,
+                                message: l10n.routeDetailNoStopsMessage,
+                              ),
                             ),
-                          ),
-                        );
-                      }
-                      return ListView.separated(
-                        controller: _scrollControllerForPath(path.pathId),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                        itemCount: pathStops.length + 2,
-                        separatorBuilder: (_, index) =>
-                            index == 0 || index == pathStops.length
-                            ? const SizedBox.shrink()
-                            : const SizedBox(height: 18),
-                        itemBuilder: (context, index) {
-                          if (index == 0) {
-                            final notice = _buildEtaAccuracyNotice(
-                              detail,
-                              path.pathId,
-                            );
-                            final pinnedBanner = _buildPinnedBusBanner(
-                              context,
-                              theme,
-                              path.pathId,
-                              pathStops,
-                            );
-                            // The notice arrives after the list is on screen.
-                            // The banner keeps its place in the tree, so the
-                            // notice appearing does not load a second ad.
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ?pinnedBanner,
-                                AnimatedSize(
-                                  duration: AppMotion.duration(context),
-                                  curve: AppMotion.curve,
-                                  alignment: Alignment.topCenter,
-                                  child: notice == null
-                                      ? const SizedBox(width: double.infinity)
-                                      : Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 8,
+                          );
+                        }
+                        return ListView.separated(
+                          controller: _scrollControllerForPath(path.pathId),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                          itemCount: pathStops.length + 2,
+                          separatorBuilder: (_, index) =>
+                              index == 0 || index == pathStops.length
+                              ? const SizedBox.shrink()
+                              : const SizedBox(height: 18),
+                          itemBuilder: (context, index) {
+                            if (index == 0) {
+                              final notice = _buildEtaAccuracyNotice(
+                                detail,
+                                path.pathId,
+                              );
+                              final pinnedBanner = _buildPinnedBusBanner(
+                                context,
+                                theme,
+                                path.pathId,
+                                pathStops,
+                              );
+                              // The notice arrives after the list is on screen.
+                              // The banner keeps its place in the tree, so the
+                              // notice appearing does not load a second ad.
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ?pinnedBanner,
+                                  AnimatedSize(
+                                    duration: AppMotion.duration(context),
+                                    curve: AppMotion.curve,
+                                    alignment: Alignment.topCenter,
+                                    child: notice == null
+                                        ? const SizedBox(width: double.infinity)
+                                        : Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 8,
+                                            ),
+                                            child: notice,
                                           ),
-                                          child: notice,
-                                        ),
-                                ),
-                                const AdBannerWidget(isInline: true),
-                              ],
+                                  ),
+                                  const AdBannerWidget(isInline: true),
+                                ],
+                              );
+                            }
+                            if (index == pathStops.length + 1) {
+                              return const AdBannerWidget(isInline: true);
+                            }
+                            final stop = pathStops[index - 1];
+                            final stopKey = _keyForStop(
+                              path.pathId,
+                              stop.stopId,
                             );
-                          }
-                          if (index == pathStops.length + 1) {
-                            return const AdBannerWidget(isInline: true);
-                          }
-                          final stop = pathStops[index - 1];
-                          final stopKey = _keyForStop(path.pathId, stop.stopId);
-                          final key = _stopKeys.putIfAbsent(
-                            stopKey,
-                            GlobalKey.new,
-                          );
-                          return Container(
-                            key: key,
-                            child: _buildStopTile(
-                              context,
-                              theme,
-                              stop,
-                              alwaysShowSeconds:
-                                  controller.settings.alwaysShowSeconds,
-                              isHighlighted: _isInitialStop(stop),
-                              isNearest: _isNearestStop(stop),
-                              isDestination: _isDestinationStop(stop),
-                            ),
-                          );
-                        },
-                      );
-                    }).toList(),
+                            final key = _stopKeys.putIfAbsent(
+                              stopKey,
+                              GlobalKey.new,
+                            );
+                            return Container(
+                              key: key,
+                              child: _buildStopTile(
+                                context,
+                                theme,
+                                stop,
+                                alwaysShowSeconds:
+                                    controller.settings.alwaysShowSeconds,
+                                isHighlighted: _isInitialStop(stop),
+                                isNearest: _isNearestStop(stop),
+                                isDestination: _isDestinationStop(stop),
+                              ),
+                            );
+                          },
+                        );
+                      }).toList(),
+                    ),
                   ),
           ),
         ),
@@ -7676,35 +7552,40 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildBottomProgressIndicator(),
-              Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset + 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: _remainingSeconds,
-                    builder: (context, remainingSeconds, child) {
-                      return Text(
-                        _localizedStatus(l10n) ??
-                            (remainingSeconds > 0
-                                ? l10n.routeMapRefreshCountdown(
-                                    remainingSeconds,
-                                  )
-                                : l10n.routeDetailStatusRefreshing),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      );
-                    },
+          child: RepaintBoundary(
+            child: ListenableBuilder(
+              listenable: _statusRevision,
+              builder: (context, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildBottomProgressIndicator(),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset + 10),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: _remainingSeconds,
+                        builder: (context, remainingSeconds, child) {
+                          return Text(
+                            _localizedStatus(l10n) ??
+                                (remainingSeconds > 0
+                                    ? l10n.routeMapRefreshCountdown(
+                                        remainingSeconds,
+                                      )
+                                    : l10n.routeDetailStatusRefreshing),
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: theme.colorScheme.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
         body: _isLoading && detail == null
