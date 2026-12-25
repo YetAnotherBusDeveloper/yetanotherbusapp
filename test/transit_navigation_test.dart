@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/app/app_theme.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
@@ -15,6 +16,7 @@ import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/json_theme.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
@@ -22,6 +24,11 @@ import 'package:taiwanbus_flutter/widgets/background_image_wrapper.dart';
 import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
 import 'package:taiwanbus_flutter/screens/metro_dashboard_screen.dart';
 import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
+
+/// The front page as a list, which has the floating bar.
+final _list = ThemeData(
+  extensions: const [AppLook(ThemeLook(layout: HomeLayout.list))],
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +64,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: _list,
         locale: const Locale('zh', 'TW'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -119,6 +127,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: _list,
         locale: const Locale('zh', 'TW'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -155,6 +164,7 @@ void main() {
   testWidgets('switching builds only the pages it is about', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: _list,
         locale: const Locale('zh', 'TW'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -211,6 +221,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          theme: _list,
           locale: const Locale('zh', 'TW'),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,

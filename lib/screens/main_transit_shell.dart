@@ -8,7 +8,6 @@ import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
-import '../core/json_theme.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/startup_transition.dart';
@@ -143,7 +142,7 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
 
     if (isMobile) {
-      // The bar floats, and the lists go on under it.
+      // The lists go on under a bar that floats.
       return ColoredBox(
         color: Theme.of(context).scaffoldBackgroundColor,
         child: Stack(
@@ -216,29 +215,52 @@ class _MainTransitShellState extends State<MainTransitShell>
     final l10n = AppLocalizations.of(context);
     final colors = theme.colorScheme;
     final insets = MediaQuery.paddingOf(context);
-    final isDocked = _isDocked(context);
-    final line = BorderSide(color: colors.outlineVariant.withValues(alpha: .6));
-    final ShapeBorder shape = isDocked
-        ? Border(top: line)
-        : StadiumBorder(side: line);
-    // A docked bar reaches the edges, with its buttons above the home line.
-    final inner = isDocked
-        ? EdgeInsets.fromLTRB(
-            insets.left,
-            0,
-            insets.right,
-            _navigationBottom(context),
-          )
-        : EdgeInsets.zero;
+    final bar = NavigationBar(
+      animationDuration: AppMotion.duration(context),
+      height: _compactNavigationHeight,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      selectedIndex: kTransitModeDestinations.indexWhere(
+        (destination) => destination.mode == _currentMode,
+      ),
+      onDestinationSelected: (index) {
+        if (index >= 0 && index < kTransitModeDestinations.length) {
+          _setMode(kTransitModeDestinations[index].mode);
+        }
+      },
+      destinations: [
+        for (final destination in kTransitModeDestinations)
+          NavigationDestination(
+            icon: Icon(destination.icon),
+            selectedIcon: Icon(destination.icon),
+            label: _transitModeLabel(l10n, destination.mode),
+          ),
+      ],
+    );
+    if (!_isFloating(context)) {
+      // NavigationBar has its own SafeArea. The status-bar inset belongs to
+      // the page above, not to this bottom bar; keep the other insets intact.
+      return MediaQuery.removePadding(
+        context: context,
+        removeTop: true,
+        child: Material(
+          color: colors.surfaceContainerHigh,
+          elevation: 8,
+          shadowColor: colors.shadow.withValues(alpha: 0.2),
+          shape: Border(top: BorderSide(color: colors.outlineVariant)),
+          child: SafeArea(top: false, child: bar),
+        ),
+      );
+    }
     return Padding(
-      padding: isDocked
-          ? EdgeInsets.zero
-          : EdgeInsets.fromLTRB(
-              insets.left + 14,
-              0,
-              insets.right + 14,
-              _navigationBottom(context),
-            ),
+      padding: EdgeInsets.fromLTRB(
+        insets.left + 14,
+        0,
+        insets.right + 14,
+        _navigationBottom(context),
+      ),
       // NavigationBar has its own SafeArea, but the insets are around the bar.
       child: MediaQuery.removePadding(
         context: context,
@@ -248,61 +270,42 @@ class _MainTransitShellState extends State<MainTransitShell>
         removeBottom: true,
         child: Material(
           color: colors.surfaceContainerHigh.withValues(alpha: .96),
-          elevation: isDocked ? 0 : 10,
+          elevation: 10,
           shadowColor: Colors.black.withValues(alpha: .5),
           surfaceTintColor: Colors.transparent,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: inner,
-            child: NavigationBar(
-              animationDuration: AppMotion.duration(context),
-              height: _compactNavigationHeight,
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              selectedIndex: kTransitModeDestinations.indexWhere(
-                (destination) => destination.mode == _currentMode,
-              ),
-              onDestinationSelected: (index) {
-                if (index >= 0 && index < kTransitModeDestinations.length) {
-                  _setMode(kTransitModeDestinations[index].mode);
-                }
-              },
-              destinations: [
-                for (final destination in kTransitModeDestinations)
-                  NavigationDestination(
-                    icon: Icon(destination.icon),
-                    selectedIcon: Icon(destination.icon),
-                    label: _transitModeLabel(l10n, destination.mode),
-                  ),
-              ],
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: colors.outlineVariant.withValues(alpha: .6),
             ),
           ),
+          clipBehavior: Clip.antiAlias,
+          child: bar,
         ),
       ),
     );
   }
 
   /// Phones without a home button leave more room below than the bar needs.
-  double _navigationBottom(BuildContext context) => math.max(
-    _isDocked(context) ? 0 : _navigationMargin,
-    MediaQuery.paddingOf(context).bottom - 12,
-  );
+  double _navigationBottom(BuildContext context) =>
+      math.max(_navigationMargin, MediaQuery.paddingOf(context).bottom - 12);
 
-  static bool _isDocked(BuildContext context) =>
-      Theme.of(context).look.bar == HomeBarStyle.docked;
+  static bool _isFloating(BuildContext context) =>
+      Theme.of(context).look.hasFloatingBar;
 
-  /// The lists end above the bar, but show under it. The bicycle map has its
-  /// buttons down there, and stays above.
+  /// The lists end above a floating bar, but show under it. The bicycle map has
+  /// its buttons down there, and stays above, as all pages do with a docked one.
   Widget _aboveNavigation(TransitMode mode, Widget page) => Builder(
     builder: (context) {
-      final height = _compactNavigationHeight + _navigationBottom(context);
-      if (mode == TransitMode.youbike) {
+      final isFloating = _isFloating(context);
+      final height =
+          _compactNavigationHeight +
+          (isFloating
+              ? _navigationBottom(context)
+              : MediaQuery.paddingOf(context).bottom);
+      if (!isFloating || mode == TransitMode.youbike) {
         return Padding(
           padding: EdgeInsets.only(
-            bottom: height + (_isDocked(context) ? 0 : _navigationMargin),
+            bottom: height + (isFloating ? _navigationMargin : 0),
           ),
           child: MediaQuery.removePadding(
             context: context,

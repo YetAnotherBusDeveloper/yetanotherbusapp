@@ -1263,5 +1263,10 @@
   "themeIssueUnknownVariable": "{path} 用了 ${hint}，但 vars 裡沒有",
   "@themeIssueUnknownVariable": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}},
   "themeIssueLowContrast": "{path} 在 {hint} 上看不清楚，已改用別的顏色",
-  "@themeIssueLowContrast": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}}
+  "@themeIssueLowContrast": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}},
+  "homeUsualTag": "常搭",
+  "homeAutoUpdating": "自動更新中",
+  "homeAutoUpdateOff": "自動更新已關閉",
+  "homeSaveStopsTitle": "把常搭的站牌放在這裡",
+  "homeSaveStopsDescription": "點愛心存起來，打開 YABus 就看得到下一班車。"
 }

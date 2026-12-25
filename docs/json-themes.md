@@ -11,7 +11,7 @@ skins, copy one as a start, or write your own with a live preview.
   "colors": { "primary": "$neon", "background": "#140a26" },
   "header": { "background": ["#7a1fd1", "#d6247f"] },
   "radius": { "card": 20, "time": 12 },
-  "home": { "rows": "cards", "times": "filled" }
+  "home": { "layout": "list", "rows": "cards", "times": "filled" }
 }
 ```
 
@@ -56,10 +56,11 @@ Paste and then Save.
 | `text` | `font` | `system`, `serif`, `mono` |
 | | `weight` | `normal`, `bold` |
 | | `size` | 0.8 to 1.4 |
-| `home` | `header` | `color`, `plain` |
-| | `rows` | `flat`, `cards` |
-| | `times` | `ring`, `filled`, `plain` |
-| | `bar` | `floating`, `docked` |
+| `home` | `layout` | `classic` (cards, the default) or `list` (a plain list with a tab for each group) |
+| | `header` | List only: `color`, `plain` |
+| | `rows` | List only: `flat`, `cards` |
+| | `times` | List only: `ring`, `filled`, `plain` |
+| | `bar` | `docked` (default for `classic`), `floating` (default for `list`) |
 
 The skins in [`lib/core/theme_skins.dart`](../lib/core/theme_skins.dart) are
 written in the same format.

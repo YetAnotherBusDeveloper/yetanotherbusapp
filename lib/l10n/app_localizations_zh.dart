@@ -3789,6 +3789,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String themeIssueLowContrast(String path, String hint) {
     return '$path 在 $hint 上看不清楚，已改用別的顏色';
   }
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7576,4 +7591,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String themeIssueLowContrast(String path, String hint) {
     return '$path 在 $hint 上看不清楚，已改用別的顏色';
   }
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
 }

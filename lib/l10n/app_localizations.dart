@@ -6679,6 +6679,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{path} is hard to read on {hint}, so another color is used.'**
   String themeIssueLowContrast(String path, String hint);
+
+  /// No description provided for @homeUsualTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual'**
+  String get homeUsualTag;
+
+  /// No description provided for @homeAutoUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates automatically'**
+  String get homeAutoUpdating;
+
+  /// No description provided for @homeAutoUpdateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-update is off'**
+  String get homeAutoUpdateOff;
+
+  /// No description provided for @homeSaveStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your usual stops here'**
+  String get homeSaveStopsTitle;
+
+  /// No description provided for @homeSaveStopsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
+  String get homeSaveStopsDescription;
 }
 
 class _AppLocalizationsDelegate

@@ -9,8 +9,8 @@ import '../core/app_motion.dart';
 import '../core/json_theme.dart';
 import '../core/theme_skins.dart';
 import '../l10n/app_localizations.dart';
+import '../widgets/home_look_preview.dart';
 import '../widgets/settings_scaffold.dart';
-import 'home_favorites_view.dart';
 import 'theme_editor_screen.dart';
 
 Future<void> openThemesScreen(BuildContext context) =>
@@ -141,7 +141,7 @@ class ThemesScreen extends StatelessWidget {
               crossAxisCount: columns,
               crossAxisSpacing: 14,
               mainAxisSpacing: 14,
-              childAspectRatio: width / (width * 1.12 + nameHeight),
+              childAspectRatio: width / (width * 1.235 + nameHeight),
               children: cards,
             ),
           );
@@ -315,27 +315,6 @@ class _ThemeCard extends StatelessWidget {
                     onTap: onUse,
                   ),
                 ),
-                if (isUsed)
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(5),
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: 22,
-                            color: colors.onPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -345,6 +324,14 @@ class _ThemeCard extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 6),
+              if (isUsed) ...[
+                Icon(
+                  Icons.check_circle_rounded,
+                  size: 22,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 6),
+              ],
               Expanded(
                 child: ExcludeSemantics(
                   child: Text(

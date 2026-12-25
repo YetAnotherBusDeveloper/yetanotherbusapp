@@ -83,6 +83,7 @@ class ThemeLook {
     this.font,
     this.bold,
     this.textSize,
+    this.layout,
     this.header,
     this.rows,
     this.times,
@@ -121,10 +122,18 @@ class ThemeLook {
   final bool? bold;
   final double? textSize;
 
+  final HomeLayout? layout;
   final HomeHeaderStyle? header;
   final HomeRowStyle? rows;
   final HomeTimeStyle? times;
   final HomeBarStyle? bar;
+
+  bool get isListHome => layout == HomeLayout.list;
+
+  /// The list goes on under a floating bar, and the cards end above a docked one.
+  bool get hasFloatingBar =>
+      (bar ?? (isListHome ? HomeBarStyle.floating : HomeBarStyle.docked)) ==
+      HomeBarStyle.floating;
 
   /// For a bus that comes in [seconds], if the theme has a colour for that. A
   /// message, such as that the last bus has left, counts as no time.
@@ -139,6 +148,10 @@ class ThemeLook {
 }
 
 enum ThemeFont { system, serif, mono }
+
+/// The front page of phones: cards under a title bar, or a plain list with a
+/// tab for each group under a coloured header.
+enum HomeLayout { classic, list }
 
 enum HomeHeaderStyle { color, plain }
 
@@ -336,7 +349,7 @@ const themeSections = <String, List<String>>{
   'radius': ['card', 'input', 'button', 'time'],
   'borders': ['width'],
   'text': ['font', 'weight', 'size'],
-  'home': ['header', 'rows', 'times', 'bar'],
+  'home': ['layout', 'header', 'rows', 'times', 'bar'],
 };
 
 class _Reader {
@@ -597,6 +610,7 @@ class _Reader {
       font: choice('text', 'font', ThemeFont.values.asNameMap()),
       bold: choice('text', 'weight', const {'normal': false, 'bold': true}),
       textSize: number('text', 'size', .8, 1.4),
+      layout: choice('home', 'layout', HomeLayout.values.asNameMap()),
       header: choice('home', 'header', HomeHeaderStyle.values.asNameMap()),
       rows: choice('home', 'rows', HomeRowStyle.values.asNameMap()),
       times: choice('home', 'times', HomeTimeStyle.values.asNameMap()),

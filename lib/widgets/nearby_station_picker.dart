@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
@@ -259,7 +260,9 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
       color: widget.isCard
           ? theme.cardTheme.color ?? theme.colorScheme.surface
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(widget.isCard ? 24 : 0),
+      borderRadius: BorderRadius.circular(
+        widget.isCard ? theme.look.cardRadius ?? 24 : 0,
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

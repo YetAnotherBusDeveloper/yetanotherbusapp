@@ -35,6 +35,31 @@ Color readableOnAll(List<Color> grounds) {
       : dark;
 }
 
+/// How a theme colours the title bar of the front page, if it does.
+({LinearGradient gradient, Color ink})? homeBarColors(ThemeData theme) {
+  final colors = theme.look.headerColors;
+  if (colors == null || theme.look.header == HomeHeaderStyle.plain) return null;
+  return (
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors.length == 1 ? [colors.first, colors.first] : colors,
+    ),
+    ink: theme.look.headerText ?? readableOnAll(colors),
+  );
+}
+
+/// The clock and the like in [ink] on a coloured bar.
+SystemUiOverlayStyle overlayStyleFor(ThemeData theme, Color ink) {
+  final isLight = readableOn(ink) != Colors.white;
+  return (theme.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.light)
+      .copyWith(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: isLight ? Brightness.light : Brightness.dark,
+        statusBarBrightness: isLight ? Brightness.dark : Brightness.light,
+      );
+}
+
 /// The app's own look, with what the theme in the settings changes about it.
 ThemeData buildAppTheme(
   Brightness mode, {

@@ -244,7 +244,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     final problems = messages.isEmpty
         ? const SizedBox.shrink()
         : ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: isTyping ? 52 : 104),
+            constraints: BoxConstraints(maxHeight: isTyping ? 64 : 104),
             child: ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -266,8 +266,8 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
                         Expanded(
                           child: Text(
                             message,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),

@@ -98,6 +98,7 @@ void main() {
     Brightness brightness = Brightness.light,
     bool reduceMotion = false,
     bool isFirstLaunch = false,
+    bool isList = false,
     Future<void> Function()? before,
   }) {
     testWidgets(description, (tester) async {
@@ -105,6 +106,7 @@ void main() {
         'app_settings': jsonEncode({
           'hasCompletedOnboarding': !isFirstLaunch,
           'showWeatherInAppBar': false,
+          if (isList) 'themeSource': '{"home": {"layout": "list"}}',
           // Not the host machine's Discord.
           'desktopDiscordPresenceEnabled': false,
         }),
@@ -246,20 +248,30 @@ void main() {
   }
 
   for (final brightness in Brightness.values) {
-    startupTest('the clock is white on the header in ${brightness.name}', (
+    startupTest('the clock of the phone is readable in ${brightness.name}', (
       tester,
       startup,
     ) async {
       await advance(tester, 1200);
-      expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+      expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
     }, brightness: brightness);
+
+    startupTest(
+      'the clock is white on the header of the list in ${brightness.name}',
+      (tester, startup) async {
+        await advance(tester, 1200);
+        expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+      },
+      brightness: brightness,
+      isList: true,
+    );
   }
 
   startupTest('the logo lands in the title without a jump', (
     tester,
     startup,
   ) async {
-    const title = Rect.fromLTWH(0, 118, 200, 46);
+    const title = Rect.fromLTWH(0, 59, 200, 56);
     await tester.pump();
     await advance(tester, 900);
     expect(startup.isSettled, isFalse);
@@ -295,7 +307,7 @@ void main() {
     tester,
     startup,
   ) async {
-    const title = Rect.fromLTWH(0, 118, 200, 46);
+    const title = Rect.fromLTWH(0, 59, 200, 56);
     final arriving = find.descendant(
       of: find.byType(StartupWordmark),
       matching: find.byType(ClipPath),

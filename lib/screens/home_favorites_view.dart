@@ -28,6 +28,7 @@ import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/bus_minutes.dart';
+import '../widgets/home_look_preview.dart';
 import '../widgets/nearby_station_picker.dart';
 import '../widgets/startup_transition.dart';
 import '../widgets/weather_app_bar_title.dart';
@@ -731,20 +732,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       isAmoled: controller.settings.useAmoledDark,
     );
     final ink = homeHeaderInk(theme, ground);
-    final hasLightInk = readableOn(ink) != Colors.white;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // The clock is on the colour of the header in both themes.
-      value:
-          (theme.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.light)
-              .copyWith(
-                statusBarColor: Colors.transparent,
-                statusBarIconBrightness: hasLightInk
-                    ? Brightness.light
-                    : Brightness.dark,
-                statusBarBrightness: hasLightInk
-                    ? Brightness.dark
-                    : Brightness.light,
-              ),
+      value: overlayStyleFor(theme, ink),
       child: Stack(
         children: [
           Positioned.fill(
@@ -1033,158 +1023,63 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 }
 
-/// The top of the front page with made-up buses, in the theme around it.
-class HomeLookPreview extends StatelessWidget {
-  const HomeLookPreview({this.isLow = false, super.key});
-
-  /// Whether there is only room for the most important parts.
-  final bool isLow;
-
-  static StopInfo _in(int seconds) => StopInfo(
-    routeKey: 0,
-    pathId: 0,
-    stopId: 0,
-    stopName: '',
-    sequence: 0,
-    lon: 0,
-    lat: 0,
-    sec: seconds,
+/// The parts of this page with [buses] that are made up.
+List<Widget> homeListPreview(
+  BuildContext context, {
+  required List<PreviewBus> buses,
+  required bool isLow,
+}) {
+  final theme = Theme.of(context);
+  final ground = homeHeaderColors(
+    theme,
+    isAmoled: theme.scaffoldBackgroundColor == Colors.black,
   );
-
-  @override
-  Widget build(BuildContext context) {
-    // It is drawn at this size and then made to fit.
-    final size = isLow ? const Size(470, 200) : const Size(340, 400);
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final ground = homeHeaderColors(
-      theme,
-      isAmoled: theme.scaffoldBackgroundColor == Colors.black,
-    );
-    final ink = homeHeaderInk(theme, ground);
-    final isDocked = theme.look.bar == HomeBarStyle.docked;
-    const always = AlwaysStoppedAnimation<double>(.7);
-    final untilRefresh = ValueNotifier(always.value);
-    Widget row(String route, String towards, String title, int seconds) =>
-        _BusRow(
-          data: _RowData(
-            key: route,
-            route: route,
-            towards: towards,
-            title: title,
-            stop: _in(seconds),
-            open: () {},
-          ),
-          clock: always,
-          untilRefresh: untilRefresh,
-          showSeconds: false,
-        );
-    return ExcludeSemantics(
-      child: IgnorePointer(
-        child: FittedBox(
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          clipBehavior: Clip.hardEdge,
-          child: SizedBox.fromSize(
-            size: size,
-            child: MediaQuery(
-              // The same picture for everyone, whatever their text size is.
-              data: MediaQueryData(size: size),
-              child: Material(
-                color: theme.scaffoldBackgroundColor,
-                child: Stack(
-                  children: [
-                    ListView(
-                      padding: EdgeInsets.zero,
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: ground.length == 1
-                                  ? [ground.first, ground.first]
-                                  : ground,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (!isLow) ...[
-                                  _SearchBar(ink: ink, onTap: () {}),
-                                  const SizedBox(height: 14),
-                                ],
-                                SvgPicture.asset(
-                                  'assets/branding/YABus-black.svg',
-                                  width: 132,
-                                  height: 29,
-                                  colorFilter: ColorFilter.mode(
-                                    ink,
-                                    BlendMode.srcIn,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        row('307', '往 撫遠街', '捷運西門站', 40),
-                        row('234', '往 板橋', '臺北車站', 150),
-                        if (!isLow) row('669', '往 臺大醫院', '國父紀念館', 540),
-                      ],
-                    ),
-                    if (!isLow)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Container(
-                          height: 54,
-                          margin: isDocked
-                              ? EdgeInsets.zero
-                              : const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHigh,
-                            borderRadius: isDocked
-                                ? null
-                                : BorderRadius.circular(27),
-                            border: isDocked
-                                ? Border(
-                                    top: BorderSide(
-                                      color: colors.outlineVariant,
-                                    ),
-                                  )
-                                : Border.all(color: colors.outlineVariant),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              for (final (index, icon) in const [
-                                Icons.directions_bus_rounded,
-                                Icons.subway_rounded,
-                                Icons.train_rounded,
-                                Icons.pedal_bike_rounded,
-                              ].indexed)
-                                Icon(
-                                  icon,
-                                  size: 26,
-                                  color: index == 0
-                                      ? colors.primary
-                                      : colors.onSurfaceVariant,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+  final ink = homeHeaderInk(theme, ground);
+  const clock = AlwaysStoppedAnimation<double>(.7);
+  final untilRefresh = ValueNotifier(clock.value);
+  return [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: ground.length == 1 ? [ground.first, ground.first] : ground,
         ),
       ),
-    );
-  }
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isLow) ...[
+              _SearchBar(ink: ink, onTap: () {}),
+              const SizedBox(height: 14),
+            ],
+            SvgPicture.asset(
+              'assets/branding/YABus-black.svg',
+              width: 132,
+              height: 29,
+              colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+            ),
+          ],
+        ),
+      ),
+    ),
+    for (final bus in buses)
+      _BusRow(
+        data: _RowData(
+          key: bus.route,
+          route: bus.route,
+          towards: bus.towards,
+          title: bus.name,
+          stop: bus.stop,
+          open: () {},
+        ),
+        clock: clock,
+        untilRefresh: untilRefresh,
+        showSeconds: false,
+      ),
+  ];
 }
 
 /// The colours of the header from top to bottom, dark enough for white text.
@@ -1536,38 +1431,41 @@ class _RingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (style == HomeTimeStyle.plain) return;
     const width = 3.0;
-    var frame = (Offset.zero & size).deflate(width / 2);
-    var shape = RRect.fromRectAndRadius(
+    final frame = (Offset.zero & size).deflate(width / 2);
+    final shape = RRect.fromRectAndRadius(
       frame,
       Radius.circular(
         math.min(this.radius ?? frame.height / 2.3, frame.height / 2),
       ),
     );
-    final isFilled = style == HomeTimeStyle.filled;
-    canvas.drawRRect(
-      isFilled ? shape.inflate(width / 2) : shape,
-      Paint()..color = isFilled ? color : color.withValues(alpha: .13),
-    );
-    // Inside a filled one, as it would not show at the edge.
-    final lineColor = isFilled
-        ? readableOn(color).withValues(alpha: .55)
-        : color;
-    if (isFilled) {
-      shape = shape.deflate(2.5);
-      frame = shape.outerRect;
-    }
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isFilled ? 2 : width
-      ..strokeCap = StrokeCap.round;
     final left = this.left?.value ?? 1;
-    if (left >= 1) {
-      if (!isFilled) canvas.drawRRect(shape, line..color = lineColor);
+    if (style == HomeTimeStyle.filled) {
+      canvas.drawRRect(shape.inflate(width / 2), Paint()..color = color);
+      if (left <= 0 || left >= 1) return;
+      // A line at the bottom that gets shorter, as one around would not show.
+      final reach = (size.width * .5 - 14) * left;
+      final y = size.height - 6;
+      canvas.drawLine(
+        Offset(size.width / 2 - reach, y),
+        Offset(size.width / 2 + reach, y),
+        Paint()
+          ..color = readableOn(color).withValues(alpha: .55)
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round,
+      );
       return;
     }
-    if (!isFilled) {
-      canvas.drawRRect(shape, line..color = lineColor.withValues(alpha: .3));
+    canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: .13));
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      // A round end sticks out of a square frame.
+      ..strokeCap = shape.tlRadiusX < 4 ? StrokeCap.butt : StrokeCap.round;
+    if (left >= 1) {
+      canvas.drawRRect(shape, line..color = color);
+      return;
     }
+    canvas.drawRRect(shape, line..color = color.withValues(alpha: .3));
     if (left <= 0) return;
     // From the middle of the top, clockwise.
     final radius = shape.tlRadius;
@@ -1585,7 +1483,7 @@ class _RingPainter extends CustomPainter {
     final metric = way.computeMetrics().first;
     canvas.drawPath(
       metric.extractPath(metric.length * (1 - left), metric.length),
-      line..color = lineColor,
+      line..color = color,
     );
   }
 

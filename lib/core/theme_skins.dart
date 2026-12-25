@@ -1,6 +1,22 @@
 /// The looks that come with the app. They are JSON as riders write it, so that
 /// each one is an example to start from.
-const themeSkins = [_nightMarket, _paper, _terminal, _bubbleTea, _coast, _bold];
+const themeSkins = [
+  _list,
+  _nightMarket,
+  _paper,
+  _terminal,
+  _bubbleTea,
+  _coast,
+  _bold,
+];
+
+/// The other front page, in the colours of the app.
+const _list = r'''
+{
+  "name": { "zh": "清單", "en": "List" },
+  "home": { "layout": "list" }
+}
+''';
 
 const _nightMarket = r'''
 {
@@ -8,7 +24,7 @@ const _nightMarket = r'''
   "vars": { "pink": "#ff4fa3", "gold": "#ffc857" },
   "header": { "background": ["#7a1fd1", "#d6247f"], "text": "#ffffff" },
   "radius": { "card": 20, "input": 23, "button": 20, "time": 14 },
-  "home": { "rows": "cards", "times": "filled" },
+  "home": { "layout": "list", "rows": "cards", "times": "filled" },
   "light": {
     "colors": {
       "primary": "#b3126b",
@@ -41,7 +57,12 @@ const _paper = r'''
   "name": { "zh": "紙本時刻表", "en": "Paper Timetable" },
   "text": { "font": "serif" },
   "radius": { "card": 4, "input": 4, "button": 4, "time": 4 },
-  "home": { "header": "plain", "rows": "flat", "times": "plain", "bar": "docked" },
+  "home": {
+    "layout": "list",
+    "header": "plain",
+    "times": "plain",
+    "bar": "docked"
+  },
   "light": {
     "colors": {
       "primary": "#8c2f1b",
@@ -75,8 +96,10 @@ const _terminal = r'''
   "vars": { "green": "#3dff8b" },
   "text": { "font": "mono" },
   "radius": { "card": 0, "input": 0, "button": 0, "time": 0 },
-  "home": { "header": "plain", "times": "ring", "bar": "docked" },
+  "home": { "layout": "list", "header": "plain", "bar": "docked" },
   "light": {
+    "home": { "header": "color" },
+    "header": { "background": "#0a2e19", "text": "#7dffb0" },
     "colors": {
       "primary": "#0b6b34",
       "background": "#eef4ea",
@@ -106,10 +129,9 @@ const _terminal = r'''
 const _bubbleTea = r'''
 {
   "name": { "zh": "珍珠奶茶", "en": "Bubble Tea" },
-  "vars": { "tea": "#a8693a", "pearl": "#2b1a12" },
+  "vars": { "pearl": "#2b1a12", "taro": "#cdb4f6" },
   "radius": { "card": 28, "input": 23, "button": 28, "time": 25 },
   "borders": { "width": 0 },
-  "home": { "rows": "cards", "times": "filled" },
   "light": {
     "colors": {
       "primary": "#8f5228",
@@ -121,20 +143,20 @@ const _bubbleTea = r'''
       "border": "#dcc3aa"
     },
     "header": { "background": ["#c98f5e", "#e3b98f"], "text": "$pearl" },
-    "times": { "arriving": "#c4402f", "soon": "#b8620f", "normal": "$pearl" }
+    "times": { "arriving": "#c4402f", "soon": "#d9822b", "normal": "#6f4a33" }
   },
   "dark": {
     "colors": {
       "primary": "#e8b080",
       "background": "#1e130d",
-      "surface": "#33221a",
-      "card": "#2f1f17",
+      "surface": "#432e23",
+      "card": "#3a271d",
       "text": "#fdf0e2",
       "mutedText": "#c9aa92",
       "border": "#4d3629"
     },
-    "header": { "background": ["#6d4123", "#3f2616"], "text": "#fdf0e2" },
-    "times": { "arriving": "#ff8b73", "soon": "#ffb85c", "normal": "#e8b080" }
+    "header": { "background": ["#8a5530", "#5a3620"], "text": "#fdf0e2" },
+    "times": { "arriving": "#ff8b73", "soon": "#ffc25c", "normal": "$taro" }
   }
 }
 ''';
@@ -143,32 +165,32 @@ const _coast = r'''
 {
   "name": { "zh": "海岸線", "en": "Coastline" },
   "radius": { "card": 16, "input": 14, "button": 14, "time": 12 },
-  "home": { "rows": "flat", "times": "filled", "bar": "docked" },
+  "home": { "layout": "list", "times": "filled", "bar": "docked" },
   "light": {
     "colors": {
-      "primary": "#0a62a8",
-      "background": "#f2f9fc",
+      "primary": "#0b57d0",
+      "background": "#f3f8ff",
       "surface": "#ffffff",
       "card": "#ffffff",
-      "text": "#0b2436",
-      "mutedText": "#4d6c80",
-      "border": "#c9e0ea"
+      "text": "#0a1f44",
+      "mutedText": "#4a6288",
+      "border": "#c8d9f2"
     },
-    "header": { "background": ["#0a62a8", "#0b8f9c"], "text": "#ffffff" },
-    "times": { "arriving": "#d93a2b", "soon": "#c76a00", "normal": "#0a7f92" }
+    "header": { "background": ["#0a3bb0", "#1577d8"], "text": "#ffffff" },
+    "times": { "arriving": "#d93a2b", "soon": "#e08a00", "normal": "#0b57d0" }
   },
   "dark": {
     "colors": {
-      "primary": "#5cc8f2",
-      "background": "#061722",
-      "surface": "#0e2838",
-      "card": "#0b2231",
-      "text": "#e6f6fd",
-      "mutedText": "#93b8ca",
-      "border": "#1d4257"
+      "primary": "#6db6ff",
+      "background": "#050d20",
+      "surface": "#0f2044",
+      "card": "#0b1938",
+      "text": "#e8f1ff",
+      "mutedText": "#97b0d6",
+      "border": "#1d3566"
     },
-    "header": { "background": ["#0b4b7d", "#0a6470"], "text": "#ffffff" },
-    "times": { "arriving": "#ff7d6b", "soon": "#ffb454", "normal": "#46d3c8" }
+    "header": { "background": ["#0a2a8c", "#0d5fb8"], "text": "#ffffff" },
+    "times": { "arriving": "#ff7d6b", "soon": "#ffc04d", "normal": "#6db6ff" }
   }
 }
 ''';
@@ -179,7 +201,13 @@ const _bold = r'''
   "text": { "weight": "bold", "size": 1.15 },
   "borders": { "width": 2 },
   "radius": { "card": 12, "input": 12, "button": 12, "time": 10 },
-  "home": { "header": "plain", "rows": "cards", "times": "filled", "bar": "docked" },
+  "home": {
+    "layout": "list",
+    "header": "plain",
+    "rows": "cards",
+    "times": "filled",
+    "bar": "docked"
+  },
   "light": {
     "colors": {
       "primary": "#0037b8",
@@ -190,7 +218,7 @@ const _bold = r'''
       "mutedText": "#333333",
       "border": "#000000"
     },
-    "times": { "arriving": "#c00000", "soon": "#9a4a00", "normal": "#000000" }
+    "times": { "arriving": "#c00000", "soon": "#9a4a00", "normal": "#0037b8" }
   },
   "dark": {
     "colors": {
@@ -214,10 +242,17 @@ const themeStarter = r'''
   "vars": { "main": "#0b7285" },
   "colors": { "primary": "$main" },
   "header": {
-    "background": ["#073b4c", "$main"]
+    "background": [
+      "#073b4c",
+      "$main"
+    ]
   },
-  "radius": { "card": 20, "time": 12 },
+  "radius": {
+    "card": 20,
+    "time": 12
+  },
   "home": {
+    "layout": "list",
     "rows": "cards",
     "times": "filled"
   },
@@ -288,9 +323,14 @@ const _referenceZh = r'''
 
   // 首頁樣式
   "home": {
+    "layout": "list",         // classic 是卡片，list 是清單
+
+    // 只用在 list
     "header": "color",        // color、plain
     "rows": "flat",           // flat、cards
     "times": "ring",          // ring、filled、plain
+
+    // 底部列
     "bar": "floating"         // floating、docked
   },
 
@@ -367,9 +407,14 @@ const _referenceEn = r'''
 
   // Front page style
   "home": {
+    "layout": "list",         // classic has cards, list is a plain list
+
+    // For the list only
     "header": "color",        // color, plain
     "rows": "flat",           // flat, cards
     "times": "ring",          // ring, filled, plain
+
+    // The bar at the bottom
     "bar": "floating"         // floating, docked
   },
 

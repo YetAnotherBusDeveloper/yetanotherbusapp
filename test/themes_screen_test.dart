@@ -8,6 +8,9 @@ import 'package:taiwanbus_flutter/core/app_controller.dart';
 import 'package:taiwanbus_flutter/core/json_theme.dart';
 import 'package:taiwanbus_flutter/core/theme_skins.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/home_classic_view.dart';
+import 'package:taiwanbus_flutter/screens/home_favorites_view.dart';
+import 'package:taiwanbus_flutter/screens/home_screen.dart';
 import 'package:taiwanbus_flutter/screens/theme_editor_screen.dart';
 import 'package:taiwanbus_flutter/screens/themes_screen.dart';
 
@@ -87,7 +90,7 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('Night Market'));
     await tester.pumpAndSettle();
-    expect(controller.settings.themeSource, themeSkins.first);
+    expect(controller.settings.themeSource, themeSkins[1]);
     expect(
       themeOf(tester, ThemesScreen).scaffoldBackgroundColor,
       const Color(0xFFFFF1F8),
@@ -100,6 +103,62 @@ void main() {
       themeOf(tester, ThemesScreen).scaffoldBackgroundColor,
       const Color(0xFFF5F7F2),
     );
+  });
+
+  testWidgets('a theme chooses the front page', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = await createAdTestController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      AppControllerScope(
+        controller: controller,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: buildAppTheme(
+              Brightness.light,
+              settings: controller.settings,
+            ),
+            home: const HomeScreen(),
+          ),
+        ),
+      ),
+    );
+    Future<void> use(String source) async {
+      await controller.useTheme(source);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    // As on GitHub, until somebody chooses something else.
+    expect(find.byType(HomeClassicView), findsOneWidget);
+    expect(find.byType(AppBar), findsOneWidget);
+    await use(themeSkins.first);
+    expect(find.byType(HomeFavoritesView), findsOneWidget);
+    expect(find.byType(HomeClassicView), findsNothing);
+    expect(find.byType(AppBar), findsNothing);
+    await use(
+      '{"home": {"bar": "floating"}, "header": {"background": "#102030"}}',
+    );
+    final bar = tester.getRect(find.byType(AppBar));
+    final ground = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            (widget.decoration as BoxDecoration).gradient != null,
+      ),
+    );
+    expect(tester.getRect(ground), bar);
+    await use('');
+    expect(ground, findsNothing);
+    expect(find.byType(HomeClassicView), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('one can write a theme, use it, change it and delete it', (

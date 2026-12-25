@@ -25,6 +25,7 @@ import 'adaptive_settings_presenter.dart';
 import 'bus_map_screen.dart';
 import 'database_settings_screen.dart';
 import 'favorites_screen.dart';
+import 'home_classic_view.dart';
 import 'home_favorites_view.dart';
 import 'nearby_screen.dart';
 import 'route_detail_navigation.dart';
@@ -43,6 +44,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  bool _hideDatabaseForWeatherOverflow = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = AppControllerScope.of(context);
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >=
+        HomeScreen._desktopSidebarBreakpoint;
+    if (isDesktop || !controller.settings.showWeatherInAppBar) {
+      _hideDatabaseForWeatherOverflow = false;
+    }
+  }
+
+  void _handleWeatherOverflow() {
+    if (_hideDatabaseForWeatherOverflow || !mounted) {
+      return;
+    }
+    setState(() => _hideDatabaseForWeatherOverflow = true);
+  }
+
   Future<void> _openDatabaseSettings(
     BuildContext context,
     AppController controller,
@@ -247,22 +269,37 @@ class _HomeScreenState extends State<HomeScreen> {
     final isDesktop =
         MediaQuery.sizeOf(context).width >=
         HomeScreen._desktopSidebarBreakpoint;
+    final isList = !isDesktop && theme.look.isListHome;
+    final header = homeBarColors(theme);
     final hasBusBackgroundImage = hasBackgroundImageForPage(
       controller.settings,
       pageKey: 'bus',
     );
     return Scaffold(
       backgroundColor: hasBusBackgroundImage ? Colors.transparent : null,
-      // Phones have a header of their own, which belongs to the list.
-      appBar: !isDesktop
+      // The list has a header of its own.
+      appBar: isList
           ? null
           : AppBar(
+              flexibleSpace: header == null
+                  ? null
+                  : DecoratedBox(
+                      decoration: BoxDecoration(gradient: header.gradient),
+                      child: const SizedBox.expand(),
+                    ),
+              foregroundColor: header?.ink,
+              systemOverlayStyle: header == null
+                  ? null
+                  : overlayStyleFor(theme, header.ink),
               title: WeatherAppBarTitle(
                 title: 'YABus',
-                titleWidth: 144,
+                titleWidth: isDesktop ? 144 : 96,
                 titleWidget: Transform.translate(
-                  offset: const Offset(0, -2),
-                  child: const StartupWordmark(size: Size(144, 32)),
+                  offset: Offset(0, isDesktop ? -2 : 0),
+                  child: StartupWordmark(
+                    size: isDesktop ? const Size(144, 32) : const Size(96, 21),
+                    color: header?.ink,
+                  ),
                 ),
                 // The chip already has a fix; pass it on so the page loads at once.
                 onTap: (latitude, longitude) => Navigator.of(context).push(
@@ -271,13 +308,20 @@ class _HomeScreenState extends State<HomeScreen> {
                         WeatherScreen(latitude: latitude, longitude: longitude),
                   ),
                 ),
+                // Keep the database shortcut when everything fits. On a narrow
+                // mobile app bar, let weather claim that space after it has real
+                // data and can prove the complete title would overflow.
+                onOverflow:
+                    !kIsWeb && !isDesktop && !_hideDatabaseForWeatherOverflow
+                    ? _handleWeatherOverflow
+                    : null,
               ),
               titleSpacing: 24,
               automaticallyImplyLeading: false,
               actionsPadding: const EdgeInsets.only(right: 16),
               actions: StartupEntrance.actions([
                 if (kIsWeb) const _WebPwaInstallButton(),
-                if (!kIsWeb)
+                if (!kIsWeb && (isDesktop || !_hideDatabaseForWeatherOverflow))
                   IconButton(
                     tooltip: l10n.databaseDownloadsTitle,
                     onPressed: () => _openDatabaseSettings(context, controller),
@@ -325,7 +369,7 @@ class _HomeScreenState extends State<HomeScreen> {
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
           return StartupPanel(
-            color: !isWideLayout && hasBusBackgroundImage
+            color: isList && hasBusBackgroundImage
                 // The list has no cards to keep it readable on a picture.
                 ? theme.cardTheme.color
                 // A theme has its own colour for the page.
@@ -335,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     alpha:
                         controller.settings.homeBackgroundOpacity *
                         // Without cards, a full colour is all one would see.
-                        (isWideLayout
+                        (!isList
                             ? 1
                             : theme.brightness == Brightness.dark
                             ? .3
@@ -358,9 +402,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   )
-                : HomeFavoritesView(
+                : isList
+                ? HomeFavoritesView(
                     action: kIsWeb ? const _WebPwaInstallButton() : null,
-                  ),
+                  )
+                : const HomeClassicView(),
           );
         },
       ),

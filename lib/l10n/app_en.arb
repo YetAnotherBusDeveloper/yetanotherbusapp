@@ -1310,5 +1310,10 @@
   "themeIssueUnknownVariable": "{path} uses ${hint}, which is not in vars.",
   "@themeIssueUnknownVariable": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}},
   "themeIssueLowContrast": "{path} is hard to read on {hint}, so another color is used.",
-  "@themeIssueLowContrast": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}}
+  "@themeIssueLowContrast": {"placeholders": {"path": {"type": "String"}, "hint": {"type": "String"}}},
+  "homeUsualTag": "Usual",
+  "homeAutoUpdating": "Updates automatically",
+  "homeAutoUpdateOff": "Auto-update is off",
+  "homeSaveStopsTitle": "Keep your usual stops here",
+  "homeSaveStopsDescription": "Tap a heart, and the next bus is there whenever you open YABus."
 }

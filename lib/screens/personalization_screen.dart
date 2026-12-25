@@ -479,7 +479,9 @@ class PersonalizationScreen extends StatelessWidget {
           builder: (context, _) {
             final settings = controller.settings;
             return AlertDialog(
-              title: Text(AppLocalizations.of(context).personalizationColorScheme),
+              title: Text(
+                AppLocalizations.of(context).personalizationColorScheme,
+              ),
               content: SizedBox(
                 width: 420,
                 child: SingleChildScrollView(
@@ -993,7 +995,8 @@ class _HomeAppearancePreview extends StatelessWidget {
                           _HomePreviewFeatureCard(
                             icon: Icons.search_rounded,
                             title: l10n.homeSearchTitle,
-                            subtitle: l10n.personalizationPreviewSearchDescription,
+                            subtitle:
+                                l10n.personalizationPreviewSearchDescription,
                             cardColor: cardColor,
                             lineColor: lineColor,
                           ),
@@ -1001,7 +1004,8 @@ class _HomeAppearancePreview extends StatelessWidget {
                           _HomePreviewFeatureCard(
                             icon: Icons.favorite_outline_rounded,
                             title: l10n.homeFavoritesTitle,
-                            subtitle: l10n.personalizationPreviewFavoritesDescription,
+                            subtitle:
+                                l10n.personalizationPreviewFavoritesDescription,
                             cardColor: cardColor,
                             lineColor: lineColor,
                           ),
@@ -1127,10 +1131,7 @@ class _BackgroundPreviewCarousel extends StatelessWidget {
           final entry = entries[index];
           return _PreviewPageCard(
             pageKey: entry.key,
-            label: _localizedPageLabel(
-              AppLocalizations.of(context),
-              entry.key,
-            ),
+            label: _localizedPageLabel(AppLocalizations.of(context), entry.key),
             imagePath: entry.value,
             imageOpacity: opacities[entry.key] ?? 0.25,
           );

@@ -4186,4 +4186,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String themeIssueLowContrast(String path, String hint) {
     return '$path is hard to read on $hint, so another color is used.';
   }
+
+  @override
+  String get homeUsualTag => 'Usual';
+
+  @override
+  String get homeAutoUpdating => 'Updates automatically';
+
+  @override
+  String get homeAutoUpdateOff => 'Auto-update is off';
+
+  @override
+  String get homeSaveStopsTitle => 'Keep your usual stops here';
+
+  @override
+  String get homeSaveStopsDescription =>
+      'Tap a heart, and the next bus is there whenever you open YABus.';
 }
