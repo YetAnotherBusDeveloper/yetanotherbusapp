@@ -244,6 +244,54 @@ void main() {
     expect(controller.settings.ownThemes.single, '{"name": "From Nicko"}');
   });
 
+  testWidgets('pasting first cannot save broken JSON over a theme', (
+    tester,
+  ) async {
+    final controller = await pumpThemes(tester);
+    await controller.saveOwnTheme('{"name": "Mine"}');
+    await tester.pumpAndSettle();
+    Future<void> edit() async {
+      await tester.tap(find.byKey(const ValueKey('theme-menu-Mine')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+    }
+
+    await edit();
+    clipboard = '{';
+    await tester.tap(find.byTooltip('Paste'));
+    await tester.pump();
+    expect(find.text('Line 1: this is not valid JSON.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    // The preview follows a paste at once too.
+    clipboard = '{"name": "Pasted"}';
+    await tester.tap(find.byTooltip('Paste'));
+    await tester.pump();
+    expect(
+      tester.widget<ThemePreview>(find.byType(ThemePreview)).source,
+      '{"name": "Pasted"}',
+    );
+    expect(controller.settings.ownThemes, ['{"name": "Mine"}']);
+  });
+
+  testWidgets('a full list takes no new theme, but changes', (tester) async {
+    final controller = await pumpThemes(tester);
+    for (var i = 0; i < AppController.maxOwnThemes; i++) {
+      await controller.saveOwnTheme('{"name": "T$i"}');
+    }
+    final themes = controller.settings.ownThemes;
+    await controller.saveOwnTheme('{"name": "One more"}');
+    expect(controller.settings.ownThemes, themes);
+    await tester.pumpAndSettle();
+    await openEditor(tester);
+    expect(find.textContaining('You already have 30 themes'), findsOneWidget);
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+
+    await controller.saveOwnTheme('{"name": "New"}', replaced: themes[3]);
+    expect(controller.settings.ownThemes, hasLength(themes.length));
+    expect(controller.settings.ownThemes[3], '{"name": "New"}');
+  });
+
   testWidgets('leaving asks only after a change', (tester) async {
     final controller = await pumpThemes(tester);
     await openEditor(tester);
@@ -275,6 +323,21 @@ void main() {
     await tester.tap(find.text('Copy JSON'));
     await tester.pumpAndSettle();
     expect(JsonTheme.parse(clipboard!).theme!.nameFor('en'), 'Night Market');
+  });
+
+  test('themes do not mark the settings as changed for the sync', () async {
+    final controller = await createAdTestController();
+    addTearDown(controller.dispose);
+    await controller.updateUseAmoledDark(true);
+    Future<int?> modifiedAt() async => (await SharedPreferences.getInstance())
+        .getInt('app_settings_last_modified_at_ms');
+    final before = await modifiedAt();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await controller.useTheme(themeSkins.first);
+    await controller.saveOwnTheme('{}');
+    await controller.removeOwnTheme('{}');
+    expect(before, isNotNull);
+    expect(await modifiedAt(), before);
   });
 
   test('themes outlast the app', () async {

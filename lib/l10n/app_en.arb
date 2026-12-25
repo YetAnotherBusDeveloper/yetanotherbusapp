@@ -413,7 +413,7 @@
   "onboardingCityTitle": "Where do you take the bus?",
   "onboardingCityDescription": "Your location picks the city and finds the stops around you.",
   "onboardingCityWithoutLocation": "It works without your location too. Just choose your city.",
-  "onboardingLocationUse": "Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.",
+  "onboardingLocationUse": "Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this. This map comes from OpenFreeMap, which can tell what area you are in.",
   "onboardingLocating": "Finding your location…",
   "onboardingContinueIn": "Continue in {city}",
   "@onboardingContinueIn": {"placeholders": {"city": {"type": "String"}}},
@@ -1315,5 +1315,7 @@
   "homeAutoUpdating": "Updates automatically",
   "homeAutoUpdateOff": "Auto-update is off",
   "homeSaveStopsTitle": "Keep your usual stops here",
-  "homeSaveStopsDescription": "Tap a heart, and the next bus is there whenever you open YABus."
+  "homeSaveStopsDescription": "Tap a heart, and the next bus is there whenever you open YABus.",
+  "themeEditorFull": "You already have {count} themes. Delete one to save a new one.",
+  "@themeEditorFull": {"placeholders": {"count": {"type": "int"}}}
 }

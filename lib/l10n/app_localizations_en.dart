@@ -1362,7 +1362,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingLocationUse =>
-      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.';
+      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this. This map comes from OpenFreeMap, which can tell what area you are in.';
 
   @override
   String get onboardingLocating => 'Finding your location…';
@@ -4202,4 +4202,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get homeSaveStopsDescription =>
       'Tap a heart, and the next bus is there whenever you open YABus.';
+
+  @override
+  String themeEditorFull(int count) {
+    return 'You already have $count themes. Delete one to save a new one.';
+  }
 }

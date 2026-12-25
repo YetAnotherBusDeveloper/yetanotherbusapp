@@ -417,7 +417,7 @@
   "onboardingCityTitle": "你在哪裡搭車？",
   "onboardingCityDescription": "用目前位置選好縣市，找出附近的站牌。",
   "onboardingCityWithoutLocation": "沒有位置也可以，選好縣市就能查公車。",
-  "onboardingLocationUse": "位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。",
+  "onboardingLocationUse": "位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。這裡的地圖來自 OpenFreeMap，對方會知道你大概在哪一區。",
   "onboardingLocating": "正在找你的位置…",
   "onboardingContinueIn": "{city}，繼續",
   "@onboardingContinueIn": {"placeholders": {"city": {"type": "String"}}},
@@ -1315,5 +1315,7 @@
   "homeAutoUpdating": "自動更新中",
   "homeAutoUpdateOff": "自動更新已關閉",
   "homeSaveStopsTitle": "把常搭的站牌放在這裡",
-  "homeSaveStopsDescription": "點愛心存起來，打開 YABus 就看得到下一班車。"
+  "homeSaveStopsDescription": "點愛心存起來，打開 YABus 就看得到下一班車。",
+  "themeEditorFull": "已經有 {count} 個主題，刪掉一個才能再存",
+  "@themeEditorFull": {"placeholders": {"count": {"type": "int"}}}
 }

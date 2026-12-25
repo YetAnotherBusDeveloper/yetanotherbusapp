@@ -35,7 +35,8 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
   /// The last text that could be read.
   late String _shown = _text.text;
   late List<ThemeIssue> _issues = JsonTheme.parse(_text.text).issues;
-  late String _last = _text.text;
+  // Not read from the field when first needed, as it may have changed by then.
+  late String _last;
   Brightness? _brightness;
   bool _isDone = false;
 
@@ -47,6 +48,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
   @override
   void initState() {
     super.initState();
+    _last = _text.text;
     _text.addListener(_read);
   }
 
@@ -193,6 +195,9 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
     final brightness = _brightness ?? theme.brightness;
+    final isFull = !AppControllerScope.of(
+      context,
+    ).canSaveOwnTheme(replaced: widget.replaced);
     final isTyping = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     Widget buildPreview({bool isLow = false}) => Stack(
@@ -247,6 +252,7 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
     );
 
     final messages = [
+      if (isFull) l10n.themeEditorFull(AppController.maxOwnThemes),
       if (_isTooLong) l10n.themeEditorTooLong,
       for (final issue in _issues) _describe(l10n, issue),
     ];
@@ -369,7 +375,9 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
             const SizedBox(width: 4),
             FilledButton(
               key: const ValueKey('save-theme'),
-              onPressed: _isBroken || _isDone ? null : () => unawaited(_save()),
+              onPressed: _isBroken || isFull || _isDone
+                  ? null
+                  : () => unawaited(_save()),
               child: Text(l10n.themeEditorSave),
             ),
             const SizedBox(width: 12),

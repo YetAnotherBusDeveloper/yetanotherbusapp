@@ -2274,7 +2274,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingLocationUse.
   ///
   /// In en, this message translates to:
-  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.'**
+  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this. This map comes from OpenFreeMap, which can tell what area you are in.'**
   String get onboardingLocationUse;
 
   /// No description provided for @onboardingLocating.
@@ -6709,6 +6709,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
   String get homeSaveStopsDescription;
+
+  /// No description provided for @themeEditorFull.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have {count} themes. Delete one to save a new one.'**
+  String themeEditorFull(int count);
 }
 
 class _AppLocalizationsDelegate

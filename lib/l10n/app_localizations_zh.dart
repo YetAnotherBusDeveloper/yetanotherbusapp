@@ -1223,7 +1223,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。這裡的地圖來自 OpenFreeMap，對方會知道你大概在哪一區。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -3804,6 +3804,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String themeEditorFull(int count) {
+    return '已經有 $count 個主題，刪掉一個才能再存';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -5025,7 +5030,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。這裡的地圖來自 OpenFreeMap，對方會知道你大概在哪一區。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -7606,4 +7611,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String themeEditorFull(int count) {
+    return '已經有 $count 個主題，刪掉一個才能再存';
+  }
 }

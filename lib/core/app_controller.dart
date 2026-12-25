@@ -2189,14 +2189,24 @@ class AppController extends ChangeNotifier {
   }
 
   static const maxThemeLength = 20000;
-  static const _maxOwnThemes = 30;
+  static const maxOwnThemes = 30;
+
+  /// Themes stay on the device. Marking the settings as changed for them would
+  /// send the older ones of this device over newer ones of another.
+  Future<void> _persistDeviceSettings() =>
+      storage.saveNormalizedSettings(_settings);
+
+  /// Whether there is room for one more, or [replaced] makes it.
+  bool canSaveOwnTheme({String? replaced}) =>
+      _settings.ownThemes.length < maxOwnThemes ||
+      _settings.ownThemes.contains(replaced);
 
   /// Uses the theme in [source], or the app's own look if that is empty.
   Future<void> useTheme(String source) async {
     if (_settings.themeSource == source) return;
     _settings = _settings.copyWith(themeSource: source);
     notifyListeners();
-    await _persistSettings();
+    await _persistDeviceSettings();
   }
 
   /// Keeps [source] with the rider's own themes, in the place of [replaced] if
@@ -2206,6 +2216,7 @@ class AppController extends ChangeNotifier {
     String? replaced,
     bool use = true,
   }) async {
+    if (!canSaveOwnTheme(replaced: replaced)) return;
     final themes = [..._settings.ownThemes];
     final index = replaced == null ? -1 : themes.indexOf(replaced);
     if (index >= 0) themes.removeAt(index);
@@ -2213,10 +2224,10 @@ class AppController extends ChangeNotifier {
     themes.insert(index < 0 ? 0 : math.min(index, themes.length), source);
     _settings = _settings.copyWith(
       themeSource: use ? source : null,
-      ownThemes: List.unmodifiable(themes.take(_maxOwnThemes)),
+      ownThemes: List.unmodifiable(themes),
     );
     notifyListeners();
-    await _persistSettings();
+    await _persistDeviceSettings();
   }
 
   Future<void> removeOwnTheme(String source) async {
@@ -2227,7 +2238,7 @@ class AppController extends ChangeNotifier {
       ),
     );
     notifyListeners();
-    await _persistSettings();
+    await _persistDeviceSettings();
   }
 
   Future<void> updateSeedColor(Color? color) async {
