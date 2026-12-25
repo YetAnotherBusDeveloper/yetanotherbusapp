@@ -1439,28 +1439,34 @@ class _RingPainter extends CustomPainter {
       ),
     );
     final left = this.left?.value ?? 1;
-    if (style == HomeTimeStyle.filled) {
-      canvas.drawRRect(shape.inflate(width / 2), Paint()..color = color);
+    final isFilled = style == HomeTimeStyle.filled;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    // A line around would not show on a filled one, and looks broken off on a
+    // square one. These have one at the bottom that gets shorter.
+    if (isFilled || shape.tlRadiusX < 6) {
+      if (isFilled) {
+        canvas.drawRRect(shape.inflate(width / 2), Paint()..color = color);
+      } else {
+        canvas
+          ..drawRRect(shape, Paint()..color = color.withValues(alpha: .13))
+          ..drawRRect(shape, line..color = color);
+      }
       if (left <= 0 || left >= 1) return;
-      // A line at the bottom that gets shorter, as one around would not show.
       final reach = (size.width * .5 - 14) * left;
-      final y = size.height - 6;
+      final y = size.height - 7;
       canvas.drawLine(
         Offset(size.width / 2 - reach, y),
         Offset(size.width / 2 + reach, y),
-        Paint()
-          ..color = readableOn(color).withValues(alpha: .55)
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round,
+        line
+          ..color = (isFilled ? readableOn(color) : color).withValues(alpha: .6)
+          ..strokeWidth = 2.5,
       );
       return;
     }
     canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: .13));
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      // A round end sticks out of a square frame.
-      ..strokeCap = shape.tlRadiusX < 4 ? StrokeCap.butt : StrokeCap.round;
     if (left >= 1) {
       canvas.drawRRect(shape, line..color = color);
       return;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
+import '../core/json_theme.dart';
 import '../core/models.dart';
 import '../screens/home_classic_view.dart';
 import '../screens/home_favorites_view.dart';
@@ -32,6 +33,8 @@ class HomeLookPreview extends StatelessWidget {
   /// Whether there is only room for the most important parts.
   final bool isLow;
 
+  static const lowSize = Size(540, 150);
+
   static final _buses = [
     PreviewBus('307', '往 撫遠街', '捷運西門站', 40),
     PreviewBus('234', '往 板橋', '臺北車站', 150),
@@ -41,7 +44,7 @@ class HomeLookPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // It is drawn at this size and then made to fit.
-    final size = isLow ? const Size(540, 230) : const Size(340, 420);
+    final size = isLow ? lowSize : const Size(340, 420);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final look = theme.look;
@@ -67,12 +70,21 @@ class HomeLookPreview extends StatelessWidget {
                       children: look.isListHome
                           ? homeListPreview(
                               context,
-                              buses: _buses.take(isLow ? 2 : 3).toList(),
+                              buses: _buses
+                                  .take(
+                                    isLow
+                                        ? 1
+                                        // Cards are higher, and end above the bar.
+                                        : look.rows == HomeRowStyle.cards
+                                        ? 2
+                                        : 3,
+                                  )
+                                  .toList(),
                               isLow: isLow,
                             )
                           : homeClassicPreview(
                               context,
-                              buses: _buses.take(2).toList(),
+                              buses: _buses.take(isLow ? 1 : 2).toList(),
                               isLow: isLow,
                             ),
                     ),

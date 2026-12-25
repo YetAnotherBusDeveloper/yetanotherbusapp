@@ -10,6 +10,7 @@ import '../core/app_controller.dart';
 import '../core/json_theme.dart';
 import '../core/theme_skins.dart';
 import '../l10n/app_localizations.dart';
+import '../widgets/home_look_preview.dart';
 import 'themes_screen.dart';
 
 /// Writes a theme as JSON, with the front page in it above.
@@ -216,9 +217,17 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
         ),
         Positioned(
           right: 8,
-          top: isLow ? 6 : null,
+          top: isLow ? 3 : null,
           bottom: isLow ? null : 8,
           child: IconButton.filled(
+            style: isLow
+                ? IconButton.styleFrom(
+                    minimumSize: const Size(44, 28),
+                    padding: EdgeInsets.zero,
+                    iconSize: 18,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  )
+                : null,
             tooltip: brightness == Brightness.dark
                 ? l10n.themeModeLight
                 : l10n.themeModeDark,
@@ -409,7 +418,8 @@ class _ThemeEditorScreenState extends State<ThemeEditorScreen> {
                     child: SizedBox(
                       // Less of it is seen while there is a keyboard.
                       height: isTyping
-                          ? constraints.maxHeight * .38
+                          ? (constraints.maxWidth - 32) /
+                                HomeLookPreview.lowSize.aspectRatio
                           : constraints.maxHeight * .46,
                       child: buildPreview(isLow: isTyping),
                     ),
