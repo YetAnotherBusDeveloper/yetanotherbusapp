@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import 'json_theme.dart';
 import 'transit_name.dart';
 
 enum BusProvider {
@@ -319,6 +320,8 @@ class AppSettings {
     required this.pageBackgroundImagePaths,
     required this.pageBackgroundImageOpacities,
     required this.overlayOpacity,
+    this.themeSource = '',
+    this.ownThemes = const [],
     required this.alwaysShowSeconds,
     required this.enableHapticFeedback,
     required this.enableCompactMode,
@@ -480,6 +483,16 @@ class AppSettings {
           ) ??
           const {},
       overlayOpacity: (json['overlayOpacity'] as num?)?.toDouble() ?? 0.85,
+      themeSource: switch (json['themeSource']) {
+        final String source => source,
+        _ => '',
+      },
+      ownThemes: switch (json['ownThemes']) {
+        final List<dynamic> sources => List.unmodifiable(
+          sources.whereType<String>(),
+        ),
+        _ => const [],
+      },
       alwaysShowSeconds: json['alwaysShowSeconds'] as bool? ?? false,
       enableHapticFeedback: json['enableHapticFeedback'] as bool? ?? true,
       enableCompactMode: json['enableCompactMode'] as bool? ?? false,
@@ -567,6 +580,12 @@ class AppSettings {
   final Map<String, String> pageBackgroundImagePaths;
   final Map<String, double> pageBackgroundImageOpacities;
   final double overlayOpacity;
+
+  /// The JSON of the theme in use, or nothing for the app's own look.
+  final String themeSource;
+
+  /// The JSON of every theme the rider wrote or pasted.
+  final List<String> ownThemes;
   final bool alwaysShowSeconds;
   final bool enableHapticFeedback;
   final bool enableCompactMode;
@@ -622,6 +641,8 @@ class AppSettings {
     Map<String, String>? pageBackgroundImagePaths,
     Map<String, double>? pageBackgroundImageOpacities,
     double? overlayOpacity,
+    String? themeSource,
+    List<String>? ownThemes,
     bool? alwaysShowSeconds,
     bool? enableHapticFeedback,
     bool? enableCompactMode,
@@ -674,6 +695,8 @@ class AppSettings {
       pageBackgroundImageOpacities:
           pageBackgroundImageOpacities ?? this.pageBackgroundImageOpacities,
       overlayOpacity: overlayOpacity ?? this.overlayOpacity,
+      themeSource: themeSource ?? this.themeSource,
+      ownThemes: ownThemes ?? this.ownThemes,
       alwaysShowSeconds: alwaysShowSeconds ?? this.alwaysShowSeconds,
       enableHapticFeedback: enableHapticFeedback ?? this.enableHapticFeedback,
       enableCompactMode: enableCompactMode ?? this.enableCompactMode,
@@ -744,6 +767,8 @@ class AppSettings {
       'pageBackgroundImagePaths': pageBackgroundImagePaths,
       'pageBackgroundImageOpacities': pageBackgroundImageOpacities,
       'overlayOpacity': overlayOpacity,
+      'themeSource': themeSource,
+      'ownThemes': ownThemes,
       'alwaysShowSeconds': alwaysShowSeconds,
       'enableHapticFeedback': enableHapticFeedback,
       'enableCompactMode': enableCompactMode,
@@ -2707,6 +2732,7 @@ EtaPresentation buildEtaPresentation(
   required bool alwaysShowSeconds,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
+  ThemeLook? look,
   String arrivingText = '進站中',
   String Function(int seconds)? secondsText,
   String Function(int minutes)? minutesText,
@@ -2715,6 +2741,24 @@ EtaPresentation buildEtaPresentation(
   final isDark = brightness == Brightness.dark;
   final cs = colorScheme;
   final message = stop.msg?.trim() ?? '';
+  final themed = look?.timeColor(
+    effectiveStopEtaSeconds(stop),
+    hasMessage: message.isNotEmpty,
+  );
+  if (themed != null) {
+    return EtaPresentation(
+      text: buildEtaPresentation(
+        stop,
+        alwaysShowSeconds: alwaysShowSeconds,
+        arrivingText: arrivingText,
+        secondsText: secondsText,
+        minutesText: minutesText,
+        minutesSecondsText: minutesSecondsText,
+      ).text,
+      backgroundColor: themed,
+      foregroundColor: readableOn(themed),
+    );
+  }
   if (message.isNotEmpty) {
     return EtaPresentation(
       text: formatEtaBadgeText(message),

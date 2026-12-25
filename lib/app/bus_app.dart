@@ -10,7 +10,6 @@ import 'package:palette_generator/palette_generator.dart';
 import '../core/announcement_models.dart';
 import '../core/announcement_push_service.dart';
 import '../core/app_controller.dart';
-import '../core/app_motion.dart';
 import '../core/app_analytics.dart';
 import '../core/app_routes.dart';
 import '../core/app_launch_service.dart';
@@ -52,6 +51,7 @@ import '../widgets/database_update_dialog.dart';
 import '../widgets/startup_transition.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import 'app_theme.dart';
 
 class BusApp extends StatelessWidget {
   const BusApp({
@@ -93,13 +93,13 @@ class BusApp extends StatelessWidget {
                       AppLocalizations.localizationsDelegates,
                   supportedLocales: AppLocalizations.supportedLocales,
                   themeMode: controller.settings.themeMode,
-                  theme: _buildTheme(
+                  theme: buildAppTheme(
                     Brightness.light,
                     settings: controller.settings,
                     dynamicColorScheme: lightDynamic,
                     automaticSeedColor: automaticSeedColor,
                   ),
-                  darkTheme: _buildTheme(
+                  darkTheme: buildAppTheme(
                     Brightness.dark,
                     settings: controller.settings,
                     dynamicColorScheme: darkDynamic,
@@ -123,7 +123,9 @@ class BusApp extends StatelessWidget {
                       data: mediaQuery.copyWith(
                         textScaler: InterfaceScaleTextScaler(
                           systemTextScaler: mediaQuery.textScaler,
-                          interfaceScale: controller.settings.interfaceScale,
+                          interfaceScale:
+                              controller.settings.interfaceScale *
+                              (Theme.of(context).look.textSize ?? 1),
                         ),
                       ),
                       child: content,
@@ -139,134 +141,6 @@ class BusApp extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-
-  ThemeData _buildTheme(
-    Brightness brightness, {
-    required AppSettings settings,
-    ColorScheme? dynamicColorScheme,
-    Color? automaticSeedColor,
-  }) {
-    final useAmoled = settings.useAmoledDark && brightness == Brightness.dark;
-
-    // Automatic color falls back to the system scheme while no image is set.
-    final seedColor = switch (settings.colorSource) {
-      AppColorSource.custom => settings.seedColor,
-      AppColorSource.automatic => automaticSeedColor,
-      AppColorSource.system => null,
-    };
-    var colorScheme = seedColor != null
-        ? ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness)
-        : (dynamicColorScheme ??
-              ColorScheme.fromSeed(
-                seedColor: const Color(0xFF0B7285),
-                brightness: brightness,
-              ));
-
-    if (useAmoled) {
-      colorScheme = colorScheme.copyWith(
-        surface: Colors.black,
-        surfaceDim: Colors.black,
-        surfaceBright: const Color(0xFF1A1A1A),
-        surfaceContainerLowest: Colors.black,
-        surfaceContainerLow: const Color(0xFF0A0A0A),
-        surfaceContainer: const Color(0xFF111111),
-        surfaceContainerHigh: const Color(0xFF1A1A1A),
-        surfaceContainerHighest: const Color(0xFF222222),
-      );
-    }
-
-    final Color? scaffoldBackground;
-    if (brightness == Brightness.light) {
-      scaffoldBackground = const Color(0xFFF5F7F2);
-    } else if (useAmoled) {
-      scaffoldBackground = Colors.black;
-    } else {
-      scaffoldBackground = null;
-    }
-
-    // When background images are active, apply overlayOpacity to
-    // Cards, AppBar, and BottomBar so content remains readable.
-    final hasBackgroundImage = settings.pageBackgroundImagePaths.isNotEmpty;
-    final overlayAlpha = hasBackgroundImage && !useAmoled
-        ? settings.overlayOpacity.clamp(0.0, 1.0)
-        : 1.0;
-
-    // Use real alpha on component surfaces so the background image remains
-    // visible behind AppBar, cards, inputs, and bottom bars.
-    final Color overlaySurface = hasBackgroundImage && !useAmoled
-        ? colorScheme.surface.withValues(alpha: overlayAlpha)
-        : (scaffoldBackground ?? colorScheme.surface);
-    final Color overlaySurfaceContainer = hasBackgroundImage && !useAmoled
-        ? (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surfaceContainer)
-              .withValues(alpha: overlayAlpha)
-        : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface);
-    final Color overlayInputFill = hasBackgroundImage && !useAmoled
-        ? colorScheme.surface.withValues(alpha: overlayAlpha)
-        : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface);
-
-    final systemIcons = brightness == Brightness.dark
-        ? Brightness.light
-        : Brightness.dark;
-
-    return ThemeData(
-      useMaterial3: true,
-      pageTransitionsTheme: AppMotion.pageTransitions,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: scaffoldBackground,
-      appBarTheme: AppBarTheme(
-        centerTitle: false,
-        backgroundColor: hasBackgroundImage && !useAmoled
-            ? overlaySurface
-            : Colors.transparent,
-        foregroundColor: colorScheme.onSurface,
-        elevation: 0,
-        // An app bar takes its transparent background for a dark one, and would
-        // make the clock white on light pages.
-        systemOverlayStyle: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: systemIcons,
-          statusBarBrightness: brightness,
-          systemNavigationBarColor: scaffoldBackground ?? colorScheme.surface,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarIconBrightness: systemIcons,
-          systemNavigationBarContrastEnforced: false,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: hasBackgroundImage && !useAmoled
-            ? overlaySurfaceContainer
-            : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: colorScheme.outlineVariant),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: overlayInputFill,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.6),
-        ),
-      ),
-      bottomAppBarTheme: BottomAppBarThemeData(
-        color: hasBackgroundImage && !useAmoled ? overlaySurface : null,
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
     );
   }

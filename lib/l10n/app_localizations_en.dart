@@ -4091,4 +4091,99 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String get themesTitle => 'Themes';
+
+  @override
+  String get themesDescription => 'Switch skins, or write your own in JSON';
+
+  @override
+  String get themesOwn => 'My themes';
+
+  @override
+  String get themesSkins => 'Skins';
+
+  @override
+  String get themesCreate => 'Make your own';
+
+  @override
+  String get themesEdit => 'Edit';
+
+  @override
+  String get themesEditCopy => 'Edit a copy';
+
+  @override
+  String get themesCopyJson => 'Copy JSON';
+
+  @override
+  String get themesCopied => 'Theme copied. Paste it anywhere to share it.';
+
+  @override
+  String get themesDeleted => 'Theme deleted';
+
+  @override
+  String get themesUntitled => 'Untitled theme';
+
+  @override
+  String get themeEditorTitle => 'Edit theme';
+
+  @override
+  String get themeEditorPaste => 'Paste';
+
+  @override
+  String get themeEditorOptions => 'All options';
+
+  @override
+  String get themeEditorSave => 'Save';
+
+  @override
+  String get themeEditorTooLong => 'This is too long for a theme.';
+
+  @override
+  String get themeEditorDiscardTitle => 'Discard your changes?';
+
+  @override
+  String get themeEditorDiscard => 'Discard';
+
+  @override
+  String get themeEditorKeep => 'Keep editing';
+
+  @override
+  String get personalizationColorFromTheme => 'Set by the theme';
+
+  @override
+  String themeIssueSyntax(int line) {
+    return 'Line $line: this is not valid JSON.';
+  }
+
+  @override
+  String themeIssueUnknownKey(String path) {
+    return 'There is no setting called $path.';
+  }
+
+  @override
+  String themeIssueUnknownKeyHint(String path, String hint) {
+    return 'There is no setting called $path. Did you mean $hint?';
+  }
+
+  @override
+  String themeIssueBadColor(String path) {
+    return '$path is not a color. Use one like #0B7285.';
+  }
+
+  @override
+  String themeIssueBadValue(String path, String hint) {
+    return '$path can be: $hint';
+  }
+
+  @override
+  String themeIssueUnknownVariable(String path, String hint) {
+    return '$path uses \$$hint, which is not in vars.';
+  }
+
+  @override
+  String themeIssueLowContrast(String path, String hint) {
+    return '$path is hard to read on $hint, so another color is used.';
+  }
 }

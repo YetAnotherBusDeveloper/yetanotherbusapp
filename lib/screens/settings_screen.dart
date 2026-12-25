@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import '../widgets/discord_presence_settings.dart';
 import 'account_screen.dart';
 import 'database_settings_screen.dart';
 import 'personalization_screen.dart';
+import 'themes_screen.dart';
 import '../widgets/settings_scaffold.dart';
 
 enum _SettingsCategory {
@@ -728,6 +730,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
             const SizedBox(height: 12),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.style_outlined),
+              title: Text(l10n.themesTitle),
+              subtitle: _buildSettingSubtitle(l10n.themesDescription),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => unawaited(openThemesScreen(context)),
+            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.palette_outlined),

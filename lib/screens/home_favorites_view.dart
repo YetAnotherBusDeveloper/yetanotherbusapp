@@ -5,9 +5,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
+import '../app/app_theme.dart';
+import '../core/json_theme.dart';
 import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/app_motion.dart';
@@ -723,14 +726,24 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     final hasNews =
         controller.hasUnreadAnnouncements ||
         !kIsWeb && controller.hasPendingDatabaseUpdates;
+    final ground = homeHeaderColors(
+      theme,
+      isAmoled: controller.settings.useAmoledDark,
+    );
+    final ink = homeHeaderInk(theme, ground);
+    final hasLightInk = readableOn(ink) != Colors.white;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // The clock is on the colour of the header in both themes.
       value:
           (theme.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.light)
               .copyWith(
                 statusBarColor: Colors.transparent,
-                statusBarIconBrightness: Brightness.light,
-                statusBarBrightness: Brightness.dark,
+                statusBarIconBrightness: hasLightInk
+                    ? Brightness.light
+                    : Brightness.dark,
+                statusBarBrightness: hasLightInk
+                    ? Brightness.dark
+                    : Brightness.light,
               ),
       child: Stack(
         children: [
@@ -741,17 +754,16 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: homeHeaderColors(
-                      theme,
-                      isAmoled: controller.settings.useAmoledDark,
-                    ),
+                    colors: ground.length == 1
+                        ? [ground.first, ground.first]
+                        : ground,
                   ),
                 ),
               ),
             ),
           ),
           IconTheme.merge(
-            data: const IconThemeData(color: Colors.white),
+            data: IconThemeData(color: ink),
             child: SafeArea(
               bottom: false,
               child: Column(
@@ -765,7 +777,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                         children: [
                           IconButton(
                             tooltip: l10n.homeMenu,
-                            color: Colors.white,
+                            color: ink,
                             iconSize: 28,
                             onPressed: _openMenu,
                             icon: Badge(
@@ -776,13 +788,14 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                           const SizedBox(width: 4),
                           Expanded(
                             child: _SearchBar(
+                              ink: ink,
                               onTap: () =>
                                   _push(AppRoutes.search, const SearchScreen()),
                             ),
                           ),
                           const SizedBox(width: 4),
                           ?widget.action,
-                          _buildMore(),
+                          _buildMore(ink),
                         ],
                       ),
                     ),
@@ -790,15 +803,15 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                   Padding(
                     padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
                     child: DefaultTextStyle.merge(
-                      style: const TextStyle(color: Colors.white),
+                      style: TextStyle(color: ink),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: WeatherAppBarTitle(
                           title: 'YABus',
                           titleWidth: _wordmark.width,
-                          titleWidget: const StartupWordmark(
+                          titleWidget: StartupWordmark(
                             size: _wordmark,
-                            color: Colors.white,
+                            color: ink,
                           ),
                           // It already knows the place; pass that on so the
                           // page loads at once.
@@ -816,7 +829,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                       ),
                     ),
                   ),
-                  StartupEntrance.block(1, child: _buildTabs()),
+                  StartupEntrance.block(1, child: _buildTabs(ink)),
                 ],
               ),
             ),
@@ -828,7 +841,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
 
   static const _wordmark = Size(150, 33);
 
-  Widget _buildTabs() {
+  Widget _buildTabs(Color ink) {
     final style = Theme.of(
       context,
     ).textTheme.titleMedium?.copyWith(fontSize: 19);
@@ -838,14 +851,14 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       tabAlignment: TabAlignment.center,
       dividerHeight: 0,
       labelPadding: const EdgeInsets.symmetric(horizontal: 18),
-      labelColor: Colors.white,
+      labelColor: ink,
       labelStyle: style?.copyWith(fontWeight: FontWeight.w800),
-      unselectedLabelColor: Colors.white.withValues(alpha: .72),
+      unselectedLabelColor: ink.withValues(alpha: .72),
       unselectedLabelStyle: style?.copyWith(fontWeight: FontWeight.w600),
       indicatorSize: TabBarIndicatorSize.label,
-      indicator: const UnderlineTabIndicator(
-        borderSide: BorderSide(color: Colors.white, width: 3.5),
-        borderRadius: BorderRadius.all(Radius.circular(2)),
+      indicator: UnderlineTabIndicator(
+        borderSide: BorderSide(color: ink, width: 3.5),
+        borderRadius: const BorderRadius.all(Radius.circular(2)),
       ),
       splashBorderRadius: BorderRadius.circular(12),
       tabs: [
@@ -858,11 +871,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     );
   }
 
-  Widget _buildMore() {
+  Widget _buildMore(Color ink) {
     final l10n = AppLocalizations.of(context);
     return PopupMenuButton<VoidCallback>(
       tooltip: l10n.homeMore,
-      iconColor: Colors.white,
+      iconColor: ink,
       iconSize: 28,
       icon: const Icon(Icons.more_horiz_rounded),
       position: PopupMenuPosition.under,
@@ -1020,11 +1033,172 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 }
 
+/// The top of the front page with made-up buses, in the theme around it.
+class HomeLookPreview extends StatelessWidget {
+  const HomeLookPreview({this.isLow = false, super.key});
+
+  /// Whether there is only room for the most important parts.
+  final bool isLow;
+
+  static StopInfo _in(int seconds) => StopInfo(
+    routeKey: 0,
+    pathId: 0,
+    stopId: 0,
+    stopName: '',
+    sequence: 0,
+    lon: 0,
+    lat: 0,
+    sec: seconds,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    // It is drawn at this size and then made to fit.
+    final size = isLow ? const Size(470, 200) : const Size(340, 400);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ground = homeHeaderColors(
+      theme,
+      isAmoled: theme.scaffoldBackgroundColor == Colors.black,
+    );
+    final ink = homeHeaderInk(theme, ground);
+    final isDocked = theme.look.bar == HomeBarStyle.docked;
+    const always = AlwaysStoppedAnimation<double>(.7);
+    final untilRefresh = ValueNotifier(always.value);
+    Widget row(String route, String towards, String title, int seconds) =>
+        _BusRow(
+          data: _RowData(
+            key: route,
+            route: route,
+            towards: towards,
+            title: title,
+            stop: _in(seconds),
+            open: () {},
+          ),
+          clock: always,
+          untilRefresh: untilRefresh,
+          showSeconds: false,
+        );
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: FittedBox(
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox.fromSize(
+            size: size,
+            child: MediaQuery(
+              // The same picture for everyone, whatever their text size is.
+              data: MediaQueryData(size: size),
+              child: Material(
+                color: theme.scaffoldBackgroundColor,
+                child: Stack(
+                  children: [
+                    ListView(
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: ground.length == 1
+                                  ? [ground.first, ground.first]
+                                  : ground,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (!isLow) ...[
+                                  _SearchBar(ink: ink, onTap: () {}),
+                                  const SizedBox(height: 14),
+                                ],
+                                SvgPicture.asset(
+                                  'assets/branding/YABus-black.svg',
+                                  width: 132,
+                                  height: 29,
+                                  colorFilter: ColorFilter.mode(
+                                    ink,
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        row('307', '往 撫遠街', '捷運西門站', 40),
+                        row('234', '往 板橋', '臺北車站', 150),
+                        if (!isLow) row('669', '往 臺大醫院', '國父紀念館', 540),
+                      ],
+                    ),
+                    if (!isLow)
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Container(
+                          height: 54,
+                          margin: isDocked
+                              ? EdgeInsets.zero
+                              : const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHigh,
+                            borderRadius: isDocked
+                                ? null
+                                : BorderRadius.circular(27),
+                            border: isDocked
+                                ? Border(
+                                    top: BorderSide(
+                                      color: colors.outlineVariant,
+                                    ),
+                                  )
+                                : Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              for (final (index, icon) in const [
+                                Icons.directions_bus_rounded,
+                                Icons.subway_rounded,
+                                Icons.train_rounded,
+                                Icons.pedal_bike_rounded,
+                              ].indexed)
+                                Icon(
+                                  icon,
+                                  size: 26,
+                                  color: index == 0
+                                      ? colors.primary
+                                      : colors.onSurfaceVariant,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The colours of the header from top to bottom, dark enough for white text.
 @visibleForTesting
 List<Color> homeHeaderColors(ThemeData theme, {bool isAmoled = false}) {
+  final look = theme.look;
+  if (look.header == HomeHeaderStyle.plain) {
+    return [theme.scaffoldBackgroundColor];
+  }
+  if (look.headerColors case final colors?) return colors;
   final isDark = theme.brightness == Brightness.dark;
-  if (isDark && isAmoled) return const [Colors.black, Colors.black];
+  if (isDark && isAmoled && look.background == null) {
+    return const [Colors.black, Colors.black];
+  }
   final color = HSLColor.fromColor(theme.colorScheme.primary);
   final saturation = math.min(color.saturation, .78);
   Color shade(double turn, double lightness) => HSLColor.fromAHSL(
@@ -1034,6 +1208,20 @@ List<Color> homeHeaderColors(ThemeData theme, {bool isAmoled = false}) {
     lightness,
   ).toColor();
   return [shade(-22, isDark ? .29 : .31), shade(4, isDark ? .24 : .29)];
+}
+
+/// The colour of what is written on [ground].
+@visibleForTesting
+Color homeHeaderInk(ThemeData theme, List<Color> ground) {
+  final wanted =
+      theme.look.headerText ??
+      (theme.look.header == HomeHeaderStyle.plain
+          ? theme.colorScheme.onSurface
+          : null);
+  return wanted != null &&
+          ground.every((color) => contrastBetween(wanted, color) >= 3)
+      ? wanted
+      : readableOnAll(ground);
 }
 
 /// Keeps a tab as it was while another one is open, but at rest.
@@ -1095,7 +1283,9 @@ const _noTimes = StopInfo(
 );
 
 class _SearchBar extends StatelessWidget {
-  const _SearchBar({required this.onTap});
+  const _SearchBar({required this.ink, required this.onTap});
+
+  final Color ink;
 
   final VoidCallback onTap;
 
@@ -1104,8 +1294,12 @@ class _SearchBar extends StatelessWidget {
     return Semantics(
       button: true,
       child: Material(
-        color: Colors.white.withValues(alpha: .2),
-        borderRadius: BorderRadius.circular(14),
+        color: ink.withValues(
+          alpha: readableOn(ink) == Colors.white ? .08 : .2,
+        ),
+        borderRadius: BorderRadius.circular(
+          Theme.of(context).look.inputRadius ?? 14,
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -1116,7 +1310,7 @@ class _SearchBar extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.search_rounded, color: Colors.white),
+                  Icon(Icons.search_rounded, color: ink),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
@@ -1126,7 +1320,7 @@ class _SearchBar extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        color: ink,
                       ),
                     ),
                   ),
@@ -1161,18 +1355,26 @@ class _BusRow extends StatelessWidget {
     final colors = theme.colorScheme;
     final text = theme.textTheme;
     final stop = data.stop;
-    return MergeSemantics(
+    final look = theme.look;
+    final isCard = look.rows == HomeRowStyle.cards;
+    final lineWidth = look.borderWidth ?? 1;
+    final row = MergeSemantics(
       child: Semantics(
         button: true,
         child: InkWell(
           onTap: data.open,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: colors.outlineVariant.withValues(alpha: .45),
-                ),
-              ),
+              border: isCard || lineWidth == 0
+                  ? null
+                  : Border(
+                      bottom: BorderSide(
+                        width: lineWidth,
+                        color: colors.outlineVariant.withValues(
+                          alpha: look.border == null ? .45 : 1,
+                        ),
+                      ),
+                    ),
             ),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
@@ -1191,6 +1393,16 @@ class _BusRow extends StatelessWidget {
                           size: 28,
                           isLoading: data.isLoading,
                           showSeconds: showSeconds,
+                          color: look.times == HomeTimeStyle.filled
+                              ? readableOn(
+                                  _TimeRing.colorFor(
+                                    data.isLoading
+                                        ? null
+                                        : effectiveStopEtaSeconds(stop),
+                                    theme,
+                                  ),
+                                )
+                              : null,
                         ),
                       ),
                     )
@@ -1199,7 +1411,9 @@ class _BusRow extends StatelessWidget {
                       child: Icon(
                         Icons.directions_bus_rounded,
                         size: 26,
-                        color: colors.primary,
+                        color: look.times == HomeTimeStyle.filled
+                            ? readableOn(_TimeRing.colorFor(null, theme))
+                            : colors.primary,
                       ),
                     ),
                   const SizedBox(width: 14),
@@ -1251,6 +1465,12 @@ class _BusRow extends StatelessWidget {
         ),
       ),
     );
+    if (!isCard) return row;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      clipBehavior: Clip.antiAlias,
+      child: row,
+    );
   }
 }
 
@@ -1264,22 +1484,29 @@ class _TimeRing extends StatelessWidget {
   final ValueListenable<double>? untilRefresh;
   final Widget child;
 
+  static Color colorFor(int? seconds, ThemeData theme) =>
+      theme.look.timeColor(seconds) ??
+      (seconds == null
+          ? theme.colorScheme.outline
+          : seconds < 180
+          ? BusMinutes.colorFor(seconds, theme)
+          : theme.colorScheme.primary);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final seconds = this.seconds;
-    final color = seconds == null
-        ? colors.outline
-        : seconds < 180
-        ? BusMinutes.colorFor(seconds, theme)
-        : colors.primary;
+    final look = theme.look;
     final scale = (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(
       1.0,
       1.35,
     );
     return CustomPaint(
-      painter: _RingPainter(color, untilRefresh),
+      painter: _RingPainter(
+        colorFor(seconds, theme),
+        untilRefresh,
+        style: look.times ?? HomeTimeStyle.ring,
+        radius: look.timeRadius,
+      ),
       child: SizedBox(
         width: 86 * scale,
         height: 50 * scale,
@@ -1293,30 +1520,54 @@ class _TimeRing extends StatelessWidget {
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.color, this.left) : super(repaint: left);
+  _RingPainter(
+    this.color,
+    this.left, {
+    required this.style,
+    required this.radius,
+  }) : super(repaint: style == HomeTimeStyle.plain ? null : left);
 
   final Color color;
+  final HomeTimeStyle style;
+  final double? radius;
   final ValueListenable<double>? left;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (style == HomeTimeStyle.plain) return;
     const width = 3.0;
-    final frame = (Offset.zero & size).deflate(width / 2);
-    final shape = RRect.fromRectAndRadius(
+    var frame = (Offset.zero & size).deflate(width / 2);
+    var shape = RRect.fromRectAndRadius(
       frame,
-      Radius.circular(frame.height / 2.3),
+      Radius.circular(
+        math.min(this.radius ?? frame.height / 2.3, frame.height / 2),
+      ),
     );
-    canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: .13));
+    final isFilled = style == HomeTimeStyle.filled;
+    canvas.drawRRect(
+      isFilled ? shape.inflate(width / 2) : shape,
+      Paint()..color = isFilled ? color : color.withValues(alpha: .13),
+    );
+    // Inside a filled one, as it would not show at the edge.
+    final lineColor = isFilled
+        ? readableOn(color).withValues(alpha: .55)
+        : color;
+    if (isFilled) {
+      shape = shape.deflate(2.5);
+      frame = shape.outerRect;
+    }
     final line = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width
+      ..strokeWidth = isFilled ? 2 : width
       ..strokeCap = StrokeCap.round;
     final left = this.left?.value ?? 1;
     if (left >= 1) {
-      canvas.drawRRect(shape, line..color = color);
+      if (!isFilled) canvas.drawRRect(shape, line..color = lineColor);
       return;
     }
-    canvas.drawRRect(shape, line..color = color.withValues(alpha: .3));
+    if (!isFilled) {
+      canvas.drawRRect(shape, line..color = lineColor.withValues(alpha: .3));
+    }
     if (left <= 0) return;
     // From the middle of the top, clockwise.
     final radius = shape.tlRadius;
@@ -1334,13 +1585,16 @@ class _RingPainter extends CustomPainter {
     final metric = way.computeMetrics().first;
     canvas.drawPath(
       metric.extractPath(metric.length * (1 - left), metric.length),
-      line..color = color,
+      line..color = lineColor,
     );
   }
 
   @override
   bool shouldRepaint(_RingPainter oldDelegate) =>
-      color != oldDelegate.color || left != oldDelegate.left;
+      color != oldDelegate.color ||
+      left != oldDelegate.left ||
+      style != oldDelegate.style ||
+      radius != oldDelegate.radius;
 }
 
 /// The stops around the rider with hearts. It asks for the location only when

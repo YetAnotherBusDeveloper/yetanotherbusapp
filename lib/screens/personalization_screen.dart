@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -5,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../widgets/ad_banner_widget.dart';
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/settings_scaffold.dart';
+import 'themes_screen.dart';
 
 /// Preset seed colors for quick selection.
 const _presetColors = <Color>[
@@ -101,7 +104,9 @@ class PersonalizationScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final backgroundOpacity = _backgroundOpacityValue(settings);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isAmoled = settings.useAmoledDark && isDark;
+    final look = Theme.of(context).look;
+    final isAmoled =
+        settings.useAmoledDark && isDark && look.background == null;
 
     return SettingsScaffold(
       appBar: AppBar(title: Text(l10n.personalizationTitle)),
@@ -123,13 +128,36 @@ class PersonalizationScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
 
+              // ── 主題 ──────────────────────────────────────
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 6,
+                  ),
+                  leading: Icon(
+                    Icons.style_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(l10n.themesTitle),
+                  subtitle: Text(l10n.themesDescription),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => unawaited(openThemesScreen(context)),
+                ),
+              ),
+              const SizedBox(height: 12),
+
               // ── 配色 ──────────────────────────────────────
               Card(
                 child: InkWell(
                   borderRadius: BorderRadius.circular(24),
-                  onTap: () {
-                    _showColorSettingsDialog(context);
-                  },
+                  // It would change nothing.
+                  onTap: look.primary != null
+                      ? null
+                      : () {
+                          _showColorSettingsDialog(context);
+                        },
                   child: Padding(
                     padding: const EdgeInsets.all(18),
                     child: Row(
@@ -149,13 +177,16 @@ class PersonalizationScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                _colorSubtitle(l10n, settings),
+                                look.primary != null
+                                    ? l10n.personalizationColorFromTheme
+                                    : _colorSubtitle(l10n, settings),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
                           ),
                         ),
-                        if (settings.colorSource == AppColorSource.custom &&
+                        if (look.primary == null &&
+                            settings.colorSource == AppColorSource.custom &&
                             settings.seedColor != null) ...[
                           Container(
                             width: 20,
@@ -202,7 +233,7 @@ class PersonalizationScreen extends StatelessWidget {
                               : l10n.personalizationAmoledDescription,
                         ),
                         value: isAmoled,
-                        onChanged: !isDark
+                        onChanged: !isDark || look.background != null
                             ? null
                             : (value) {
                                 controller.updateUseAmoledDark(value);

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/app_routes.dart';
@@ -327,7 +328,9 @@ class _HomeScreenState extends State<HomeScreen> {
             color: !isWideLayout && hasBusBackgroundImage
                 // The list has no cards to keep it readable on a picture.
                 ? theme.cardTheme.color
-                : _shouldShowHomeBackground(controller)
+                // A theme has its own colour for the page.
+                : theme.look.background == null &&
+                      _shouldShowHomeBackground(controller)
                 ? colorScheme.primaryContainer.withValues(
                     alpha:
                         controller.settings.homeBackgroundOpacity *

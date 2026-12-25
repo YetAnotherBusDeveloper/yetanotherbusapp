@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/app_theme.dart';
+import '../core/json_theme.dart';
 import '../core/models.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
@@ -73,6 +76,7 @@ class _EtaBadgeState extends State<EtaBadge> {
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
+      look: theme.look,
       arrivingText: l10n.etaArriving,
       secondsText: l10n.etaSeconds,
       minutesText: l10n.etaMinutes,
@@ -97,7 +101,9 @@ class _EtaBadgeState extends State<EtaBadge> {
           color: isLoading
               ? theme.colorScheme.surfaceContainerHighest
               : eta.backgroundColor,
-          borderRadius: BorderRadius.circular(size * 0.31),
+          borderRadius: BorderRadius.circular(
+            math.min(theme.look.timeRadius ?? size * 0.31, size / 2),
+          ),
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: size * 0.08),
@@ -152,6 +158,7 @@ class GenericEtaBadge extends StatelessWidget {
       message: message,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
+      look: theme.look,
       arrivingText: l10n.etaArriving,
       secondsText: l10n.etaSeconds,
       minutesText: l10n.etaMinutes,
@@ -169,7 +176,9 @@ class GenericEtaBadge extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(size * 0.31),
+        borderRadius: BorderRadius.circular(
+          math.min(theme.look.timeRadius ?? size * 0.31, size / 2),
+        ),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: size * 0.08),
@@ -181,7 +190,9 @@ class GenericEtaBadge extends StatelessWidget {
             key: ValueKey(eta.text),
             text: eta.text,
             style: TextStyle(
-              color: darkBackground ? Colors.white : eta.foregroundColor,
+              color: darkBackground
+                  ? readableOn(backgroundColor)
+                  : eta.foregroundColor,
               fontWeight: FontWeight.w700,
               fontSize: fontSize,
               height: 1.1,
@@ -240,12 +251,31 @@ EtaPresentation buildGenericEtaPresentation({
   String? message,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
+  ThemeLook? look,
   String arrivingText = '進站中',
   String Function(int seconds)? secondsText,
   String Function(int minutes)? minutesText,
 }) {
   final isDark = brightness == Brightness.dark;
   final cs = colorScheme;
+
+  final themed = look?.timeColor(
+    seconds,
+    hasMessage: message?.isNotEmpty == true,
+  );
+  if (themed != null) {
+    return EtaPresentation(
+      text: buildGenericEtaPresentation(
+        seconds: seconds,
+        message: message,
+        arrivingText: arrivingText,
+        secondsText: secondsText,
+        minutesText: minutesText,
+      ).text,
+      backgroundColor: themed,
+      foregroundColor: readableOn(themed),
+    );
+  }
 
   if (message != null && message.isNotEmpty) {
     return EtaPresentation(

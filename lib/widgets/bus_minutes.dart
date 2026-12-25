@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_theme.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 
@@ -28,6 +29,8 @@ class BusMinutes extends StatelessWidget {
   static final _parts = RegExp(r'\d+|\D+');
 
   static Color colorFor(int? seconds, ThemeData theme) {
+    final themed = theme.look.timeColor(seconds);
+    if (themed != null) return themed;
     final isDark = theme.brightness == Brightness.dark;
     if (seconds == null) return theme.colorScheme.onSurfaceVariant;
     if (seconds < 60) {

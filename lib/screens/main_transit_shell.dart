@@ -4,9 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
+import '../core/json_theme.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/startup_transition.dart';
@@ -214,16 +216,29 @@ class _MainTransitShellState extends State<MainTransitShell>
     final l10n = AppLocalizations.of(context);
     final colors = theme.colorScheme;
     final insets = MediaQuery.paddingOf(context);
-    final shape = StadiumBorder(
-      side: BorderSide(color: colors.outlineVariant.withValues(alpha: .6)),
-    );
+    final isDocked = _isDocked(context);
+    final line = BorderSide(color: colors.outlineVariant.withValues(alpha: .6));
+    final ShapeBorder shape = isDocked
+        ? Border(top: line)
+        : StadiumBorder(side: line);
+    // A docked bar reaches the edges, with its buttons above the home line.
+    final inner = isDocked
+        ? EdgeInsets.fromLTRB(
+            insets.left,
+            0,
+            insets.right,
+            _navigationBottom(context),
+          )
+        : EdgeInsets.zero;
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        insets.left + 14,
-        0,
-        insets.right + 14,
-        _navigationBottom(context),
-      ),
+      padding: isDocked
+          ? EdgeInsets.zero
+          : EdgeInsets.fromLTRB(
+              insets.left + 14,
+              0,
+              insets.right + 14,
+              _navigationBottom(context),
+            ),
       // NavigationBar has its own SafeArea, but the insets are around the bar.
       child: MediaQuery.removePadding(
         context: context,
@@ -233,34 +248,37 @@ class _MainTransitShellState extends State<MainTransitShell>
         removeBottom: true,
         child: Material(
           color: colors.surfaceContainerHigh.withValues(alpha: .96),
-          elevation: 10,
+          elevation: isDocked ? 0 : 10,
           shadowColor: Colors.black.withValues(alpha: .5),
           surfaceTintColor: Colors.transparent,
           shape: shape,
           clipBehavior: Clip.antiAlias,
-          child: NavigationBar(
-            animationDuration: AppMotion.duration(context),
-            height: _compactNavigationHeight,
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            selectedIndex: kTransitModeDestinations.indexWhere(
-              (destination) => destination.mode == _currentMode,
+          child: Padding(
+            padding: inner,
+            child: NavigationBar(
+              animationDuration: AppMotion.duration(context),
+              height: _compactNavigationHeight,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+              selectedIndex: kTransitModeDestinations.indexWhere(
+                (destination) => destination.mode == _currentMode,
+              ),
+              onDestinationSelected: (index) {
+                if (index >= 0 && index < kTransitModeDestinations.length) {
+                  _setMode(kTransitModeDestinations[index].mode);
+                }
+              },
+              destinations: [
+                for (final destination in kTransitModeDestinations)
+                  NavigationDestination(
+                    icon: Icon(destination.icon),
+                    selectedIcon: Icon(destination.icon),
+                    label: _transitModeLabel(l10n, destination.mode),
+                  ),
+              ],
             ),
-            onDestinationSelected: (index) {
-              if (index >= 0 && index < kTransitModeDestinations.length) {
-                _setMode(kTransitModeDestinations[index].mode);
-              }
-            },
-            destinations: [
-              for (final destination in kTransitModeDestinations)
-                NavigationDestination(
-                  icon: Icon(destination.icon),
-                  selectedIcon: Icon(destination.icon),
-                  label: _transitModeLabel(l10n, destination.mode),
-                ),
-            ],
           ),
         ),
       ),
@@ -268,8 +286,13 @@ class _MainTransitShellState extends State<MainTransitShell>
   }
 
   /// Phones without a home button leave more room below than the bar needs.
-  double _navigationBottom(BuildContext context) =>
-      math.max(_navigationMargin, MediaQuery.paddingOf(context).bottom - 12);
+  double _navigationBottom(BuildContext context) => math.max(
+    _isDocked(context) ? 0 : _navigationMargin,
+    MediaQuery.paddingOf(context).bottom - 12,
+  );
+
+  static bool _isDocked(BuildContext context) =>
+      Theme.of(context).look.bar == HomeBarStyle.docked;
 
   /// The lists end above the bar, but show under it. The bicycle map has its
   /// buttons down there, and stays above.
@@ -278,7 +301,9 @@ class _MainTransitShellState extends State<MainTransitShell>
       final height = _compactNavigationHeight + _navigationBottom(context);
       if (mode == TransitMode.youbike) {
         return Padding(
-          padding: EdgeInsets.only(bottom: height + _navigationMargin),
+          padding: EdgeInsets.only(
+            bottom: height + (_isDocked(context) ? 0 : _navigationMargin),
+          ),
           child: MediaQuery.removePadding(
             context: context,
             removeBottom: true,
