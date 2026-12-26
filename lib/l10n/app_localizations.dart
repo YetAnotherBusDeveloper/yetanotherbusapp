@@ -168,7 +168,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAppearanceDescription.
   ///
   /// In en, this message translates to:
-  /// **'Language, theme, interface size and personalization'**
+  /// **'Language, theme, interface size, home layout and personalization'**
   String get settingsAppearanceDescription;
 
   /// No description provided for @settingsUsageDescription.
@@ -603,6 +603,24 @@ abstract class AppLocalizations {
   /// **'Turn off for full descriptions. Desktop Home stays compact.'**
   String get compactModeDescription;
 
+  /// No description provided for @classicHomeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the classic bus home screen'**
+  String get classicHomeTitle;
+
+  /// No description provided for @classicHomeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'On small screens, show the four shortcut cards. Turn off to see live arrivals for your favorite stops instead.'**
+  String get classicHomeDescription;
+
+  /// No description provided for @classicHomeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Show four shortcuts instead of live arrivals on small screens.'**
+  String get classicHomeDescriptionCompact;
+
   /// No description provided for @showWeatherTitle.
   ///
   /// In en, this message translates to:
@@ -800,6 +818,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bus home'**
   String get transitBusHomePresence;
+
+  /// No description provided for @homeLayoutNoticeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A new bus home screen'**
+  String get homeLayoutNoticeTitle;
+
+  /// No description provided for @homeLayoutNoticeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'See live arrivals for your favorite stops here. Prefer the four shortcuts? Switch anytime in Settings → Appearance.'**
+  String get homeLayoutNoticeBody;
+
+  /// No description provided for @homeLayoutUseClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to classic'**
+  String get homeLayoutUseClassic;
+
+  /// No description provided for @homeLayoutKeepNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep new layout'**
+  String get homeLayoutKeepNew;
 
   /// No description provided for @homeSearchTitle.
   ///

@@ -75,10 +75,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildClassicHome(
+    BuildContext context,
+    AppController controller,
+    BoxConstraints constraints,
+  ) {
+    const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 8);
+    final cards = _buildFeatureCards(
+      context,
+      desktop: false,
+      compact: _useCompactHomeMode(controller.settings, constraints.maxWidth),
+    );
+    return StartupEntrance.block(
+      0,
+      child: MediaQuery.removePadding(
+        context: context,
+        removeBottom: true,
+        child: SingleChildScrollView(
+          padding: padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: constraints.hasBoundedHeight
+                  ? constraints.deflate(padding).maxHeight
+                  : 0,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const AdBannerWidget(minimumDensity: 2, isInline: true),
+                if (controller.settings.enableSmartRecommendations) ...[
+                  _SmartRecommendationCard(controller: controller),
+                  const SizedBox(height: 8),
+                ],
+                for (final (index, card) in cards.indexed) ...[
+                  if (index > 0) const SizedBox(height: 8),
+                  card,
+                ],
+                const AdBannerWidget(isInline: true),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDesktopMainPanel(
     BuildContext context,
     AppController controller,
   ) {
+    final cards = _buildFeatureCards(context, desktop: true);
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 32, 12, 32),
       children: [
@@ -88,13 +134,10 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _buildSearchFeatureCard(context)),
-              const SizedBox(width: 16),
-              Expanded(child: _buildFavoritesFeatureCard(context)),
-              const SizedBox(width: 16),
-              Expanded(child: _buildNearbyFeatureCard(context)),
-              const SizedBox(width: 16),
-              Expanded(child: _buildBusMapFeatureCard(context)),
+              for (final (index, card) in cards.indexed) ...[
+                if (index > 0) const SizedBox(width: 16),
+                Expanded(child: card),
+              ],
             ],
           ),
         ),
@@ -107,72 +150,61 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSearchFeatureCard(BuildContext context) {
+  List<Widget> _buildFeatureCards(
+    BuildContext context, {
+    required bool desktop,
+    bool compact = false,
+  }) {
     final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.search_rounded,
-      title: l10n.homeSearchTitle,
-      subtitle: l10n.homeSearchDescription,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.search),
-            builder: (_) => const SearchScreen(),
-          ),
-        );
-      },
+    Widget feature({
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required String route,
+      required Widget page,
+    }) => _FeatureCard(
+      desktop: desktop,
+      icon: icon,
+      title: title,
+      subtitle: compact ? '' : subtitle,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: route),
+          builder: (_) => page,
+        ),
+      ),
     );
-  }
 
-  Widget _buildFavoritesFeatureCard(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.favorite_outline_rounded,
-      title: l10n.homeFavoritesTitle,
-      subtitle: l10n.homeFavoritesDescription,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.favorites),
-            builder: (_) => const FavoritesScreen(),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildNearbyFeatureCard(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.near_me_outlined,
-      title: l10n.homeNearbyTitle,
-      subtitle: l10n.homeNearbyDescription,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.nearby),
-            builder: (_) => const NearbyScreen(),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildBusMapFeatureCard(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.map_outlined,
-      title: l10n.homeBusMapTitle,
-      subtitle: l10n.homeBusMapDescription,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: 'bus_map'),
-            builder: (_) => const BusMapScreen(),
-          ),
-        );
-      },
-    );
+    return [
+      feature(
+        icon: Icons.search_rounded,
+        title: l10n.homeSearchTitle,
+        subtitle: l10n.homeSearchDescription,
+        route: AppRoutes.search,
+        page: const SearchScreen(),
+      ),
+      feature(
+        icon: Icons.favorite_outline_rounded,
+        title: l10n.homeFavoritesTitle,
+        subtitle: l10n.homeFavoritesDescription,
+        route: AppRoutes.favorites,
+        page: const FavoritesScreen(),
+      ),
+      feature(
+        icon: Icons.near_me_outlined,
+        title: l10n.homeNearbyTitle,
+        subtitle: l10n.homeNearbyDescription,
+        route: AppRoutes.nearby,
+        page: const NearbyScreen(),
+      ),
+      feature(
+        icon: Icons.map_outlined,
+        title: l10n.homeBusMapTitle,
+        subtitle: l10n.homeBusMapDescription,
+        route: 'bus_map',
+        page: const BusMapScreen(),
+      ),
+    ];
   }
 
   Widget _buildDesktopSidebar(BuildContext context, AppController controller) {
@@ -370,6 +402,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   )
+                : controller.settings.homeLayout == HomeLayout.classic
+                ? _buildClassicHome(context, controller, constraints)
                 : const HomeFavoritesView(),
           );
         },
@@ -1735,12 +1769,14 @@ class _SmartRecommendationShell extends StatelessWidget {
 
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
+    required this.desktop,
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
+  final bool desktop;
   final IconData icon;
   final String title;
   final String subtitle;
@@ -1748,68 +1784,112 @@ class _FeatureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Card(
       margin: EdgeInsets.zero,
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: 26,
-                  color: colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (subtitle.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Expanded(
-                  child: Text(
+        child: desktop ? _buildDesktop(context) : _buildClassic(context),
+      ),
+    );
+  }
+
+  Widget _buildClassic(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final showSubtitle = subtitle.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        crossAxisAlignment: showSubtitle
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(icon, color: colors.onPrimaryContainer),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: theme.textTheme.titleMedium),
+                if (showSubtitle) ...[
+                  const SizedBox(height: 4),
+                  Text(
                     subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    maxLines: 3,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ] else
-                const Spacer(),
-              Row(
-                children: [
-                  const Spacer(),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
                 ],
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktop(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 26, color: colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (subtitle.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Expanded(
+              child: Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ] else
+            const Spacer(),
+          Row(
+            children: [
+              const Spacer(),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

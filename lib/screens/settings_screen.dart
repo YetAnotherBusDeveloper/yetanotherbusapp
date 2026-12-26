@@ -694,6 +694,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              title: Text(l10n.classicHomeTitle),
+              subtitle: _buildSettingSubtitle(
+                l10n.classicHomeDescription,
+                compactDescription: l10n.classicHomeDescriptionCompact,
+              ),
+              value: controller.settings.homeLayout == HomeLayout.classic,
+              onChanged: (classic) => controller.updateHomeLayout(
+                classic ? HomeLayout.classic : HomeLayout.favorites,
+              ),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: Text(l10n.showWeatherTitle),
               subtitle: _buildSettingSubtitle(
                 l10n.showWeatherDescription,

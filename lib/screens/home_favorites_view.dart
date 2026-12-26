@@ -49,6 +49,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     with WidgetsBindingObserver, RouteAware {
   final _backoff = RefreshBackoff();
 
+  // Keep the choice on screen for this visit even after recording that the
+  // notice was seen. Live arrival updates mustn't make it disappear.
+  late bool _showLayoutNotice =
+      AppControllerScope.read(context).settings.homeLayout == null;
+
   /// Ticks once a second, so times keep running down between two updates.
   final _clock = ValueNotifier<int>(0);
   Timer? _ticker;
@@ -364,6 +369,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     setState(() => _autoUpdate = enabled);
     unawaited(StorageService().saveHomeAutoUpdate(enabled));
     if (enabled) unawaited(_refresh());
+  }
+
+  void _chooseLayout(HomeLayout layout) {
+    setState(() => _showLayoutNotice = false);
+    unawaited(AppControllerScope.read(context).updateHomeLayout(layout));
   }
 
   void _push(String name, Widget page) {
@@ -744,6 +754,13 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
               ),
             ),
             const SizedBox(height: 12),
+            if (_showLayoutNotice) ...[
+              StartupEntrance.block(
+                1,
+                child: _HomeLayoutNotice(onSelected: _chooseLayout),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (error != null)
               _buildPreparationError(error)
             else if (_ready)
@@ -793,6 +810,78 @@ const _noTimes = StopInfo(
 
 double _badgeSize(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(46).clamp(50.0, 72.0);
+
+/// A one-time choice, not a startup dialog: someone rushing for a bus can
+/// still search immediately or read the times below.
+class _HomeLayoutNotice extends StatelessWidget {
+  const _HomeLayoutNotice({required this.onSelected});
+
+  final ValueChanged<HomeLayout> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppControllerScope.of(context);
+    if (controller.settings.homeLayout == null &&
+        ModalRoute.isCurrentOf(context) != false &&
+        TickerMode.valuesOf(context).enabled &&
+        StartupTransition.timeOf(context) == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted ||
+            ModalRoute.isCurrentOf(context) == false ||
+            !TickerMode.valuesOf(context).enabled) {
+          return;
+        }
+        controller.markHomeLayoutNoticeShown();
+      });
+    }
+
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.homeLayoutNoticeTitle,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.homeLayoutNoticeBody,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                OutlinedButton(
+                  onPressed: () => onSelected(HomeLayout.classic),
+                  child: Text(l10n.homeLayoutUseClassic),
+                ),
+                FilledButton(
+                  onPressed: () => onSelected(HomeLayout.favorites),
+                  child: Text(l10n.homeLayoutKeepNew),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _SearchBar extends StatelessWidget {
   const _SearchBar({required this.onTap});
