@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart';
 
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/models.dart';
@@ -1544,6 +1545,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
           alwaysShowSeconds: widget.alwaysShowSeconds,
           brightness: theme.brightness,
           colorScheme: theme.colorScheme,
+          look: theme.look,
           arrivingText: AppLocalizations.of(context).etaArriving,
           secondsText: AppLocalizations.of(context).etaSeconds,
           minutesText: AppLocalizations.of(context).etaMinutes,
@@ -1911,6 +1913,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
           alwaysShowSeconds: widget.alwaysShowSeconds,
           brightness: theme.brightness,
           colorScheme: theme.colorScheme,
+          look: theme.look,
           arrivingText: AppLocalizations.of(context).etaArriving,
           secondsText: AppLocalizations.of(context).etaSeconds,
           minutesText: AppLocalizations.of(context).etaMinutes,
@@ -2236,6 +2239,7 @@ class _StopInfoPopup extends StatelessWidget {
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
+      look: theme.look,
       arrivingText: l10n.etaArriving,
       secondsText: l10n.etaSeconds,
       minutesText: l10n.etaMinutes,

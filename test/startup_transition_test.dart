@@ -18,6 +18,7 @@ import 'package:taiwanbus_flutter/widgets/startup_transition.dart';
 import 'package:taiwanbus_flutter/widgets/yabus_logo.dart';
 
 import 'support/ad_test_controller.dart';
+import 'support/fake_gyroscope.dart';
 import 'support/fake_location.dart';
 import 'support/memory_bus_repository.dart';
 
@@ -78,6 +79,7 @@ void main() {
   final originalLocation = GeolocatorPlatform.instance;
 
   setUp(() {
+    fakeGyroscope();
     DynamicColorTestingUtils.setMockDynamicColors();
     GeolocatorPlatform.instance = FakeLocation();
     messenger.setMockMethodCallHandler(homeChannel, (_) async => null);
@@ -96,6 +98,7 @@ void main() {
     Brightness brightness = Brightness.light,
     bool reduceMotion = false,
     bool isFirstLaunch = false,
+    bool isList = false,
     Future<void> Function()? before,
   }) {
     testWidgets(description, (tester) async {
@@ -103,6 +106,7 @@ void main() {
         'app_settings': jsonEncode({
           'hasCompletedOnboarding': !isFirstLaunch,
           'showWeatherInAppBar': false,
+          if (isList) 'themeSource': '{"home": {"layout": "list"}}',
           // Not the host machine's Discord.
           'desktopDiscordPresenceEnabled': false,
         }),
@@ -251,6 +255,16 @@ void main() {
       await advance(tester, 1200);
       expect(SystemChrome.latestStyle!.statusBarBrightness, brightness);
     }, brightness: brightness);
+
+    startupTest(
+      'the clock is white on the header of the list in ${brightness.name}',
+      (tester, startup) async {
+        await advance(tester, 1200);
+        expect(SystemChrome.latestStyle!.statusBarBrightness, Brightness.dark);
+      },
+      brightness: brightness,
+      isList: true,
+    );
   }
 
   startupTest('the logo lands in the title without a jump', (

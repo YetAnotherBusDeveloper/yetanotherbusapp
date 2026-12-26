@@ -789,29 +789,35 @@ abstract class AppLocalizations {
   /// **'See buses across the region and open a vehicle to view its route and stops.'**
   String get homeBusMapDescription;
 
-  /// No description provided for @homeUsualTag.
-  ///
-  /// In en, this message translates to:
-  /// **'Usual'**
-  String get homeUsualTag;
-
   /// No description provided for @homeNextBus.
   ///
   /// In en, this message translates to:
   /// **'Next: {route}'**
   String homeNextBus(String route);
 
-  /// No description provided for @homeAutoUpdating.
+  /// No description provided for @homeRecommendedTab.
   ///
   /// In en, this message translates to:
-  /// **'Updates automatically'**
-  String get homeAutoUpdating;
+  /// **'For you'**
+  String get homeRecommendedTab;
 
-  /// No description provided for @homeAutoUpdateOff.
+  /// No description provided for @homeMenu.
   ///
   /// In en, this message translates to:
-  /// **'Auto-update is off'**
-  String get homeAutoUpdateOff;
+  /// **'Menu'**
+  String get homeMenu;
+
+  /// No description provided for @homeMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get homeMore;
+
+  /// No description provided for @homeAutoUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update automatically'**
+  String get homeAutoUpdate;
 
   /// No description provided for @homeLastUpdated.
   ///
@@ -831,17 +837,17 @@ abstract class AppLocalizations {
   /// **'Manage favorites'**
   String get homeManageFavorites;
 
-  /// No description provided for @homeSaveStopsTitle.
+  /// No description provided for @homeBusDue.
   ///
   /// In en, this message translates to:
-  /// **'Keep your usual stops here'**
-  String get homeSaveStopsTitle;
+  /// **'Due'**
+  String get homeBusDue;
 
-  /// No description provided for @homeSaveStopsDescription.
+  /// No description provided for @homeSaveHint.
   ///
   /// In en, this message translates to:
-  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
-  String get homeSaveStopsDescription;
+  /// **'Tap a heart to see it here next time'**
+  String get homeSaveHint;
 
   /// No description provided for @homeFindNearby.
   ///
@@ -2268,7 +2274,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingLocationUse.
   ///
   /// In en, this message translates to:
-  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.'**
+  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this. This map comes from OpenFreeMap, which can tell what area you are in.'**
   String get onboardingLocationUse;
 
   /// No description provided for @onboardingLocating.
@@ -6511,6 +6517,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Buses this way usually come about {minutes} min later than shown.'**
   String etaAccuracyNoticeLate(int minutes);
+
+  /// No description provided for @themesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Themes'**
+  String get themesTitle;
+
+  /// No description provided for @themesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch skins, or write your own in JSON'**
+  String get themesDescription;
+
+  /// No description provided for @themesOwn.
+  ///
+  /// In en, this message translates to:
+  /// **'My themes'**
+  String get themesOwn;
+
+  /// No description provided for @themesSkins.
+  ///
+  /// In en, this message translates to:
+  /// **'Skins'**
+  String get themesSkins;
+
+  /// No description provided for @themesCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Make your own'**
+  String get themesCreate;
+
+  /// No description provided for @themesEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get themesEdit;
+
+  /// No description provided for @themesEditCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit a copy'**
+  String get themesEditCopy;
+
+  /// No description provided for @themesCopyJson.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy JSON'**
+  String get themesCopyJson;
+
+  /// No description provided for @themesCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme copied. Paste it anywhere to share it.'**
+  String get themesCopied;
+
+  /// No description provided for @themesDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme deleted'**
+  String get themesDeleted;
+
+  /// No description provided for @themesUntitled.
+  ///
+  /// In en, this message translates to:
+  /// **'Untitled theme'**
+  String get themesUntitled;
+
+  /// No description provided for @themeEditorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit theme'**
+  String get themeEditorTitle;
+
+  /// No description provided for @themeEditorPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get themeEditorPaste;
+
+  /// No description provided for @themeEditorOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'All options'**
+  String get themeEditorOptions;
+
+  /// No description provided for @themeEditorSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get themeEditorSave;
+
+  /// No description provided for @themeEditorTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'This is too long for a theme.'**
+  String get themeEditorTooLong;
+
+  /// No description provided for @themeEditorDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your changes?'**
+  String get themeEditorDiscardTitle;
+
+  /// No description provided for @themeEditorDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get themeEditorDiscard;
+
+  /// No description provided for @themeEditorKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep editing'**
+  String get themeEditorKeep;
+
+  /// No description provided for @personalizationColorFromTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Set by the theme'**
+  String get personalizationColorFromTheme;
+
+  /// No description provided for @themeIssueSyntax.
+  ///
+  /// In en, this message translates to:
+  /// **'Line {line}: this is not valid JSON.'**
+  String themeIssueSyntax(int line);
+
+  /// No description provided for @themeIssueUnknownKey.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no setting called {path}.'**
+  String themeIssueUnknownKey(String path);
+
+  /// No description provided for @themeIssueUnknownKeyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no setting called {path}. Did you mean {hint}?'**
+  String themeIssueUnknownKeyHint(String path, String hint);
+
+  /// No description provided for @themeIssueBadColor.
+  ///
+  /// In en, this message translates to:
+  /// **'{path} is not a color. Use one like #0B7285.'**
+  String themeIssueBadColor(String path);
+
+  /// No description provided for @themeIssueBadValue.
+  ///
+  /// In en, this message translates to:
+  /// **'{path} can be: {hint}'**
+  String themeIssueBadValue(String path, String hint);
+
+  /// No description provided for @themeIssueUnknownVariable.
+  ///
+  /// In en, this message translates to:
+  /// **'{path} uses \${hint}, which is not in vars.'**
+  String themeIssueUnknownVariable(String path, String hint);
+
+  /// No description provided for @themeIssueLowContrast.
+  ///
+  /// In en, this message translates to:
+  /// **'{path} is hard to read on {hint}, so another color is used.'**
+  String themeIssueLowContrast(String path, String hint);
+
+  /// No description provided for @homeUsualTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual'**
+  String get homeUsualTag;
+
+  /// No description provided for @homeAutoUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates automatically'**
+  String get homeAutoUpdating;
+
+  /// No description provided for @homeAutoUpdateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-update is off'**
+  String get homeAutoUpdateOff;
+
+  /// No description provided for @homeSaveStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your usual stops here'**
+  String get homeSaveStopsTitle;
+
+  /// No description provided for @homeSaveStopsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
+  String get homeSaveStopsDescription;
+
+  /// No description provided for @themeEditorFull.
+  ///
+  /// In en, this message translates to:
+  /// **'You already have {count} themes. Delete one to save a new one.'**
+  String themeEditorFull(int count);
 }
 
 class _AppLocalizationsDelegate

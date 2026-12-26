@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
+import '../app/app_theme.dart';
+import '../core/json_theme.dart';
 import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
+import '../core/app_motion.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
 import '../core/favorite_live_times.dart';
@@ -20,23 +26,29 @@ import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
-import '../widgets/app_content_transition.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
-import '../widgets/eta_badge.dart';
+import '../widgets/bus_minutes.dart';
+import '../widgets/home_look_preview.dart';
 import '../widgets/nearby_station_picker.dart';
-import '../widgets/route_name_badge.dart';
 import '../widgets/startup_transition.dart';
+import '../widgets/weather_app_bar_title.dart';
+import 'adaptive_settings_presenter.dart';
 import 'bus_map_screen.dart';
+import 'database_settings_screen.dart';
 import 'favorites_screen.dart';
 import 'nearby_screen.dart';
 import 'route_detail_navigation.dart';
 import 'search_screen.dart';
+import 'weather_screen.dart';
 
 /// The home screen on phones: the saved stops with live times, so the next bus
-/// is there the moment the app opens. Search, nearby stops and the bus map stay
-/// one tap away around them.
+/// is there the moment the app opens. Each group is a tab, and the first tab
+/// has the usual bus and the stops around.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key});
+  const HomeFavoritesView({this.action, super.key});
+
+  /// One more button for the header.
+  final Widget? action;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -46,19 +58,23 @@ class HomeFavoritesView extends StatefulWidget {
 typedef _UsualBus = ({FavoriteResolvedItem item, RouteDetailData detail});
 
 class _HomeFavoritesViewState extends State<HomeFavoritesView>
-    with WidgetsBindingObserver, RouteAware {
+    with WidgetsBindingObserver, RouteAware, TickerProviderStateMixin {
   final _backoff = RefreshBackoff();
 
   /// Ticks once a second, so times keep running down between two updates.
   final _clock = ValueNotifier<int>(0);
+
+  /// How much of the time until the next update is left, from 1 to 0.
+  final _untilRefresh = ValueNotifier<double>(1);
   Timer? _ticker;
-  int _secondsToRefresh = 0;
+  int _ticks = 0;
+  int _ticksToRefresh = 0;
+  int _ticksBetweenRefreshes = 1;
 
   /// Switched off, times are updated on opening the screen or pulling down.
   bool _autoUpdate = true;
   int _refreshRequest = 0;
   bool _refreshing = false;
-  bool _resolveStops = false;
 
   ModalRoute<dynamic>? _route;
   bool _routeVisible = true;
@@ -66,10 +82,23 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   bool _preparing = false;
   bool _ready = false;
   Object? _preparationError;
-  String? _groupName;
-  String _signature = '';
-  FavoriteLiveTimes _live = const FavoriteLiveTimes();
-  String? _loadedSignature;
+
+  /// The open group, or null for the first tab.
+  String? _group;
+
+  /// The group of the last visit.
+  String? _rememberedGroup;
+  List<String?> _groups = const [null];
+  late TabController _tabs = _newTabs();
+
+  /// The last known times of each tab, by [_keyOf].
+  final _live = <String, FavoriteLiveTimes>{};
+
+  /// What each tab contained when its stops were looked up, and when every
+  /// one of them had been asked about. Until then a missing time means
+  /// "loading", not "no bus".
+  final _resolved = <String, String>{};
+  final _loaded = <String, String>{};
   String? _problem;
   DateTime? _updatedAt;
 
@@ -77,14 +106,21 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   Object? _usualKey;
   int _usualRequest = 0;
 
-  /// Whether every shown favorite has been asked about. Until then a missing
-  /// time means "loading", not "no bus".
-  bool get _hasLoaded => _loadedSignature == _signature;
+  Position? _me;
+
+  static String _keyOf(String? group) => group ?? '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_lookForMe());
+  }
+
+  /// Never asks for the location. That is up to the button.
+  Future<void> _lookForMe() async {
+    final position = await knownUserPosition();
+    if (mounted && position != null) setState(() => _me = position);
   }
 
   @override
@@ -110,6 +146,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     // The times on screen are as old as the last visit, and another bus may be
     // the usual one by now.
     _syncUsualBus(AppControllerScope.read(context));
+    unawaited(_lookForMe());
     if (_ticker != null) unawaited(_refresh());
   }
 
@@ -130,7 +167,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     WidgetsBinding.instance.removeObserver(this);
     if (_route != null) appRouteObserver.unsubscribe(this);
     _ticker?.cancel();
+    _tabs.dispose();
     _clock.dispose();
+    _untilRefresh.dispose();
     super.dispose();
   }
 
@@ -143,13 +182,16 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       final autoUpdate = await storage.loadHomeAutoUpdate();
       await controller.ensureFavoritesReady();
       if (!mounted) return;
+      final groups = _groupsWithFavorites(controller);
       setState(() {
-        _groupName = remembered;
+        _rememberedGroup = remembered;
+        _group = groups.contains(remembered) ? remembered : groups.firstOrNull;
         _autoUpdate = autoUpdate;
         _ready = true;
         _preparationError = null;
+        _syncFavorites(controller);
       });
-      _syncFavorites(controller);
+      _syncUsualBus(controller);
     } catch (error) {
       if (mounted) setState(() => _preparationError = error);
     } finally {
@@ -162,30 +204,43 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       if (controller.favoritesInGroup(group).isNotEmpty) group,
   ];
 
-  /// Loads the shown group again when its contents changed. The order does not
-  /// count: sorting favorites needs no new data.
+  TabController _newTabs() {
+    final tabs = TabController(
+      length: _groups.length,
+      initialIndex: math.max(0, _groups.indexOf(_group)),
+      vsync: this,
+    );
+    return tabs..addListener(() => _select(_groups[tabs.index]));
+  }
+
   void _syncFavorites(AppController controller) {
     if (!_ready) return;
-    final groups = _groupsWithFavorites(controller);
-    if (!groups.contains(_groupName)) _groupName = groups.firstOrNull;
-    final group = _groupName;
-    final signature = group == null
-        ? ''
-        : [
-            group,
-            ...controller
+    final groups = [null, ..._groupsWithFavorites(controller)];
+    if (!listEquals(groups, _groups)) {
+      _groups = groups;
+      if (!groups.contains(_group)) _group = groups.elementAtOrNull(1);
+      _tabs.dispose();
+      _tabs = _newTabs();
+    }
+    if (_resolved[_keyOf(_group)] != _contentsOf(controller, _group)) {
+      _refreshAfterFrame();
+    }
+  }
+
+  /// Changes when a tab needs to be loaded again. The order does not count:
+  /// sorting favorites needs no new data.
+  String _contentsOf(AppController controller, String? group) => group == null
+      ? _usual?.item.reference.stableKey ?? ''
+      : (controller
                 .favoritesInGroup(group)
                 .map((favorite) => jsonEncode(favorite.toJson()))
                 .toList()
-              ..sort(),
-          ].join('|');
-    if (signature == _signature) return;
-    _signature = signature;
-    _resolveStops = true;
-    _refreshAfterFrame();
-  }
+              ..sort())
+            .join('|');
 
+  /// Only the first tab shows it, so nobody else has to wait for it.
   void _syncUsualBus(AppController controller) {
+    if (!_ready || _group != null) return;
     final settings = controller.settings;
     final key = (
       settings.enableSmartRecommendations,
@@ -225,7 +280,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     }
     if (!isCurrent() || (usual == null && _usual == null)) return;
     setState(() => _usual = usual);
-    _refreshAfterFrame();
+    if (_group == null) _refreshAfterFrame();
   }
 
   static _UsualBus? _usualBusOf(SmartRouteSuggestion suggestion) {
@@ -276,12 +331,20 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       _ticker = null;
       return;
     }
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+    // Ten small steps a second look like the rings are running down, without
+    // drawing every frame for as long as the screen is open.
+    _ticker = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (appIsInBackground) return;
-      _clock.value++;
+      if (++_ticks % 10 == 0) _clock.value++;
       if (_refreshing || !_autoUpdate) return;
-      _secondsToRefresh--;
-      if (_secondsToRefresh <= 0) unawaited(_refresh());
+      _ticksToRefresh--;
+      if (!AppMotion.isReduced(context)) {
+        _untilRefresh.value = (_ticksToRefresh / _ticksBetweenRefreshes).clamp(
+          0,
+          1,
+        );
+      }
+      if (_ticksToRefresh <= 0) unawaited(_refresh());
     });
     _refreshAfterFrame();
   }
@@ -292,16 +355,24 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     });
   }
 
-  Future<void> _refresh() async {
-    final group = _groupName;
-    final usual = _usual;
+  Future<void> _refresh({bool resolveStops = false}) async {
+    final group = _group;
+    final usual = group == null ? _usual : null;
     // Out of sight, the ticker asks again as soon as the list is back.
-    if (!_ready || _ticker == null || (group == null && usual == null)) return;
+    if (!_ready || _ticker == null) return;
     final controller = AppControllerScope.read(context);
     final l10n = AppLocalizations.of(context);
     final request = ++_refreshRequest;
-    final signature = _signature;
+    final key = _keyOf(group);
+    final contents = _contentsOf(controller, group);
     bool isCurrent() => mounted && request == _refreshRequest;
+    FavoriteLiveTimes live() => _live[key] ?? const FavoriteLiveTimes();
+    if (group == null && usual == null) {
+      _refreshing = false;
+      _resolved[key] = contents;
+      _waitForRefresh(controller.settings.busUpdateTime);
+      return;
+    }
     _refreshing = true;
 
     var succeeded = false;
@@ -310,22 +381,26 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     try {
       final result = await loadFavoriteLiveTimes(
         controller,
-        group ?? '',
+        key,
         extra: usual?.item,
-        previous: _live,
-        resolveStops: _resolveStops,
+        previous: live(),
+        resolveStops: resolveStops || _resolved[key] != contents,
         isCurrent: isCurrent,
         onStops: (stops) => setState(
-          () =>
-              _live = FavoriteLiveTimes(stops: stops, stations: _live.stations),
+          () => _live[key] = FavoriteLiveTimes(
+            stops: stops,
+            stations: live().stations,
+          ),
         ),
         onStations: (stations) => setState(
-          () =>
-              _live = FavoriteLiveTimes(stops: _live.stops, stations: stations),
+          () => _live[key] = FavoriteLiveTimes(
+            stops: live().stops,
+            stations: stations,
+          ),
         ),
       );
       if (result == null) return;
-      _resolveStops = false;
+      _resolved[key] = contents;
       succeeded = result.failedCount == 0;
       if (!result.allFailed) updatedAt = DateTime.now();
       problem = result.allFailed
@@ -339,29 +414,45 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     }
     setState(() {
       _refreshing = false;
-      _loadedSignature = signature;
+      _loaded[key] = contents;
       _problem = problem;
       _updatedAt = updatedAt ?? _updatedAt;
     });
-    _secondsToRefresh = _backoff.nextSeconds(
-      succeeded: succeeded,
-      normalSeconds: controller.settings.busUpdateTime,
-      errorSeconds: controller.settings.busErrorUpdateTime,
-      retryAfter: controller.repository.realtimeRetryAfter,
+    _waitForRefresh(
+      _backoff.nextSeconds(
+        succeeded: succeeded,
+        normalSeconds: controller.settings.busUpdateTime,
+        errorSeconds: controller.settings.busErrorUpdateTime,
+        retryAfter: controller.repository.realtimeRetryAfter,
+      ),
     );
   }
 
-  void _selectGroup(String group) {
-    if (group == _groupName) return;
+  void _waitForRefresh(int seconds) {
+    _ticksToRefresh = _ticksBetweenRefreshes = math.max(1, seconds * 10);
+    _untilRefresh.value = 1;
+  }
+
+  void _select(String? group) {
+    if (group == _group) return;
     unawaited(AppHaptics.selectionClick());
-    setState(() => _groupName = group);
-    unawaited(StorageService().saveHomeFavoriteGroup(group));
-    _syncFavorites(AppControllerScope.read(context));
+    setState(() {
+      _group = group;
+      _problem = null;
+    });
+    // The app opens with saved stops, whatever was looked at last.
+    if (group != null) {
+      _rememberedGroup = group;
+      unawaited(StorageService().saveHomeFavoriteGroup(group));
+    }
+    _syncUsualBus(AppControllerScope.read(context));
+    unawaited(_refresh());
   }
 
   void _setAutoUpdate(bool enabled) {
     unawaited(AppHaptics.selectionClick());
     setState(() => _autoUpdate = enabled);
+    _untilRefresh.value = 1;
     unawaited(StorageService().saveHomeAutoUpdate(enabled));
     if (enabled) unawaited(_refresh());
   }
@@ -379,7 +470,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
 
   Future<void> _openStop(FavoriteStop favorite, {required bool saved}) async {
     final controller = AppControllerScope.read(context);
-    final resolved = _resolvedStop(favorite);
+    final resolved = _resolvedStop(_group, favorite);
     final usual = _usual;
     final detail = usual != null && usual.item.reference.sameAs(favorite)
         ? usual.detail
@@ -444,187 +535,415 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     );
   }
 
-  FavoriteResolvedItem? _resolvedStop(FavoriteStop favorite) {
-    for (final item in _live.stops) {
+  FavoriteResolvedItem? _resolvedStop(String? group, FavoriteStop favorite) {
+    for (final item in _live[_keyOf(group)]?.stops ?? const []) {
       if (item.reference.sameAs(favorite)) return item;
     }
-    final usual = _usual?.item;
+    final usual = group == null ? _usual?.item : null;
     return usual != null && usual.reference.sameAs(favorite) ? usual : null;
   }
 
-  Widget _buildBadge(StopInfo? stop, {required bool alwaysShowSeconds}) =>
-      ValueListenableBuilder(
-        valueListenable: _clock,
-        builder: (context, _, _) => EtaBadge(
-          stop: stop ?? _noTimes,
-          isLoading: stop == null && !_hasLoaded,
-          alwaysShowSeconds: alwaysShowSeconds,
-          size: _badgeSize(context),
-        ),
-      );
+  /// The saved copy of the usual bus knows the destination, which each group
+  /// has its own of. The one of the last open group counts first.
+  FavoriteStop? _savedCopyOf(AppController controller, FavoriteStop usual) =>
+      [?_rememberedGroup, ...controller.favoriteGroupNames]
+          .expand(controller.favoritesInGroup)
+          .whereType<FavoriteStop>()
+          .where((favorite) => favorite.sameAs(usual))
+          .firstOrNull;
 
-  Widget _buildRow(
+  List<_RowData> _rows(AppController controller, String? group) {
+    if (group != null) {
+      return [
+        for (final favorite in controller.favoritesInGroup(group))
+          _rowOf(controller, group, favorite),
+      ];
+    }
+    final usual = _usual?.item.reference;
+    if (usual == null) return const [];
+    final saved = _savedCopyOf(controller, usual);
+    return [_rowOf(controller, null, saved ?? usual, saved: saved != null)];
+  }
+
+  _RowData _rowOf(
     AppController controller,
+    String? group,
     FavoriteItem favorite, {
-    required bool isUsual,
-    required bool saved,
+    bool saved = true,
   }) {
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final showSeconds = controller.settings.alwaysShowSeconds;
-    final key = ValueKey('home-favorite-${favorite.stableKey}');
+    final hasLoaded = _loaded[_keyOf(group)] == _contentsOf(controller, group);
     switch (favorite) {
       case FavoriteStop():
-        final resolved = _resolvedStop(favorite);
+        final resolved = _resolvedStop(group, favorite);
         final destination = favorite.destinationStopName?.trim() ?? '';
-        return _FavoriteRow(
-          key: key,
-          leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
-          name:
-              resolved?.route.transitName.displayForLocale(locale) ??
-              favorite.routeName ??
-              l10n.routeIdFallback(favorite.routeKey),
-          suffix:
+        return _RowData(
+          key: favorite.stableKey,
+          title:
               resolved?.stop.transitName.stationDisplayForLocale(locale) ??
               favorite.stopName ??
               l10n.stopIdFallback(favorite.stopId),
-          details: [
-            if (resolved != null)
-              routeDirectionLabelForLocale(
-                route: resolved.route,
-                pathId: favorite.pathId,
-                locale: locale,
-              ),
-            if (destination.isNotEmpty) l10n.destinationValue(destination),
-          ].join(' · '),
-          isUsual: isUsual,
-          onTap: () => _openStop(favorite, saved: saved),
+          route:
+              resolved?.route.transitName.displayForLocale(locale) ??
+              favorite.routeName ??
+              l10n.routeIdFallback(favorite.routeKey),
+          // Where the rider gets off says more than where the bus ends.
+          towards: destination.isNotEmpty
+              ? '→ $destination'
+              : resolved == null
+              ? ''
+              : routeDirectionLabelForLocale(
+                  route: resolved.route,
+                  pathId: favorite.pathId,
+                  locale: locale,
+                ),
+          stop: resolved?.stop ?? _noTimes,
+          isLoading: resolved == null && !hasLoaded,
+          open: () => _openStop(favorite, saved: saved),
         );
       case FavoriteStation():
-        final arrival = _live.stations[favorite.stableKey]?.nextArrival;
-        final route = arrival?.result.route;
-        return _FavoriteRow(
-          key: key,
-          leading: _buildBadge(
-            arrival?.result.matchedStop,
-            alwaysShowSeconds: showSeconds,
-          ),
-          name: favorite.stationName,
-          suffix: l10n.favoriteTypeStation,
-          details: route != null
-              ? [
-                  l10n.homeNextBus(route.transitName.displayForLocale(locale)),
-                  routeDirectionLabelForLocale(
-                    route: route,
-                    pathId: arrival!.result.matchedStop.pathId,
-                    locale: locale,
-                  ),
-                ].join(' · ')
-              : _hasLoaded
-              ? l10n.favoriteNoUpcomingArrivals
-              : l10n.favoriteFetchingRealtime,
-          onTap: () => _openStation(favorite.provider, favorite.stationId),
+        final station = _live[_keyOf(group)]?.stations[favorite.stableKey];
+        final next = station == null
+            ? null
+            : nextStationArrivals(station).firstOrNull?.result;
+        return _RowData(
+          key: favorite.stableKey,
+          title: favorite.stationName,
+          route: next?.route.transitName.displayForLocale(locale) ?? '',
+          towards: next == null
+              ? hasLoaded
+                    ? l10n.favoriteNoUpcomingArrivals
+                    : l10n.favoriteFetchingRealtime
+              : routeDirectionLabelForLocale(
+                  route: next.route,
+                  pathId: next.matchedStop.pathId,
+                  locale: locale,
+                ),
+          stop: next?.matchedStop ?? _noTimes,
+          isLoading: station == null && !hasLoaded,
+          open: () => _openStation(favorite.provider, favorite.stationId),
         );
       case FavoriteRoute():
-        return _FavoriteRow(
-          key: key,
-          leading: RouteNameBadge(
-            name: favorite.routeName,
-            size: _badgeSize(context),
-          ),
-          name: favorite.routeName,
-          details:
+        return _RowData(
+          key: favorite.stableKey,
+          title: favorite.routeName,
+          towards:
               favorite.routeDescription ??
               localizedBusProvider(l10n, favorite.provider),
-          onTap: () => _openRoute(favorite),
+          open: () => _openRoute(favorite),
         );
       default:
-        return const SizedBox.shrink();
+        return _RowData(key: favorite.stableKey, title: '', open: () {});
     }
   }
 
-  List<Widget> _buildFavorites(AppController controller) {
-    final group = _groupName;
-    final favorites = group == null
-        ? const <FavoriteItem>[]
-        : controller.favoritesInGroup(group);
-    final usual = _usual?.item.reference;
-    // The saved copy knows the destination, which each group has its own of.
-    final savedUsual = usual == null
-        ? null
-        : favorites
-              .followedBy(
-                controller.favoriteGroupNames.expand(
-                  controller.favoritesInGroup,
-                ),
-              )
-              .where((favorite) => favorite.sameAs(usual))
-              .firstOrNull;
-    final rows = [
-      if (usual != null)
-        _buildRow(
-          controller,
-          savedUsual ?? usual,
-          isUsual: true,
-          saved: savedUsual != null,
-        ),
-      for (final favorite in favorites)
-        if (usual == null || !favorite.sameAs(usual))
-          _buildRow(controller, favorite, isUsual: false, saved: true),
-    ];
-    return [
-      // Empty groups have no button here, but are still there to be managed.
-      if (controller.favoriteGroupNames.isNotEmpty) ...[
-        StartupEntrance.block(
-          1,
-          child: _GroupBar(
-            groups: _groupsWithFavorites(controller),
-            selected: group,
-            onSelected: _selectGroup,
-            onManage: () => _push(
-              AppRoutes.favorites,
-              FavoritesScreen(initialGroupName: group),
+  void _openMenu() {
+    final l10n = AppLocalizations.of(context);
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) {
+          final controller = AppControllerScope.of(sheet);
+          final theme = Theme.of(sheet);
+          Widget item(
+            IconData icon,
+            String label,
+            VoidCallback open, {
+            bool isNew = false,
+          }) => ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 26),
+            minTileHeight: 60,
+            leading: Badge(
+              isLabelVisible: isNew,
+              child: Icon(icon, size: 27, color: theme.colorScheme.primary),
             ),
-          ),
-        ),
-        const SizedBox(height: 10),
-      ],
-      AppContentTransition(
-        state: group,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (index, row) in rows.indexed) ...[
-              if (index > 0) const SizedBox(height: 8),
-              StartupEntrance.block(2 + index, child: row),
-            ],
-          ],
-        ),
+            title: Text(
+              label,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              open();
+            },
+          );
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  item(
+                    Icons.near_me_rounded,
+                    l10n.homeNearbyTitle,
+                    () => _push(AppRoutes.nearby, const NearbyScreen()),
+                  ),
+                  item(
+                    Icons.map_rounded,
+                    l10n.homeBusMapShortcut,
+                    () => _push('bus_map', const BusMapScreen()),
+                  ),
+                  item(
+                    Icons.campaign_rounded,
+                    l10n.announcementsTitle,
+                    () => unawaited(
+                      Navigator.of(context).pushNamed(AppRoutes.announcements),
+                    ),
+                    isNew: controller.hasUnreadAnnouncements,
+                  ),
+                  if (!kIsWeb)
+                    item(
+                      Icons.download_for_offline_rounded,
+                      l10n.databaseDownloadsTitle,
+                      () => _push(
+                        AppRoutes.databaseSettings,
+                        const DatabaseSettingsScreen(),
+                      ),
+                      isNew: controller.hasPendingDatabaseUpdates,
+                    ),
+                  item(
+                    Icons.settings_rounded,
+                    l10n.commonSettings,
+                    () => unawaited(openAdaptiveSettingsScreen(context)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
-      if (group == null) ...[
-        if (rows.isNotEmpty) const SizedBox(height: 16),
-        StartupEntrance.block(
-          2,
-          child: _NearbyStarter(
-            onOpenStation: (station) =>
-                _openStation(station.provider, station.stationId),
-          ),
-        ),
-      ],
-    ];
+    );
   }
 
-  Widget _buildUpdateSwitch() {
+  Widget _buildHeader(AppController controller) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final quiet = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
+    final hasNews =
+        controller.hasUnreadAnnouncements ||
+        !kIsWeb && controller.hasPendingDatabaseUpdates;
+    final ground = homeHeaderColors(
+      theme,
+      isAmoled: controller.settings.useAmoledDark,
     );
+    final ink = homeHeaderInk(theme, ground);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // The clock is on the colour of the header in both themes.
+      value: overlayStyleFor(theme, ink),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: StartupEntrance.header(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: ground.length == 1
+                        ? [ground.first, ground.first]
+                        : ground,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IconTheme.merge(
+            data: IconThemeData(color: ink),
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  StartupEntrance.block(
+                    0,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 8, 6, 0),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: l10n.homeMenu,
+                            color: ink,
+                            iconSize: 28,
+                            onPressed: _openMenu,
+                            icon: Badge(
+                              isLabelVisible: hasNews,
+                              child: const Icon(Icons.menu_rounded),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: _SearchBar(
+                              ink: ink,
+                              onTap: () =>
+                                  _push(AppRoutes.search, const SearchScreen()),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          ?widget.action,
+                          _buildMore(ink),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(color: ink),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: WeatherAppBarTitle(
+                          title: 'YABus',
+                          titleWidth: _wordmark.width,
+                          titleWidget: StartupWordmark(
+                            size: _wordmark,
+                            color: ink,
+                          ),
+                          // It already knows the place; pass that on so the
+                          // page loads at once.
+                          onTap: (latitude, longitude) => unawaited(
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => WeatherScreen(
+                                  latitude: latitude,
+                                  longitude: longitude,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  StartupEntrance.block(1, child: _buildTabs(ink)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _wordmark = Size(150, 33);
+
+  Widget _buildTabs(Color ink) {
+    final style = Theme.of(
+      context,
+    ).textTheme.titleMedium?.copyWith(fontSize: 19);
+    return TabBar(
+      controller: _tabs,
+      isScrollable: true,
+      tabAlignment: TabAlignment.center,
+      dividerHeight: 0,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 18),
+      labelColor: ink,
+      labelStyle: style?.copyWith(fontWeight: FontWeight.w800),
+      unselectedLabelColor: ink.withValues(alpha: .72),
+      unselectedLabelStyle: style?.copyWith(fontWeight: FontWeight.w600),
+      indicatorSize: TabBarIndicatorSize.label,
+      indicator: UnderlineTabIndicator(
+        borderSide: BorderSide(color: ink, width: 3.5),
+        borderRadius: const BorderRadius.all(Radius.circular(2)),
+      ),
+      splashBorderRadius: BorderRadius.circular(12),
+      tabs: [
+        for (final group in _groups)
+          Tab(
+            height: 46,
+            text: group ?? AppLocalizations.of(context).homeRecommendedTab,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildMore(Color ink) {
+    final l10n = AppLocalizations.of(context);
+    return PopupMenuButton<VoidCallback>(
+      tooltip: l10n.homeMore,
+      iconColor: ink,
+      iconSize: 28,
+      icon: const Icon(Icons.more_horiz_rounded),
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+          value: () => _setAutoUpdate(!_autoUpdate),
+          checked: _autoUpdate,
+          child: Text(l10n.homeAutoUpdate),
+        ),
+        PopupMenuItem(
+          value: () => _push(
+            AppRoutes.favorites,
+            FavoritesScreen(initialGroupName: _group),
+          ),
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.edit_outlined),
+            title: Text(l10n.homeManageFavorites),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPage(AppController controller, String? group) {
+    final rows = _rows(controller, group);
+    final showSeconds = controller.settings.alwaysShowSeconds;
+    final showsNearby = group == null;
+    return RefreshIndicator.adaptive(
+      onRefresh: () => _refresh(resolveStops: true),
+      child: ListView(
+        key: PageStorageKey('home-page-${_keyOf(group)}'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        // The bottom bar floats on the list.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 12,
+        ),
+        children: [
+          for (final (index, row) in rows.indexed)
+            StartupEntrance.block(
+              2 + index,
+              child: _BusRow(
+                key: ValueKey('home-favorite-${row.key}'),
+                data: row,
+                clock: _clock,
+                untilRefresh: _untilRefresh,
+                showSeconds: showSeconds,
+              ),
+            ),
+          if (showsNearby)
+            StartupEntrance.block(
+              2 + rows.length,
+              child: _Nearby(
+                hint: _groups.length == 1,
+                position: _me,
+                onLocated: (position) => setState(() => _me = position),
+                onOpenStation: (station) =>
+                    _openStation(station.provider, station.stationId),
+              ),
+            ),
+          if (group == _group) ?_buildNote(hasTimes: rows.isNotEmpty),
+          const AdBannerWidget(isInline: true),
+        ],
+      ),
+    );
+  }
+
+  /// Only when something is wrong, or when the times are not live.
+  Widget? _buildNote({required bool hasTimes}) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
     final updatedAt = _updatedAt;
     // Times stop running down when they get old, so say how old they are.
     final note =
         _problem ??
-        (_autoUpdate || updatedAt == null
+        (_autoUpdate || updatedAt == null || !hasTimes
             ? null
             : l10n.homeLastUpdated(
                 MaterialLocalizations.of(context).formatTimeOfDay(
@@ -634,63 +953,25 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
                   ),
                 ),
               ));
-    return Column(
-      children: [
-        MergeSemantics(
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: () => _setAutoUpdate(!_autoUpdate),
-              borderRadius: BorderRadius.circular(22),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          _autoUpdate
-                              ? l10n.homeAutoUpdating
-                              : l10n.homeAutoUpdateOff,
-                          style: quiet,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      // Small, because it belongs to the line of text.
-                      SizedBox(
-                        height: 22,
-                        child: FittedBox(
-                          child: Switch(
-                            value: _autoUpdate,
-                            onChanged: _setAutoUpdate,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+    if (note == null) return null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(
+        note,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: _problem == null
+              ? theme.colorScheme.onSurfaceVariant
+              : theme.colorScheme.error,
         ),
-        if (note != null)
-          Text(
-            note,
-            textAlign: TextAlign.center,
-            style: _problem == null
-                ? quiet
-                : quiet?.copyWith(color: theme.colorScheme.error),
-          ),
-      ],
+      ),
     );
   }
 
   Widget _buildPreparationError(Object error) {
     final l10n = AppLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 24),
+      padding: const EdgeInsets.all(24),
       child: Column(
         children: [
           Text(
@@ -709,76 +990,181 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
-    final l10n = AppLocalizations.of(context);
     final error = _preparationError;
-    // Side by side while both labels fit.
-    final wideShortcuts = MediaQuery.textScalerOf(context).scale(10) <= 14;
-    final shortcuts = [
-      _Shortcut(
-        icon: Icons.near_me_outlined,
-        label: l10n.homeNearbyTitle,
-        onTap: () => _push(AppRoutes.nearby, const NearbyScreen()),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(controller),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: error != null
+                ? _buildPreparationError(error)
+                : !_ready
+                ? const SizedBox.shrink()
+                : TabBarView(
+                    controller: _tabs,
+                    children: [
+                      for (final group in _groups)
+                        _KeptPage(
+                          key: ValueKey(group),
+                          isOpen: group == _group,
+                          child: Builder(
+                            builder: (_) => _buildPage(controller, group),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The parts of this page with [buses] that are made up.
+List<Widget> homeListPreview(
+  BuildContext context, {
+  required List<PreviewBus> buses,
+  required bool isLow,
+}) {
+  final theme = Theme.of(context);
+  final ground = homeHeaderColors(
+    theme,
+    isAmoled: theme.scaffoldBackgroundColor == Colors.black,
+  );
+  final ink = homeHeaderInk(theme, ground);
+  const clock = AlwaysStoppedAnimation<double>(.7);
+  final untilRefresh = ValueNotifier(clock.value);
+  return [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: ground.length == 1 ? [ground.first, ground.first] : ground,
+        ),
       ),
-      _Shortcut(
-        icon: Icons.map_outlined,
-        label: l10n.homeBusMapShortcut,
-        onTap: () => _push('bus_map', const BusMapScreen()),
-      ),
-    ];
-    return MediaQuery.removePadding(
-      context: context,
-      removeBottom: true,
-      child: RefreshIndicator.adaptive(
-        onRefresh: () {
-          _resolveStops = true;
-          return _refresh();
-        },
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            StartupEntrance.block(
-              0,
-              child: _SearchBar(
-                onTap: () => _push(AppRoutes.search, const SearchScreen()),
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (error != null)
-              _buildPreparationError(error)
-            else if (_ready)
-              ..._buildFavorites(controller),
-            const AdBannerWidget(minimumDensity: 2, isInline: true),
-            const SizedBox(height: 14),
-            StartupEntrance.block(
-              5,
-              child: wideShortcuts
-                  ? Row(
-                      children: [
-                        Expanded(child: shortcuts.first),
-                        const SizedBox(width: 8),
-                        Expanded(child: shortcuts.last),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        shortcuts.first,
-                        const SizedBox(height: 8),
-                        shortcuts.last,
-                      ],
-                    ),
-            ),
-            if (_groupName != null) ...[
-              const SizedBox(height: 4),
-              StartupEntrance.block(5, child: _buildUpdateSwitch()),
+            if (!isLow) ...[
+              _SearchBar(ink: ink, onTap: () {}),
+              const SizedBox(height: 14),
             ],
-            const AdBannerWidget(isInline: true),
+            SvgPicture.asset(
+              'assets/branding/YABus-black.svg',
+              width: 132,
+              height: 29,
+              colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+            ),
           ],
         ),
       ),
-    );
+    ),
+    for (final bus in buses)
+      _BusRow(
+        data: _RowData(
+          key: bus.route,
+          route: bus.route,
+          towards: bus.towards,
+          title: bus.name,
+          stop: bus.stop,
+          open: () {},
+        ),
+        clock: clock,
+        untilRefresh: untilRefresh,
+        showSeconds: false,
+      ),
+  ];
+}
+
+/// The colours of the header from top to bottom, dark enough for white text.
+@visibleForTesting
+List<Color> homeHeaderColors(ThemeData theme, {bool isAmoled = false}) {
+  final look = theme.look;
+  if (look.header == HomeHeaderStyle.plain) {
+    return [theme.scaffoldBackgroundColor];
   }
+  if (look.headerColors case final colors?) return colors;
+  final isDark = theme.brightness == Brightness.dark;
+  if (isDark && isAmoled && look.background == null) {
+    return const [Colors.black, Colors.black];
+  }
+  final color = HSLColor.fromColor(theme.colorScheme.primary);
+  final saturation = math.min(color.saturation, .78);
+  Color shade(double turn, double lightness) => HSLColor.fromAHSL(
+    1,
+    (color.hue + turn) % 360,
+    saturation,
+    lightness,
+  ).toColor();
+  return [shade(-22, isDark ? .29 : .31), shade(4, isDark ? .24 : .29)];
+}
+
+/// The colour of what is written on [ground].
+@visibleForTesting
+Color homeHeaderInk(ThemeData theme, List<Color> ground) {
+  final wanted =
+      theme.look.headerText ??
+      (theme.look.header == HomeHeaderStyle.plain
+          ? theme.colorScheme.onSurface
+          : null);
+  return wanted != null &&
+          ground.every((color) => contrastBetween(wanted, color) >= 3)
+      ? wanted
+      : readableOnAll(ground);
+}
+
+/// Keeps a tab as it was while another one is open, but at rest.
+class _KeptPage extends StatefulWidget {
+  const _KeptPage({required this.isOpen, required this.child, super.key});
+
+  final bool isOpen;
+  final Widget child;
+
+  @override
+  State<_KeptPage> createState() => _KeptPageState();
+}
+
+class _KeptPageState extends State<_KeptPage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return TickerMode(enabled: widget.isOpen, child: widget.child);
+  }
+}
+
+/// What a row says.
+class _RowData {
+  const _RowData({
+    required this.key,
+    required this.title,
+    required this.open,
+    this.route = '',
+    this.towards = '',
+    this.stop,
+    this.isLoading = false,
+  });
+
+  final String key;
+
+  /// The name of the stop, or of the route if that is all that was saved.
+  final String title;
+  final String route;
+  final String towards;
+
+  /// Null for a route without a stop, and so without a time.
+  final StopInfo? stop;
+  final bool isLoading;
+  final VoidCallback open;
 }
 
 const _noTimes = StopInfo(
@@ -791,39 +1177,45 @@ const _noTimes = StopInfo(
   lat: 0,
 );
 
-double _badgeSize(BuildContext context) =>
-    MediaQuery.textScalerOf(context).scale(46).clamp(50.0, 72.0);
-
 class _SearchBar extends StatelessWidget {
-  const _SearchBar({required this.onTap});
+  const _SearchBar({required this.ink, required this.onTap});
+
+  final Color ink;
 
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     return Semantics(
       button: true,
       child: Material(
-        color: theme.cardTheme.color,
-        shape: StadiumBorder(side: BorderSide(color: colors.outlineVariant)),
+        color: ink.withValues(
+          alpha: readableOn(ink) == Colors.white ? .08 : .2,
+        ),
+        borderRadius: BorderRadius.circular(
+          Theme.of(context).look.inputRadius ?? 14,
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 50),
+            constraints: const BoxConstraints(minHeight: 46),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.search_rounded, color: colors.primary),
-                  const SizedBox(width: 10),
-                  Expanded(
+                  Icon(Icons.search_rounded, color: ink),
+                  const SizedBox(width: 6),
+                  Flexible(
                     child: Text(
                       AppLocalizations.of(context).searchTitle,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: colors.onSurfaceVariant,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
                       ),
                     ),
                   ),
@@ -837,127 +1229,88 @@ class _SearchBar extends StatelessWidget {
   }
 }
 
-/// The groups as buttons, or a heading when there is nothing to choose, with
-/// the way to sorting and removing at the end.
-class _GroupBar extends StatelessWidget {
-  const _GroupBar({
-    required this.groups,
-    required this.selected,
-    required this.onSelected,
-    required this.onManage,
-  });
-
-  final List<String> groups;
-  final String? selected;
-  final ValueChanged<String> onSelected;
-  final VoidCallback onManage;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final l10n = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: groups.length < 2
-              ? Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Text(
-                    l10n.favoritesTitle,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final (index, group) in groups.indexed) ...[
-                        if (index > 0) const SizedBox(width: 8),
-                        ChoiceChip(
-                          label: Text(group),
-                          selected: group == selected,
-                          showCheckmark: false,
-                          onSelected: (_) => onSelected(group),
-                          shape: StadiumBorder(
-                            side: BorderSide(
-                              color: group == selected
-                                  ? colors.primary
-                                  : colors.outlineVariant,
-                            ),
-                          ),
-                          color: WidgetStateProperty.resolveWith(
-                            (states) => states.contains(WidgetState.selected)
-                                ? colors.primary
-                                : theme.cardTheme.color,
-                          ),
-                          labelStyle: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: group == selected
-                                ? colors.onPrimary
-                                : colors.onSurface,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-        ),
-        IconButton(
-          tooltip: l10n.homeManageFavorites,
-          onPressed: onManage,
-          icon: const Icon(Icons.edit_outlined),
-        ),
-      ],
-    );
-  }
-}
-
-class _FavoriteRow extends StatelessWidget {
-  const _FavoriteRow({
-    required this.leading,
-    required this.name,
-    required this.details,
-    required this.onTap,
-    this.suffix,
-    this.isUsual = false,
+/// One saved stop: how long its next bus takes, which one that is, and where.
+class _BusRow extends StatelessWidget {
+  const _BusRow({
+    required this.data,
+    required this.clock,
+    required this.untilRefresh,
+    required this.showSeconds,
     super.key,
   });
 
-  final Widget leading;
-  final String name;
-
-  /// Quieter text behind [name], such as the stop of a route.
-  final String? suffix;
-  final String details;
-  final bool isUsual;
-  final VoidCallback onTap;
+  final _RowData data;
+  final Listenable clock;
+  final ValueListenable<double> untilRefresh;
+  final bool showSeconds;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(
-          color: isUsual ? colors.primary : colors.outlineVariant,
-        ),
-      ),
-      child: MergeSemantics(
-        child: Semantics(
-          button: true,
-          child: InkWell(
-            onTap: onTap,
+    final text = theme.textTheme;
+    final stop = data.stop;
+    final look = theme.look;
+    final isCard = look.rows == HomeRowStyle.cards;
+    final lineWidth = look.borderWidth ?? 1;
+    final row = MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: data.open,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: isCard || lineWidth == 0
+                  ? null
+                  : Border(
+                      bottom: BorderSide(
+                        width: lineWidth,
+                        color: colors.outlineVariant.withValues(
+                          alpha: look.border == null ? .45 : 1,
+                        ),
+                      ),
+                    ),
+            ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+              padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
               child: Row(
                 children: [
-                  leading,
+                  if (stop != null)
+                    ListenableBuilder(
+                      listenable: clock,
+                      builder: (context, _) => _TimeRing(
+                        seconds: data.isLoading
+                            ? null
+                            : effectiveStopEtaSeconds(stop),
+                        untilRefresh: untilRefresh,
+                        child: BusMinutes(
+                          stop: stop,
+                          size: 28,
+                          isLoading: data.isLoading,
+                          showSeconds: showSeconds,
+                          color: look.times == HomeTimeStyle.filled
+                              ? readableOn(
+                                  _TimeRing.colorFor(
+                                    data.isLoading
+                                        ? null
+                                        : effectiveStopEtaSeconds(stop),
+                                    theme,
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    )
+                  else
+                    _TimeRing(
+                      child: Icon(
+                        Icons.directions_bus_rounded,
+                        size: 26,
+                        color: look.times == HomeTimeStyle.filled
+                            ? readableOn(_TimeRing.colorFor(null, theme))
+                            : colors.primary,
+                      ),
+                    ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -966,58 +1319,39 @@ class _FavoriteRow extends StatelessWidget {
                         Text.rich(
                           TextSpan(
                             children: [
-                              TextSpan(
-                                text: name,
-                                style: TextStyle(
-                                  color: colors.primary,
-                                  fontWeight: FontWeight.w700,
+                              if (data.route.isNotEmpty)
+                                TextSpan(
+                                  text: '${data.route} ',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: colors.onSurface,
+                                  ),
                                 ),
-                              ),
-                              if (suffix != null) TextSpan(text: ' $suffix'),
+                              TextSpan(text: data.towards),
                             ],
                           ),
-                          maxLines: 2,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        if (details.isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            details,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
+                          style: text.bodyLarge?.copyWith(
+                            fontSize: 18,
+                            height: 1.25,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurfaceVariant,
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          data.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleLarge?.copyWith(
+                            fontSize: 21,
+                            height: 1.25,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  if (isUsual) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        AppLocalizations.of(context).homeUsualTag,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.onSurfaceVariant,
                   ),
                 ],
               ),
@@ -1026,98 +1360,170 @@ class _FavoriteRow extends StatelessWidget {
         ),
       ),
     );
+    if (!isCard) return row;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      clipBehavior: Clip.antiAlias,
+      child: row,
+    );
   }
 }
 
-class _Shortcut extends StatelessWidget {
-  const _Shortcut({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+/// The frame around a time. It runs down until the next update, so one can see
+/// that the times are live.
+class _TimeRing extends StatelessWidget {
+  const _TimeRing({this.seconds, this.untilRefresh, required this.child});
 
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
+  /// Until the bus comes, if that is known.
+  final int? seconds;
+  final ValueListenable<double>? untilRefresh;
+  final Widget child;
+
+  static Color colorFor(int? seconds, ThemeData theme) =>
+      theme.look.timeColor(seconds) ??
+      (seconds == null
+          ? theme.colorScheme.outline
+          : seconds < 180
+          ? BusMinutes.colorFor(seconds, theme)
+          : theme.colorScheme.primary);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: colors.outlineVariant),
+    final look = theme.look;
+    final scale = (MediaQuery.textScalerOf(context).scale(10) / 10).clamp(
+      1.0,
+      1.35,
+    );
+    return CustomPaint(
+      painter: _RingPainter(
+        colorFor(seconds, theme),
+        untilRefresh,
+        style: look.times ?? HomeTimeStyle.ring,
+        radius: look.timeRadius,
       ),
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, size: 20, color: colors.onPrimaryContainer),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      child: SizedBox(
+        width: 86 * scale,
+        height: 50 * scale,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: FittedBox(fit: BoxFit.scaleDown, child: child),
         ),
       ),
     );
   }
 }
 
-/// Fills the place of the list while nothing is saved: the stops around the
-/// rider with hearts. It asks for the location only when tapped.
-class _NearbyStarter extends StatefulWidget {
-  const _NearbyStarter({required this.onOpenStation});
+class _RingPainter extends CustomPainter {
+  _RingPainter(
+    this.color,
+    this.left, {
+    required this.style,
+    required this.radius,
+  }) : super(repaint: style == HomeTimeStyle.plain ? null : left);
 
+  final Color color;
+  final HomeTimeStyle style;
+  final double? radius;
+  final ValueListenable<double>? left;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (style == HomeTimeStyle.plain) return;
+    const width = 3.0;
+    final frame = (Offset.zero & size).deflate(width / 2);
+    final shape = RRect.fromRectAndRadius(
+      frame,
+      Radius.circular(
+        math.min(this.radius ?? frame.height / 2.3, frame.height / 2),
+      ),
+    );
+    final left = this.left?.value ?? 1;
+    final isFilled = style == HomeTimeStyle.filled;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    // A line around would not show on a filled one, and looks broken off on a
+    // square one. These have one at the bottom that gets shorter.
+    if (isFilled || shape.tlRadiusX < 6) {
+      if (isFilled) {
+        canvas.drawRRect(shape.inflate(width / 2), Paint()..color = color);
+      } else {
+        canvas
+          ..drawRRect(shape, Paint()..color = color.withValues(alpha: .13))
+          ..drawRRect(shape, line..color = color);
+      }
+      if (left <= 0 || left >= 1) return;
+      final reach = (size.width * .5 - 14) * left;
+      final y = size.height - 7;
+      canvas.drawLine(
+        Offset(size.width / 2 - reach, y),
+        Offset(size.width / 2 + reach, y),
+        line
+          ..color = (isFilled ? readableOn(color) : color).withValues(alpha: .6)
+          ..strokeWidth = 2.5,
+      );
+      return;
+    }
+    canvas.drawRRect(shape, Paint()..color = color.withValues(alpha: .13));
+    if (left >= 1) {
+      canvas.drawRRect(shape, line..color = color);
+      return;
+    }
+    canvas.drawRRect(shape, line..color = color.withValues(alpha: .3));
+    if (left <= 0) return;
+    // From the middle of the top, clockwise.
+    final radius = shape.tlRadius;
+    final way = Path()
+      ..moveTo(frame.center.dx, frame.top)
+      ..lineTo(frame.right - radius.x, frame.top)
+      ..arcToPoint(Offset(frame.right, frame.top + radius.y), radius: radius)
+      ..lineTo(frame.right, frame.bottom - radius.y)
+      ..arcToPoint(Offset(frame.right - radius.x, frame.bottom), radius: radius)
+      ..lineTo(frame.left + radius.x, frame.bottom)
+      ..arcToPoint(Offset(frame.left, frame.bottom - radius.y), radius: radius)
+      ..lineTo(frame.left, frame.top + radius.y)
+      ..arcToPoint(Offset(frame.left + radius.x, frame.top), radius: radius)
+      ..close();
+    final metric = way.computeMetrics().first;
+    canvas.drawPath(
+      metric.extractPath(metric.length * (1 - left), metric.length),
+      line..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter oldDelegate) =>
+      color != oldDelegate.color ||
+      left != oldDelegate.left ||
+      style != oldDelegate.style ||
+      radius != oldDelegate.radius;
+}
+
+/// The stops around the rider with hearts. It asks for the location only when
+/// tapped.
+class _Nearby extends StatefulWidget {
+  const _Nearby({
+    required this.hint,
+    required this.position,
+    required this.onLocated,
+    required this.onOpenStation,
+  });
+
+  /// Whether to say what the hearts do, for people who have nothing saved.
+  final bool hint;
+  final Position? position;
+  final ValueChanged<Position> onLocated;
   final void Function(StationPassbyData station) onOpenStation;
 
   @override
-  State<_NearbyStarter> createState() => _NearbyStarterState();
+  State<_Nearby> createState() => _NearbyState();
 }
 
-class _NearbyStarterState extends State<_NearbyStarter> {
-  Position? _position;
-  bool _locating = true;
+class _NearbyState extends State<_Nearby> {
+  bool _locating = false;
   Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_lookQuietly());
-  }
-
-  Future<void> _lookQuietly() async {
-    final position = await knownUserPosition();
-    if (!mounted) return;
-    setState(() {
-      _position = position;
-      _locating = false;
-    });
-  }
 
   Future<void> _locate() async {
     setState(() {
@@ -1126,7 +1532,7 @@ class _NearbyStarterState extends State<_NearbyStarter> {
     });
     try {
       final position = await resolveUserPosition();
-      if (mounted) setState(() => _position = position);
+      if (mounted) widget.onLocated(position);
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
@@ -1138,48 +1544,59 @@ class _NearbyStarterState extends State<_NearbyStarter> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final position = _position;
+    final position = widget.position;
     final error = _error;
     final blocked = error is LocationFailure && error.deniedForever && !kIsWeb;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          l10n.homeSaveStopsTitle,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
+        if (widget.hint)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+            child: Text(
+              l10n.homeSaveHint,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          l10n.homeSaveStopsDescription,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 12),
         if (position != null)
-          NearbyStationPicker(position: position, onOpen: widget.onOpenStation)
-        else ...[
-          if (error != null) ...[
-            Text(
-              localizedFriendlyError(l10n, error),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-            const SizedBox(height: 8),
-          ],
-          FilledButton.icon(
-            onPressed: _locating
-                ? null
-                : blocked
-                ? () => unawaited(Geolocator.openAppSettings())
-                : _locate,
-            icon: const Icon(Icons.near_me_rounded),
-            label: Text(
-              blocked ? l10n.nearbyPermissionSettings : l10n.homeFindNearby,
+          NearbyStationPicker(
+            position: position,
+            isCard: false,
+            onOpen: widget.onOpenStation,
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null) ...[
+                  Text(
+                    localizedFriendlyError(l10n, error),
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                FilledButton.icon(
+                  onPressed: _locating
+                      ? null
+                      : blocked
+                      ? () => unawaited(Geolocator.openAppSettings())
+                      : _locate,
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 54)),
+                  icon: const Icon(Icons.near_me_rounded),
+                  label: Text(
+                    blocked
+                        ? l10n.nearbyPermissionSettings
+                        : l10n.homeFindNearby,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
       ],
     );
   }

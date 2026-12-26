@@ -375,18 +375,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
 
   @override
-  String get homeUsualTag => '常搭';
-
-  @override
   String homeNextBus(String route) {
     return '下一班 $route';
   }
 
   @override
-  String get homeAutoUpdating => '自動更新中';
+  String get homeRecommendedTab => '推薦';
 
   @override
-  String get homeAutoUpdateOff => '自動更新已關閉';
+  String get homeMenu => '選單';
+
+  @override
+  String get homeMore => '更多';
+
+  @override
+  String get homeAutoUpdate => '自動更新';
 
   @override
   String homeLastUpdated(String time) {
@@ -400,10 +403,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+  String get homeBusDue => '即將到站';
 
   @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveHint => '點愛心，下次打開就看得到';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -1220,7 +1223,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。這裡的地圖來自 OpenFreeMap，對方會知道你大概在哪一區。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -3690,6 +3693,121 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
+  }
+
+  @override
+  String get themesTitle => '主題';
+
+  @override
+  String get themesDescription => '換皮膚，或用 JSON 做自己的';
+
+  @override
+  String get themesOwn => '我的主題';
+
+  @override
+  String get themesSkins => '皮膚';
+
+  @override
+  String get themesCreate => '自己做一個';
+
+  @override
+  String get themesEdit => '編輯';
+
+  @override
+  String get themesEditCopy => '編輯副本';
+
+  @override
+  String get themesCopyJson => '複製 JSON';
+
+  @override
+  String get themesCopied => '已複製主題，貼給朋友就能分享';
+
+  @override
+  String get themesDeleted => '已刪除主題';
+
+  @override
+  String get themesUntitled => '未命名主題';
+
+  @override
+  String get themeEditorTitle => '編輯主題';
+
+  @override
+  String get themeEditorPaste => '貼上';
+
+  @override
+  String get themeEditorOptions => '所有選項';
+
+  @override
+  String get themeEditorSave => '儲存';
+
+  @override
+  String get themeEditorTooLong => '內容太長，不能當作主題';
+
+  @override
+  String get themeEditorDiscardTitle => '要放棄修改嗎？';
+
+  @override
+  String get themeEditorDiscard => '放棄';
+
+  @override
+  String get themeEditorKeep => '繼續編輯';
+
+  @override
+  String get personalizationColorFromTheme => '由主題決定';
+
+  @override
+  String themeIssueSyntax(int line) {
+    return '第 $line 行：JSON 格式有誤';
+  }
+
+  @override
+  String themeIssueUnknownKey(String path) {
+    return '沒有 $path 這個設定';
+  }
+
+  @override
+  String themeIssueUnknownKeyHint(String path, String hint) {
+    return '沒有 $path 這個設定，是不是 $hint？';
+  }
+
+  @override
+  String themeIssueBadColor(String path) {
+    return '$path 不是顏色，請寫成 #0B7285 這樣';
+  }
+
+  @override
+  String themeIssueBadValue(String path, String hint) {
+    return '$path 可以用：$hint';
+  }
+
+  @override
+  String themeIssueUnknownVariable(String path, String hint) {
+    return '$path 用了 \$$hint，但 vars 裡沒有';
+  }
+
+  @override
+  String themeIssueLowContrast(String path, String hint) {
+    return '$path 在 $hint 上看不清楚，已改用別的顏色';
+  }
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String themeEditorFull(int count) {
+    return '已經有 $count 個主題，刪掉一個才能再存';
   }
 }
 
@@ -4064,18 +4182,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
 
   @override
-  String get homeUsualTag => '常搭';
-
-  @override
   String homeNextBus(String route) {
     return '下一班 $route';
   }
 
   @override
-  String get homeAutoUpdating => '自動更新中';
+  String get homeRecommendedTab => '推薦';
 
   @override
-  String get homeAutoUpdateOff => '自動更新已關閉';
+  String get homeMenu => '選單';
+
+  @override
+  String get homeMore => '更多';
+
+  @override
+  String get homeAutoUpdate => '自動更新';
 
   @override
   String homeLastUpdated(String time) {
@@ -4089,10 +4210,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+  String get homeBusDue => '即將到站';
 
   @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveHint => '點愛心，下次打開就看得到';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -4909,7 +5030,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。這裡的地圖來自 OpenFreeMap，對方會知道你大概在哪一區。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -7379,5 +7500,120 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
+  }
+
+  @override
+  String get themesTitle => '主題';
+
+  @override
+  String get themesDescription => '換皮膚，或用 JSON 做自己的';
+
+  @override
+  String get themesOwn => '我的主題';
+
+  @override
+  String get themesSkins => '皮膚';
+
+  @override
+  String get themesCreate => '自己做一個';
+
+  @override
+  String get themesEdit => '編輯';
+
+  @override
+  String get themesEditCopy => '編輯副本';
+
+  @override
+  String get themesCopyJson => '複製 JSON';
+
+  @override
+  String get themesCopied => '已複製主題，貼給朋友就能分享';
+
+  @override
+  String get themesDeleted => '已刪除主題';
+
+  @override
+  String get themesUntitled => '未命名主題';
+
+  @override
+  String get themeEditorTitle => '編輯主題';
+
+  @override
+  String get themeEditorPaste => '貼上';
+
+  @override
+  String get themeEditorOptions => '所有選項';
+
+  @override
+  String get themeEditorSave => '儲存';
+
+  @override
+  String get themeEditorTooLong => '內容太長，不能當作主題';
+
+  @override
+  String get themeEditorDiscardTitle => '要放棄修改嗎？';
+
+  @override
+  String get themeEditorDiscard => '放棄';
+
+  @override
+  String get themeEditorKeep => '繼續編輯';
+
+  @override
+  String get personalizationColorFromTheme => '由主題決定';
+
+  @override
+  String themeIssueSyntax(int line) {
+    return '第 $line 行：JSON 格式有誤';
+  }
+
+  @override
+  String themeIssueUnknownKey(String path) {
+    return '沒有 $path 這個設定';
+  }
+
+  @override
+  String themeIssueUnknownKeyHint(String path, String hint) {
+    return '沒有 $path 這個設定，是不是 $hint？';
+  }
+
+  @override
+  String themeIssueBadColor(String path) {
+    return '$path 不是顏色，請寫成 #0B7285 這樣';
+  }
+
+  @override
+  String themeIssueBadValue(String path, String hint) {
+    return '$path 可以用：$hint';
+  }
+
+  @override
+  String themeIssueUnknownVariable(String path, String hint) {
+    return '$path 用了 \$$hint，但 vars 裡沒有';
+  }
+
+  @override
+  String themeIssueLowContrast(String path, String hint) {
+    return '$path 在 $hint 上看不清楚，已改用別的顏色';
+  }
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String themeEditorFull(int count) {
+    return '已經有 $count 個主題，刪掉一個才能再存';
   }
 }

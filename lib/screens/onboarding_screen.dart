@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 import '../app/bus_app.dart';
 import '../core/app_build_info.dart';
@@ -19,9 +18,11 @@ import '../core/nearest_city.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/bus_map_geometry.dart';
 import '../widgets/nearby_station_picker.dart';
-import '../widgets/night_city.dart';
 import '../widgets/startup_transition.dart';
+import '../widgets/street_map.dart';
+import '../widgets/welcome_footage.dart';
 import '../widgets/yabus_logo.dart';
 import 'search_screen.dart';
 
@@ -29,8 +30,8 @@ import 'search_screen.dart';
 /// stop you use. The main button stays in one place, and nobody has to wait:
 /// the city's data is downloaded on the way.
 ///
-/// The welcome is a city at night that the arriving logo switches on. It closes
-/// around the bus when that drives on to the next stop.
+/// The welcome is footage of a real city that opens around the arriving logo. It
+/// closes around the bus when that drives on to the next stop.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -60,7 +61,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     duration: const Duration(milliseconds: 2400),
   );
 
-  /// Seconds that the city has been moving.
+  /// Seconds that something has been moving.
   late final _clock = AnimationController(
     vsync: this,
     upperBound: const Duration(hours: 1).inSeconds.toDouble(),
@@ -71,7 +72,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     duration: const Duration(milliseconds: 900),
   );
 
-  /// The words of the welcome. The city takes the space above them.
+  /// The logo and the words of the welcome, below the footage.
   final _wordsKey = GlobalKey();
   bool _started = false;
 
@@ -281,23 +282,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     }
   }
 
-  /// The camera over the city of the welcome, which fills the space above the
-  /// words.
-  NightCityCamera _welcomeCamera(Size screen) {
+  /// The height of the logo over the words of the welcome.
+  static const _logoHeight = 48.0;
+  static const _logoRoom = _logoHeight + 14;
+
+  /// Where the words of the welcome start.
+  double _wordsTop(Size screen) {
     final words = _wordsKey.currentContext?.findRenderObject() as RenderBox?;
-    final top = _padding.top;
-    final bottom =
-        screen.height -
-        _barHeight -
-        (words != null && words.hasSize ? words.size.height : 0);
-    final free = math.max(120.0, bottom - top);
-    final unit = math.min(screen.width * .205, free * .155).clamp(24.0, 120.0);
-    return NightCityCamera.gliding(
-      hub: Offset(screen.width / 2, top + free * .70),
-      // Diving into the city on the way out.
-      unit: unit * (1 + .9 * _eased(_position.value, 0, .6)),
-      seconds: _clock.value,
-    );
+    final height = words != null && words.hasSize ? words.size.height : 0;
+    return screen.height - _barHeight - height;
   }
 
   /// The box of the whole logo on the [screen].
@@ -316,20 +309,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
     final onLine = box(Offset(line.xOf(driven), line.y - 2), 34);
     if (position >= 1) return onLine;
-    final view = _welcomeCamera(screen);
-    final floating =
-        math.sin(_clock.value * 1.7) *
-        3 *
-        ((_clock.value - _intro.upperBound) / 1.5).clamp(0.0, 1.0);
-    return Rect.lerp(
-      box(
-        view.project(Offset.zero, 1.02) + Offset(0, floating),
-        view.scaleOf(Offset.zero) * 1.5,
-      ),
-      onLine,
-      _eased(position, 0, .52),
-    )!;
+    final start = Rect.fromLTWH(
+      math.max(_wordsMargin, (screen.width - _wordsWidth) / 2),
+      _wordsTop(screen),
+      _logoHeight * YabusLogo.size.aspectRatio,
+      _logoHeight,
+    );
+    return Rect.lerp(start, onLine, _eased(position, 0, .52))!;
   }
+
+  static const _wordsMargin = 28.0;
+  static const _wordsWidth = 520.0;
 
   /// The welcome is seen through a circle, which opens around the logo when the
   /// app starts and closes around the bus when it leaves.
@@ -364,8 +354,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     MediaQuery.textScalerOf(context).scale(_buttonTextSize) * 1.35 + 24,
   );
 
-  /// How far a page is moved, in widths of the screen. The city lies below the
-  /// welcome and does not move until the bus leaves it.
+  /// How far a page is moved, in widths of the screen. The second one lies below
+  /// the welcome and does not move until the bus leaves it.
   double _pageOffset(int page) {
     final next = _eased(_position.value, 1, 1);
     return page == 1 ? -next : 1 - next;
@@ -416,9 +406,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           // It leaves with the bus if somebody taps before it has settled.
           logoRect: (size) =>
               _arrives && _position.value > 0 ? null : _busRect(size),
-          color: _step == 0 || _arrives
-              ? Colors.white
-              : theme.colorScheme.primary,
+          color: _logoColor(theme),
           reveal: _portal,
           child: Stack(
             fit: StackFit.expand,
@@ -444,7 +432,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               _buildWelcome(),
               IgnorePointer(
                 child: CustomPaint(
-                  painter: _BusPainter(this, theme.colorScheme.primary),
+                  painter: _BusPainter(
+                    this,
+                    start: _logoColor(theme),
+                    onLine: theme.colorScheme.primary,
+                  ),
                 ),
               ),
               Align(
@@ -464,31 +456,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
+  static Color _logoColor(ThemeData theme) =>
+      theme.brightness == Brightness.dark
+      ? Colors.white
+      : theme.colorScheme.primary;
+
   Widget _buildWelcome() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
-    final reach = _intro.drive(
-      Animatable<double>.fromCallback(
-        (seconds) => Curves.easeOutQuad.transform(_part(seconds, .46, 1.75)),
-      ),
-    );
-    final signs = Theme(
-      // Always at night.
-      data: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: NightCity.cyan,
-          brightness: Brightness.dark,
-        ),
-        textTheme: Theme.of(context).textTheme,
-      ),
-      child: CityStopSigns(
-        seconds: _clock,
-        camera: _welcomeCamera,
-        presence: (index) => _part(_intro.value, 1.15 + index * .14, .35),
-        children: [
-          for (final stop in NightCity.stops) _StopSign(stop, seconds: _clock),
-        ],
-      ),
-    );
     Widget words(double start, Widget child) => StartupEntrance(
       clock: _intro,
       start: start,
@@ -511,55 +487,38 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ignoring: _step != 0,
           child: ClipPath(
             clipper: _PortalClipper(this),
-            // The clip decides where the light status bar begins, too.
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle.light.copyWith(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: NightCity.sky,
-              ),
+            child: ColoredBox(
+              color: theme.scaffoldBackgroundColor,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: NightCityPainter(
-                        seconds: _clock,
-                        reach: reach,
-                        camera: _welcomeCamera,
-                      ),
-                    ),
+                  WelcomeFootage(
+                    // A little above the logo.
+                    end: () => _wordsTop(MediaQuery.sizeOf(context)) - 6,
+                    isPlaying: _step == 0,
+                    moves: !_reduced,
                   ),
-                  ExcludeSemantics(child: signs),
                   Align(
                     alignment: Alignment.bottomCenter,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0, .30, 1],
-                          colors: [
-                            NightCity.sky.withValues(alpha: 0),
-                            NightCity.sky.withValues(alpha: .86),
-                            NightCity.sky,
-                          ],
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: _barHeight),
+                      child: ConstrainedBox(
+                        key: _wordsKey,
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * .56,
                         ),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: _barHeight),
-                        child: ConstrainedBox(
-                          key: _wordsKey,
-                          constraints: BoxConstraints(
-                            maxHeight: MediaQuery.sizeOf(context).height * .56,
-                          ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: _logoRoom),
                           child: SingleChildScrollView(
                             physics: const ClampingScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(28, 56, 28, 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: _wordsMargin,
+                            ).copyWith(bottom: 12),
                             child: Center(
                               heightFactor: 1,
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  maxWidth: 520,
+                                  maxWidth: _wordsWidth,
                                 ),
                                 child: Column(
                                   crossAxisAlignment:
@@ -574,11 +533,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                           textScaler: MediaQuery.textScalerOf(
                                             context,
                                           ).clamp(maxScaleFactor: 1.4),
-                                          style: const TextStyle(
-                                            fontSize: 34,
+                                          style: TextStyle(
+                                            fontSize: 38,
                                             height: 1.2,
                                             fontWeight: FontWeight.w800,
-                                            color: Colors.white,
+                                            color: colors.onSurface,
                                           ),
                                         ),
                                       ),
@@ -588,10 +547,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                       .80,
                                       Text(
                                         l10n.onboardingTagline,
-                                        style: const TextStyle(
-                                          fontSize: 17,
-                                          height: 1.45,
-                                          color: Color(0xD9FFFFFF),
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          height: 1.4,
+                                          fontWeight: FontWeight.w500,
+                                          color: colors.onSurface.withValues(
+                                            alpha: .86,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -615,6 +577,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     );
   }
 
+  /// The whole city at first, and then the streets around the rider.
+  List<LatLng> _cityFocus() {
+    final provider = AppControllerScope.of(context).settings.provider;
+    final here = _location == null
+        ? null
+        : toLatLngIfValid(_location!.latitude, _location!.longitude);
+    final center =
+        here ?? LatLng(provider.centerLatitude, provider.centerLongitude);
+    final reach = here == null ? .034 : .0055;
+    return [
+      for (final side in const [-1, 1])
+        LatLng(center.latitude + reach * side, center.longitude + reach * side),
+    ];
+  }
+
   Widget _buildCity() {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
@@ -633,22 +610,24 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  CustomPaint(
-                    painter: NightCityPainter(
-                      seconds: _clock,
-                      reach: _position.drive(
-                        Animatable<double>.fromCallback(
-                          (position) => _part(position, .35, .65),
-                        ),
+                  StreetMap(
+                    focus: _cityFocus(),
+                    builder: (context, camera) => CustomPaint(
+                      painter: _RadarPainter(
+                        this,
+                        color: theme.brightness == Brightness.dark
+                            ? const Color(0xFF6FE3F5)
+                            : theme.colorScheme.primary,
                       ),
-                      camera: _searchCamera,
-                      showsStops: false,
                     ),
-                    foregroundPainter: CitySearchPainter(
-                      seconds: _clock,
-                      found: _found,
-                      searching: _locating,
-                      camera: _searchCamera,
+                  ),
+                  Positioned(
+                    right: 12,
+                    bottom: 6,
+                    child: Text(
+                      '© OpenMapTiles © OpenStreetMap',
+                      textScaler: TextScaler.noScaling,
+                      style: quiet?.copyWith(fontSize: 9),
                     ),
                   ),
                   if (_knowsCity)
@@ -843,11 +822,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     // Looking around is fine, but saving a stop is the point.
     final isQuiet = _step == 2 && !hasSaved;
     final scheme = theme.colorScheme;
+    final isNight = theme.brightness == Brightness.dark;
     final button = AnimatedBuilder(
       animation: _position,
       builder: (context, child) {
-        // Bright over the night, then in the app's own colours. The words
-        // change faster, or they would be as dark as the button for a moment.
+        // Bright at night, then in the app's own colours. The words change
+        // faster, or they would be as dark as the button for a moment.
         final day = _eased(_position.value, .15, .35);
         final words = _eased(_position.value, .28, .06);
         return FilledButton(
@@ -855,15 +835,22 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             backgroundColor: Color.lerp(
-              NightCity.cyan,
+              isNight ? const Color(0xFF6FE3F5) : scheme.primary,
               isQuiet ? scheme.secondaryContainer : scheme.primary,
               day,
             ),
             foregroundColor: Color.lerp(
-              NightCity.sky,
+              isNight ? const Color(0xFF06262D) : scheme.onPrimary,
               isQuiet ? scheme.onSecondaryContainer : scheme.onPrimary,
               words,
             ),
+            // Quiet, but not like a button that is switched off.
+            side: isQuiet
+                ? BorderSide(
+                    color: scheme.primary.withValues(alpha: day),
+                    width: 1.6,
+                  )
+                : null,
             textStyle: theme.textTheme.titleMedium?.copyWith(
               fontSize: _buttonTextSize,
               fontWeight: FontWeight.w700,
@@ -953,14 +940,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       ),
     );
   }
-
-  /// The city of the second page, from above.
-  NightCityCamera _searchCamera(Size size) => NightCityCamera.searching(
-    hub: size.center(Offset(0, size.height * .14)),
-    unit: math.min(size.width * .147, size.height * .125),
-    seconds: _clock.value,
-    found: Curves.easeInOutCubic.transform(_found.value),
-  );
 }
 
 class _PortalClipper extends CustomClipper<Path> {
@@ -1022,21 +1001,16 @@ class _SheenPainter extends CustomPainter {
   bool shouldRepaint(_SheenPainter oldDelegate) => false;
 }
 
-/// Draws the logo where [_OnboardingScreenState._busRect] has it: glowing over
-/// the city at first, then as a small bus on the line.
+/// Draws the logo where [_OnboardingScreenState._busRect] has it: over the words
+/// at first, then as a small bus on the line.
 class _BusPainter extends CustomPainter {
-  _BusPainter(this.state, this.onLine)
-    : super(
-        repaint: Listenable.merge([
-          state._position,
-          state._intro,
-          state._clock,
-        ]),
-      );
+  _BusPainter(this.state, {required this.start, required this.onLine})
+    : super(repaint: Listenable.merge([state._position, state._intro]));
 
   final _OnboardingScreenState state;
+  final Color start;
 
-  /// Its colour once it has left the city.
+  /// Its colour once it has left the welcome.
   final Color onLine;
 
   @override
@@ -1044,174 +1018,71 @@ class _BusPainter extends CustomPainter {
     final position = state._position.value;
     final rect = state._busRect(size);
     if (position > 0) YabusLogo.paint(canvas, rect, onLine);
-    if (position >= 1) return;
+    // While it arrives, the logo of the launch screen is still flying.
+    if (position >= 1 || (position == 0 && state._arrives)) return;
     canvas
       ..save()
       ..clipPath(state._portal(size));
-    _paintGlow(canvas, size, rect);
-    // While it arrives, the logo of the launch screen is still flying.
-    if (position > 0 || !state._arrives) {
-      YabusLogo.paint(canvas, rect, Colors.white);
-    }
+    YabusLogo.paint(canvas, rect, start);
     canvas.restore();
-  }
-
-  void _paintGlow(Canvas canvas, Size size, Rect rect) {
-    final glow =
-        _eased(state._intro.value, .45, .5) *
-        (1 - _eased(state._position.value, 0, .5));
-    if (glow == 0) return;
-    final hub = state._welcomeCamera(size).project(Offset.zero);
-    final foot = Offset(hub.dx, rect.bottom - 4);
-    canvas
-      // The light that carries it.
-      ..drawPath(
-        Path()..addPolygon([
-          hub - const Offset(3, 0),
-          hub + const Offset(3, 0),
-          foot + Offset(rect.width * .30, 0),
-          foot - Offset(rect.width * .30, 0),
-        ], true),
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.linear(hub, foot, [
-            NightCity.cyan.withValues(alpha: .75 * glow),
-            NightCity.cyan.withValues(alpha: 0),
-          ]),
-      )
-      ..drawCircle(
-        rect.center,
-        rect.width,
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.radial(rect.center, rect.width, [
-            NightCity.cyan.withValues(alpha: .34 * glow),
-            NightCity.cyan.withValues(alpha: 0),
-          ]),
-      )
-      ..save()
-      ..translate(rect.left, rect.top)
-      ..scale(rect.width / YabusLogo.size.width)
-      ..drawPath(
-        YabusLogo.body,
-        Paint()
-          ..color = NightCity.cyan.withValues(alpha: .9 * glow)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
-      )
-      ..restore();
   }
 
   @override
   bool shouldRepaint(_BusPainter oldDelegate) => true;
 }
 
-/// The number of a bus and its minutes, on a stop in the city.
-class _StopSign extends StatefulWidget {
-  const _StopSign(this.stop, {required this.seconds});
+/// Looks around on the map of the city, and then shows where the rider is.
+class _RadarPainter extends CustomPainter {
+  _RadarPainter(this.state, {required this.color})
+    : super(repaint: Listenable.merge([state._clock, state._found]));
 
-  final CityStop stop;
-  final Animation<double> seconds;
-
-  @override
-  State<_StopSign> createState() => _StopSignState();
-}
-
-class _StopSignState extends State<_StopSign> {
-  late int _eta = widget.stop.etaAt(widget.seconds.value);
+  final _OnboardingScreenState state;
+  final Color color;
 
   @override
-  void initState() {
-    super.initState();
-    widget.seconds.addListener(_tick);
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final reach = size.shortestSide * .46;
+    final found = state._found.value;
+    if (found < 1) {
+      final pace = state._locating ? .9 : .32;
+      for (var ring = 0; ring < 3; ring++) {
+        final grown = (state._clock.value * pace + ring / 3) % 1;
+        canvas.drawCircle(
+          center,
+          reach * grown,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5
+            ..color = color.withValues(alpha: .55 * (1 - grown) * (1 - found)),
+        );
+      }
+      canvas.drawCircle(
+        center,
+        7,
+        Paint()..color = color.withValues(alpha: 1 - found),
+      );
+    }
+    if (found == 0) return;
+    const blue = Color(0xFF2F7CF6);
+    final grown = Curves.easeOutBack.transform(found);
+    canvas
+      ..drawCircle(
+        center,
+        reach * .8 * Curves.easeOutCubic.transform(found),
+        Paint()..color = blue.withValues(alpha: .34 * (1 - found)),
+      )
+      ..drawCircle(
+        center,
+        26 * grown,
+        Paint()..color = blue.withValues(alpha: .22),
+      )
+      ..drawCircle(center, 13 * grown, Paint()..color = Colors.white)
+      ..drawCircle(center, 9.5 * grown, Paint()..color = blue);
   }
 
   @override
-  void dispose() {
-    widget.seconds.removeListener(_tick);
-    super.dispose();
-  }
-
-  void _tick() {
-    final eta = widget.stop.etaAt(widget.seconds.value);
-    if (eta != _eta) setState(() => _eta = eta);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final eta = buildEtaPresentation(
-      StopInfo(
-        routeKey: 0,
-        pathId: 0,
-        stopId: 0,
-        stopName: '',
-        sequence: 0,
-        lon: 0,
-        lat: 0,
-        sec: _eta,
-      ),
-      alwaysShowSeconds: false,
-      brightness: theme.brightness,
-      colorScheme: theme.colorScheme,
-      arrivingText: l10n.etaArriving,
-      secondsText: l10n.etaSeconds,
-      minutesText: l10n.etaMinutes,
-      minutesSecondsText: l10n.etaMinutesSeconds,
-    );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xF20A222B),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0x4DBDF6FF)),
-        boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 14)],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(5, 5, 12, 5),
-        // A part of the picture, which keeps its size.
-        child: MediaQuery.withNoTextScaling(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedContainer(
-                duration: AppMotion.quick,
-                width: 52,
-                height: 34,
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: BoxDecoration(
-                  color: eta.backgroundColor,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    eta.text,
-                    style: TextStyle(
-                      fontSize: 17,
-                      height: 1.2,
-                      fontWeight: FontWeight.w800,
-                      color: eta.foregroundColor,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Text(
-                widget.stop.name,
-                style: const TextStyle(
-                  fontSize: 18,
-                  height: 1.2,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  bool shouldRepaint(_RadarPainter oldDelegate) => true;
 }
 
 /// The line on top of the pages, with a stop for each of them.
@@ -1495,10 +1366,12 @@ class _LegalLineState extends State<_LegalLine> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    const link = TextStyle(
-      color: Colors.white,
+    final color = Theme.of(context).colorScheme.onSurface;
+    final link = TextStyle(
+      color: color,
+      fontWeight: FontWeight.w600,
       decoration: TextDecoration.underline,
-      decorationColor: Color(0x99FFFFFF),
+      decorationColor: color.withValues(alpha: .6),
     );
     return Text.rich(
       TextSpan(
@@ -1510,10 +1383,10 @@ class _LegalLineState extends State<_LegalLine> {
           TextSpan(text: l10n.onboardingLegalSuffix),
         ],
       ),
-      style: const TextStyle(
-        fontSize: 12.5,
+      style: TextStyle(
+        fontSize: 14,
         height: 1.5,
-        color: Color(0xB3FFFFFF),
+        color: color.withValues(alpha: .72),
       ),
     );
   }

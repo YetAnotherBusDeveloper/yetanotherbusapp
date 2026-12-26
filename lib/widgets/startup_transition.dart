@@ -380,6 +380,14 @@ class StartupEntrance extends StatelessWidget {
       fades = false,
       clock = null;
 
+  /// The coloured ground of a header, which comes in from above.
+  StartupEntrance.header({required this.child, super.key})
+    : start = _Cue.panel.start,
+      length = _Cue.panel.length,
+      offset = const Offset(0, -80),
+      fades = true,
+      clock = null;
+
   /// The buttons of a title bar.
   static List<Widget> actions(List<Widget> actions) => [
     for (final action in actions)
@@ -473,13 +481,16 @@ class _PanelPainter extends CustomPainter {
 /// The app's name in the title bar. On a fresh start the launch logo becomes
 /// its bus, and the letters slide out from behind it.
 class StartupWordmark extends StatelessWidget {
-  const StartupWordmark({required this.size, super.key});
+  const StartupWordmark({required this.size, this.color, super.key});
 
   final Size size;
 
+  /// Instead of the one of the text around.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurface;
+    final color = this.color ?? Theme.of(context).colorScheme.onSurface;
     Widget wordmark({String? label}) => SvgPicture.asset(
       'assets/branding/YABus-black.svg',
       width: size.width,

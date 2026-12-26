@@ -2188,6 +2188,59 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const maxThemeLength = 20000;
+  static const maxOwnThemes = 30;
+
+  /// Themes stay on the device. Marking the settings as changed for them would
+  /// send the older ones of this device over newer ones of another.
+  Future<void> _persistDeviceSettings() =>
+      storage.saveNormalizedSettings(_settings);
+
+  /// Whether there is room for one more, or [replaced] makes it.
+  bool canSaveOwnTheme({String? replaced}) =>
+      _settings.ownThemes.length < maxOwnThemes ||
+      _settings.ownThemes.contains(replaced);
+
+  /// Uses the theme in [source], or the app's own look if that is empty.
+  Future<void> useTheme(String source) async {
+    if (_settings.themeSource == source) return;
+    _settings = _settings.copyWith(themeSource: source);
+    notifyListeners();
+    await _persistDeviceSettings();
+  }
+
+  /// Keeps [source] with the rider's own themes, in the place of [replaced] if
+  /// that is one, and puts it on unless [use] is false.
+  Future<void> saveOwnTheme(
+    String source, {
+    String? replaced,
+    bool use = true,
+  }) async {
+    if (!canSaveOwnTheme(replaced: replaced)) return;
+    final themes = [..._settings.ownThemes];
+    final index = replaced == null ? -1 : themes.indexOf(replaced);
+    if (index >= 0) themes.removeAt(index);
+    themes.remove(source);
+    themes.insert(index < 0 ? 0 : math.min(index, themes.length), source);
+    _settings = _settings.copyWith(
+      themeSource: use ? source : null,
+      ownThemes: List.unmodifiable(themes),
+    );
+    notifyListeners();
+    await _persistDeviceSettings();
+  }
+
+  Future<void> removeOwnTheme(String source) async {
+    _settings = _settings.copyWith(
+      themeSource: _settings.themeSource == source ? '' : null,
+      ownThemes: List.unmodifiable(
+        _settings.ownThemes.where((theme) => theme != source),
+      ),
+    );
+    notifyListeners();
+    await _persistDeviceSettings();
+  }
+
   Future<void> updateSeedColor(Color? color) async {
     if (color != null) {
       _settings = _settings.copyWith(
@@ -4942,6 +4995,7 @@ class _RootSettings {
     required this.colorSource,
     required this.seedColor,
     required this.overlayOpacity,
+    required this.themeSource,
     required this.backgroundImagePaths,
   });
 
@@ -4954,6 +5008,7 @@ class _RootSettings {
       colorSource: settings.colorSource,
       seedColor: settings.seedColor,
       overlayOpacity: settings.overlayOpacity,
+      themeSource: settings.themeSource,
       backgroundImagePaths: Map<String, String>.unmodifiable(
         settings.pageBackgroundImagePaths,
       ),
@@ -4967,6 +5022,7 @@ class _RootSettings {
   final AppColorSource colorSource;
   final Color? seedColor;
   final double overlayOpacity;
+  final String themeSource;
   final Map<String, String> backgroundImagePaths;
 
   @override
@@ -4979,6 +5035,7 @@ class _RootSettings {
         other.colorSource == colorSource &&
         other.seedColor == seedColor &&
         other.overlayOpacity == overlayOpacity &&
+        other.themeSource == themeSource &&
         mapEquals(other.backgroundImagePaths, backgroundImagePaths);
   }
 
@@ -4991,6 +5048,7 @@ class _RootSettings {
     colorSource,
     seedColor,
     overlayOpacity,
+    themeSource,
     Object.hashAll(
       backgroundImagePaths.entries
           .map((entry) => '${entry.key}:${entry.value}')

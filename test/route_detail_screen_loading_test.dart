@@ -427,6 +427,52 @@ void _screenTest(
 }
 
 void main() {
+  _screenTest('new times wait until the stops stand still', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    repository.familyRequests.single.completer.complete(
+      repository.familyRequests.single.selected,
+    );
+    await _frames(tester);
+    expect(find.text('5分'), findsWidgets);
+    await tester.pump(const Duration(seconds: 12));
+    expect(repository.primaryRequests, hasLength(2));
+
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(TabBarView)),
+    );
+    await finger.moveBy(const Offset(0, -60));
+    await finger.moveBy(const Offset(0, -60));
+    repository.primaryRequests.last.complete(_detail(eta: 600));
+    await _frames(tester);
+    expect(find.text('10分'), findsNothing);
+    await finger.up();
+    await _frames(tester);
+    expect(find.text('10分'), findsWidgets);
+    repository.familyRequests.last.completer.complete(
+      repository.familyRequests.last.selected,
+    );
+    await tester.pump(const Duration(seconds: 12));
+    expect(repository.primaryRequests, hasLength(3));
+
+    // A list that never rests gets them all the same.
+    final other = await tester.startGesture(
+      tester.getCenter(find.byType(TabBarView)),
+    );
+    await other.moveBy(const Offset(0, 60));
+    await other.moveBy(const Offset(0, 60));
+    repository.primaryRequests.last.complete(_detail(eta: 900));
+    await _frames(tester, 10);
+    expect(find.text('15分'), findsNothing);
+    await _frames(tester, 15);
+    expect(find.text('15分'), findsWidgets);
+    await other.up();
+  });
+
   test('learned destination requires matching path and a later stop', () {
     final stops = _detail().stopsByPath[0]!;
     final matching = DestinationChoiceProfile(
@@ -571,82 +617,80 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  _screenTest(
-    'long path names stay within narrow direction tabs',
-    (tester, repository) async {
-      tester.view.physicalSize = const Size(320, 568);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  _screenTest('long path names stay within narrow direction tabs', (
+    tester,
+    repository,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      repository.topologyRequests.single.complete(
-        _detail(
-          pathName: '新民高中（健行路）往超長目的地方向與另一個站牌',
-          pathNameEn:
-              'Shin-min Senior High School (Jianxing Road) Long Direction Name',
-        ),
-      );
-      await _frames(tester);
+    repository.topologyRequests.single.complete(
+      _detail(
+        pathName: '新民高中（健行路）往超長目的地方向與另一個站牌',
+        pathNameEn:
+            'Shin-min Senior High School (Jianxing Road) Long Direction Name',
+      ),
+    );
+    await _frames(tester);
 
-      final tabBarRect = tester.getRect(find.byType(TabBar));
-      for (final tab in find.byType(Tab).evaluate()) {
-        final rect = tester.getRect(find.byWidget(tab.widget));
-        expect(rect.left, greaterThanOrEqualTo(tabBarRect.left));
-        expect(rect.right, lessThanOrEqualTo(tabBarRect.right));
-      }
-      final englishLabel = tester.widget<Text>(
-        find
-            .text(
-              'Shin-min Senior High School (Jianxing Road) Long Direction Name',
-            )
-            .first,
-      );
-      expect(englishLabel.overflow, TextOverflow.ellipsis);
-      final chineseLabel = tester.widget<Text>(
-        find.text('新民高中（健行路）往超長目的地方向與另一個站牌').first,
-      );
-      expect(chineseLabel.overflow, TextOverflow.ellipsis);
-      expect(tester.takeException(), isNull);
-    },
-    locale: const Locale('en'),
-  );
+    final tabBarRect = tester.getRect(find.byType(TabBar));
+    for (final tab in find.byType(Tab).evaluate()) {
+      final rect = tester.getRect(find.byWidget(tab.widget));
+      expect(rect.left, greaterThanOrEqualTo(tabBarRect.left));
+      expect(rect.right, lessThanOrEqualTo(tabBarRect.right));
+    }
+    final englishLabel = tester.widget<Text>(
+      find
+          .text(
+            'Shin-min Senior High School (Jianxing Road) Long Direction Name',
+          )
+          .first,
+    );
+    expect(englishLabel.overflow, TextOverflow.ellipsis);
+    final chineseLabel = tester.widget<Text>(
+      find.text('新民高中（健行路）往超長目的地方向與另一個站牌').first,
+    );
+    expect(chineseLabel.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+  }, locale: const Locale('en'));
 
-  _screenTest(
-    'localizes route detail in English at narrow width',
-    (tester, repository) async {
-      tester.view.physicalSize = const Size(320, 568);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  _screenTest('localizes route detail in English at narrow width', (
+    tester,
+    repository,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      repository.topologyRequests.single.complete(
-        _detail(nameEn: 'Test Route With A Long English Name'),
-      );
-      await _frames(tester);
+    repository.topologyRequests.single.complete(
+      _detail(nameEn: 'Test Route With A Long English Name'),
+    );
+    await _frames(tester);
 
-      expect(
-        find.text('Test Route With A Long English Name / 測試路線'),
-        findsOneWidget,
-      );
-      expect(find.text('返程'), findsOneWidget);
-      expect(find.text('Inbound'), findsOneWidget);
-      expect(find.text('返程站1'), findsOneWidget);
-      expect(find.text('Inbound Stop 1'), findsOneWidget);
-      expect(find.byTooltip('Bus map'), findsOneWidget);
-      final appBarTitle = tester.widget<Text>(
-        find.text('Test Route With A Long English Name / 測試路線'),
-      );
-      expect(appBarTitle.maxLines, 1);
-      expect(appBarTitle.softWrap, isFalse);
-      expect(appBarTitle.overflow, TextOverflow.ellipsis);
-      expect(
-        tester.widget<AppBar>(find.byType(AppBar)).actionsPadding,
-        const EdgeInsetsDirectional.only(end: 12),
-      );
-      expect(tester.takeException(), isNull);
-    },
-    locale: const Locale('en'),
-  );
+    expect(
+      find.text('Test Route With A Long English Name / 測試路線'),
+      findsOneWidget,
+    );
+    expect(find.text('返程'), findsOneWidget);
+    expect(find.text('Inbound'), findsOneWidget);
+    expect(find.text('返程站1'), findsOneWidget);
+    expect(find.text('Inbound Stop 1'), findsOneWidget);
+    expect(find.byTooltip('Bus map'), findsOneWidget);
+    final appBarTitle = tester.widget<Text>(
+      find.text('Test Route With A Long English Name / 測試路線'),
+    );
+    expect(appBarTitle.maxLines, 1);
+    expect(appBarTitle.softWrap, isFalse);
+    expect(appBarTitle.overflow, TextOverflow.ellipsis);
+    expect(
+      tester.widget<AppBar>(find.byType(AppBar)).actionsPadding,
+      const EdgeInsetsDirectional.only(end: 12),
+    );
+    expect(tester.takeException(), isNull);
+  }, locale: const Locale('en'));
 
   _screenTest('keeps stop status controls aligned to the trailing edge', (
     tester,
@@ -864,46 +908,46 @@ void main() {
     },
   );
 
-  _screenTest('refresh keeps family arrivals until the merged update is ready', (
-    tester,
-    repository,
-  ) async {
-    repository.topologyRequests.single.complete(_detail());
-    repository.primaryRequests.single.complete(_detail(eta: 300));
-    await _frames(tester, 8);
-    repository.familyRequests.single.completer.complete(
-      _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
-    );
-    await _frames(tester);
+  _screenTest(
+    'refresh keeps family arrivals until the merged update is ready',
+    (tester, repository) async {
+      repository.topologyRequests.single.complete(_detail());
+      repository.primaryRequests.single.complete(_detail(eta: 300));
+      await _frames(tester, 8);
+      repository.familyRequests.single.completer.complete(
+        _detail(eta: 120, family: ['TPE500', 'TPE501'], withBus: true),
+      );
+      await _frames(tester);
 
-    final controller = AppControllerScope.read(
-      tester.element(find.byType(RouteDetailScreen)),
-    );
-    for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(repository.primaryRequests, hasLength(2));
-    repository.primaryRequests.last.complete(_detail(eta: 600));
-    await _frames(tester, 8);
+      final controller = AppControllerScope.read(
+        tester.element(find.byType(RouteDetailScreen)),
+      );
+      for (var i = 0; i <= controller.settings.busUpdateTime; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(repository.primaryRequests, hasLength(2));
+      repository.primaryRequests.last.complete(_detail(eta: 600));
+      await _frames(tester, 8);
 
-    expect(repository.familyRequests, hasLength(2));
-    expect(
-      repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
-      600,
-    );
-    var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 120);
-    expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
-    expect(find.text('正在載入同路線班次'), findsNothing);
+      expect(repository.familyRequests, hasLength(2));
+      expect(
+        repository.familyRequests.last.selected.stopsByPath[1]!.first.sec,
+        600,
+      );
+      var stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 120);
+      expect(stop.buses.map((bus) => bus.id), ['TEST-001']);
+      expect(find.text('正在載入同路線班次'), findsNothing);
 
-    repository.familyRequests.last.completer.complete(
-      _detail(eta: 240, family: ['TPE500', 'TPE501']),
-    );
-    await _frames(tester);
-    stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
-    expect(stop.sec, 240);
-    expect(stop.buses, isEmpty);
-  });
+      repository.familyRequests.last.completer.complete(
+        _detail(eta: 240, family: ['TPE500', 'TPE501']),
+      );
+      await _frames(tester);
+      stop = tester.widgetList<EtaBadge>(find.byType(EtaBadge)).first.stop;
+      expect(stop.sec, 240);
+      expect(stop.buses, isEmpty);
+    },
+  );
 
   _screenTest('late family refresh cannot replace a newer snapshot', (
     tester,
@@ -956,7 +1000,10 @@ void main() {
       return null;
     });
     addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
     });
     final controller = AppControllerScope.read(
       tester.element(find.byType(RouteDetailScreen)),
@@ -973,9 +1020,12 @@ void main() {
     await _frames(tester);
     expect(repository.primaryRequests, hasLength(1));
     expect(sessions.last['familyRouteIds'], ['TPE500', 'TPE501']);
-    var live = ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
+    var live =
+        ((sessions.last['stops'] as List).first as Map)['liveData'] as Map;
     expect(live['eta'], 120);
-    expect(live['buses'], [{'id': 'TEST-001'}]);
+    expect(live['buses'], [
+      {'id': 'TEST-001'},
+    ]);
 
     await _resumeRoute(tester);
     repository.primaryRequests.last.complete(_detail(eta: 600));
@@ -1151,69 +1201,66 @@ void main() {
     initialStopId: 3,
   );
 
-  _screenTest(
-    'a boarding-only launch replaces an earlier manual choice',
-    (tester, repository) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      GeolocatorPlatform.instance = _BackgroundLocation();
-      const channel = MethodChannel(
-        'tw.avianjay.taiwanbus.flutter/trip_monitor',
-      );
+  _screenTest('a boarding-only launch replaces an earlier manual choice', (
+    tester,
+    repository,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    GeolocatorPlatform.instance = _BackgroundLocation();
+    const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+    );
+    addTearDown(() {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
-        (call) async => call.method == 'isTripMonitorPaused' ? false : null,
+        null,
       );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        );
-      });
-      final controller = AppControllerScope.read(
-        tester.element(find.byType(RouteDetailScreen)),
-      );
-      await controller.updateEnableRouteBackgroundMonitor(true);
-      repository.topologyRequests.single.complete(_detail());
-      repository.primaryRequests.single.complete(_detail(eta: 300));
-      await _frames(tester, 8);
-      repository.familyRequests.single.completer.complete(
-        repository.familyRequests.single.selected,
-      );
-      await _frames(tester);
+    });
+    final controller = AppControllerScope.read(
+      tester.element(find.byType(RouteDetailScreen)),
+    );
+    await controller.updateEnableRouteBackgroundMonitor(true);
+    repository.topologyRequests.single.complete(_detail());
+    repository.primaryRequests.single.complete(_detail(eta: 300));
+    await _frames(tester, 8);
+    repository.familyRequests.single.completer.complete(
+      repository.familyRequests.single.selected,
+    );
+    await _frames(tester);
 
-      await tester.tap(find.byTooltip('背景乘車提醒'));
-      await _frames(tester);
-      await tester.tap(find.text('變更上車站'));
-      await _frames(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(BottomSheet),
-          matching: find.text('返程站5'),
+    await tester.tap(find.byTooltip('背景乘車提醒'));
+    await _frames(tester);
+    await tester.tap(find.text('變更上車站'));
+    await _frames(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('返程站5'),
+      ),
+    );
+    await _frames(tester, 8);
+
+    expect(
+      await RouteDetailLaunchBridge.instance.tryHandle(
+        const AppLaunchAction(
+          target: AppLaunchTarget.routeDetail,
+          provider: BusProvider.tpe,
+          routeKey: 500,
+          pathId: 1,
+          stopId: 3,
         ),
-      );
-      await _frames(tester, 8);
+      ),
+      isTrue,
+    );
+    await _frames(tester, 8);
+    await tester.pump(const Duration(seconds: 10));
+    await _frames(tester, 8);
 
-      expect(
-        await RouteDetailLaunchBridge.instance.tryHandle(
-          const AppLaunchAction(
-            target: AppLaunchTarget.routeDetail,
-            provider: BusProvider.tpe,
-            routeKey: 500,
-            pathId: 1,
-            stopId: 3,
-          ),
-        ),
-        isTrue,
-      );
-      await _frames(tester, 8);
-      await tester.pump(const Duration(seconds: 10));
-      await _frames(tester, 8);
-
-      final visit = controller.routeUsageProfiles.single.visits.single;
-      expect(visit.stopId, 3);
-    },
-    initialStopId: 3,
-  );
+    final visit = controller.routeUsageProfiles.single.visits.single;
+    expect(visit.stopId, 3);
+  }, initialStopId: 3);
 
   _screenTest(
     "a tap on the trip's own notification leaves the trip as it is",
@@ -1260,10 +1307,7 @@ void main() {
       final sentBeforeTap = sessions.length;
       final stop = find.text('返程站3').hitTestable();
       expect(stop, findsOneWidget);
-      await tester.drag(
-        find.byType(Scrollable).last,
-        const Offset(0, -2000),
-      );
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -2000));
       await _frames(tester);
       expect(stop, findsNothing);
 
@@ -1475,36 +1519,35 @@ void main() {
     etaAccuracy: () => _accuracy(earlyOnPath1: false),
   );
 
-  _screenTest(
-    'ETA accuracy of one route never stands in for another',
-    (tester, repository) async {
-      repository.topologyRequests.single.complete(_detail(eta: 400));
-      await _frames(tester, 10);
-      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+  _screenTest('ETA accuracy of one route never stands in for another', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+    expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
 
-      // The live answer names another route, which has no accuracy data and
-      // whose answer is slow to come.
-      final hold = repository.etaAccuracyHold = Completer<void>();
-      repository.etaAccuracy = null;
-      repository.primaryRequests.single.complete(
-        _detail(eta: 400, routeId: 'TPE501'),
-      );
-      await _frames(tester);
+    // The live answer names another route, which has no accuracy data and
+    // whose answer is slow to come.
+    final hold = repository.etaAccuracyHold = Completer<void>();
+    repository.etaAccuracy = null;
+    repository.primaryRequests.single.complete(
+      _detail(eta: 400, routeId: 'TPE501'),
+    );
+    await _frames(tester);
 
-      // The first route's figures are gone before it does.
-      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
-      await _frames(tester);
-      expect(find.text('本站發車/到站時刻'), findsOneWidget);
-      expect(find.text('預估準不準'), findsNothing);
+    // The first route's figures are gone before it does.
+    expect(repository.etaAccuracyRequests, ['TPE500', 'TPE501']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+    await _frames(tester);
+    expect(find.text('本站發車/到站時刻'), findsOneWidget);
+    expect(find.text('預估準不準'), findsNothing);
 
-      hold.complete();
-      await _frames(tester);
-      expect(find.text('預估準不準'), findsNothing);
-    },
-    etaAccuracy: () => _accuracy(earlyOnPath1: true),
-  );
+    hold.complete();
+    await _frames(tester);
+    expect(find.text('預估準不準'), findsNothing);
+  }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
 
   _screenTest('a route without ETA accuracy shows no trace of it', (
     tester,
@@ -1553,23 +1596,22 @@ void main() {
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
-  _screenTest(
-    'ETA accuracy that could not be fetched shows no trace of it',
-    (tester, repository) async {
-      repository.etaAccuracyAnswered = false;
-      repository.topologyRequests.single.complete(_detail(eta: 400));
-      await _frames(tester, 10);
+  _screenTest('ETA accuracy that could not be fetched shows no trace of it', (
+    tester,
+    repository,
+  ) async {
+    repository.etaAccuracyAnswered = false;
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
 
-      expect(repository.etaAccuracyRequests, ['TPE500']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
-      await _frames(tester);
-      expect(find.text('本站發車/到站時刻'), findsOneWidget);
-      expect(find.text('預估準不準'), findsNothing);
-      // The page closes here with the wait for another try still running.
-    },
-    etaAccuracy: () => _accuracy(earlyOnPath1: true),
-  );
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
+    await _frames(tester);
+    expect(find.text('本站發車/到站時刻'), findsOneWidget);
+    expect(find.text('預估準不準'), findsNothing);
+    // The page closes here with the wait for another try still running.
+  }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
 
   _screenTest(
     'a failed ETA accuracy request for one route leaves the next one alone',
@@ -1652,29 +1694,25 @@ void main() {
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
-  _screenTest(
-    'a slow ETA accuracy answer is waited for, not asked for again',
-    (tester, repository) async {
-      final hold = repository.etaAccuracyHold = Completer<void>();
-      repository.topologyRequests.single.complete(_detail(eta: 400));
-      await _frames(tester, 10);
-      repository.primaryRequests.single.complete(_detail(eta: 400));
-      await _frames(tester);
-      await _resumeRoute(tester);
-      repository.primaryRequests.last.complete(_detail(eta: 400));
-      await _frames(tester);
-      expect(repository.etaAccuracyRequests, ['TPE500']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
+  _screenTest('a slow ETA accuracy answer is waited for, not asked for again', (
+    tester,
+    repository,
+  ) async {
+    final hold = repository.etaAccuracyHold = Completer<void>();
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+    repository.primaryRequests.single.complete(_detail(eta: 400));
+    await _frames(tester);
+    await _resumeRoute(tester);
+    repository.primaryRequests.last.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsNothing);
 
-      hold.complete();
-      await _frames(tester);
-      expect(
-        find.byKey(const ValueKey('eta-accuracy-notice-1')),
-        findsOneWidget,
-      );
-    },
-    etaAccuracy: () => _accuracy(earlyOnPath1: true),
-  );
+    hold.complete();
+    await _frames(tester);
+    expect(find.byKey(const ValueKey('eta-accuracy-notice-1')), findsOneWidget);
+  }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
 
   _screenTest(
     'newer ETA accuracy replaces the figures shown, and "no data" ends them',
@@ -1717,30 +1755,29 @@ void main() {
     etaAccuracy: () => _accuracy(earlyOnPath1: true),
   );
 
-  _screenTest(
-    'ETA accuracy shown stays while asking again fails',
-    (tester, repository) async {
-      repository.topologyRequests.single.complete(_detail(eta: 400));
-      await _frames(tester, 10);
-      expect(repository.etaAccuracyRequests, ['TPE500']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+  _screenTest('ETA accuracy shown stays while asking again fails', (
+    tester,
+    repository,
+  ) async {
+    repository.topologyRequests.single.complete(_detail(eta: 400));
+    await _frames(tester, 10);
+    expect(repository.etaAccuracyRequests, ['TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
 
-      // What the repository kept has grown too old and the server is down.
-      repository.etaAccuracyAnswered = false;
-      repository.primaryRequests.single.complete(_detail(eta: 400));
-      await _frames(tester);
-      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+    // What the repository kept has grown too old and the server is down.
+    repository.etaAccuracyAnswered = false;
+    repository.primaryRequests.single.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
 
-      // A failure with figures on the page waits a minute like any other.
-      await _resumeRoute(tester);
-      repository.primaryRequests.last.complete(_detail(eta: 400));
-      await _frames(tester);
-      expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
-      expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
-    },
-    etaAccuracy: () => _accuracy(earlyOnPath1: true),
-  );
+    // A failure with figures on the page waits a minute like any other.
+    await _resumeRoute(tester);
+    repository.primaryRequests.last.complete(_detail(eta: 400));
+    await _frames(tester);
+    expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
+    expect(find.byType(EtaAccuracyNoticeCard), findsOneWidget);
+  }, etaAccuracy: () => _accuracy(earlyOnPath1: true));
 
   _screenTest(
     'an ETA accuracy answer that arrives after the route changed is dropped',

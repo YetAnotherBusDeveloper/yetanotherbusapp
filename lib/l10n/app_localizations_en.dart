@@ -425,18 +425,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'See buses across the region and open a vehicle to view its route and stops.';
 
   @override
-  String get homeUsualTag => 'Usual';
-
-  @override
   String homeNextBus(String route) {
     return 'Next: $route';
   }
 
   @override
-  String get homeAutoUpdating => 'Updates automatically';
+  String get homeRecommendedTab => 'For you';
 
   @override
-  String get homeAutoUpdateOff => 'Auto-update is off';
+  String get homeMenu => 'Menu';
+
+  @override
+  String get homeMore => 'More';
+
+  @override
+  String get homeAutoUpdate => 'Update automatically';
 
   @override
   String homeLastUpdated(String time) {
@@ -450,11 +453,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeManageFavorites => 'Manage favorites';
 
   @override
-  String get homeSaveStopsTitle => 'Keep your usual stops here';
+  String get homeBusDue => 'Due';
 
   @override
-  String get homeSaveStopsDescription =>
-      'Tap a heart, and the next bus is there whenever you open YABus.';
+  String get homeSaveHint => 'Tap a heart to see it here next time';
 
   @override
   String get homeFindNearby => 'Find nearby stops';
@@ -1360,7 +1362,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingLocationUse =>
-      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.';
+      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this. This map comes from OpenFreeMap, which can tell what area you are in.';
 
   @override
   String get onboardingLocating => 'Finding your location…';
@@ -4088,5 +4090,121 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
+  }
+
+  @override
+  String get themesTitle => 'Themes';
+
+  @override
+  String get themesDescription => 'Switch skins, or write your own in JSON';
+
+  @override
+  String get themesOwn => 'My themes';
+
+  @override
+  String get themesSkins => 'Skins';
+
+  @override
+  String get themesCreate => 'Make your own';
+
+  @override
+  String get themesEdit => 'Edit';
+
+  @override
+  String get themesEditCopy => 'Edit a copy';
+
+  @override
+  String get themesCopyJson => 'Copy JSON';
+
+  @override
+  String get themesCopied => 'Theme copied. Paste it anywhere to share it.';
+
+  @override
+  String get themesDeleted => 'Theme deleted';
+
+  @override
+  String get themesUntitled => 'Untitled theme';
+
+  @override
+  String get themeEditorTitle => 'Edit theme';
+
+  @override
+  String get themeEditorPaste => 'Paste';
+
+  @override
+  String get themeEditorOptions => 'All options';
+
+  @override
+  String get themeEditorSave => 'Save';
+
+  @override
+  String get themeEditorTooLong => 'This is too long for a theme.';
+
+  @override
+  String get themeEditorDiscardTitle => 'Discard your changes?';
+
+  @override
+  String get themeEditorDiscard => 'Discard';
+
+  @override
+  String get themeEditorKeep => 'Keep editing';
+
+  @override
+  String get personalizationColorFromTheme => 'Set by the theme';
+
+  @override
+  String themeIssueSyntax(int line) {
+    return 'Line $line: this is not valid JSON.';
+  }
+
+  @override
+  String themeIssueUnknownKey(String path) {
+    return 'There is no setting called $path.';
+  }
+
+  @override
+  String themeIssueUnknownKeyHint(String path, String hint) {
+    return 'There is no setting called $path. Did you mean $hint?';
+  }
+
+  @override
+  String themeIssueBadColor(String path) {
+    return '$path is not a color. Use one like #0B7285.';
+  }
+
+  @override
+  String themeIssueBadValue(String path, String hint) {
+    return '$path can be: $hint';
+  }
+
+  @override
+  String themeIssueUnknownVariable(String path, String hint) {
+    return '$path uses \$$hint, which is not in vars.';
+  }
+
+  @override
+  String themeIssueLowContrast(String path, String hint) {
+    return '$path is hard to read on $hint, so another color is used.';
+  }
+
+  @override
+  String get homeUsualTag => 'Usual';
+
+  @override
+  String get homeAutoUpdating => 'Updates automatically';
+
+  @override
+  String get homeAutoUpdateOff => 'Auto-update is off';
+
+  @override
+  String get homeSaveStopsTitle => 'Keep your usual stops here';
+
+  @override
+  String get homeSaveStopsDescription =>
+      'Tap a heart, and the next bus is there whenever you open YABus.';
+
+  @override
+  String themeEditorFull(int count) {
+    return 'You already have $count themes. Delete one to save a new one.';
   }
 }

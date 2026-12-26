@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../app/app_theme.dart';
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
@@ -12,7 +14,7 @@ import '../core/models.dart';
 import '../core/nearest_city.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
-import 'eta_badge.dart';
+import 'bus_minutes.dart';
 import 'transit_station_name.dart';
 
 /// The bus stops around [position] with their next buses, each with a heart
@@ -22,12 +24,16 @@ class NearbyStationPicker extends StatefulWidget {
   const NearbyStationPicker({
     required this.position,
     this.maxStations = 5,
+    this.isCard = true,
     this.onOpen,
     super.key,
   });
 
   final Position position;
   final int maxStations;
+
+  /// Whether the list has a ground of its own.
+  final bool isCard;
 
   /// Opens a tapped station. Without it, a tap anywhere on a card saves it.
   final void Function(StationPassbyData station)? onOpen;
@@ -38,6 +44,10 @@ class NearbyStationPicker extends StatefulWidget {
 
 class _NearbyStationPickerState extends State<NearbyStationPicker> {
   static const _refreshInterval = Duration(seconds: 20);
+
+  /// How many stations to ask about. Some may have no bus, and each one is a
+  /// request.
+  static const _candidates = 6;
 
   List<({StationPassbyData station, double distance})>? _stations;
 
@@ -114,7 +124,7 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
         }
       }
       final loaded = await Future.wait(
-        nearestByName.values.take(widget.maxStations).map((result) async {
+        nearestByName.values.take(_candidates).map((result) async {
           try {
             final station = await controller.repository.resolveStation(
               result.stop.rawStopId!,
@@ -143,6 +153,25 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
       if (!mounted || request != _request) return;
       setState(() => _failed = _stations?.isNotEmpty != true);
     }
+  }
+
+  /// The nearest stations with a bus on its way. Those without one only take up
+  /// room, unless there is nothing else, as at night.
+  List<({StationPassbyData station, double distance})> _worthShowing(
+    List<({StationPassbyData station, double distance})> stations,
+  ) {
+    final controller = AppControllerScope.read(context);
+    final busy = [
+      for (final entry in stations)
+        if (_tapped.containsKey(entry.station.stationId) ||
+            isFavoriteStation(controller, entry.station) ||
+            nextStationArrivals(entry.station).isNotEmpty)
+          entry,
+    ];
+    final isQuiet = stations.every(
+      (entry) => nextStationArrivals(entry.station).isEmpty,
+    );
+    return (isQuiet ? stations : busy).take(widget.maxStations).toList();
   }
 
   Future<void> _refreshTimes() async {
@@ -220,25 +249,57 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
       );
     }
     if (stations.isEmpty) return _PickerMessage(text: l10n.nearbyEmpty);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, entry) in stations.indexed) ...[
-          if (index > 0) const SizedBox(height: 8),
-          _StationCard(
-            station: entry.station,
-            distance: entry.distance,
-            saved:
-                _tapped[entry.station.stationId] ??
-                isFavoriteStation(controller, entry.station),
-            alwaysShowSeconds: controller.settings.alwaysShowSeconds,
-            onToggle: () => _toggle(entry.station),
-            onOpen: widget.onOpen == null
-                ? null
-                : () => widget.onOpen!(entry.station),
-          ),
+    final theme = Theme.of(context);
+    final inset = widget.isCard ? 18.0 : 0.0;
+    final shown = _worthShowing(stations);
+    // Late in the evening, once is enough to say it.
+    final allQuiet = shown.every(
+      (entry) => nextStationArrivals(entry.station).isEmpty,
+    );
+    return Material(
+      color: widget.isCard
+          ? theme.cardTheme.color ?? theme.colorScheme.surface
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(
+        widget.isCard ? theme.look.cardRadius ?? 24 : 0,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (allQuiet)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+              child: Text(
+                l10n.favoriteNoUpcomingArrivals,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          for (final (index, entry) in shown.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: 1,
+                indent: inset,
+                endIndent: inset,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: .5),
+              ),
+            _StationRow(
+              station: entry.station,
+              distance: entry.distance,
+              saysNothingComes: !allQuiet,
+              saved:
+                  _tapped[entry.station.stationId] ??
+                  isFavoriteStation(controller, entry.station),
+              onToggle: () => _toggle(entry.station),
+              onOpen: widget.onOpen == null
+                  ? null
+                  : () => widget.onOpen!(entry.station),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -270,38 +331,57 @@ class _PickerMessage extends StatelessWidget {
   }
 }
 
-class _StationCard extends StatelessWidget {
-  const _StationCard({
+/// Until a bus that is only known by the time on its schedule, such as 22:16.
+int? _untilDeparture(StopInfo stop, DateTime now) {
+  final time = RegExp(
+    r'^(\d{1,2}):(\d{2})$',
+  ).firstMatch(stop.msg?.trim() ?? '');
+  if (time == null) return null;
+  // Taiwan has no summer time, and the phone may be in another country.
+  final here = now.toUtc().add(const Duration(hours: 8));
+  final minutes =
+      int.parse(time[1]!) * 60 +
+      int.parse(time[2]!) -
+      (here.hour * 60 + here.minute);
+  // One that has just left is late. Anything else before now is tomorrow.
+  return (minutes < -30 ? minutes + 24 * 60 : math.max(0, minutes)) * 60;
+}
+
+/// The next bus of each route at a station, soonest first.
+List<StationRouteArrival> nextStationArrivals(StationPassbyData station) {
+  final now = DateTime.now();
+  final soonest = <String, (int, StationRouteArrival)>{};
+  for (final arrival in station.routes) {
+    final stop = arrival.result.matchedStop;
+    final seconds = effectiveStopEtaSeconds(stop) ?? _untilDeparture(stop, now);
+    if (seconds == null || seconds < 0) continue;
+    final best = soonest[arrival.result.route.routeName];
+    if (best == null || seconds < best.$1) {
+      soonest[arrival.result.route.routeName] = (seconds, arrival);
+    }
+  }
+  final arrivals = soonest.values.toList()
+    ..sort((left, right) => left.$1.compareTo(right.$1));
+  return [for (final (_, arrival) in arrivals) arrival];
+}
+
+/// A stop with its next buses in one line, and a heart.
+class _StationRow extends StatelessWidget {
+  const _StationRow({
     required this.station,
     required this.distance,
+    required this.saysNothingComes,
     required this.saved,
-    required this.alwaysShowSeconds,
     required this.onToggle,
     required this.onOpen,
   });
 
   final StationPassbyData station;
   final double distance;
+  final bool saysNothingComes;
   final bool saved;
-  final bool alwaysShowSeconds;
   final VoidCallback onToggle;
   final VoidCallback? onOpen;
-
-  /// The next bus of each route, soonest first.
-  List<StationRouteArrival> _nextArrivals() {
-    final soonest = <String, (int, StationRouteArrival)>{};
-    for (final arrival in station.routes) {
-      final seconds = effectiveStopEtaSeconds(arrival.result.matchedStop);
-      if (seconds == null || seconds < 0) continue;
-      final best = soonest[arrival.result.route.routeName];
-      if (best == null || seconds < best.$1) {
-        soonest[arrival.result.route.routeName] = (seconds, arrival);
-      }
-    }
-    final arrivals = soonest.values.toList()
-      ..sort((left, right) => left.$1.compareTo(right.$1));
-    return [for (final (_, arrival) in arrivals.take(3)) arrival];
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -309,121 +389,132 @@ class _StationCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final arrivals = _nextArrivals();
-    final quiet = theme.textTheme.bodySmall?.copyWith(
+    final arrivals = nextStationArrivals(station).take(2);
+    final quiet = theme.textTheme.bodyMedium?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: saved
-            ? BorderSide(color: colors.primary, width: 2)
-            : BorderSide(color: colors.outlineVariant),
-      ),
-      child: InkWell(
-        onTap: onOpen ?? onToggle,
-        // The heart already says what a tap on the card does.
-        excludeFromSemantics: onOpen == null,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 8, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    return InkWell(
+      onTap: onOpen ?? onToggle,
+      // The heart already says what a tap on the row does.
+      excludeFromSemantics: onOpen == null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 15, 8, 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 10,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        TransitStationName(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Flexible(
+                        child: TransitStationName(
                           name: station.transitName,
-                          primaryMaxLines: 2,
                           primaryStyle: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.directions_walk_rounded,
-                              size: 15,
-                              color: colors.primary,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(formatDistance(distance), style: quiet),
-                          ],
-                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(formatDistance(distance), style: quiet),
+                    ],
+                  ),
+                  if (arrivals.isNotEmpty || saysNothingComes)
+                    const SizedBox(height: 9),
+                  if (arrivals.isEmpty && saysNothingComes)
+                    Text(l10n.favoriteNoUpcomingArrivals, style: quiet)
+                  else if (arrivals.isNotEmpty)
+                    Wrap(
+                      spacing: 22,
+                      runSpacing: 8,
+                      children: [
+                        for (final arrival in arrivals)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  arrival.result.route.transitName
+                                      .displayForLocale(locale),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: colors.onSurface,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _MinutesChip(arrival.result.matchedStop),
+                            ],
+                          ),
                       ],
                     ),
-                  ),
-                  MergeSemantics(
-                    child: Semantics(
-                      label: station.stationName,
-                      toggled: saved,
-                      child: IconButton(
-                        tooltip: l10n.routeDetailFavoriteStation,
-                        onPressed: onToggle,
-                        icon: AnimatedSwitcher(
-                          duration: AppMotion.duration(context),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: const Threshold(1),
-                          transitionBuilder: (child, animation) =>
-                              ScaleTransition(scale: animation, child: child),
-                          child: Icon(
-                            saved
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            key: ValueKey(saved),
-                            color: saved
-                                ? favoriteHeartColor(theme.brightness)
-                                : colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 4),
-              if (arrivals.isEmpty)
-                Text(l10n.favoriteNoUpcomingArrivals, style: quiet)
-              else
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  children: [
-                    for (final arrival in arrivals)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          EtaBadge(
-                            stop: arrival.result.matchedStop,
-                            alwaysShowSeconds: alwaysShowSeconds,
-                            size: 40,
-                          ),
-                          const SizedBox(width: 7),
-                          Flexible(
-                            child: Text(
-                              arrival.result.route.transitName.displayForLocale(
-                                locale,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
+            ),
+            MergeSemantics(
+              child: Semantics(
+                label: station.stationName,
+                toggled: saved,
+                child: IconButton(
+                  tooltip: l10n.routeDetailFavoriteStation,
+                  onPressed: onToggle,
+                  iconSize: 28,
+                  icon: AnimatedSwitcher(
+                    duration: AppMotion.duration(context),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: const Threshold(1),
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(
+                      saved
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      key: ValueKey(saved),
+                      color: saved
+                          ? favoriteHeartColor(theme.brightness)
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
                 ),
-            ],
-          ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Filled, so that the minutes are not read as a part of the route's number.
+class _MinutesChip extends StatelessWidget {
+  const _MinutesChip(this.stop);
+
+  final StopInfo stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = BusMinutes.colorFor(effectiveStopEtaSeconds(stop), theme);
+    final isCalm = color == theme.colorScheme.onSurface;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: isCalm
+            ? theme.colorScheme.primaryContainer
+            : color.withValues(alpha: .2),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        child: BusMinutes(
+          stop: stop,
+          size: 19,
+          color: isCalm ? theme.colorScheme.onPrimaryContainer : null,
         ),
       ),
     );

@@ -16,18 +16,24 @@ RouteSummary testRoute(int key, String name, String towards) => RouteSummary(
   rtrip: 0,
 );
 
-StopInfo testStop(int routeKey, String name, {int stopId = 1, int? sec}) =>
-    StopInfo(
-      routeKey: routeKey,
-      pathId: 0,
-      stopId: stopId,
-      rawStopId: '$stopId',
-      stopName: name,
-      sequence: 1,
-      lat: 25.042,
-      lon: 121.508,
-      sec: sec,
-    );
+StopInfo testStop(
+  int routeKey,
+  String name, {
+  int stopId = 1,
+  int? sec,
+  String? msg,
+}) => StopInfo(
+  routeKey: routeKey,
+  pathId: 0,
+  stopId: stopId,
+  rawStopId: '$stopId',
+  stopName: name,
+  sequence: 1,
+  lat: 25.042,
+  lon: 121.508,
+  sec: sec,
+  msg: msg,
+);
 
 /// Answers from memory instead of the network and the downloaded databases.
 class MemoryBusRepository extends BusRepository {
@@ -72,7 +78,7 @@ class MemoryBusRepository extends BusRepository {
   void addStation(
     String id,
     String name, {
-    required List<(String route, String towards, int sec)> arrivals,
+    required List<(String route, String towards, int? sec)> arrivals,
   }) {
     stations[id] = StationPassbyData(
       provider: BusProvider.tpe,
