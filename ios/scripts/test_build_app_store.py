@@ -3,14 +3,16 @@
 import hashlib
 import io
 import json
+import os
 import plistlib
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import ExitStack, redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from uuid import UUID
 
 import build_app_store as store
 
@@ -22,6 +24,7 @@ TARGETS = {
     store.WATCH_WIDGET: "YABusWatchWidgets",
 }
 IDENTITY = hashlib.sha1(b"test certificate").hexdigest().upper()
+PROFILE_ID = "acdab123-4321-4940-80fa-1234567890ac"
 
 
 def profile(bundle):
@@ -163,12 +166,53 @@ class SigningTests(unittest.TestCase):
                 store.check_profile(bundle, invalid, IDENTITY)
 
     @patch.object(store, "run")
+    def test_install_profiles_preserves_filename_and_cleans_up(self, run):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            current = home / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+            legacy = home / "Library/MobileDevice/Provisioning Profiles"
+            with patch.object(Path, "home", return_value=home), ExitStack() as cleanup:
+                for i, (bundle, target) in enumerate(TARGETS.items()):
+                    raw = PROFILE_ID[:-1] + str(i)
+                    if i % 2:
+                        raw = raw.upper()
+                    name = f"{target} App Store"
+                    fixture = profile(bundle) | {
+                        "UUID": raw, "Name": name, "ExpirationDate": datetime(2099, 1, 1)
+                    }
+                    run.return_value = plistlib.dumps(fixture)
+                    data = f"test-{target}".encode()
+                    installed = store.install_profile(home, cleanup, bundle, data, IDENTITY)
+                    self.assertEqual(installed.name, name)
+                    self.assertEqual(installed.uuid, UUID(raw))
+                    for base in (current, legacy):
+                        self.assertEqual((base / f"{raw}.mobileprovision").read_bytes(), data)
+            for base in (current, legacy):
+                self.assertEqual(list(base.iterdir()), [])
+
+    @patch.object(store, "run")
+    def test_install_failure_keeps_existing_profile(self, run):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            old = home / "Library/MobileDevice/Provisioning Profiles" / f"{PROFILE_ID}.mobileprovision"
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b"existing")
+            fixture = profile(store.APP) | {
+                "UUID": PROFILE_ID, "Name": "YABus", "ExpirationDate": datetime(2099, 1, 1)
+            }
+            run.return_value = plistlib.dumps(fixture)
+            with patch.object(Path, "home", return_value=home), ExitStack() as cleanup:
+                with self.assertRaises(FileExistsError):
+                    store.install_profile(home, cleanup, store.APP, b"new", IDENTITY)
+            self.assertEqual(list(home.rglob(old.name)), [old])
+            self.assertEqual(old.read_bytes(), b"existing")
+
+    @patch.object(store, "run")
     def test_archive_and_export_use_the_same_profiles(self, run):
+        names = {bundle: f"{target} App Store" for bundle, target in TARGETS.items()}
         profiles = {
-            store.APP: "app-profile",
-            store.WIDGET: "widget-profile",
-            store.WATCH: "watch-profile",
-            store.WATCH_WIDGET: "watch-widget-profile",
+            bundle: store.InstalledProfile(name, UUID(int=i))
+            for i, (bundle, name) in enumerate(names.items(), start=1)
         }
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -180,18 +224,35 @@ class SigningTests(unittest.TestCase):
             self.assertEqual(
                 archive.args[archive.args.index("-resultBundlePath") + 1], work / "YABus.xcresult"
             )
-            self.assertIn("YABUS_APP_PROFILE=app-profile", archive.args)
-            self.assertIn("YABUS_WIDGET_PROFILE=widget-profile", archive.args)
-            self.assertIn("YABUS_WATCH_PROFILE=watch-profile", archive.args)
-            self.assertIn("YABUS_WATCH_WIDGET_PROFILE=watch-widget-profile", archive.args)
+            self.assertIn("YABUS_APP_PROFILE=YABus App Store", archive.args)
+            self.assertIn("YABUS_WIDGET_PROFILE=YABusWidgets App Store", archive.args)
+            self.assertIn("YABUS_WATCH_PROFILE=YABusWatch App Store", archive.args)
+            self.assertIn("YABUS_WATCH_WIDGET_PROFILE=YABusWatchWidgets App Store", archive.args)
             self.assertIn("YABUS_SIGN_STYLE=Manual", archive.args)
             options = export.args[export.args.index("-exportOptionsPlist") + 1]
             settings = plistlib.loads(options.read_bytes())
-            self.assertEqual(settings["provisioningProfiles"], profiles)
+            self.assertEqual(settings["provisioningProfiles"], names)
             self.assertEqual(settings["signingCertificate"], IDENTITY)
             self.assertEqual(settings["method"], "app-store-connect")
             self.assertEqual(settings["destination"], "export")
             self.assertFalse(settings["manageAppVersionAndBuildNumber"])
+
+    @patch.dict(os.environ, RELEASE_VERSION="0.6.0", IOS_BUILD_NUMBER="27.1")
+    @patch.object(store, "run")
+    def test_ipa_rejects_different_uuid_even_with_same_name(self, run):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            app = work / "unpacked/Payload/YABus.app"
+            app.mkdir(parents=True)
+            (app / "Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": store.APP,
+                "CFBundleShortVersionString": "0.6.0",
+                "CFBundleVersion": "27.1",
+            }))
+            expected = store.InstalledProfile("YABus App Store", UUID(PROFILE_ID))
+            run.return_value = plistlib.dumps({"UUID": str(UUID(int=1)), "Name": expected.name})
+            with self.assertRaisesRegex(SystemExit, "wrong embedded profile"):
+                store.verify_ipa(work, work / "test.ipa", {store.APP: expected})
 
 
 if __name__ == "__main__":
