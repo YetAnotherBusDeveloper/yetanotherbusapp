@@ -114,6 +114,16 @@ class AppAnalytics {
     });
   }
 
+  Future<void> logChristmasThemeChanged(
+    bool enabled, {
+    required bool fromPrompt,
+  }) {
+    return _logEvent('christmas_theme_changed', {
+      'enabled': enabled,
+      'from_prompt': fromPrompt,
+    });
+  }
+
   Future<void> logSeedColorChanged({required bool usesCustomColor}) {
     return _logEvent('seed_color_changed', {
       'uses_custom_color': usesCustomColor,

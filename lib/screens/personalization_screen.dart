@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
+import '../core/christmas_theme.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/background_image_wrapper.dart';
@@ -99,6 +100,7 @@ class PersonalizationScreen extends StatelessWidget {
     final controller = AppControllerScope.of(context);
     final settings = controller.settings;
     final l10n = AppLocalizations.of(context);
+    final now = seasonalClock();
     final backgroundOpacity = _backgroundOpacityValue(settings);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isAmoled = settings.useAmoledDark && isDark;
@@ -119,6 +121,50 @@ class PersonalizationScreen extends StatelessWidget {
                 _BackgroundPreviewCarousel(
                   paths: settings.pageBackgroundImagePaths,
                   opacities: settings.pageBackgroundImageOpacities,
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              // ── 冬季限定 ──────────────────────────────────
+              if (ChristmasTheme.isSnowSeason(now)) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      children: [
+                        if (ChristmasTheme.isSeason(now)) ...[
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            secondary: const Icon(Icons.forest_outlined),
+                            title: Text(l10n.christmasThemeTitle),
+                            subtitle: Text(
+                              settings.enableCompactMode
+                                  ? l10n.christmasThemeDescriptionCompact
+                                  : l10n.christmasThemeDescription,
+                            ),
+                            value: controller.christmasThemeActive,
+                            onChanged: controller.updateChristmasThemeEnabled,
+                          ),
+                          const Divider(height: 1),
+                        ],
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: const Icon(Icons.ac_unit_rounded),
+                          title: Text(l10n.winterSnowTitle),
+                          subtitle: Text(
+                            settings.enableCompactMode
+                                ? l10n.winterSnowDescriptionCompact
+                                : l10n.winterSnowDescription,
+                          ),
+                          value: controller.winterSnowActive,
+                          onChanged: controller.updateWinterSnowEnabled,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -149,7 +195,9 @@ class PersonalizationScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                _colorSubtitle(l10n, settings),
+                                controller.christmasThemeActive
+                                    ? l10n.personalizationColorChristmasOverride
+                                    : _colorSubtitle(l10n, settings),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],

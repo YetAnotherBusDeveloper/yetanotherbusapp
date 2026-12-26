@@ -12,6 +12,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
+  String get christmasThemeEnabledMessage => '聖誕快樂！已自動開啟聖誕主題';
+
+  @override
+  String get winterSnowEnabledMessage => '已自動開啟冬季飄雪';
+
+  @override
+  String get winterEffectsTurnOff => '關閉';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12/1～12/25 換上松綠與莓紅的聖誕配色。';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12/1～12/25 限定配色';
+
+  @override
+  String get winterSnowTitle => '冬季飄雪';
+
+  @override
+  String get winterSnowDescription => '12/1～隔年 1/31 在首頁顯示飄雪。';
+
+  @override
+  String get winterSnowDescriptionCompact => '12/1～隔年 1/31';
+
+  @override
+  String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
+
+  @override
   String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
 
   @override
@@ -3699,6 +3729,36 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get appTitle => 'YetAnotherBusApp';
+
+  @override
+  String get christmasThemeEnabledMessage => '聖誕快樂！已自動開啟聖誕主題';
+
+  @override
+  String get winterSnowEnabledMessage => '已自動開啟冬季飄雪';
+
+  @override
+  String get winterEffectsTurnOff => '關閉';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12/1～12/25 換上松綠與莓紅的聖誕配色。';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12/1～12/25 限定配色';
+
+  @override
+  String get winterSnowTitle => '冬季飄雪';
+
+  @override
+  String get winterSnowDescription => '12/1～隔年 1/31 在首頁顯示飄雪。';
+
+  @override
+  String get winterSnowDescriptionCompact => '12/1～隔年 1/31';
+
+  @override
+  String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
 
   @override
   String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';

@@ -67,8 +67,8 @@ class StorageService {
     );
   }
 
-  /// Persist repaired file paths without changing user modification metadata.
-  Future<void> saveNormalizedSettings(AppSettings settings) async {
+  /// Save device-only settings and repairs without advancing the sync timestamp.
+  Future<void> saveLocalSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
   }

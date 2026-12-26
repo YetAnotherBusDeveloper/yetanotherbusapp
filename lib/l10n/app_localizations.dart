@@ -105,6 +105,66 @@ abstract class AppLocalizations {
   /// **'YetAnotherBusApp'**
   String get appTitle;
 
+  /// No description provided for @christmasThemeEnabledMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Merry Christmas! The Christmas theme turned on automatically.'**
+  String get christmasThemeEnabledMessage;
+
+  /// No description provided for @winterSnowEnabledMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Winter snow turned on automatically.'**
+  String get winterSnowEnabledMessage;
+
+  /// No description provided for @winterEffectsTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get winterEffectsTurnOff;
+
+  /// No description provided for @christmasThemeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Christmas theme'**
+  String get christmasThemeTitle;
+
+  /// No description provided for @christmasThemeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Use pine green and berry red from December 1 to 25.'**
+  String get christmasThemeDescription;
+
+  /// No description provided for @christmasThemeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Festive colors, Dec 1–25'**
+  String get christmasThemeDescriptionCompact;
+
+  /// No description provided for @winterSnowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Winter snow'**
+  String get winterSnowTitle;
+
+  /// No description provided for @winterSnowDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Show falling snow on the home screen from December 1 to January 31.'**
+  String get winterSnowDescription;
+
+  /// No description provided for @winterSnowDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Dec 1–Jan 31'**
+  String get winterSnowDescriptionCompact;
+
+  /// No description provided for @personalizationColorChristmasOverride.
+  ///
+  /// In en, this message translates to:
+  /// **'Your chosen colors return when the Christmas theme is off.'**
+  String get personalizationColorChristmasOverride;
+
   /// No description provided for @settingsAppearanceDescription.
   ///
   /// In en, this message translates to:

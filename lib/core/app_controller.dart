@@ -24,6 +24,7 @@ import 'auth_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
+import 'christmas_theme.dart';
 import 'desktop_discord_presence_service.dart';
 import 'friendly_error.dart';
 import 'haptic_feedback_service.dart';
@@ -150,6 +151,7 @@ class AppController extends ChangeNotifier {
   StreamSubscription<Map<String, Object?>>? _wearEventSubscription;
   final ValueNotifier<int> _rootRevision = ValueNotifier<int>(0);
   late _RootSettings _lastRootSettings;
+  DateTime _seasonalDay = DateUtils.dateOnly(seasonalClock());
   bool _postFrameInitializationStarted = false;
   bool _disposed = false;
   Future<void>? _bootstrapFuture;
@@ -274,6 +276,16 @@ class AppController extends ChangeNotifier {
   bool get checkingDatabase => _checkingDatabase;
   bool get downloadingDatabase => _downloadingDatabase;
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
+  bool get christmasThemeActive => ChristmasTheme.isActive(_settings);
+  bool get winterSnowActive => ChristmasTheme.isSnowActive(_settings);
+
+  bool get shouldShowWinterNotice {
+    final now = seasonalClock();
+    return _settings.winterNoticeYear != ChristmasTheme.winterYear(now) &&
+        (ChristmasTheme.isActive(_settings, now) ||
+            ChristmasTheme.isSnowActive(_settings, now));
+  }
+
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
 
@@ -477,7 +489,7 @@ class AppController extends ChangeNotifier {
               pageBackgroundImageOpacities: opacities,
             );
             // Housekeeping is not a user change and must not trigger cloud sync.
-            await storage.saveNormalizedSettings(_settings);
+            await storage.saveLocalSettings(_settings);
             notifyListeners();
           }
           return;
@@ -2185,6 +2197,66 @@ class AppController extends ChangeNotifier {
     _settings = _settings.copyWith(useAmoledDark: value);
     await _persistSettings();
     await analytics.logAmoledPreferenceChanged(value);
+    notifyListeners();
+  }
+
+  /// Claim the notice synchronously so rebuilds can't enqueue a second one.
+  /// Merely seeing it mustn't change the timestamp used for account sync.
+  void markWinterNoticeShown() {
+    if (!shouldShowWinterNotice) return;
+    _settings = _settings.copyWith(
+      winterNoticeYear: ChristmasTheme.winterYear(seasonalClock()),
+    );
+    unawaited(
+      _runNonCriticalStartupTask(() => storage.saveLocalSettings(_settings)),
+    );
+  }
+
+  Future<void> updateChristmasThemeEnabled(bool enabled) =>
+      _updateWinterEffects(christmas: enabled);
+
+  Future<void> updateWinterSnowEnabled(bool enabled) =>
+      _updateWinterEffects(snow: enabled);
+
+  /// The notice undoes the automatic look in one tap. The switches in
+  /// Personalization, in contrast, each control just one effect.
+  Future<void> turnOffWinterEffects() => _updateWinterEffects(
+    christmas: christmasThemeActive ? false : null,
+    snow: false,
+    fromPrompt: true,
+  );
+
+  Future<void> _updateWinterEffects({
+    bool? christmas,
+    bool? snow,
+    bool fromPrompt = false,
+  }) async {
+    final now = seasonalClock();
+    if (!ChristmasTheme.isSnowSeason(now)) return;
+    final year = ChristmasTheme.winterYear(now);
+    int? offYear(bool? enabled) =>
+        enabled == null ? null : (enabled ? 0 : year);
+
+    _settings = _settings.copyWith(
+      christmasThemeOffYear: offYear(christmas),
+      winterSnowOffYear: offYear(snow),
+      winterNoticeYear: year,
+    );
+    notifyListeners();
+    await storage.saveLocalSettings(_settings);
+    if (christmas != null) {
+      await analytics.logChristmasThemeChanged(
+        christmas,
+        fromPrompt: fromPrompt,
+      );
+    }
+  }
+
+  /// Re-evaluate both switches when the local calendar changes.
+  void refreshSeasonalTheme() {
+    final today = DateUtils.dateOnly(seasonalClock());
+    if (today == _seasonalDay) return;
+    _seasonalDay = today;
     notifyListeners();
   }
 
@@ -4943,6 +5015,7 @@ class _RootSettings {
     required this.seedColor,
     required this.overlayOpacity,
     required this.backgroundImagePaths,
+    required this.christmasThemeActive,
   });
 
   factory _RootSettings.from(AppSettings settings) {
@@ -4957,6 +5030,7 @@ class _RootSettings {
       backgroundImagePaths: Map<String, String>.unmodifiable(
         settings.pageBackgroundImagePaths,
       ),
+      christmasThemeActive: ChristmasTheme.isActive(settings),
     );
   }
 
@@ -4968,6 +5042,7 @@ class _RootSettings {
   final Color? seedColor;
   final double overlayOpacity;
   final Map<String, String> backgroundImagePaths;
+  final bool christmasThemeActive;
 
   @override
   bool operator ==(Object other) {
@@ -4979,6 +5054,7 @@ class _RootSettings {
         other.colorSource == colorSource &&
         other.seedColor == seedColor &&
         other.overlayOpacity == overlayOpacity &&
+        other.christmasThemeActive == christmasThemeActive &&
         mapEquals(other.backgroundImagePaths, backgroundImagePaths);
   }
 
@@ -4991,6 +5067,7 @@ class _RootSettings {
     colorSource,
     seedColor,
     overlayOpacity,
+    christmasThemeActive,
     Object.hashAll(
       backgroundImagePaths.entries
           .map((entry) => '${entry.key}:${entry.value}')
