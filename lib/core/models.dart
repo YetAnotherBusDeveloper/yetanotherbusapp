@@ -2603,6 +2603,8 @@ DateTime? _parseStopRealtimeUpdatedAt(String? value, DateTime now) {
   final numericValue = int.tryParse(text);
   DateTime? parsed;
   if (numericValue != null) {
+    // Reject out-of-range epoch values rather than throwing during parsing.
+    if (numericValue > 8640000000000000) return null;
     if (numericValue > 1000000000000) {
       parsed = DateTime.fromMillisecondsSinceEpoch(
         numericValue,
@@ -2655,6 +2657,8 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
+/// Prefer the source observation over the ETA calculation time, both for
+/// a station result and for an incoming route snapshot.
 DateTime? realtimeSourceTime({
   String? updatedAt,
   String? etaReferenceAt,
@@ -2759,6 +2763,7 @@ String? effectiveStopEtaMessageForVehicle(StopInfo stop, String? vehicleId) {
 
 EtaPresentation buildEtaPresentation(
   StopInfo stop, {
+  DateTime? now,
   required bool alwaysShowSeconds,
   Brightness brightness = Brightness.light,
   ColorScheme? colorScheme,
@@ -2782,7 +2787,7 @@ EtaPresentation buildEtaPresentation(
     );
   }
 
-  final seconds = effectiveStopEtaSeconds(stop);
+  final seconds = effectiveStopEtaSeconds(stop, now: now);
   if (seconds == null) {
     return EtaPresentation(
       text: '--',

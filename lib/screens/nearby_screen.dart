@@ -6,6 +6,8 @@ import 'package:geolocator/geolocator.dart';
 
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
+import '../core/app_lifecycle_gate.dart';
+import '../core/app_route_observer.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
@@ -16,7 +18,9 @@ import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/bus_map_geometry.dart' show isValidCoordinate;
 import '../widgets/eta_badge.dart';
+import '../widgets/nearby_catchability_label.dart';
 import '../widgets/transit_station_name.dart';
 import 'nearby_stop_grouping.dart';
 import 'route_detail_navigation.dart';
@@ -28,24 +32,164 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
-class _NearbyScreenState extends State<NearbyScreen> {
+class _NearbyScreenState extends State<NearbyScreen>
+    with WidgetsBindingObserver, RouteAware {
   bool _loading = true;
   String? _error;
   LocationFailure? _locationFailure;
   List<NearbyStopResult> _results = const [];
   Map<String, LiveStopMap> _liveMaps = const {};
+  double? _locationAccuracyMeters;
   bool _loadingEtas = false;
   int _requestGeneration = 0;
   int _etaLoadsInFlight = 0;
   int _etaLoadSequence = 0;
   final Map<String, int> _liveMapSequenceByRoute = {};
 
+  // Fresh fixes while the screen is visible keep each row's catch advice in
+  // step with the rider walking toward a stop. The stop list itself is not
+  // reloaded on each fix.
+  StreamSubscription<Position>? _positionSubscription;
+  Position? _livePosition;
+  // When the newest fix in use was taken; a stream fix older than this (iOS
+  // can replay a cached one when the stream starts) is ignored.
+  DateTime? _fixTimestamp;
+  ModalRoute<dynamic>? _route;
+  bool _routeVisible = true;
+  bool _appVisible = !appIsInBackground;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadNearbyStops();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != _route) {
+      if (_route != null) appRouteObserver.unsubscribe(this);
+      _route = route;
+      if (route != null) {
+        appRouteObserver.subscribe(this, route);
+        _routeVisible = route.isCurrent;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopPositionTracking();
+    if (_route != null) appRouteObserver.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // `inactive` still counts as visible (Control Center, a dialog), as in
+    // appIsInBackground, so the stream is not torn down and restarted.
+    _setVisibility(appVisible: !appIsInBackground);
+  }
+
+  @override
+  void didPushNext() => _setVisibility(routeVisible: false);
+
+  @override
+  void didPopNext() => _setVisibility(routeVisible: true);
+
+  /// Whether the rows are on screen, so their per-second countdowns are worth
+  /// running.
+  bool get _visible => _routeVisible && _appVisible;
+
+  void _setVisibility({bool? routeVisible, bool? appVisible}) {
+    final wasVisible = _visible;
+    _routeVisible = routeVisible ?? _routeVisible;
+    _appVisible = appVisible ?? _appVisible;
+    if (mounted && wasVisible != _visible) {
+      // Rebuild so each row's ETA badge and catch label stop or resume their
+      // per-second timers.
+      setState(() {});
+    }
+    _syncPositionTracking();
+  }
+
+  bool get _shouldTrackPosition =>
+      mounted &&
+      _visible &&
+      !_loading &&
+      _error == null &&
+      _results.isNotEmpty;
+
+  void _stopPositionTracking() {
+    final subscription = _positionSubscription;
+    _positionSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+  }
+
+  void _syncPositionTracking() {
+    if (!_shouldTrackPosition) {
+      _stopPositionTracking();
+      return;
+    }
+    if (_positionSubscription != null) return;
+    try {
+      _positionSubscription =
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 10,
+            ),
+          ).listen(
+            _onPosition,
+            // Keep the advice from the last good fix; Refresh starts again.
+            onError: (Object _) {
+              _positionSubscription = null;
+            },
+            // A stream that simply ends must not block a later resubscribe.
+            onDone: () {
+              _positionSubscription = null;
+            },
+            cancelOnError: true,
+          );
+    } catch (_) {
+      _positionSubscription = null;
+    }
+  }
+
+  void _onPosition(Position position) {
+    if (!mounted ||
+        !isValidCoordinate(position.latitude, position.longitude) ||
+        (position.latitude == 0 && position.longitude == 0)) {
+      return;
+    }
+    final newest = _fixTimestamp;
+    if (newest != null && position.timestamp.isBefore(newest)) return;
+    setState(() {
+      _livePosition = position;
+      _fixTimestamp = position.timestamp;
+      _locationAccuracyMeters = position.accuracy;
+    });
+  }
+
+  /// The distance used for walking advice: from the latest fix when there is
+  /// one, else the distance the stop list was loaded with.
+  double _adviceDistanceMeters(NearbyStopResult item) {
+    final position = _livePosition;
+    final stop = item.stop;
+    if (position == null || (stop.lat == 0 && stop.lon == 0)) {
+      return item.distanceMeters;
+    }
+    return Geolocator.distanceBetween(
+      position.latitude,
+      position.longitude,
+      stop.lat,
+      stop.lon,
+    );
   }
 
   Future<void> _loadNearbyStops() async {
@@ -56,6 +200,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       _error = null;
       _locationFailure = null;
       _liveMaps = const {};
+      _locationAccuracyMeters = null;
+      _livePosition = null;
+      _fixTimestamp = null;
       _liveMapSequenceByRoute.clear();
       _etaLoadsInFlight = 0;
       _loadingEtas = false;
@@ -73,6 +220,9 @@ class _NearbyScreenState extends State<NearbyScreen> {
       }
       setState(() {
         _results = results;
+        // The estimator treats a missing or invalid accuracy as unknown.
+        _locationAccuracyMeters = position.accuracy;
+        _fixTimestamp = position.timestamp;
       });
 
       unawaited(_loadEtas(results, requestGeneration: requestGeneration));
@@ -100,6 +250,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
         setState(() {
           _loading = false;
         });
+        _syncPositionTracking();
       }
     }
   }
@@ -261,14 +412,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     if (payload == null) {
       return item.stop;
     }
-    return item.stop.copyWith(
-      sec: payload.sec,
-      msg: payload.msg,
-      t: payload.t,
-      etaReferenceAt: payload.etaReferenceAt,
-      buses: payload.buses,
-      etas: payload.etas,
-    );
+    return payload.replaceRealtimeFor(item.stop);
   }
 
   // Returns the minute-of-day if the message starts with HH:MM, else null.
@@ -334,6 +478,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
     required bool alwaysShowSeconds,
   }) {
     final item = row.result;
+    final liveStop = _liveStop(item);
     final locale = Localizations.localeOf(context).toLanguageTag();
     final providerLabel = busProviderFromString(
       item.route.sourceProvider,
@@ -349,7 +494,8 @@ class _NearbyScreenState extends State<NearbyScreen> {
           child: Row(
             children: [
               EtaBadge(
-                stop: _liveStop(item),
+                stop: liveStop,
+                countDown: _visible,
                 alwaysShowSeconds: alwaysShowSeconds,
                 size: 44,
               ),
@@ -375,6 +521,12 @@ class _NearbyScreenState extends State<NearbyScreen> {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                    NearbyCatchabilityLabel(
+                      stop: liveStop,
+                      distanceMeters: _adviceDistanceMeters(item),
+                      locationAccuracyMeters: _locationAccuracyMeters,
+                      active: _visible,
                     ),
                   ],
                 ),

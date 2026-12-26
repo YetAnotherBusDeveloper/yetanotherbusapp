@@ -3781,11 +3781,22 @@ class BusRepository {
     );
   }
 
-  // Older servers already adjust ETA but do not provide the calculation
-  // time. Anchor those values on receipt instead of subtracting source age
-  // twice; source timestamps still independently expire old observations.
-  String _etaReferenceAt(Map raw) =>
-      raw['eta_reference_at']?.toString() ?? DateTime.now().toIso8601String();
+  // A legacy server may already have subtracted the source age. Anchor
+  // its adjusted ETA on receipt only when the source can establish freshness.
+  // Never turn an untimed response into a live observation.
+  String? _etaReferenceAt(Map raw) {
+    final reference = raw['eta_reference_at']?.toString();
+    final receivedAt = DateTime.now();
+    if (realtimeSourceTime(etaReferenceAt: reference, now: receivedAt) !=
+        null) {
+      return reference;
+    }
+    final source = realtimeSourceTime(
+      updatedAt: raw['updated_at']?.toString(),
+      now: receivedAt,
+    );
+    return source == null ? null : receivedAt.toIso8601String();
+  }
 
   List<StopEta> _parseStopEtas(Object? rawEtas) {
     if (rawEtas is! List) {
@@ -5635,6 +5646,45 @@ class LiveStopPayload {
   final String? etaReferenceAt;
   final List<BusVehicle> buses;
   final List<StopEta> etas;
+
+  /// Nearby fetches station and route data independently. Compare their
+  /// source times, not the order in which the two requests completed.
+  StopInfo replaceRealtimeFor(StopInfo stop) {
+    final now = DateTime.now();
+    final stationAt = stopRealtimeUpdatedAt(stop, now: now);
+    if (stationAt != null) {
+      final routeAt = realtimeSourceTime(
+        updatedAt: t,
+        etaReferenceAt: etaReferenceAt,
+        now: now,
+      );
+      if (routeAt == null ||
+          routeAt.isBefore(stationAt) ||
+          (routeAt.isAtSameMomentAs(stationAt) &&
+              (stop.sec != null || (stop.msg?.trim().isNotEmpty ?? false)))) {
+        return stop;
+      }
+    }
+    // A newer observation must also be able to clear missing fields.
+    return StopInfo(
+      routeKey: stop.routeKey,
+      pathId: stop.pathId,
+      stopId: stop.stopId,
+      stopName: stop.stopName,
+      sequence: stop.sequence,
+      lon: stop.lon,
+      lat: stop.lat,
+      rawStopId: stop.rawStopId,
+      stopNameEn: stop.stopNameEn,
+      sec: sec,
+      msg: msg,
+      t: t,
+      etaReferenceAt: etaReferenceAt,
+      buses: buses,
+      etas: etas,
+      routeObservations: stop.routeObservations,
+    );
+  }
 }
 
 typedef LiveStopMap = Map<String, LiveStopPayload>;

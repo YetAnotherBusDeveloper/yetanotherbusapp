@@ -12,6 +12,8 @@ class EtaBadge extends StatefulWidget {
     required this.alwaysShowSeconds,
     this.size = 58,
     this.isLoading = false,
+    this.countDown = false,
+    this.now = DateTime.now,
     super.key,
   });
 
@@ -19,6 +21,10 @@ class EtaBadge extends StatefulWidget {
   final bool alwaysShowSeconds;
   final double size;
   final bool isLoading;
+
+  /// Opt in on surfaces without their own countdown, such as Nearby.
+  final bool countDown;
+  final DateTime Function() now;
 
   @override
   State<EtaBadge> createState() => _EtaBadgeState();
@@ -36,21 +42,33 @@ class _EtaBadgeState extends State<EtaBadge> {
   @override
   void didUpdateWidget(EtaBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stop != widget.stop) _scheduleExpiry();
+    if (oldWidget.stop != widget.stop ||
+        oldWidget.countDown != widget.countDown ||
+        oldWidget.now != widget.now) {
+      _scheduleExpiry();
+    }
   }
 
   void _scheduleExpiry() {
     _expiryTimer?.cancel();
-    final updatedAt = stopRealtimeUpdatedAt(widget.stop);
+    final now = widget.now();
+    final updatedAt = stopRealtimeUpdatedAt(widget.stop, now: now);
     if (updatedAt == null) return;
-    final remaining = updatedAt
-        .add(maxRealtimeStopAge)
-        .difference(DateTime.now());
+    final remaining = updatedAt.add(maxRealtimeStopAge).difference(now);
     if (remaining.isNegative) return;
-    // One expiry notification, not a per-stop polling loop. The stale state
-    // must become visible even while the parent is waiting for network recovery.
-    _expiryTimer = Timer(remaining + const Duration(milliseconds: 1), () {
-      if (mounted) setState(() {});
+    final expiry = remaining + const Duration(milliseconds: 1);
+    const second = Duration(seconds: 1);
+    final ticking =
+        widget.countDown &&
+        expiry > second &&
+        (widget.stop.msg?.trim().isEmpty ?? true) &&
+        (effectiveStopEtaSeconds(widget.stop, now: now) ?? 0) > 0;
+    // Ordinary badges retain the single expiry notification. Nearby also
+    // counts down locally until arrival so the adjacent advice stays in sync.
+    _expiryTimer = Timer(ticking ? second : expiry, () {
+      if (!mounted) return;
+      setState(() {});
+      if (ticking) _scheduleExpiry();
     });
   }
 
@@ -68,8 +86,10 @@ class _EtaBadgeState extends State<EtaBadge> {
     final isLoading = widget.isLoading;
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final now = widget.now();
     final eta = buildEtaPresentation(
       stop,
+      now: now,
       alwaysShowSeconds: alwaysShowSeconds,
       brightness: theme.brightness,
       colorScheme: theme.colorScheme,
@@ -80,7 +100,7 @@ class _EtaBadgeState extends State<EtaBadge> {
     );
     final fontSize = size * 0.24;
 
-    final updatedAt = stopRealtimeUpdatedAt(stop);
+    final updatedAt = stopRealtimeUpdatedAt(stop, now: now);
     return Tooltip(
       message: updatedAt == null
           ? ''
