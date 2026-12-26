@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:taiwanbus_flutter/core/christmas_theme.dart';
 
-/// Midsummer, for every test that does not set a date of its own. Otherwise
-/// the home page would grow a Christmas card in each run made in December.
+/// Pin unrelated tests to midsummer so neither the winter notice nor the
+/// continuous snowfall depends on the day the tests run.
 DateTime midsummer() => DateTime(2026, 6, 15, 12);
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {

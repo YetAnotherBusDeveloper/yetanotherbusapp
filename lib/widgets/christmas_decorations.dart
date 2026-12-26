@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show PointMode;
@@ -9,18 +10,54 @@ import 'package:flutter/scheduler.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/snow_field.dart';
+import '../l10n/app_localizations.dart';
+import 'startup_transition.dart';
 
-/// Snow over whatever it is stacked on, for as long as the Christmas theme is
-/// switched on. Takes no room and no touches.
-class ChristmasSnowLayer extends StatelessWidget {
-  const ChristmasSnowLayer({super.key});
+/// One home-level overlay for both layouts and all transit tabs. Neither the
+/// snow nor the temporary notice takes space away from the page.
+class WinterEffects extends StatelessWidget {
+  const WinterEffects({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (!AppControllerScope.of(context).christmasThemeActive) {
-      return const SizedBox.shrink();
+    final controller = AppControllerScope.of(context);
+    if (controller.shouldShowWinterNotice &&
+        ModalRoute.isCurrentOf(context) != false &&
+        StartupTransition.timeOf(context) == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || ModalRoute.isCurrentOf(context) == false) {
+          return;
+        }
+        _showNotice(context);
+      });
     }
-    return const Positioned.fill(child: ChristmasSnowfall());
+    return controller.winterSnowActive
+        ? const Positioned.fill(child: ChristmasSnowfall())
+        : const SizedBox.shrink();
+  }
+
+  void _showNotice(BuildContext context) {
+    final controller = AppControllerScope.read(context);
+    if (!controller.shouldShowWinterNotice) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        width: MediaQuery.sizeOf(context).width >= 600 ? 480 : null,
+        duration: const Duration(seconds: 6),
+        persist: MediaQuery.accessibleNavigationOf(context),
+        content: Text(
+          controller.christmasThemeActive
+              ? l10n.christmasThemeEnabledMessage
+              : l10n.winterSnowEnabledMessage,
+        ),
+        action: SnackBarAction(
+          label: l10n.winterEffectsTurnOff,
+          onPressed: () => unawaited(controller.turnOffWinterEffects()),
+        ),
+      ),
+    );
+    controller.markWinterNoticeShown();
   }
 }
 
@@ -204,111 +241,4 @@ class _SnowPainter extends CustomPainter {
       oldDelegate.flake != flake ||
       oldDelegate.drift != drift ||
       oldDelegate.fadesIn != fadesIn;
-}
-
-/// A string of fairy lights hanging from the top edge of its box.
-class ChristmasLights extends StatelessWidget {
-  const ChristmasLights({this.height = 20, super.key});
-
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ExcludeSemantics(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _LightsPainter(
-            wire: scheme.onSurfaceVariant.withValues(alpha: .55),
-            glows: scheme.brightness == Brightness.dark,
-          ),
-          size: Size(double.infinity, height),
-        ),
-      ),
-    );
-  }
-}
-
-class _LightsPainter extends CustomPainter {
-  const _LightsPainter({required this.wire, required this.glows});
-
-  final Color wire;
-  final bool glows;
-
-  static const _bulbs = [
-    Color(0xFFE5484D),
-    Color(0xFFF2B33D),
-    Color(0xFF34B36B),
-    Color(0xFF3E9BE9),
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    // Whole swags only, each close to 56 wide, so both ends meet the edge.
-    final swags = math.max(1, (size.width / 56).round());
-    final swagWidth = size.width / swags;
-    final droop = math.min(7.0, size.height * .36);
-
-    final wirePaint = Paint()
-      ..color = wire
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1;
-    final path = Path()..moveTo(0, 0);
-    for (var swag = 0; swag < swags; swag++) {
-      final left = swag * swagWidth;
-      path.quadraticBezierTo(
-        left + swagWidth / 2,
-        droop * 2,
-        left + swagWidth,
-        0,
-      );
-    }
-    canvas.drawPath(path, wirePaint);
-
-    final cap = Paint()..color = wire.withValues(alpha: 1);
-    final bulb = Paint();
-    final halo = Paint()
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-    var colorIndex = 0;
-    // Two bulbs a swag, a quarter in from each end.
-    for (var swag = 0; swag < swags; swag++) {
-      for (final along in const [.25, .75]) {
-        // The wire is a quadratic through (0,0), (.5, 2·droop), (1,0).
-        final wireY = 4 * droop * along * (1 - along);
-        final top = Offset((swag + along) * swagWidth, wireY);
-        final color = _bulbs[colorIndex++ % _bulbs.length];
-        final body = Rect.fromCenter(
-          center: top + const Offset(0, 6.2),
-          width: 5.6,
-          height: 7.6,
-        );
-        if (glows) {
-          canvas.drawCircle(
-            body.center,
-            7,
-            halo..color = color.withValues(alpha: .55),
-          );
-        }
-        canvas.drawRect(
-          Rect.fromCenter(
-            center: top + const Offset(0, 1.4),
-            width: 3,
-            height: 2.8,
-          ),
-          cap,
-        );
-        canvas.drawOval(body, bulb..color = color);
-        canvas.drawCircle(
-          body.center + const Offset(-1.1, -1.6),
-          .9,
-          bulb..color = Colors.white.withValues(alpha: .7),
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LightsPainter oldDelegate) =>
-      oldDelegate.wire != wire || oldDelegate.glows != glows;
 }

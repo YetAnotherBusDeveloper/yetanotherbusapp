@@ -574,12 +574,14 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   StreamSubscription<AppLaunchAction>? _launchSubscription;
   StreamSubscription<String>? _announcementOpenSubscription;
   StreamSubscription<web_update.WebUpdateCheckResult>? _webUpdateSubscription;
+  Timer? _winterRefresh;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_handleControllerChanged);
+    _scheduleWinterRefresh();
     unawaited(AndroidHomeIntegration.setApplicationInForeground(true));
     _pendingLaunchAction = AppLaunchService.instance.takePendingInitialAction();
     _pendingAnnouncementOpenId = AnnouncementPushService.instance
@@ -601,6 +603,17 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     _scheduleIOSWidgetSync();
     if (!widget.controller.needsOnboarding) _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
+  }
+
+  // A transit dashboard can stay open overnight without a resume event.
+  void _scheduleWinterRefresh() {
+    _winterRefresh?.cancel();
+    final now = seasonalClock();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _winterRefresh = Timer(midnight.difference(now), () {
+      widget.controller.refreshSeasonalTheme();
+      _scheduleWinterRefresh();
+    });
   }
 
   void _scheduleStartupPermissionPrompt() {
@@ -646,6 +659,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     unawaited(desktopDiscordPresenceService.dispose());
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_handleControllerChanged);
+    _winterRefresh?.cancel();
     _launchSubscription?.cancel();
     _announcementOpenSubscription?.cancel();
     _webUpdateSubscription?.cancel();
@@ -662,10 +676,12 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       AppLifecycleState.detached => false,
     };
     unawaited(AndroidHomeIntegration.setApplicationInForeground(isForeground));
+    if (!isForeground) _winterRefresh?.cancel();
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
       widget.controller.refreshSeasonalTheme();
+      _scheduleWinterRefresh();
     }
   }
 

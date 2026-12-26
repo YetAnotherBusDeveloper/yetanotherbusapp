@@ -134,7 +134,7 @@ class _MainTransitShellState extends State<MainTransitShell>
             key: ValueKey(screen.mode),
             child: _buildModeLayer(mode: screen.mode, child: screen.child),
           ),
-        const ChristmasSnowLayer(),
+        const WinterEffects(),
       ],
     );
 

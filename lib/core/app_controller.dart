@@ -277,10 +277,15 @@ class AppController extends ChangeNotifier {
   bool get downloadingDatabase => _downloadingDatabase;
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
   bool get christmasThemeActive => ChristmasTheme.isActive(_settings);
+  bool get winterSnowActive => ChristmasTheme.isSnowActive(_settings);
 
-  /// Waits until onboarding is done, which asks enough on its own.
-  bool get shouldOfferChristmasTheme =>
-      !needsOnboarding && ChristmasTheme.shouldPrompt(_settings);
+  bool get shouldShowWinterNotice {
+    final now = seasonalClock();
+    return _settings.winterNoticeYear != ChristmasTheme.winterYear(now) &&
+        (ChristmasTheme.isActive(_settings, now) ||
+            ChristmasTheme.isSnowActive(_settings, now));
+  }
+
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
 
@@ -484,7 +489,7 @@ class AppController extends ChangeNotifier {
               pageBackgroundImageOpacities: opacities,
             );
             // Housekeeping is not a user change and must not trigger cloud sync.
-            await storage.saveNormalizedSettings(_settings);
+            await storage.saveLocalSettings(_settings);
             notifyListeners();
           }
           return;
@@ -2195,29 +2200,63 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Switches the Christmas theme on or off for this December. Either way the
-  /// home card has its answer, and stays away until next year.
-  Future<void> updateChristmasThemeEnabled(
-    bool value, {
-    bool fromPrompt = false,
-  }) async {
-    final year = seasonalClock().year;
+  /// Claim the notice synchronously so rebuilds can't enqueue a second one.
+  /// Merely seeing it mustn't change the timestamp used for account sync.
+  void markWinterNoticeShown() {
+    if (!shouldShowWinterNotice) return;
     _settings = _settings.copyWith(
-      christmasThemeYear: value ? year : 0,
-      christmasPromptYear: year,
+      winterNoticeYear: ChristmasTheme.winterYear(seasonalClock()),
     );
-    // Each device is asked for itself, so this stays out of account sync.
-    await _persistSettings(scheduleSync: false);
-    await analytics.logChristmasThemeChanged(value, fromPrompt: fromPrompt);
-    notifyListeners();
+    unawaited(
+      _runNonCriticalStartupTask(() => storage.saveLocalSettings(_settings)),
+    );
   }
 
-  /// December can begin or end while the app waits in the background.
+  Future<void> updateChristmasThemeEnabled(bool enabled) =>
+      _updateWinterEffects(christmas: enabled);
+
+  Future<void> updateWinterSnowEnabled(bool enabled) =>
+      _updateWinterEffects(snow: enabled);
+
+  /// The notice undoes the automatic look in one tap. The switches in
+  /// Personalization, in contrast, each control just one effect.
+  Future<void> turnOffWinterEffects() => _updateWinterEffects(
+    christmas: christmasThemeActive ? false : null,
+    snow: false,
+    fromPrompt: true,
+  );
+
+  Future<void> _updateWinterEffects({
+    bool? christmas,
+    bool? snow,
+    bool fromPrompt = false,
+  }) async {
+    final now = seasonalClock();
+    if (!ChristmasTheme.isSnowSeason(now)) return;
+    final year = ChristmasTheme.winterYear(now);
+    int? offYear(bool? enabled) =>
+        enabled == null ? null : (enabled ? 0 : year);
+
+    _settings = _settings.copyWith(
+      christmasThemeOffYear: offYear(christmas),
+      winterSnowOffYear: offYear(snow),
+      winterNoticeYear: year,
+    );
+    notifyListeners();
+    await storage.saveLocalSettings(_settings);
+    if (christmas != null) {
+      await analytics.logChristmasThemeChanged(
+        christmas,
+        fromPrompt: fromPrompt,
+      );
+    }
+  }
+
+  /// Re-evaluate both switches when the local calendar changes.
   void refreshSeasonalTheme() {
     final today = DateUtils.dateOnly(seasonalClock());
     if (today == _seasonalDay) return;
     _seasonalDay = today;
-    // The prompt and the switch follow the date as well, not only the theme.
     notifyListeners();
   }
 

@@ -348,8 +348,9 @@ class AppSettings {
     required this.wearSmartSuggestionsEnabled,
     required this.enableAds,
     this.adDensity = 1,
-    this.christmasThemeYear = 0,
-    this.christmasPromptYear = 0,
+    this.christmasThemeOffYear = 0,
+    this.winterSnowOffYear = 0,
+    this.winterNoticeYear = 0,
   }) : interfaceScale = interfaceScale != interfaceScale
            ? defaultInterfaceScale
            : interfaceScale < minInterfaceScale
@@ -441,6 +442,14 @@ class AppSettings {
               .toSet()
               .toList()
         : <BusProvider>[];
+
+    // The old opt-in card controlled both effects. Honour a previous "no"
+    // for that winter, and don't notify anyone who already answered it.
+    final oldPromptYear = json['christmasPromptYear'];
+    final answeredYear = oldPromptYear is int ? oldPromptYear : 0;
+    final declinedYear = json['christmasThemeYear'] == answeredYear
+        ? 0
+        : answeredYear;
 
     return AppSettings(
       provider: provider,
@@ -551,12 +560,15 @@ class AppSettings {
       adDensity: json['adDensity'] is int
           ? (json['adDensity'] as int).clamp(1, 4)
           : 1,
-      christmasThemeYear: json['christmasThemeYear'] is int
-          ? json['christmasThemeYear'] as int
-          : 0,
-      christmasPromptYear: json['christmasPromptYear'] is int
-          ? json['christmasPromptYear'] as int
-          : 0,
+      christmasThemeOffYear: json['christmasThemeOffYear'] is int
+          ? json['christmasThemeOffYear'] as int
+          : declinedYear,
+      winterSnowOffYear: json['winterSnowOffYear'] is int
+          ? json['winterSnowOffYear'] as int
+          : declinedYear,
+      winterNoticeYear: json['winterNoticeYear'] is int
+          ? json['winterNoticeYear'] as int
+          : answeredYear,
     );
   }
 
@@ -613,12 +625,11 @@ class AppSettings {
   final bool enableAds;
   final int adDensity;
 
-  /// The December the Christmas theme was switched on for, or 0. Holding the
-  /// year rather than a flag lets every season start by asking again.
-  final int christmasThemeYear;
-
-  /// The December the Christmas prompt was last answered in, or 0.
-  final int christmasPromptYear;
+  /// Device-local opt-outs and notice, keyed by the year winter started.
+  /// Zero means no opt-out / no notice yet.
+  final int christmasThemeOffYear;
+  final int winterSnowOffYear;
+  final int winterNoticeYear;
 
   AppSettings copyWith({
     BusProvider? provider,
@@ -666,8 +677,9 @@ class AppSettings {
     bool? wearSmartSuggestionsEnabled,
     bool? enableAds,
     int? adDensity,
-    int? christmasThemeYear,
-    int? christmasPromptYear,
+    int? christmasThemeOffYear,
+    int? winterSnowOffYear,
+    int? winterNoticeYear,
   }) {
     return AppSettings(
       provider: provider ?? this.provider,
@@ -739,8 +751,10 @@ class AppSettings {
           wearSmartSuggestionsEnabled ?? this.wearSmartSuggestionsEnabled,
       enableAds: enableAds ?? this.enableAds,
       adDensity: (adDensity ?? this.adDensity).clamp(1, 4),
-      christmasThemeYear: christmasThemeYear ?? this.christmasThemeYear,
-      christmasPromptYear: christmasPromptYear ?? this.christmasPromptYear,
+      christmasThemeOffYear:
+          christmasThemeOffYear ?? this.christmasThemeOffYear,
+      winterSnowOffYear: winterSnowOffYear ?? this.winterSnowOffYear,
+      winterNoticeYear: winterNoticeYear ?? this.winterNoticeYear,
     );
   }
 
@@ -793,8 +807,9 @@ class AppSettings {
       'wearSmartSuggestionsEnabled': wearSmartSuggestionsEnabled,
       'enableAds': enableAds,
       'adDensity': adDensity,
-      'christmasThemeYear': christmasThemeYear,
-      'christmasPromptYear': christmasPromptYear,
+      'christmasThemeOffYear': christmasThemeOffYear,
+      'winterSnowOffYear': winterSnowOffYear,
+      'winterNoticeYear': winterNoticeYear,
     };
   }
 }

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-/// The snow of the Christmas theme: flakes that fall, settle into a drift
+/// Winter snow: flakes that fall, settle into a drift
 /// along the bottom edge, and give way to a finger.
 ///
 /// Everything lives in arrays sized once, and each step also writes out what

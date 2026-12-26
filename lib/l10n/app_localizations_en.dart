@@ -12,44 +12,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
-  String get christmasPromptTitle => 'Christmas is almost here again! 🎄';
+  String get christmasThemeEnabledMessage =>
+      'Merry Christmas! The Christmas theme turned on automatically.';
 
   @override
-  String get christmasPromptTitleChristmasDay =>
-      'It\'s Christmas Day! Merry Christmas 🎄';
+  String get winterSnowEnabledMessage => 'Winter snow turned on automatically.';
 
   @override
-  String get christmasPromptBody =>
-      'Want to switch to our Christmas theme with festive colors and falling snow? You can turn it off anytime.';
-
-  @override
-  String get christmasPromptAccept => 'Yes, switch';
-
-  @override
-  String get christmasPromptDecline => 'Not now';
+  String get winterEffectsTurnOff => 'Turn off';
 
   @override
   String get christmasThemeTitle => 'Christmas theme';
 
   @override
   String get christmasThemeDescription =>
-      'December only! Adds Christmas colors and falling snow while you wait for your ride. 🎄';
+      'Use pine green and berry red from December 1 to 25.';
 
   @override
-  String get christmasThemeDescriptionCompact =>
-      'Dec only: festive colors & snow';
+  String get christmasThemeDescriptionCompact => 'Festive colors, Dec 1–25';
 
   @override
-  String get christmasThemeEnabledMessage =>
-      'Christmas theme is on! Turn it off anytime in Settings › Personalization.';
+  String get winterSnowTitle => 'Winter snow';
 
   @override
-  String get christmasThemeDeclinedMessage =>
-      'No problem! You can turn it on anytime in Settings › Personalization.';
+  String get winterSnowDescription =>
+      'Show falling snow on the home screen from December 1 to January 31.';
+
+  @override
+  String get winterSnowDescriptionCompact => 'Dec 1–Jan 31';
 
   @override
   String get personalizationColorChristmasOverride =>
-      'Paused while Christmas theme is on—turn it off to apply your color.';
+      'Your chosen colors return when the Christmas theme is off.';
 
   @override
   String get settingsAppearanceDescription =>

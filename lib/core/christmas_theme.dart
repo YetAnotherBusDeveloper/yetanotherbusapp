@@ -6,40 +6,35 @@ import 'models.dart';
 /// render depends on the month they happen to run in.
 DateTime Function() seasonalClock = DateTime.now;
 
-/// When the Christmas theme is on offer, and what it looks like.
+/// Christmas colours end on the 25th. Snow lasts through the following January.
 abstract final class ChristmasTheme {
-  /// The theme and its switch are there for the whole of December.
-  static bool isSeason(DateTime now) => now.month == DateTime.december;
+  static bool isSeason(DateTime now) =>
+      now.month == DateTime.december && now.day <= 25;
 
-  /// The home card stops asking once Christmas Day is over.
-  static bool isPromptWindow(DateTime now) => isSeason(now) && now.day <= 25;
+  static bool isSnowSeason(DateTime now) =>
+      now.month == DateTime.december || now.month == DateTime.january;
 
-  static bool isChristmasDay(DateTime now) => isSeason(now) && now.day == 25;
+  /// A winter is named for its December, so New Year's Day does not reset
+  /// either switch or show another notification.
+  static int winterYear(DateTime now) =>
+      now.month == DateTime.january ? now.year - 1 : now.year;
 
-  /// Only ever on for the December it was switched on in.
   static bool isActive(AppSettings settings, [DateTime? now]) {
     final at = now ?? seasonalClock();
-    return isSeason(at) && settings.christmasThemeYear == at.year;
+    return settings.hasCompletedOnboarding &&
+        isSeason(at) &&
+        settings.christmasThemeOffYear != at.year;
   }
 
-  /// Nobody is asked twice in one December, whatever they answered.
-  static bool shouldPrompt(AppSettings settings, [DateTime? now]) {
+  static bool isSnowActive(AppSettings settings, [DateTime? now]) {
     final at = now ?? seasonalClock();
-    return isPromptWindow(at) &&
-        settings.christmasPromptYear != at.year &&
-        settings.christmasThemeYear != at.year;
+    return settings.hasCompletedOnboarding &&
+        isSnowSeason(at) &&
+        settings.winterSnowOffYear != winterYear(at);
   }
 
   static const _pine = Color(0xFF1F7A4D);
   static const _berry = Color(0xFFC0392B);
-
-  /// The home card wears the same deep pine in light and dark, so it reads as
-  /// an invitation rather than as one more list row.
-  static final ColorScheme promptScheme = ColorScheme.fromSeed(
-    seedColor: _pine,
-    brightness: Brightness.dark,
-    dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
-  );
 
   /// Pine green leads. Arrival badges already mean "here now" with red, so red
   /// only comes in as the accent.

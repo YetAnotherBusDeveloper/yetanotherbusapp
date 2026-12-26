@@ -22,7 +22,6 @@ import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
-import '../widgets/christmas_theme_prompt.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/nearby_station_picker.dart';
 import '../widgets/route_name_badge.dart';
@@ -745,12 +744,6 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
               ),
             ),
             const SizedBox(height: 12),
-            StartupEntrance.block(
-              1,
-              child: const ChristmasThemePrompt(
-                padding: EdgeInsets.only(bottom: 12),
-              ),
-            ),
             if (error != null)
               _buildPreparationError(error)
             else if (_ready)
