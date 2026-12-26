@@ -134,6 +134,38 @@ void main() {
       field.resize(_width + 200, _height);
       expect(field.driftVolume, 0);
     });
+
+    test('can step after a zero-height first layout', () {
+      final field = SnowField()..resize(_width, 0);
+      addTearDown(field.dispose);
+      expect(field.flakeCount, 0);
+
+      field
+        ..resize(_width, _height)
+        ..step(1 / 30);
+      expect(field.flakeCount, greaterThan(0));
+      expect(field.drift, hasLength(_columnAt(_width) + 1));
+    });
+
+    test('keeps the drift unless the width changes while collapsed', () {
+      final field = _field();
+      addTearDown(field.dispose);
+      _snowFor(field, 60);
+      final volume = field.driftVolume;
+      expect(volume, greaterThan(0));
+
+      field
+        ..resize(_width, 0)
+        ..resize(_width, _height);
+      expect(field.driftVolume, volume);
+
+      const wider = _width + 200;
+      field
+        ..resize(wider, 0)
+        ..resize(wider, _height);
+      expect(field.drift, hasLength(_columnAt(wider) + 1));
+      expect(field.driftVolume, 0);
+    });
   });
 
   group('flakes', () {

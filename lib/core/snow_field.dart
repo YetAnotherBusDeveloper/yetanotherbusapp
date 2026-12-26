@@ -125,6 +125,12 @@ class SnowField extends ChangeNotifier {
     final widthChanged = width != _width;
     _width = width;
     _height = height;
+    // A collapsed window can reopen at this same width. Size the drift now,
+    // even if the flakes have to wait for a nonzero height.
+    if (widthChanged && width > 0) {
+      _drift = Float32List((width / columnWidth).ceil() + 1);
+      _driftMoving = false;
+    }
     if (width <= 0 || height <= 0) {
       _count = 0;
       _layOutBuffers();
@@ -140,10 +146,6 @@ class SnowField extends ChangeNotifier {
       _vy[index] = _speed[index];
     }
     _count = count;
-    if (widthChanged) {
-      _drift = Float32List((width / columnWidth).ceil() + 1);
-      _driftMoving = false;
-    }
     _layOutBuffers();
     _writeBuffers();
   }
