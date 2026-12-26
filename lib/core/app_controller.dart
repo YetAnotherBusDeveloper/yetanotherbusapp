@@ -2440,6 +2440,24 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keep the new layout if the notice is ignored. A choice made while the
+  /// home screen was appearing always takes precedence.
+  void markHomeLayoutNoticeShown() {
+    if (_settings.homeLayout != null) return;
+    unawaited(
+      _runNonCriticalStartupTask(() => updateHomeLayout(HomeLayout.favorites)),
+    );
+  }
+
+  /// Like the selected group, the home layout belongs to this device. Seeing
+  /// the upgrade notice shouldn't change which settings win an account sync.
+  Future<void> updateHomeLayout(HomeLayout layout) async {
+    if (_settings.homeLayout == layout) return;
+    _settings = _settings.copyWith(homeLayout: layout);
+    notifyListeners();
+    await storage.saveLocalSettings(_settings);
+  }
+
   Future<void> updateShowWeatherInAppBar(bool value) async {
     _settings = _settings.copyWith(showWeatherInAppBar: value);
     await _persistSettings();

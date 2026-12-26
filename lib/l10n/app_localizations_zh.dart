@@ -42,7 +42,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
 
   @override
-  String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
+  String get settingsAppearanceDescription => '語言、主題、介面大小、首頁版面與個人化';
 
   @override
   String get settingsUsageDescription => '到站資訊更新、智慧推薦與使用偏好';
@@ -278,6 +278,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compactModeDescription => '關閉後顯示完整說明；桌面首頁固定精簡。';
 
   @override
+  String get classicHomeTitle => '使用舊版公車首頁';
+
+  @override
+  String get classicHomeDescription =>
+      '開啟後，手機版會顯示原本的四張功能卡。關閉時，首頁會直接顯示收藏站牌的到站時間。';
+
+  @override
+  String get classicHomeDescriptionCompact => '手機版以四張功能卡取代即時到站列表。';
+
+  @override
   String get showWeatherTitle => '顯示天氣';
 
   @override
@@ -379,6 +389,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get transitBusHomePresence => '公車首頁';
+
+  @override
+  String get homeLayoutNoticeTitle => '公車首頁改版了';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      '新版直接顯示收藏站牌的到站時間。習慣原本的四張功能卡？隨時可以到「設定 → 外觀」切換。';
+
+  @override
+  String get homeLayoutUseClassic => '切回舊版';
+
+  @override
+  String get homeLayoutKeepNew => '保留新版';
 
   @override
   String get homeSearchTitle => '搜尋路線';
@@ -3761,7 +3784,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
 
   @override
-  String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
+  String get settingsAppearanceDescription => '語言、主題、介面大小、首頁版面與個人化';
 
   @override
   String get settingsUsageDescription => '到站資訊更新、智慧推薦與使用偏好';
@@ -3997,6 +4020,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get compactModeDescription => '關閉後顯示完整說明；桌面首頁固定精簡。';
 
   @override
+  String get classicHomeTitle => '使用舊版公車首頁';
+
+  @override
+  String get classicHomeDescription =>
+      '開啟後，手機版會顯示原本的四張功能卡。關閉時，首頁會直接顯示收藏站牌的到站時間。';
+
+  @override
+  String get classicHomeDescriptionCompact => '手機版以四張功能卡取代即時到站列表。';
+
+  @override
   String get showWeatherTitle => '顯示天氣';
 
   @override
@@ -4098,6 +4131,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get transitBusHomePresence => '公車首頁';
+
+  @override
+  String get homeLayoutNoticeTitle => '公車首頁改版了';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      '新版直接顯示收藏站牌的到站時間。習慣原本的四張功能卡？隨時可以到「設定 → 外觀」切換。';
+
+  @override
+  String get homeLayoutUseClassic => '切回舊版';
+
+  @override
+  String get homeLayoutKeepNew => '保留新版';
 
   @override
   String get homeSearchTitle => '搜尋路線';

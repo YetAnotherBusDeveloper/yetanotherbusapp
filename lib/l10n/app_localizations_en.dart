@@ -47,7 +47,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAppearanceDescription =>
-      'Language, theme, interface size and personalization';
+      'Language, theme, interface size, home layout and personalization';
 
   @override
   String get settingsUsageDescription =>
@@ -326,6 +326,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Turn off for full descriptions. Desktop Home stays compact.';
 
   @override
+  String get classicHomeTitle => 'Use the classic bus home screen';
+
+  @override
+  String get classicHomeDescription =>
+      'On small screens, show the four shortcut cards. Turn off to see live arrivals for your favorite stops instead.';
+
+  @override
+  String get classicHomeDescriptionCompact =>
+      'Show four shortcuts instead of live arrivals on small screens.';
+
+  @override
   String get showWeatherTitle => 'Show weather';
 
   @override
@@ -429,6 +440,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get transitBusHomePresence => 'Bus home';
+
+  @override
+  String get homeLayoutNoticeTitle => 'A new bus home screen';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      'See live arrivals for your favorite stops here. Prefer the four shortcuts? Switch anytime in Settings → Appearance.';
+
+  @override
+  String get homeLayoutUseClassic => 'Switch to classic';
+
+  @override
+  String get homeLayoutKeepNew => 'Keep new layout';
 
   @override
   String get homeSearchTitle => 'Search routes';

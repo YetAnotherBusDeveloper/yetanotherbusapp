@@ -297,6 +297,8 @@ class DatabaseStartupCheckResult {
   };
 }
 
+enum HomeLayout { favorites, classic }
+
 class AppSettings {
   static const minInterfaceScale = 0.8;
   static const maxInterfaceScale = 1.3;
@@ -322,6 +324,7 @@ class AppSettings {
     required this.alwaysShowSeconds,
     required this.enableHapticFeedback,
     required this.enableCompactMode,
+    this.homeLayout = HomeLayout.favorites,
     required this.showWeatherInAppBar,
     required this.enableSmartRecommendations,
     required this.enableAutoFavoriteFrequentStops,
@@ -443,6 +446,10 @@ class AppSettings {
               .toList()
         : <BusProvider>[];
 
+    final hasCompletedOnboarding =
+        json['hasCompletedOnboarding'] as bool? ?? false;
+    final repeatsOnboarding = json['repeatsOnboarding'] as bool? ?? false;
+
     // The old opt-in card controlled both effects. Honour a previous "no"
     // for that winter, and don't notify anyone who already answered it.
     final oldPromptYear = json['christmasPromptYear'];
@@ -494,6 +501,11 @@ class AppSettings {
       alwaysShowSeconds: json['alwaysShowSeconds'] as bool? ?? false,
       enableHapticFeedback: json['enableHapticFeedback'] as bool? ?? true,
       enableCompactMode: json['enableCompactMode'] as bool? ?? false,
+      homeLayout: switch (json['homeLayout']) {
+        'classic' => HomeLayout.classic,
+        null when hasCompletedOnboarding || repeatsOnboarding => null,
+        _ => HomeLayout.favorites,
+      },
       showWeatherInAppBar: json['showWeatherInAppBar'] as bool? ?? true,
       enableSmartRecommendations:
           json['enableSmartRecommendations'] as bool? ?? true,
@@ -512,8 +524,8 @@ class AppSettings {
       busUpdateTime: json['busUpdateTime'] as int? ?? 10,
       busErrorUpdateTime: json['busErrorUpdateTime'] as int? ?? 3,
       maxHistory: json['maxHistory'] as int? ?? 10,
-      hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
-      repeatsOnboarding: json['repeatsOnboarding'] as bool? ?? false,
+      hasCompletedOnboarding: hasCompletedOnboarding,
+      repeatsOnboarding: repeatsOnboarding,
       databaseAutoUpdateMode: databaseAutoUpdateModeFromString(
         json['databaseAutoUpdateMode'] as String? ?? 'wifiOnly',
       ),
@@ -590,6 +602,10 @@ class AppSettings {
   final bool alwaysShowSeconds;
   final bool enableHapticFeedback;
   final bool enableCompactMode;
+
+  /// Only an existing installation that hasn't seen the new phone home yet
+  /// has no choice recorded. New installations start on favorites.
+  final HomeLayout? homeLayout;
   final bool showWeatherInAppBar;
   final bool enableSmartRecommendations;
   final bool enableAutoFavoriteFrequentStops;
@@ -651,6 +667,7 @@ class AppSettings {
     bool? alwaysShowSeconds,
     bool? enableHapticFeedback,
     bool? enableCompactMode,
+    HomeLayout? homeLayout,
     bool? showWeatherInAppBar,
     bool? enableSmartRecommendations,
     bool? enableAutoFavoriteFrequentStops,
@@ -706,6 +723,7 @@ class AppSettings {
       alwaysShowSeconds: alwaysShowSeconds ?? this.alwaysShowSeconds,
       enableHapticFeedback: enableHapticFeedback ?? this.enableHapticFeedback,
       enableCompactMode: enableCompactMode ?? this.enableCompactMode,
+      homeLayout: homeLayout ?? this.homeLayout,
       showWeatherInAppBar: showWeatherInAppBar ?? this.showWeatherInAppBar,
       enableSmartRecommendations:
           enableSmartRecommendations ?? this.enableSmartRecommendations,
@@ -780,6 +798,7 @@ class AppSettings {
       'alwaysShowSeconds': alwaysShowSeconds,
       'enableHapticFeedback': enableHapticFeedback,
       'enableCompactMode': enableCompactMode,
+      'homeLayout': homeLayout?.name,
       'showWeatherInAppBar': showWeatherInAppBar,
       'enableSmartRecommendations': enableSmartRecommendations,
       'enableAutoFavoriteFrequentStops': enableAutoFavoriteFrequentStops,

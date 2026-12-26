@@ -289,6 +289,20 @@ void main() {
     expect(find.byType(SearchScreen), findsOneWidget);
   });
 
+  startupTest('a layout choice during the entrance survives its last frame', (
+    tester,
+    startup,
+  ) async {
+    await tester.pump();
+    await advance(tester, 750);
+    expect(startup.isSettled, isFalse);
+    await tester.tap(find.text('切回舊版'));
+    await advance(tester, 700);
+    expect(startup.isSettled, isTrue);
+    expect(find.text('全公車地圖'), findsOneWidget);
+    expect(search, findsNothing);
+  });
+
   startupTest('the bus of the first launch drives into the title', (
     tester,
     startup,

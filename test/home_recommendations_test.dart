@@ -107,6 +107,23 @@ void main() {
     expect(find.text(l10n.smartRecommendationsTitle), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  _homeTest('the classic phone home keeps its own recommendation card', (
+    tester,
+  ) async {
+    final controller = await _pumpHome(tester, _Repository());
+    await controller.updateHomeLayout(HomeLayout.classic);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+    expect(find.text(l10n.smartRecommendationsTitle), findsOneWidget);
+    expect(find.text(l10n.smartRecommendationsNeedDatabase), findsOneWidget);
+    expect(find.text(l10n.homeSearchTitle), findsOneWidget);
+    await controller.updateEnableSmartRecommendations(false);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.smartRecommendationsTitle), findsNothing);
+    expect(find.text(l10n.homeSearchTitle), findsOneWidget);
+  });
 }
 
 void _homeTest(String description, WidgetTesterCallback test) {
@@ -122,8 +139,8 @@ void _homeTest(String description, WidgetTesterCallback test) {
   });
 }
 
-/// The recommendations have a card of their own only on wide screens. Phones
-/// lift the usual bus to the top of the saved stops instead.
+/// The wide and classic phone layouts have a dedicated recommendation card.
+/// The favorites layout lifts the usual bus to the top of the saved stops.
 Future<AppController> _pumpHome(
   WidgetTester tester,
   _Repository repository,
