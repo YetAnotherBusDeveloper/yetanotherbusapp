@@ -15,6 +15,7 @@ import tempfile
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 from uuid import UUID
 
 TEAM = "J4ZJ9YAM8U"
@@ -23,6 +24,11 @@ WIDGET = APP + ".widgets"
 WATCH = APP + ".watchkitapp"
 WATCH_WIDGET = WATCH + ".widgets"
 GROUP = "group.tw.avianjay.taiwanbus.flutter.adhoc"
+
+
+class InstalledProfile(NamedTuple):
+    name: str
+    uuid: UUID
 
 
 def secret(name):
@@ -197,18 +203,34 @@ def install_profile(work, cleanup, bundle, data, identity):
     path.write_bytes(data)
     profile = plistlib.loads(run("security", "cms", "-D", "-i", path))
     check_profile(bundle, profile, identity)
-    uuid = str(UUID(profile["UUID"])).upper()
-    # Xcode 16 and later look here, not in ~/Library/MobileDevice.
-    directory = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
-    directory.mkdir(parents=True, exist_ok=True)
-    installed = directory / f"{uuid}.mobileprovision"
-    with installed.open("xb") as file:
-        cleanup.callback(installed.unlink)
-        file.write(data)
-    return uuid
+    name = profile.get("Name")
+    if not isinstance(name, str) or not name.strip() or not name.isprintable():
+        raise SystemExit(f"{bundle}: profile has no usable Name")
+    # Keep Apple's original spelling for the filename. Compare UUIDs as
+    # values only when verifying the exported IPA.
+    raw_uuid = profile["UUID"]
+    uuid = UUID(raw_uuid)
+    if str(uuid) != raw_uuid.lower():
+        raise SystemExit(f"{bundle}: expected a hyphenated profile UUID")
+    library = Path.home() / "Library"
+    current = library / "Developer/Xcode/UserData/Provisioning Profiles"
+    legacy = library / "MobileDevice/Provisioning Profiles"
+    # Support both Xcode's current profile store and the legacy CI location.
+    # Never overwrite an existing profile or remove one we didn't install.
+    for directory in (current, legacy):
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory == legacy and directory.samefile(current):
+            continue
+        installed = directory / f"{raw_uuid}.mobileprovision"
+        with installed.open("xb") as file:
+            cleanup.callback(installed.unlink)
+            file.write(data)
+    return InstalledProfile(name, uuid)
 
 
 def archive_and_export(work, profiles, identity):
+    # Select by the exact name from each validated profile in both steps.
+    names = {bundle: profile.name for bundle, profile in profiles.items()}
     archive = work / "YABus.xcarchive"
     export = work / "export"
     options = work / "ExportOptions.plist"
@@ -220,7 +242,7 @@ def archive_and_export(work, profiles, identity):
                 "teamID": TEAM,
                 "signingStyle": "manual",
                 "signingCertificate": identity,
-                "provisioningProfiles": profiles,
+                "provisioningProfiles": names,
                 "manageAppVersionAndBuildNumber": False,
             }
         )
@@ -246,10 +268,10 @@ def archive_and_export(work, profiles, identity):
         work / "YABus.xcresult",
         "YABUS_SIGN_STYLE=Manual",
         "YABUS_SIGN_IDENTITY=Apple Distribution",
-        f"YABUS_APP_PROFILE={profiles[APP]}",
-        f"YABUS_WIDGET_PROFILE={profiles[WIDGET]}",
-        f"YABUS_WATCH_PROFILE={profiles[WATCH]}",
-        f"YABUS_WATCH_WIDGET_PROFILE={profiles[WATCH_WIDGET]}",
+        f"YABUS_APP_PROFILE={names[APP]}",
+        f"YABUS_WIDGET_PROFILE={names[WIDGET]}",
+        f"YABUS_WATCH_PROFILE={names[WATCH]}",
+        f"YABUS_WATCH_WIDGET_PROFILE={names[WATCH_WIDGET]}",
     )
     run(
         "xcodebuild",
@@ -288,7 +310,7 @@ def verify_ipa(work, ipa, profiles):
         profile = plistlib.loads(
             run("security", "cms", "-D", "-i", path / "embedded.mobileprovision")
         )
-        if profile["UUID"].upper() != profiles[bundle]:
+        if UUID(profile["UUID"]) != profiles[bundle].uuid:
             raise SystemExit(f"{bundle}: wrong embedded profile")
         signed = run("codesign", "-d", "--entitlements", "-", "--xml", path)
         check_entitlements(
