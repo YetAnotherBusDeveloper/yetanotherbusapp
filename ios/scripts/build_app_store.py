@@ -3,12 +3,14 @@
 import base64
 import binascii
 import hashlib
+import json
 import os
 import plistlib
 import re
 import secrets
 import shlex
 import subprocess
+import sys
 import tempfile
 from contextlib import ExitStack
 from datetime import datetime, timezone
@@ -38,11 +40,71 @@ def decode(name):
         raise SystemExit(f"Invalid Base64 in {name}") from None
 
 
+def archive_errors(bundle):
+    # Xcode may report a failed phase on the console and put the reason
+    # only in its build results. Keep the raw bundle on the temporary disk.
+    if not bundle.is_dir():
+        return
+    try:
+        result = subprocess.run(
+            ["xcrun", "xcresulttool", "get", "build-results", "--path", bundle],
+            capture_output=True,
+            check=False,
+            timeout=20,
+        )
+        if result.returncode == 0:
+            for issue in json.loads(result.stdout).get("errors", []):
+                message = issue.get("message")
+                if isinstance(message, str) and message.strip():
+                    yield message.strip().splitlines()[0]
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError, TypeError):
+        # The original archive failure takes precedence over reporting errors.
+        return
+
+
+def report_xcode_errors(args, result):
+    # No shell commands, environment dumps or unfiltered log tails on public CI.
+    messages = []
+    if "-resultBundlePath" in args:
+        messages.extend(archive_errors(args[args.index("-resultBundlePath") + 1]))
+    for stream in (result.stderr, result.stdout):
+        for line in stream.decode("utf-8", errors="replace").splitlines():
+            line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+            if re.search(
+                r"(?:^|\s)(?:fatal )?error:|^error:?\s+exportArchive\b|"
+                r"\berrSec\w+|^CodeSign failed|^Command .* failed with a nonzero exit code|"
+                r"user interaction is not allowed|unable to build chain to self-signed root",
+                line, re.I,
+            ):
+                messages.append(line)
+    seen = set()
+    for message in messages:
+        if re.search(
+            r"password|PRIVATE_KEY|-----BEGIN|secret|token\s*[:=]|authorization:|"
+            r"base64|DART_DEFINES|APP_STORE_CONNECT_|\.p8\b|\.p12\b|##\[|::|"
+            r"^\s*(?:export |/bin/|/usr/bin/)|\bsecurity (?:import|unlock-keychain)\b",
+            message, re.I,
+        ):
+            continue
+        message = re.sub(r"""Apple Distribution: [^"'\n]+""", "Apple Distribution: [redacted]", message)
+        message = re.sub(r"[A-Za-z0-9+/=_-]{40,}", "[redacted]", message)
+        message = re.sub(r"[\x00-\x1f\x7f]", " ", message)[:600]
+        if message not in seen:
+            print(f"[Xcode] {message}", file=sys.stderr)
+            seen.add(message)
+            if len(seen) == 12:
+                break
+    if not seen:
+        print("[Xcode] No publishable error in build results or output.", file=sys.stderr)
+
+
 def run(*args):
     # Neither security's output nor CalledProcessError (which includes the
     # full command, including passwords) is safe to send to the Actions log.
     result = subprocess.run(args, capture_output=True, check=False)
     if result.returncode:
+        if args[0] == "xcodebuild":
+            report_xcode_errors(args, result)
         raise SystemExit(f"{args[0]} {args[1]} failed (exit {result.returncode})")
     return result.stdout
 
@@ -180,6 +242,8 @@ def archive_and_export(work, profiles, identity):
         "generic/platform=iOS",
         "-archivePath",
         archive,
+        "-resultBundlePath",
+        work / "YABus.xcresult",
         "YABUS_SIGN_STYLE=Manual",
         "YABUS_SIGN_IDENTITY=Apple Distribution",
         f"YABUS_APP_PROFILE={profiles[APP]}",

@@ -1,9 +1,13 @@
 """Offline checks only: no Apple tools, signing files or network required."""
 
 import hashlib
+import io
+import json
 import plistlib
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -43,6 +47,58 @@ def profile(bundle):
         "DeveloperCertificates": [b"test certificate"],
         "Entitlements": entitlements,
     }
+
+
+class XcodeReportingTests(unittest.TestCase):
+    def failure(self, command, *responses):
+        log = io.StringIO()
+        with patch.object(store.subprocess, "run", side_effect=responses), redirect_stderr(log):
+            with self.assertRaisesRegex(SystemExit, "failed .*exit 65") as error:
+                store.run(*command)
+        return log.getvalue() + str(error.exception)
+
+    def test_capture_both_streams_without_printing_command_or_environment(self):
+        command = ["xcodebuild", "archive", "YABUS_APP_PROFILE=hidden-argument"]
+        stdout = (
+            b"export DART_DEFINES=hidden-environment\n"
+            b"error: IOS_DISTRIBUTION_CERTIFICATE_PASSWORD=hidden-password\n"
+            b"error: ##[warning]hidden-workflow-command\n"
+            b"error: Missing entitlement (in target 'YABusWatch')\n"
+            b"error: Missing entitlement (in target 'YABusWatch')\n"
+        )
+        stderr = b"YABus.app: errSecInternalComponent\n"
+        log = self.failure(command, subprocess.CompletedProcess(command, 65, stdout, stderr))
+        self.assertIn("errSecInternalComponent", log)
+        self.assertEqual(log.count("Missing entitlement"), 1)
+        self.assertIn("YABusWatch", log)
+        self.assertNotIn("hidden-", log)
+
+    def test_archive_issues_and_unavailable_result_tool(self):
+        with tempfile.TemporaryDirectory() as folder:
+            command = ["xcodebuild", "archive", "-resultBundlePath", Path(folder)]
+            failed = subprocess.CompletedProcess(command, 65, b"", b"error: phase failed")
+            report = {"errors": [{"message": "Profile mismatch\nhidden-details"}]}
+            summary = subprocess.CompletedProcess([], 0, json.dumps(report).encode(), b"")
+            log = self.failure(command, failed, summary)
+            self.assertIn("Profile mismatch", log)
+            self.assertNotIn("hidden-details", log)
+            for problem in [OSError(), subprocess.CompletedProcess([], 0, b"invalid", b"")]:
+                self.assertIn("phase failed", self.failure(command, failed, problem))
+
+    def test_export_failure_is_bounded_and_hides_certificate_name(self):
+        command = ["xcodebuild", "-exportArchive"]
+        stderr = b'error: exportArchive No matching "Apple Distribution: hidden-name"\n'
+        stderr += b"".join(f"error: issue {i}\n".encode() for i in range(50))
+        log = self.failure(command, subprocess.CompletedProcess(command, 65, b"", stderr))
+        self.assertIn("exportArchive No matching", log)
+        self.assertEqual(log.count("[Xcode]"), 12)
+        self.assertNotIn("hidden-name", log)
+
+    def test_never_log_security_or_codesign_output(self):
+        for tool in ("security", "codesign"):
+            command = [tool, "import", "-P", "hidden-pass"]
+            failed = subprocess.CompletedProcess(command, 65, b"error: hidden", b"error: hidden")
+            self.assertNotIn("hidden", self.failure(command, failed))
 
 
 class SigningTests(unittest.TestCase):
@@ -120,6 +176,10 @@ class SigningTests(unittest.TestCase):
             (work / "export/YABus.ipa").touch()
             store.archive_and_export(work, profiles, IDENTITY)
             archive, export = run.call_args_list
+            self.assertIn("-hideShellScriptEnvironment", archive.args)
+            self.assertEqual(
+                archive.args[archive.args.index("-resultBundlePath") + 1], work / "YABus.xcresult"
+            )
             self.assertIn("YABUS_APP_PROFILE=app-profile", archive.args)
             self.assertIn("YABUS_WIDGET_PROFILE=widget-profile", archive.args)
             self.assertIn("YABUS_WATCH_PROFILE=watch-profile", archive.args)

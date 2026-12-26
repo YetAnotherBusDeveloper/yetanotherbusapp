@@ -7,6 +7,11 @@ on:
         description: 'Release version (e.g. 1.2.0)'
         required: true
         type: string
+      testflight_only:
+        description: 'Only sign and upload iOS to TestFlight (skip GitHub Release, Web deployment and other builds)'
+        required: false
+        type: boolean
+        default: false
       prerelease:
         description: 'Mark as pre-release'
         required: false
@@ -40,6 +45,7 @@ permissions:
 jobs:
   # ── Verify & build ──────────────────────────────────────────────
   build-android:
+    if: inputs.testflight_only == false
     name: Build Android APK
     runs-on: ubuntu-latest
     steps:
@@ -164,6 +170,7 @@ jobs:
           path: build/app/outputs/bundle/release/YABus-${{ inputs.version }}.aab
 
   build-wearos:
+    if: inputs.testflight_only == false
     name: Build Wear OS APK
     runs-on: ubuntu-latest
     steps:
@@ -243,6 +250,7 @@ jobs:
           path: build/wearos/outputs/bundle/release/YABus-WearOS-${{ inputs.version }}.aab
 
   build-web:
+    if: inputs.testflight_only == false
     name: Build Web
     runs-on: ubuntu-latest
     steps:
@@ -293,6 +301,7 @@ jobs:
           path: build/web
 
   build-windows:
+    if: inputs.testflight_only == false
     name: Build Windows
     runs-on: windows-latest
     steps:
@@ -357,6 +366,7 @@ jobs:
           path: windows/installer/YABus-${{ inputs.version }}-windows-x64-setup.exe
 
   build-linux:
+    if: inputs.testflight_only == false
     name: Build Linux
     runs-on: ubuntu-latest
     steps:
@@ -413,6 +423,7 @@ jobs:
           path: build/linux/output/*.AppImage
 
   build-macos:
+    if: inputs.testflight_only == false
     name: Build macOS
     runs-on: macos-latest
     steps:
@@ -463,6 +474,7 @@ jobs:
           path: build/macos/output/YABus-${{ inputs.version }}-macos.dmg
 
   build-ios-ipa:
+    if: inputs.testflight_only == false
     name: Build iOS unsigned IPA
     runs-on: macos-latest
     steps:
@@ -532,7 +544,7 @@ jobs:
   deploy-cloudflare:
     name: Deploy to Cloudflare Workers
     needs: build-web
-    if: inputs.deploy_cloudflare == true
+    if: inputs.testflight_only == false && inputs.deploy_cloudflare == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -557,6 +569,7 @@ jobs:
 
   # ── Create GitHub Release ──────────────────────────────────────
   create-release:
+    if: inputs.testflight_only == false
     name: Create GitHub Release
     needs:
       - build-android
@@ -691,7 +704,11 @@ jobs:
   upload-testflight:
     name: Sign iOS and upload to App Store Connect
     needs: create-release
-    if: github.event_name == 'workflow_dispatch'
+    # Only an explicit iOS-only dispatch can bypass a skipped draft job.
+    if: >-
+      github.event_name == 'workflow_dispatch' && !cancelled() &&
+      ((inputs.testflight_only && needs.create-release.result == 'skipped') ||
+       (!inputs.testflight_only && needs.create-release.result == 'success'))
     permissions:
       contents: read
     runs-on: macos-26

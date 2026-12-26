@@ -195,13 +195,21 @@ YABus 直接使用 APNs，不使用 FCM token 註冊 iOS 裝置。先部署支�
 ### iOS 發布至 App Store Connect / TestFlight
 
 從受信任的分支手動執行 GitHub Actions 的 **Release**，版本填 `X.Y.Z`（不加 `v`）。
-建立 GitHub Release 草稿後，即使勾選 pre-release，也會自動執行 `upload-testflight`：
+預設會先建立 GitHub Release 草稿，再執行 `upload-testflight`。勾選 pre-release 也會上傳。
 
 - GitHub 草稿仍附上可自行簽署的未簽名 `YABus-X.Y.Z.ipa`。
 - 另一台 macOS runner 以 `APP_BUILD_APP_STORE=true` 重新建置並簽署。主程式、Widget 和 Apple Watch App
   使用相同的發布版本與 `github.run_number.github.run_attempt` 建置號（例如 `26.1`，重跑為 `26.2`）。
   驗證匯出的 IPA 後只上傳至 App Store Connect，不附加到 GitHub。上傳不會送審或自動上架。
-- 一般 push、PR 和 nightly 不會上傳。若簽署或上傳失敗，草稿仍保留；修正後可重跑失敗的工作。
+- 一般 push、PR 和 nightly 不會上傳。若簽署或上傳失敗，草稿仍保留。
+
+**只補傳 TestFlight** 時，在 **Release → Run workflow** 選擇含修正的分支，填入原版本並勾選
+`testflight_only`。這次只會建置、簽署、驗證並上傳 App Store 版 IPA，使用新的建置號。
+其他平台、GitHub Release 草稿和 Cloudflare 部署都會跳過，即使 `deploy_cloudflare` 仍勾選也一樣。
+僅更新 Secrets 時，可直接重跑失敗的工作。若改了程式或工作流程，請開新的一次執行，重跑舊工作會沿用原始 commit。
+
+若封存或匯出失敗，在簽署步驟搜尋 `[Xcode]` 查看篩選後的錯誤摘要。原始建置紀錄和
+`.xcresult` 只在暫存目錄中處理，不會上傳為 Actions artifact。
 
 先在 Apple Developer 的 Team `J4ZJ9YAM8U` 設定下表四個明確的 App ID，共用 App Group
 `group.tw.avianjay.taiwanbus.flutter.adhoc`。主程式另需 Push Notifications（production）、
