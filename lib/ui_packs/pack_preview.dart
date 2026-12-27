@@ -236,16 +236,9 @@ class _PackPreviewState extends State<_PackPreview> {
           if (mounted) packNotice(context, l10n.packCopied);
         case _Tool.share:
           final box = anchor.findRenderObject() as RenderBox?;
-          await SharePlus.instance.share(
-            ShareParams(
-              text: pack.source,
-              subject: pack.name.inLanguage(
-                Localizations.localeOf(context).languageCode,
-              ),
-              sharePositionOrigin: box == null
-                  ? null
-                  : box.localToGlobal(Offset.zero) & box.size,
-            ),
+          await PackFiles.export(
+            pack,
+            box == null ? null : box.localToGlobal(Offset.zero) & box.size,
           );
         case _Tool.rollback:
           if (installed == null) return;
@@ -291,7 +284,7 @@ class _PackPreviewState extends State<_PackPreview> {
         _Tool.edit: l10n.packEdit,
       _Tool.remix: l10n.packFork,
       _Tool.copy: l10n.packCopy,
-      _Tool.share: l10n.packShare,
+      _Tool.share: PackFiles.saveDialog ? l10n.packSaveFile : l10n.packShare,
       if (_same && _installed!.canRollBack) _Tool.rollback: l10n.packRollBack,
       if (_same) _Tool.remove: l10n.packRemove,
       _Tool.report: l10n.packReport,

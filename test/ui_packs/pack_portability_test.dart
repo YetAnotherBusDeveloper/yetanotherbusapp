@@ -1,12 +1,15 @@
 // Also run with --platform chrome: numeric and Unicode handling must agree
 // between the Dart VM and the JS runtime. No dart:io or real user settings.
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_files.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
 
@@ -25,6 +28,24 @@ const source = '''
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'file exchange is UTF-8, bounded and contains only the validated source',
+    () async {
+      final pack = UiPack.decode(source);
+      expect(PackFiles.name(pack), 'yabus-test.metro-v1.json');
+      expect(await PackFiles.read(PackFiles.file(pack)), pack.source);
+      for (final bytes in [
+        Uint8List(UiPack.maxBytes + 1),
+        Uint8List.fromList([0x7b, 0xff, 0x7d]),
+      ]) {
+        await expectLater(
+          PackFiles.read(XFile.fromData(bytes, name: 'bad.json')),
+          throwsA(isA<PackFormatException>()),
+        );
+      }
+    },
+  );
 
   test(
     'Unicode, color, duplicate keys and integers have one wire contract',

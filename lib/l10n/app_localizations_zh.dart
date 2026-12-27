@@ -4067,6 +4067,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packBadgeAbove => '路線在上';
+
+  @override
+  String get packOpenFile => '選擇 .json 檔案';
+
+  @override
+  String get packSaveFile => '儲存 .json 檔案';
+
+  @override
+  String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8132,4 +8141,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packBadgeAbove => '路線在上';
+
+  @override
+  String get packOpenFile => '選擇 .json 檔案';
+
+  @override
+  String get packSaveFile => '儲存 .json 檔案';
+
+  @override
+  String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
 }

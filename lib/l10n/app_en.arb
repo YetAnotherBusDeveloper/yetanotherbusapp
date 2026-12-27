@@ -1401,5 +1401,8 @@
   "packInputBottom": "Keep the search box at the bottom",
   "packBadgeStart": "Badge on left",
   "packBadgeEnd": "Badge on right",
-  "packBadgeAbove": "Badge above"
+  "packBadgeAbove": "Badge above",
+  "packOpenFile": "Choose a .json file",
+  "packSaveFile": "Save .json file",
+  "packFileError": "Could not read the selected file. You can paste JSON instead."
 }

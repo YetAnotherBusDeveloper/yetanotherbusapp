@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../app/bus_app.dart';
 import '../core/models.dart' show StopInfo;
@@ -13,6 +12,7 @@ import '../widgets/eta_badge.dart';
 import 'pack.dart';
 import 'pack_catalog.dart';
 import 'pack_editor.dart';
+import 'pack_files.dart';
 import 'pack_library.dart';
 import 'pack_messages.dart';
 import 'pack_search.dart';

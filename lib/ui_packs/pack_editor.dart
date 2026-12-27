@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
+import 'pack_files.dart';
 import 'pack_messages.dart';
 import 'pack_widgets.dart';
 
@@ -38,6 +39,7 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
   late _Json _draft = _initialDraft();
   bool _dirty = false;
   bool _discarding = false;
+  bool _picking = false;
   int _page = 0;
   PackFormatException? _error;
 
@@ -120,6 +122,25 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
     } on PackFormatException catch (error) {
       setState(() => _error = error);
       return null;
+    }
+  }
+
+  Future<void> _pick() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final raw = await PackFiles.pick();
+      if (!mounted || raw == null || !_json || _source.text.isNotEmpty) return;
+      _change(() => _source.text = raw);
+      final pack = _validate();
+      if (pack != null) widget.onPreview(pack);
+    } on PackFormatException catch (error) {
+      if (mounted) setState(() => _error = error);
+    } catch (_) {
+      if (mounted)
+        packNotice(context, AppLocalizations.of(context).packFileError);
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -240,6 +261,12 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
         children: [
           if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
             Text(l10n.packInputHint),
+            if (_source.text.isEmpty)
+              TextButton.icon(
+                onPressed: _picking ? null : _pick,
+                icon: const Icon(Icons.folder_open_rounded),
+                label: Text(l10n.packOpenFile),
+              ),
             const SizedBox(height: 12),
           ],
           Expanded(

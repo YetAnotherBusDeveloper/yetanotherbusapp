@@ -7243,6 +7243,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Badge above'**
   String get packBadgeAbove;
+
+  /// No description provided for @packOpenFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a .json file'**
+  String get packOpenFile;
+
+  /// No description provided for @packSaveFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Save .json file'**
+  String get packSaveFile;
+
+  /// No description provided for @packFileError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the selected file. You can paste JSON instead.'**
+  String get packFileError;
 }
 
 class _AppLocalizationsDelegate

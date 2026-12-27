@@ -1354,5 +1354,8 @@
   "packInputBottom": "將搜尋框放在底部",
   "packBadgeStart": "路線在左",
   "packBadgeEnd": "路線在右",
-  "packBadgeAbove": "路線在上"
+  "packBadgeAbove": "路線在上",
+  "packOpenFile": "選擇 .json 檔案",
+  "packSaveFile": "儲存 .json 檔案",
+  "packFileError": "無法讀取選取的檔案。你也可以直接貼上 JSON。"
 }

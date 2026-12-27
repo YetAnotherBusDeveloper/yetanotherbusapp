@@ -4498,4 +4498,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packBadgeAbove => 'Badge above';
+
+  @override
+  String get packOpenFile => 'Choose a .json file';
+
+  @override
+  String get packSaveFile => 'Save .json file';
+
+  @override
+  String get packFileError =>
+      'Could not read the selected file. You can paste JSON instead.';
 }
