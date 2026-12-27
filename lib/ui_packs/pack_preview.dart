@@ -7,10 +7,16 @@ enum _Choice { install, use }
 /// No live services are mounted inside a preview. Both the action delegate and
 /// the data island are replaced, not just hidden behind IgnorePointer.
 class _PackPreview extends StatefulWidget {
-  const _PackPreview({required this.pack, required this.origin, this.rollback});
+  const _PackPreview({
+    required this.pack,
+    required this.origin,
+    required this.converted,
+    this.rollback,
+  });
 
   final UiPack pack;
   final PackOrigin origin;
+  final bool converted;
   final InstalledPack? rollback;
 
   @override
@@ -20,6 +26,7 @@ class _PackPreview extends StatefulWidget {
 class _PackPreviewState extends State<_PackPreview> {
   late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
   bool _empty = false;
+  Brightness? _brightness;
   bool _busy = false;
   bool? _healthy;
 
@@ -34,60 +41,19 @@ class _PackPreviewState extends State<_PackPreview> {
 
   void _sampleAction(PackAction action) {
     if (action == PackAction.search && pack.search != null) {
+      final brightness = _brightness ?? Theme.of(context).brightness;
       Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => PackSearchPreview(pack: pack)),
+        MaterialPageRoute<void>(
+          builder: (_) => Theme(
+            data: ThemeData(brightness: brightness),
+            child: PackSearchPreview(pack: pack),
+          ),
+        ),
       );
       return;
     }
     final l10n = AppLocalizations.of(context);
     packNotice(context, l10n.packPreviewOnly(action.label(l10n)));
-  }
-
-  Widget _sampleDepartures(PackDepartures block) {
-    final l10n = AppLocalizations.of(context);
-    if (_empty) {
-      return OutlinedButton.icon(
-        onPressed: () => _sampleAction(PackAction.favorites),
-        icon: const Icon(Icons.favorite_outline_rounded),
-        label: Text(l10n.homeSaveStopsTitle),
-      );
-    }
-    final board = block.layout == DepartureLayout.board;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: board ? 2 : 8,
-      children: [
-        Text(
-          l10n.favoritesTitle,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        for (final (name, stop, seconds) in [
-          ('307', l10n.packSampleStop, 120),
-          ('21', l10n.packSampleStopTwo, 360),
-        ].take(block.limit))
-          HomeDepartureRow(
-            name: name,
-            suffix: stop,
-            board: board,
-            details: l10n.packSample,
-            leading: EtaBadge(
-              stop: StopInfo(
-                routeKey: 0,
-                pathId: 0,
-                stopId: 0,
-                stopName: stop,
-                sequence: 0,
-                lon: 0,
-                lat: 0,
-                sec: seconds,
-              ),
-              alwaysShowSeconds: false,
-              size: 50,
-            ),
-            onTap: () => _sampleAction(PackAction.favorites),
-          ),
-      ],
-    );
   }
 
   String _primary(AppLocalizations l10n) {
@@ -141,6 +107,10 @@ class _PackPreviewState extends State<_PackPreview> {
             ),
             const SizedBox(height: 10),
             Text(access),
+            if (widget.converted) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packConversionNote),
+            ],
             if (pack.search != null) ...[
               const SizedBox(height: 10),
               Text(l10n.packSearchHint),
@@ -304,6 +274,8 @@ class _PackPreviewState extends State<_PackPreview> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
+    final dark =
+        (_brightness ?? Theme.of(context).brightness) == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -333,8 +305,25 @@ class _PackPreviewState extends State<_PackPreview> {
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: Text(
                         l10n.packSample,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: colors.onSecondaryContainer),
                       ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('pack-preview-brightness'),
+                    tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
+                    color: colors.onSecondaryContainer,
+                    icon: Icon(
+                      dark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                    ),
+                    onPressed: () => setState(
+                      () => _brightness = dark
+                          ? Brightness.light
+                          : Brightness.dark,
                     ),
                   ),
                   if (pack.search != null)
@@ -358,10 +347,10 @@ class _PackPreviewState extends State<_PackPreview> {
             ),
           ),
           Expanded(
-            child: PackView(
+            child: PackSample(
               pack: pack,
-              data: (favorites: _empty ? 0 : 2, regions: 2),
-              departures: _sampleDepartures,
+              empty: _empty,
+              brightness: _brightness,
               open: _sampleAction,
               onFrame: (healthy) {
                 if (healthy != _healthy) setState(() => _healthy = healthy);

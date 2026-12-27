@@ -1404,5 +1404,19 @@
   "packBadgeAbove": "路線在上",
   "packOpenFile": "選擇 .json 檔案",
   "packSaveFile": "儲存 .json 檔案",
-  "packFileError": "無法讀取選取的檔案。你也可以直接貼上 JSON。"
+  "packFileError": "無法讀取選取的檔案。你也可以直接貼上 JSON。",
+  "packLive": "顯示或隱藏即時預覽",
+  "packLastValid": "上一次有效的預覽",
+  "packPriorThemes": "找回舊版主題",
+  "packPriorHint": "這台裝置有舊版主題。可逐一預覽轉換，不會覆寫原稿。",
+  "packConverted": "偵測到舊主題，將轉成可編輯的介面包。",
+  "packCleaned": "已整理貼上的格式，分享時會使用標準 JSON。",
+  "packConversionNote": "已轉換舊主題。僅套用首頁能支援的樣式；底列、到站警示色及其他頁面維持原生設定。",
+  "packErrorLine": "第 {line} 行",
+  "@packErrorLine": {"placeholders": {"line": {"type": "int"}}},
+  "packSuggestion": "是否想寫 {name}？",
+  "@packSuggestion": {"placeholders": {"name": {"type": "String"}}},
+  "packFilled": "底色",
+  "packRing": "外框",
+  "packPlain": "純文字"
 }

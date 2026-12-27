@@ -4,19 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/bus_app.dart';
-import '../core/models.dart' show StopInfo;
 import '../l10n/app_localizations.dart';
 import '../screens/feedback_screen.dart';
-import '../screens/home_favorites_view.dart';
-import '../widgets/eta_badge.dart';
 import 'pack.dart';
 import 'pack_catalog.dart';
 import 'pack_editor.dart';
 import 'pack_files.dart';
 import 'pack_library.dart';
 import 'pack_messages.dart';
+import 'pack_sample.dart';
 import 'pack_search.dart';
-import 'pack_view.dart';
+import 'pack_theme.dart';
 import 'pack_widgets.dart';
 
 part 'pack_preview.dart';
@@ -35,12 +33,17 @@ void _preview(
   UiPack pack,
   PackOrigin origin, {
   InstalledPack? rollback,
+  bool converted = false,
 }) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       settings: const RouteSettings(name: '$_studioRoute/preview'),
-      builder: (_) =>
-          _PackPreview(pack: pack, origin: origin, rollback: rollback),
+      builder: (_) => _PackPreview(
+        pack: pack,
+        origin: origin,
+        rollback: rollback,
+        converted: converted,
+      ),
     ),
   );
 }
@@ -50,6 +53,7 @@ void _edit(
   UiPack? from,
   bool update = false,
   bool importJson = false,
+  String? initialSource,
 }) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -58,7 +62,9 @@ void _edit(
         from: from,
         update: update,
         startWithJson: importJson,
-        onPreview: (pack) => _preview(context, pack, PackOrigin.local),
+        initialSource: initialSource,
+        onPreview: (pack, converted) =>
+            _preview(context, pack, PackOrigin.local, converted: converted),
       ),
     ),
   );
@@ -97,6 +103,7 @@ class PackStudioScreen extends StatefulWidget {
 class _PackStudioScreenState extends State<PackStudioScreen> {
   late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
   Future<PackCatalog>? _loading;
+  List<String> _priorThemes = const [];
 
   @override
   void didChangeDependencies() {
@@ -105,8 +112,45 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   }
 
   Future<PackCatalog> _load(AssetBundle bundle) async {
+    final storage = AppControllerScope.read(context).storage;
     await _library.load();
+    _priorThemes = await storage.loadPriorThemeSources();
     return PackCatalog.load(bundle);
+  }
+
+  Future<void> _choosePriorTheme() async {
+    final l10n = AppLocalizations.of(context);
+    final language = Localizations.localeOf(context).languageCode;
+    final titles = <String>[];
+    for (final source in _priorThemes) {
+      try {
+        titles.add(PackImport.parse(source).pack.name.inLanguage(language));
+      } on PackFormatException catch (error) {
+        titles.add(validationMessage(l10n, error));
+      }
+      if (titles.length % 4 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    if (!mounted) return;
+    final index = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(l10n.packPriorThemes),
+        children: [
+          for (final (i, title) in titles.indexed)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, i),
+              child: Text('${i + 1} · $title'),
+            ),
+        ],
+      ),
+    );
+    if (index == null || !mounted) return;
+    final source = _priorThemes[index];
+    if (source.length > UiPack.maxBytes) {
+      packNotice(context, l10n.packLimit);
+      return;
+    }
+    _edit(context, importJson: true, initialSource: source);
   }
 
   Future<void> _change(Future<void> Function() action) async {
@@ -232,6 +276,14 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
             ),
           ),
         ),
+        if (_priorThemes.isNotEmpty)
+          ListTile(
+            key: const ValueKey('pack-prior-themes'),
+            leading: const Icon(Icons.history_rounded),
+            title: Text(l10n.packPriorThemes),
+            subtitle: Text(l10n.packPriorHint),
+            onTap: _choosePriorTheme,
+          ),
         if (installed.isNotEmpty || _library.damaged.isNotEmpty) ...[
           const SizedBox(height: 24),
           _Heading(l10n.packShelf),

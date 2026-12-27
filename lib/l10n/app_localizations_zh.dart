@@ -4076,6 +4076,46 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
+
+  @override
+  String get packLive => '顯示或隱藏即時預覽';
+
+  @override
+  String get packLastValid => '上一次有效的預覽';
+
+  @override
+  String get packPriorThemes => '找回舊版主題';
+
+  @override
+  String get packPriorHint => '這台裝置有舊版主題。可逐一預覽轉換，不會覆寫原稿。';
+
+  @override
+  String get packConverted => '偵測到舊主題，將轉成可編輯的介面包。';
+
+  @override
+  String get packCleaned => '已整理貼上的格式，分享時會使用標準 JSON。';
+
+  @override
+  String get packConversionNote => '已轉換舊主題。僅套用首頁能支援的樣式；底列、到站警示色及其他頁面維持原生設定。';
+
+  @override
+  String packErrorLine(int line) {
+    return '第 $line 行';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return '是否想寫 $name？';
+  }
+
+  @override
+  String get packFilled => '底色';
+
+  @override
+  String get packRing => '外框';
+
+  @override
+  String get packPlain => '純文字';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8150,4 +8190,44 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
+
+  @override
+  String get packLive => '顯示或隱藏即時預覽';
+
+  @override
+  String get packLastValid => '上一次有效的預覽';
+
+  @override
+  String get packPriorThemes => '找回舊版主題';
+
+  @override
+  String get packPriorHint => '這台裝置有舊版主題。可逐一預覽轉換，不會覆寫原稿。';
+
+  @override
+  String get packConverted => '偵測到舊主題，將轉成可編輯的介面包。';
+
+  @override
+  String get packCleaned => '已整理貼上的格式，分享時會使用標準 JSON。';
+
+  @override
+  String get packConversionNote => '已轉換舊主題。僅套用首頁能支援的樣式；底列、到站警示色及其他頁面維持原生設定。';
+
+  @override
+  String packErrorLine(int line) {
+    return '第 $line 行';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return '是否想寫 $name？';
+  }
+
+  @override
+  String get packFilled => '底色';
+
+  @override
+  String get packRing => '外框';
+
+  @override
+  String get packPlain => '純文字';
 }

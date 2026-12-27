@@ -60,7 +60,7 @@ class StorageService {
 
   Future<void> saveSettings(AppSettings settings, {int? modifiedAtMs}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+    await prefs.setString(_settingsKey, _encodeSettings(prefs, settings));
     await prefs.setInt(
       _settingsLastModifiedAtKey,
       modifiedAtMs ?? DateTime.now().millisecondsSinceEpoch,
@@ -70,7 +70,40 @@ class StorageService {
   /// Save device-only settings and repairs without advancing the sync timestamp.
   Future<void> saveLocalSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+    await prefs.setString(_settingsKey, _encodeSettings(prefs, settings));
+  }
+
+  // Preserve drafts from installations of PR #178 during *any* settings
+  // rewrite. They stay out of AppSettings, sync payloads and startup rendering.
+  Map<String, dynamic> _themeDrafts(SharedPreferences prefs) {
+    final raw = prefs.getString(_settingsKey);
+    if (raw == null ||
+        (!raw.contains('"themeSource"') && !raw.contains('"ownThemes"'))) {
+      return const {};
+    }
+    try {
+      final old = jsonDecode(raw) as Map<String, dynamic>;
+      return {
+        for (final key in const ['themeSource', 'ownThemes'])
+          if (old.containsKey(key)) key: old[key],
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  String _encodeSettings(SharedPreferences prefs, AppSettings settings) =>
+      jsonEncode({...settings.toJson(), ..._themeDrafts(prefs)});
+
+  /// An opt-in rescue path only. Do not silently apply even the active theme.
+  Future<List<String>> loadPriorThemeSources() async {
+    final old = _themeDrafts(await SharedPreferences.getInstance());
+    final sources = <String>{
+      if (old['themeSource'] case final String active) active,
+      if (old['ownThemes'] case final List<dynamic> saved)
+        ...saved.whereType<String>().take(30),
+    };
+    return sources.where((s) => s.trim().isNotEmpty).toList();
   }
 
   Future<int?> loadBackgroundColorCache(String? path) async {

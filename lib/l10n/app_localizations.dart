@@ -7261,6 +7261,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not read the selected file. You can paste JSON instead.'**
   String get packFileError;
+
+  /// No description provided for @packLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle live preview'**
+  String get packLive;
+
+  /// No description provided for @packLastValid.
+  ///
+  /// In en, this message translates to:
+  /// **'Last valid preview'**
+  String get packLastValid;
+
+  /// No description provided for @packPriorThemes.
+  ///
+  /// In en, this message translates to:
+  /// **'Recover earlier themes'**
+  String get packPriorThemes;
+
+  /// No description provided for @packPriorHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview and convert themes on this device without replacing the originals.'**
+  String get packPriorHint;
+
+  /// No description provided for @packConverted.
+  ///
+  /// In en, this message translates to:
+  /// **'This earlier theme will be converted to an editable pack.'**
+  String get packConverted;
+
+  /// No description provided for @packCleaned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pasted formatting was cleaned up. Sharing uses standard JSON.'**
+  String get packCleaned;
+
+  /// No description provided for @packConversionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Converted from an earlier theme. Only supported home styles carry over. Navigation, arrival warning colors and other screens remain native.'**
+  String get packConversionNote;
+
+  /// No description provided for @packErrorLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line {line}'**
+  String packErrorLine(int line);
+
+  /// No description provided for @packSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Did you mean {name}?'**
+  String packSuggestion(String name);
+
+  /// No description provided for @packFilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Filled'**
+  String get packFilled;
+
+  /// No description provided for @packRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring'**
+  String get packRing;
+
+  /// No description provided for @packPlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain'**
+  String get packPlain;
 }
 
 class _AppLocalizationsDelegate

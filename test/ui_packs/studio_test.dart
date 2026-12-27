@@ -20,6 +20,7 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_editor.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_home.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_sample.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
@@ -347,6 +348,102 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'recover a #178 draft explicitly, preview both modes, and preserve the archive',
+    (tester) async {
+      const previous = r'''{
+        "name":"夜車",
+        "vars":{"accent":"#654"},
+        "colors":{"primary":"$accent"},
+        "home":{"layout":"list","times":"ring"}
+      }''';
+      SharedPreferences.setMockInitialValues({
+        ...prefs,
+        'app_settings': jsonEncode({
+          ...jsonDecode(prefs['app_settings']!) as Map,
+          'themeSource': previous,
+          'ownThemes': [previous],
+        }),
+      });
+      await pump(tester, studio: true);
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(controller.uiPacks.active, isNull);
+      await tap(tester, key('pack-prior-themes'));
+      await tap(tester, find.text('1 · 夜車'));
+      expect(find.text(l10n.packConverted), findsOneWidget);
+      expect(key('pack-editor-live'), findsOneWidget);
+      expect(controller.favoritesReady, isFalse);
+      await tap(tester, key('pack-editor-preview'));
+      await tap(tester, key('pack-preview-brightness'));
+      expect(
+        Theme.of(
+          tester.element(find.byType(HomeDepartureRow).first),
+        ).brightness,
+        Brightness.dark,
+      );
+      await tap(tester, key('pack-primary'));
+      expect(find.text(l10n.packConversionNote), findsOneWidget);
+      await tap(tester, key('pack-install-only'));
+      final pack = controller.uiPacks.installed.single.pack;
+      expect(pack.name.zh, '夜車');
+      expect(
+        pack.pages.single.blocks.whereType<PackDepartures>().single.times,
+        DepartureTimeStyle.ring,
+      );
+      expect(await controller.storage.loadPriorThemeSources(), [previous]);
+      expect(controller.settings.homeLayout, HomeLayout.classic);
+      expect(controller.uiPacks.active, isNull);
+      expect(repository.liveRequests, 0);
+      expect(location.requests + location.checks, 0);
+    },
+  );
+
+  testWidgets(
+    'a broken first paste cannot overwrite the last valid preview or saved install',
+    (tester) async {
+      await pump(
+        tester,
+        studio: true,
+        includeLocal: true,
+        size: const Size(1280, 850),
+      );
+      final original = controller.uiPacks.installed.single;
+      await tap(tester, key('pack-card-local-community.rider'));
+      await tap(tester, key('pack-tools'));
+      await tap(tester, find.text(l10n.packEdit));
+      await tap(tester, key('pack-editor-switch'));
+      final live = key('pack-editor-live');
+      final before = tester.widget<PackSample>(live).pack;
+      await tester.enterText(key('pack-json'), '{\n"name":\n}');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining(l10n.packErrorLine(3)), findsOneWidget);
+      expect(tester.widget<PackSample>(live).pack, same(before));
+      await tap(tester, key('pack-editor-preview'));
+      expect(key('pack-primary'), findsNothing);
+      expect(controller.uiPacks.installed.single, same(original));
+      await tester.enterText(key('pack-json'), '{"colors":{"primry":"#123"}}');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(
+        find.textContaining(l10n.packSuggestion('primary')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        key('pack-json'),
+        '```json\n${fixture(version: 2).source}\n```',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(tester.widget<PackSample>(live).pack.version, 2);
+      expect(find.text(l10n.packCleaned), findsOneWidget);
+      await tester.enterText(key('pack-json'), 'x' * (UiPack.maxBytes + 1));
+      await tester.pump();
+      expect(
+        tester.widget<IconButton>(key('pack-editor-preview')).onPressed,
+        isNull,
+      );
+      expect(controller.uiPacks.installed.single, same(original));
+    },
+  );
 
   testWidgets(
     'invalid import stays in editor; a valid local copy can be installed without activation and uninstalled',

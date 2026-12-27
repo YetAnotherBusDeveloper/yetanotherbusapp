@@ -4508,4 +4508,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get packFileError =>
       'Could not read the selected file. You can paste JSON instead.';
+
+  @override
+  String get packLive => 'Toggle live preview';
+
+  @override
+  String get packLastValid => 'Last valid preview';
+
+  @override
+  String get packPriorThemes => 'Recover earlier themes';
+
+  @override
+  String get packPriorHint =>
+      'Preview and convert themes on this device without replacing the originals.';
+
+  @override
+  String get packConverted =>
+      'This earlier theme will be converted to an editable pack.';
+
+  @override
+  String get packCleaned =>
+      'Pasted formatting was cleaned up. Sharing uses standard JSON.';
+
+  @override
+  String get packConversionNote =>
+      'Converted from an earlier theme. Only supported home styles carry over. Navigation, arrival warning colors and other screens remain native.';
+
+  @override
+  String packErrorLine(int line) {
+    return 'Line $line';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return 'Did you mean $name?';
+  }
+
+  @override
+  String get packFilled => 'Filled';
+
+  @override
+  String get packRing => 'Ring';
+
+  @override
+  String get packPlain => 'Plain';
 }

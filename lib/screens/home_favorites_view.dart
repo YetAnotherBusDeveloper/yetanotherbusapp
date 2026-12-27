@@ -10,6 +10,7 @@ import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
+import '../core/departure_style.dart';
 import '../core/favorite_live_times.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
@@ -36,19 +37,16 @@ import 'search_screen.dart';
 /// is there the moment the app opens. Search, nearby stops and the bus map stay
 /// one tap away around them.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key}) : limit = null, board = false;
+  const HomeFavoritesView({super.key}) : style = null;
 
   /// A native, non-scrolling island for an alternate home layout. Deliberately
   /// excludes the layout notice, suggestions and automatic nearby lookup.
   const HomeFavoritesView.departures({
-    required int limit,
-    required this.board,
+    required DepartureStyle this.style,
     super.key,
-  }) : assert(limit > 0 && limit <= 8),
-       limit = limit;
+  });
 
-  final int? limit;
-  final bool board;
+  final DepartureStyle? style;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -63,7 +61,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
 
   // Scrolling the island in and out of view must not restart the network load.
   @override
-  bool get wantKeepAlive => widget.limit != null;
+  bool get wantKeepAlive => widget.style != null;
 
   // Keep the choice on screen for this visit even after recording that the
   // notice was seen. Live arrival updates mustn't make it disappear.
@@ -74,6 +72,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   final _clock = ValueNotifier<int>(0);
   Timer? _ticker;
   int _secondsToRefresh = 0;
+  int _refreshInterval = 0;
 
   /// Switched off, times are updated on opening the screen or pulling down.
   bool _autoUpdate = true;
@@ -207,7 +206,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 
   void _syncUsualBus(AppController controller) {
-    if (widget.limit != null) return;
+    if (widget.style != null) return;
     final settings = controller.settings;
     final key = (
       settings.enableSmartRecommendations,
@@ -371,6 +370,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       errorSeconds: controller.settings.busErrorUpdateTime,
       retryAfter: controller.repository.realtimeRetryAfter,
     );
+    _refreshInterval = _secondsToRefresh;
   }
 
   void _selectGroup(String group) {
@@ -487,6 +487,10 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           isLoading: stop == null && !_hasLoaded,
           alwaysShowSeconds: alwaysShowSeconds,
           size: _badgeSize(context),
+          style: widget.style,
+          refreshFraction: !_autoUpdate || _refreshing || _refreshInterval == 0
+              ? null
+              : _secondsToRefresh / _refreshInterval,
         ),
       );
 
@@ -506,7 +510,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         final destination = favorite.destinationStopName?.trim() ?? '';
         return HomeDepartureRow(
           key: key,
-          board: widget.board,
+          style: widget.style,
           leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
           name:
               resolved?.route.transitName.displayForLocale(locale) ??
@@ -533,7 +537,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         final route = arrival?.result.route;
         return HomeDepartureRow(
           key: key,
-          board: widget.board,
+          style: widget.style,
           leading: _buildBadge(
             arrival?.result.matchedStop,
             alwaysShowSeconds: showSeconds,
@@ -557,7 +561,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       case FavoriteRoute():
         return HomeDepartureRow(
           key: key,
-          board: widget.board,
+          style: widget.style,
           leading: RouteNameBadge(
             name: favorite.routeName,
             size: _badgeSize(context),
@@ -598,7 +602,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           isUsual: true,
           saved: savedUsual != null,
         ),
-      for (final favorite in favorites.take(widget.limit ?? favorites.length))
+      for (final favorite in favorites.take(
+        widget.style?.limit ?? favorites.length,
+      ))
         if (usual == null || !favorite.sameAs(usual))
           _buildRow(controller, favorite, isUsual: false, saved: true),
     ];
@@ -611,7 +617,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
             groups: _groupsWithFavorites(controller),
             selected: group,
             onSelected: _selectGroup,
-            onRefresh: widget.limit == null ? null : _manualRefresh,
+            onRefresh: widget.style == null ? null : _manualRefresh,
             onManage: () => _push(
               AppRoutes.favorites,
               FavoritesScreen(initialGroupName: group),
@@ -626,13 +632,20 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, row) in rows.indexed) ...[
-              if (index > 0) SizedBox(height: widget.board ? 2 : 8),
+              if (index > 0)
+                SizedBox(
+                  height: switch (widget.style?.layout) {
+                    DepartureLayout.board => 2,
+                    DepartureLayout.lines => 0,
+                    _ => 8,
+                  },
+                ),
               StartupEntrance.block(2 + index, child: row),
             ],
           ],
         ),
       ),
-      if (group == null && widget.limit == null) ...[
+      if (group == null && widget.style == null) ...[
         if (rows.isNotEmpty) const SizedBox(height: 16),
         StartupEntrance.block(
           2,
@@ -749,7 +762,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     final controller = AppControllerScope.of(context);
     final l10n = AppLocalizations.of(context);
     final error = _preparationError;
-    if (widget.limit != null) {
+    if (widget.style != null) {
       if (error != null) return _buildPreparationError(error);
       if (!_ready) return const LinearProgressIndicator();
       if (_groupName == null) {
@@ -1064,7 +1077,7 @@ class HomeDepartureRow extends StatelessWidget {
     required this.onTap,
     this.suffix,
     this.isUsual = false,
-    this.board = false,
+    this.style,
     super.key,
   });
 
@@ -1075,29 +1088,37 @@ class HomeDepartureRow extends StatelessWidget {
   final String? suffix;
   final String details;
   final bool isUsual;
-  final bool board;
+  final DepartureStyle? style;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final board = style?.layout == DepartureLayout.board;
+    final lines = style?.layout == DepartureLayout.lines;
+    final border = style?.borderWidth == 0
+        ? BorderSide.none
+        : BorderSide(
+            color: isUsual ? colors.primary : colors.outlineVariant,
+            width: style?.borderWidth ?? 1,
+          );
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(board ? 8 : 24),
-        side: BorderSide(
-          color: isUsual ? colors.primary : colors.outlineVariant,
-        ),
-      ),
+      shape: lines
+          ? Border(bottom: border)
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(style?.radius ?? 24),
+              side: border,
+            ),
       child: MergeSemantics(
         child: Semantics(
           button: true,
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: board
+              padding: board || lines
                   ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
                   : const EdgeInsets.fromLTRB(14, 14, 10, 14),
               child: Row(

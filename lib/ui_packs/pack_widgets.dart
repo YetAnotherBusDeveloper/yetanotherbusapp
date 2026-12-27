@@ -2,27 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
-
-extension PackStyle on PackTheme {
-  double get radius => switch (shape) {
-    PackShape.square => 8,
-    PackShape.soft => 18,
-    PackShape.round => 28,
-  };
-
-  double get gap => switch (spacing) {
-    PackSpacing.compact => 8,
-    PackSpacing.regular => 12,
-    PackSpacing.airy => 18,
-  };
-
-  ColorScheme colors(ThemeData base) => seed == null
-      ? base.colorScheme
-      : ColorScheme.fromSeed(
-          seedColor: Color(seed!),
-          brightness: base.brightness,
-        );
-}
+import 'pack_theme.dart';
 
 extension PackActionPresentation on PackAction {
   IconData get icon => switch (this) {
@@ -111,32 +91,48 @@ class PackPanelView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final ink = Theme.of(context).extension<PackInk>();
+    final gradient = tone == PackTone.ink ? ink?.header : null;
+    final customHeader = gradient != null && gradient.isNotEmpty;
     final (background, foreground) = switch (tone) {
       PackTone.card => (colors.surface, colors.onSurface),
       PackTone.soft => (colors.primaryContainer, colors.onPrimaryContainer),
-      PackTone.ink => (colors.primary, colors.onPrimary),
+      PackTone.ink => (colors.primary, ink?.headerText ?? colors.onPrimary),
     };
     return Material(
       color: background,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(style.radius),
         side: tone == PackTone.card
-            ? BorderSide(color: colors.outlineVariant)
+            ? style.border(colors.outlineVariant)
             : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
-      child: CustomPaint(
-        painter: tone == PackTone.card
-            ? null
-            : TrackPattern(foreground.withValues(alpha: .095)),
-        child: Padding(
-          padding: EdgeInsets.all(style.gap + 8),
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: foreground),
-            child: Column(
-              spacing: style.gap,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+      child: Ink(
+        decoration: customHeader
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: gradient.length == 1
+                      ? [gradient.first, gradient.first]
+                      : gradient,
+                ),
+              )
+            : const BoxDecoration(),
+        child: CustomPaint(
+          painter: tone == PackTone.card || customHeader
+              ? null
+              : TrackPattern(foreground.withValues(alpha: .095)),
+          child: Padding(
+            padding: EdgeInsets.all(style.gap + 8),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: foreground),
+              child: Column(
+                spacing: style.gap,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
             ),
           ),
         ),
@@ -237,7 +233,9 @@ class _Shortcut extends StatelessWidget {
         color: colors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(pill ? 40 : radius),
-          side: BorderSide(color: colors.outlineVariant),
+          side:
+              theme.extension<PackInk>()?.style.border(colors.outlineVariant) ??
+              BorderSide(color: colors.outlineVariant),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

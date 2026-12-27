@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import '../l10n/app_localizations.dart';
 import 'pack.dart';
 import 'pack_files.dart';
 import 'pack_messages.dart';
+import 'pack_sample.dart';
 import 'pack_widgets.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -20,20 +22,31 @@ class PackEditorScreen extends StatefulWidget {
     this.from,
     this.update = false,
     this.startWithJson = false,
+    this.initialSource,
     super.key,
   });
 
   final UiPack? from;
   final bool update;
   final bool startWithJson;
-  final ValueChanged<UiPack> onPreview;
+  final String? initialSource;
+  final void Function(UiPack, bool converted) onPreview;
 
   @override
   State<PackEditorScreen> createState() => _PackEditorScreenState();
 }
 
 class _PackEditorScreenState extends State<PackEditorScreen> {
-  final _source = TextEditingController();
+  late final _source = TextEditingController(text: widget.initialSource);
+  final _undo = UndoHistoryController();
+  Timer? _debounce;
+  UiPack? _lastValid;
+  bool _converted = false;
+  bool _cleaned = false;
+  bool _rejectedPaste = false;
+  bool _initialized = false;
+  bool? _showLive;
+  Brightness? _brightness;
   late final String _id = 'local.${DateTime.now().microsecondsSinceEpoch}';
   late bool _json = widget.startWithJson;
   late _Json _draft = _initialDraft();
@@ -96,7 +109,17 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    if (!_json || _source.text.isNotEmpty) _compile();
+  }
+
+  @override
   void dispose() {
+    _debounce?.cancel();
+    _undo.dispose();
     _source.dispose();
     super.dispose();
   }
@@ -105,6 +128,15 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
     change();
     _dirty = true;
     _error = null;
+    _rejectedPaste = false;
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) {
+        setState(() {
+          _compile();
+        });
+      }
+    });
   });
 
   void _writeLocal(_Json map, String key, String value) {
@@ -115,14 +147,38 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
     }
   }
 
-  UiPack? _validate() {
-    FocusScope.of(context).unfocus();
+  /// Retain the last good *picture*, never an installable last good draft.
+  /// An explicit preview always compiles again, even inside the debounce window.
+  UiPack? _compile() {
+    if (_rejectedPaste) return null;
     try {
-      return UiPack.decode(_json ? _source.text : jsonEncode(_draft));
+      if (_json) {
+        final result = PackImport.parse(_source.text);
+        _lastValid = result.pack;
+        _converted = result.convertedTheme;
+        _cleaned = result.cleaned;
+      } else {
+        _lastValid = UiPack.decode(jsonEncode(_draft));
+      }
+      _error = null;
+      return _lastValid;
     } on PackFormatException catch (error) {
-      setState(() => _error = error);
+      _error = error;
       return null;
     }
+  }
+
+  UiPack? _validate() {
+    FocusScope.of(context).unfocus();
+    _debounce?.cancel();
+    UiPack? result;
+    setState(() => result = _compile());
+    return result;
+  }
+
+  void _preview() {
+    final result = _validate();
+    if (result != null) widget.onPreview(result, _converted);
   }
 
   Future<void> _pick() async {
@@ -132,13 +188,13 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
       final raw = await PackFiles.pick();
       if (!mounted || raw == null || !_json || _source.text.isNotEmpty) return;
       _change(() => _source.text = raw);
-      final pack = _validate();
-      if (pack != null) widget.onPreview(pack);
+      _preview();
     } on PackFormatException catch (error) {
       if (mounted) setState(() => _error = error);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         packNotice(context, AppLocalizations.of(context).packFileError);
+      }
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -200,6 +256,16 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
           title: Text(_json ? l10n.packSource : l10n.packEdit),
           actions: [
             IconButton(
+              key: const ValueKey('pack-live-toggle'),
+              tooltip: l10n.packLive,
+              onPressed: () => setState(
+                () => _showLive =
+                    !(_showLive ??
+                        (_json || MediaQuery.sizeOf(context).width >= 840)),
+              ),
+              icon: const Icon(Icons.view_sidebar_outlined),
+            ),
+            IconButton(
               key: const ValueKey('pack-editor-switch'),
               tooltip: _json ? l10n.packEdit : l10n.packSource,
               onPressed: _switch,
@@ -213,10 +279,7 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
               key: const ValueKey('pack-editor-preview'),
               tooltip: l10n.packPreview,
               icon: const Icon(Icons.visibility_outlined),
-              onPressed: () {
-                final result = _validate();
-                if (result != null) widget.onPreview(result);
-              },
+              onPressed: _rejectedPaste ? null : _preview,
             ),
           ],
         ),
@@ -224,28 +287,8 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
           top: false,
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: Column(
-                children: [
-                  if (_error case final error?)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 8,
-                      ),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          validationMessage(l10n, error),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ),
-                  Expanded(child: _json ? _raw(l10n) : _visual(l10n)),
-                ],
-              ),
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: LayoutBuilder(builder: _layout),
             ),
           ),
         ),
@@ -253,14 +296,129 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
     );
   }
 
-  Widget _raw(AppLocalizations l10n) {
+  Widget _layout(BuildContext context, BoxConstraints size) {
+    final l10n = AppLocalizations.of(context);
+    final wide = size.maxWidth >= 840;
+    final pack = _lastValid;
+    final error = _error;
+    final status = error != null
+        ? validationMessage(l10n, error)
+        : _converted
+        ? l10n.packConverted
+        : _cleaned
+        ? l10n.packCleaned
+        : null;
+    final live =
+        (_showLive ?? (wide || _json)) && (wide || size.maxHeight > 540);
+    final dark =
+        (_brightness ?? Theme.of(context).brightness) == Brightness.dark;
+    return Flex(
+      direction: wide ? Axis.horizontal : Axis.vertical,
+      children: [
+        if (live && pack != null)
+          SizedBox(
+            width: wide ? 380 : double.infinity,
+            height: wide ? double.infinity : size.maxHeight * .35,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          error == null ? l10n.packSample : l10n.packLastValid,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: dark
+                            ? l10n.themeModeLight
+                            : l10n.themeModeDark,
+                        icon: Icon(
+                          dark
+                              ? Icons.light_mode_outlined
+                              : Icons.dark_mode_outlined,
+                        ),
+                        onPressed: () => setState(
+                          () => _brightness = dark
+                              ? Brightness.light
+                              : Brightness.dark,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: ExcludeSemantics(
+                        child: IgnorePointer(
+                          child: TickerMode(
+                            enabled: false,
+                            child: PackSample(
+                              key: const ValueKey('pack-editor-live'),
+                              pack: pack,
+                              brightness: _brightness,
+                              open: (_) {},
+                              empty: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          key: const ValueKey('pack-editor-fields'),
+          child: Column(
+            children: [
+              if (status != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: size.maxHeight * .24),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 6,
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        status,
+                        style: TextStyle(
+                          color: error == null
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(child: _json ? _raw(l10n, size) : _visual(l10n)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _raw(AppLocalizations l10n, BoxConstraints size) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (MediaQuery.viewInsetsOf(context).bottom == 0) ...[
-            Text(l10n.packInputHint),
+          if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+              size.maxHeight > 280) ...[
+            if (_source.text.isEmpty)
+              Text(
+                l10n.packInputHint,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
             if (_source.text.isEmpty)
               TextButton.icon(
                 onPressed: _picking ? null : _pick,
@@ -273,6 +431,7 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
             child: TextField(
               key: const ValueKey('pack-json'),
               controller: _source,
+              undoController: _undo,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
               textAlignVertical: TextAlignVertical.top,
               expands: true,
@@ -286,19 +445,66 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
                 TextInputFormatter.withFunction((oldValue, next) {
                   // Never silently accept a truncated paste.
                   if (next.text.length <= UiPack.maxBytes) return next;
-                  setState(
-                    () => _error = const PackFormatException(
-                      r'$',
-                      PackIssue.limit,
-                    ),
-                  );
+                  _debounce?.cancel();
+                  setState(() {
+                    _rejectedPaste = true;
+                    _error = const PackFormatException(r'$', PackIssue.limit);
+                  });
                   return oldValue;
                 }),
               ],
               onChanged: (_) => _change(() {}),
             ),
           ),
+          if (size.maxHeight >= 260)
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ValueListenableBuilder(
+                    valueListenable: _undo,
+                    builder: (_, value, _) => IconButton(
+                      tooltip: l10n.commonUndo,
+                      onPressed: value.canUndo ? _undo.undo : null,
+                      icon: const Icon(Icons.undo_rounded),
+                    ),
+                  ),
+                  for (final token in const [
+                    '{',
+                    '}',
+                    '"',
+                    ':',
+                    ',',
+                    '[',
+                    ']',
+                    '#',
+                  ])
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => _insert(token),
+                      child: Text(token),
+                    ),
+                ],
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  void _insert(String token) {
+    final selection = _source.selection;
+    final text = _source.text;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    if (text.length - (end - start) + token.length > UiPack.maxBytes) return;
+    _change(
+      () => _source.value = TextEditingValue(
+        text: text.replaceRange(start, end, token),
+        selection: TextSelection.collapsed(offset: start + token.length),
       ),
     );
   }
@@ -611,7 +817,11 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
                               'grid': l10n.packGrid,
                               'pills': l10n.packPills,
                             }
-                          : {'cards': l10n.packCards, 'board': l10n.packBoard},
+                          : {
+                              'cards': l10n.packCards,
+                              'board': l10n.packBoard,
+                              'lines': l10n.packRows,
+                            },
                       selected: edit['layout'] ?? (actions ? 'rows' : 'cards'),
                       onSelect: (value) => update(() => edit['layout'] = value),
                     ),
@@ -639,6 +849,15 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
                     ),
                   ],
                   if (type == 'departures') ...[
+                    _Options(
+                      values: {
+                        'filled': l10n.packFilled,
+                        'ring': l10n.packRing,
+                        'plain': l10n.packPlain,
+                      },
+                      selected: edit['times'] ?? 'filled',
+                      onSelect: (value) => update(() => edit['times'] = value),
+                    ),
                     Text('${l10n.packLimitLabel}: ${edit['limit'] ?? 4}'),
                     Slider(
                       min: 1,

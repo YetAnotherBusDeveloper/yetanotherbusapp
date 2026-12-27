@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/departure_style.dart';
+import '../core/readability.dart';
 import '../core/models.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
@@ -12,6 +14,8 @@ class EtaBadge extends StatefulWidget {
     required this.alwaysShowSeconds,
     this.size = 58,
     this.isLoading = false,
+    this.style,
+    this.refreshFraction,
     super.key,
   });
 
@@ -19,6 +23,8 @@ class EtaBadge extends StatefulWidget {
   final bool alwaysShowSeconds;
   final double size;
   final bool isLoading;
+  final DepartureStyle? style;
+  final double? refreshFraction;
 
   @override
   State<EtaBadge> createState() => _EtaBadgeState();
@@ -78,7 +84,44 @@ class _EtaBadgeState extends State<EtaBadge> {
       minutesText: l10n.etaMinutes,
       minutesSecondsText: l10n.etaMinutesSeconds,
     );
-    final fontSize = size * 0.24;
+    final style = widget.style;
+    final ring = style?.times == DepartureTimeStyle.ring;
+    final plain = style?.times == DepartureTimeStyle.plain;
+    final fontSize = size * (plain ? .34 : .24);
+    final base = isLoading
+        ? theme.colorScheme.surfaceContainerHighest
+        : eta.backgroundColor;
+    final ink = isLoading
+        ? theme.colorScheme.onSurfaceVariant
+        : eta.foregroundColor;
+    final foreground = style == null
+        ? ink
+        : ring || plain
+        ? (colorContrast(base, theme.colorScheme.surface) >= 4.5
+              ? base
+              : theme.colorScheme.onSurface)
+        : legibleInk(base, ink);
+    final radius = (style?.timeRadius ?? size * (ring ? .5 : .31)).clamp(
+      0.0,
+      size / 2,
+    );
+    final remaining = widget.refreshFraction;
+    final text = isLoading ? l10n.etaLoading : eta.text;
+    final label = AnimatedSwitcher(
+      duration: AppMotion.duration(context),
+      switchInCurve: AppMotion.curve,
+      switchOutCurve: AppMotion.curve,
+      child: _EtaBadgeText(
+        key: ValueKey((isLoading, text)),
+        text: text,
+        style: TextStyle(
+          color: foreground,
+          fontWeight: FontWeight.w700,
+          fontSize: fontSize,
+          height: 1.1,
+        ),
+      ),
+    );
 
     final updatedAt = stopRealtimeUpdatedAt(stop);
     return Tooltip(
@@ -94,33 +137,38 @@ class _EtaBadgeState extends State<EtaBadge> {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isLoading
-              ? theme.colorScheme.surfaceContainerHighest
-              : eta.backgroundColor,
-          borderRadius: BorderRadius.circular(size * 0.31),
+          color: ring || plain ? theme.colorScheme.surface : base,
+          borderRadius: BorderRadius.circular(radius),
+          border: ring
+              ? Border.all(
+                  color: colorContrast(base, theme.colorScheme.surface) >= 3
+                      ? base
+                      : theme.colorScheme.primary,
+                  width: 2,
+                )
+              : null,
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: size * 0.08),
-          child: AnimatedSwitcher(
-            duration: AppMotion.duration(context),
-            switchInCurve: AppMotion.curve,
-            switchOutCurve: AppMotion.curve,
-            child: _EtaBadgeText(
-              key: ValueKey((
-                isLoading,
-                isLoading ? l10n.etaLoading : eta.text,
-              )),
-              text: isLoading ? l10n.etaLoading : eta.text,
-              style: TextStyle(
-                color: isLoading
-                    ? theme.colorScheme.onSurfaceVariant
-                    : eta.foregroundColor,
-                fontWeight: FontWeight.w700,
-                fontSize: fontSize,
-                height: 1.1,
-              ),
-            ),
-          ),
+          // Progress follows the existing one-second clock; no second timer
+          // or frame-by-frame animation for a row of stops.
+          child: ring && remaining != null && !AppMotion.isReduced(context)
+              ? Stack(
+                  alignment: Alignment.center,
+                  fit: StackFit.expand,
+                  children: [
+                    label,
+                    Align(
+                      alignment: const Alignment(0, .78),
+                      child: SizedBox(
+                        width: size * .45 * remaining.clamp(0.0, 1.0),
+                        height: 2,
+                        child: ColoredBox(color: foreground),
+                      ),
+                    ),
+                  ],
+                )
+              : label,
         ),
       ),
     );

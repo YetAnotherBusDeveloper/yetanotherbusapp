@@ -1,6 +1,14 @@
 import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:crypto/crypto.dart';
+
+import '../core/departure_style.dart';
+
+export '../core/departure_style.dart';
 
 part 'pack_decoder.dart';
+part 'pack_import.dart';
 
 /// Validated, immutable presentation data. Neither the CLI nor the decoder
 /// depends on Flutter, an application controller, or a network client.
@@ -67,11 +75,35 @@ enum PackSpacing { compact, regular, airy }
 
 enum PackMotion { fade, none }
 
+enum PackFont { system, serif, mono }
+
+enum PackColor {
+  primary,
+  onPrimary,
+  background,
+  surface,
+  card,
+  text,
+  mutedText,
+  border,
+  headerText,
+}
+
+typedef PackPalette = ({Map<PackColor, int> colors, List<int> header});
+
 typedef PackTheme = ({
   int? seed,
   PackShape shape,
   PackSpacing spacing,
   PackMotion motion,
+  PackFont font,
+  bool bold,
+  int scale,
+  int? cardRadius,
+  int? timeRadius,
+  int borderWidth,
+  PackPalette? light,
+  PackPalette? dark,
 });
 
 enum PackPageIcon { page, bus, rail, clock, walk, bike }
@@ -166,13 +198,12 @@ final class PackToggle extends PackBlock {
   final PackText label;
 }
 
-enum DepartureLayout { cards, board }
-
 final class PackDepartures extends PackBlock {
-  const PackDepartures._(super.when, this.layout, this.limit);
+  const PackDepartures._(super.when, this.layout, this.limit, this.times);
 
   final DepartureLayout layout;
   final int limit;
+  final DepartureTimeStyle times;
 }
 
 final class PackDivider extends PackBlock {
@@ -193,11 +224,16 @@ enum PackIssue {
 /// Paths contain only known field names and bounded array indexes. Avoid
 /// including arbitrary imported data in errors, analytics or terminal output.
 final class PackFormatException implements Exception {
-  const PackFormatException(this.path, this.issue);
+  const PackFormatException(this.path, this.issue, {this.line, this.hint});
 
   final String path;
   final PackIssue issue;
+  final int? line;
+  final String? hint;
 
   @override
-  String toString() => '$path: ${issue.name}';
+  String toString() =>
+      '$path: ${issue.name}'
+      '${line == null ? '' : ' (line $line)'}'
+      '${hint == null ? '' : ' (did you mean $hint?)'}';
 }

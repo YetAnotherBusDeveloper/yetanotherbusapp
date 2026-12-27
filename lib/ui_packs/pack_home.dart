@@ -13,6 +13,7 @@ import 'pack.dart';
 import 'pack_library.dart';
 import 'pack_messages.dart';
 import 'pack_studio.dart';
+import 'pack_theme.dart';
 import 'pack_view.dart';
 import 'pack_widgets.dart';
 
@@ -158,8 +159,7 @@ class _PackHomeState extends State<PackHome> {
             ),
             open: _open,
             departures: (block) => HomeFavoritesView.departures(
-              limit: block.limit,
-              board: block.layout == DepartureLayout.board,
+              style: pack.theme.departures(block),
             ),
             midpoint: const AdBannerWidget(minimumDensity: 2, isInline: true),
             footer: const AdBannerWidget(isInline: true),

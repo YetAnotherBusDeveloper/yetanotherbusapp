@@ -31,6 +31,8 @@
 * `pages` 為 1–5 頁，順序即頁籤順序，第一頁是起點。每頁需要唯一 `id`、`title`（最多 32）與非空 `blocks`。`icon` 可設為 `page`（預設）、`bus`、`rail`、`clock`、`walk` 或 `bike`，用於前往該頁的包內捷徑。`navigation` 預設 `tabs`；`stack` 透過 `page:<id>` 深入，所有頁面都要能從起點經引用抵達。返回由 host 提供。重訪已在路徑上的頁會退回那一層。
 * `modes` 可省略；若提供，必須為 `["bus","metro","thsr","tra","youbike"]` 的完整排列。指定的是入口順序，不會自動開啟運具或權限。
 * 可選 `theme`：`seed` 為 `#RRGGBB`（省略跟隨 App）；`shape` = `square` / `soft`（預設）/ `round`；`spacing` = `compact` / `regular`（預設）/ `airy`；`motion` = `fade`（預設）/ `none`。宿主無障礙設定優先。
+* 選填外觀欄位：`theme.font` 為 `system` / `mono` / `serif`，`bold` 為布林，`scale` 為文字樣式倍率 100–130（整數百分比，不取代使用者字級）。`cardRadius` / `timeRadius` 為 0–40 整數，前者優先於 `shape`，後者受限於時間框寬度；`borderWidth` 為 0–4 整數。
+* `theme.light` / `theme.dark` 可個別指定首頁配色：`primary`、`onPrimary`、`background`、`surface`、`card`、`text`、`mutedText`、`border`、`headerText` 均為不透明 `#RRGGBB`；`header` 是 1–6 個這種色彩的陣列，供 `ink` 群組使用。底色不可顛倒系統亮暗，AMOLED 優先；指定的文字/底色組合或漸層不足 4.5:1 時會換色或回退到實色。導航、安全控制與原生警示不開放任意配色。
 
 ## 區塊
 
@@ -40,7 +42,7 @@
 | `panel` | `blocks`：非空子區塊；只允許一層 panel，不含 `departures`。`tone`：`card`（預設）/ `soft` / `ink`。 |
 | `actions` | `items`：1–8 個不重複的目的地。`layout`：`rows`（預設）/ `grid` / `pills`。名稱和圖示由 YABus 決定。 |
 | `toggle` | 全包唯一 `key`、`label`（最多 64），選填 `initial`（布林，預設 false）。只變更這個包這次使用的狀態。 |
-| `departures` | 原生收藏到站；一頁最多一個。可選 `limit`（1–8，預設 4），`layout`：`cards`（預設）/ `board`。`limit` 控制可見列數，不分裂核心批次請求。 |
+| `departures` | 原生收藏到站；一頁最多一個。可選 `limit`（1–8，預設 4），`layout`：`cards`（預設）/ `board` / `lines`；`times`：`filled`（預設）/ `ring` / `plain`。外框下方的短線是距離下次自動更新的比例，不是到站倒數。`limit` 控制可見列數，不分裂核心批次請求。 |
 | `divider` | 無其他參數。 |
 
 所有區塊可加 `when`，值為 `dark`、`wide`（可用寬度 ≥ 680dp）、`hasFavorites` 或 `flag.<key>`，可加單一 `!` 表示相反。載入中不推論「沒有收藏」。所有引用（含隱藏分支）都必須存在。目的地只有 `search`、`favorites`、`nearby`、`map`、`metro`、`thsr`、`tra`、`youbike`、`page:<id>`。沒有自訂 URI、資料插值或隱式動作。
@@ -55,6 +57,12 @@
 * `layout`：`cards`（預設）或 `lines`。`badge`：`leading`（預設）、`trailing` 或 `above`。
 * `fields`：`["stop","route","details"]` 的完整排列。第一個有資料的欄位最醒目。沒有符合站名時跳過 `stop`；其他資料不得隱藏或被作者替換。點擊仍由核心開啟同一筆搜尋結果。
 * 省略整個 `surfaces.search` 就維持原來的搜尋頁。鍵盤、歷史、搜尋字串、空狀態、重試與權限始終在原生側。
+
+## 貼上與 #178 草稿
+
+工坊接受完整的 Markdown JSON 程式碼框、註解、成對智慧引號及尾逗號，會提示格式已整理。這是**輸入輔助**，非安裝格式。不能混入其他說明文字、重複 key 或未支援的動作。語法錯誤可見行號，未知欄位可見有限拼字建議；即時預覽可保留上次成功的畫面，但每次確認都必須重新驗證目前輸入。
+
+工坊能將 [#178](pr-178.md) 的主題轉為本機包，接受其短/長十六進位色、RGB/HSL 及最多 32 個色彩變數（引用上限 8 層），使用不透明 RGB。`light` 與 `dark` 分開合併色彩；結構、字體與圓角以共用值加 `light` 為準。舊版的 `text.size` 轉為 100–130%，不縮小使用者字級。舊版 `times` 色值、`error`、`home.bar`、輸入框和按鈕半徑不取代安全或原生控制。轉成不同文件會有不同的內容衍生 id，安裝後可直接編輯產生下一版。兩種來源的上限均為 16 KiB；不會覆寫或自動啟用過去的草稿。
 
 ## 給人與 AI 的創作配方
 

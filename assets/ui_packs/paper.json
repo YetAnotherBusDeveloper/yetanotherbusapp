@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "yabus.paper",
+  "version": 1,
+  "name": {"zh": "紙本時刻表", "en": "Paper Timetable"},
+  "author": "YABus",
+  "description": {
+    "zh": "沿用 #178 的紙色與襯線字。純文字到站時間、細分隔線，展開才看見轉乘。",
+    "en": "Paper tones and serif type from #178. Plain arrivals, ruled rows and optional transfers."
+  },
+  "theme": {
+    "seed": "#8c2f1b",
+    "font": "serif",
+    "cardRadius": 4,
+    "spacing": "compact",
+    "motion": "none",
+    "light": {
+      "primary": "#8c2f1b",
+      "background": "#f5eedc",
+      "card": "#fbf6e8",
+      "text": "#2a2018",
+      "mutedText": "#6b5a48",
+      "border": "#cbbb99"
+    },
+    "dark": {
+      "primary": "#e39a78",
+      "background": "#1c1712",
+      "card": "#251e17",
+      "text": "#f1e6d0",
+      "mutedText": "#b9a88c",
+      "border": "#4b3e2f"
+    }
+  },
+  "surfaces": {
+    "search": {"layout": "lines", "badge": "leading"}
+  },
+  "pages": [
+    {
+      "id": "sheet",
+      "title": {"zh": "時刻表", "en": "Timetable"},
+      "blocks": [
+        {"type": "text", "style": "eyebrow", "text": "YABUS    /    TIMETABLE"},
+        {"type": "divider"},
+        {"type": "text", "style": "headline", "text": {"zh": "市區公車", "en": "City buses"}},
+        {"type": "text", "style": "title", "bind": "clock"},
+        {"type": "actions", "layout": "pills", "items": ["search", "nearby", "map"]},
+        {"type": "divider"},
+        {"type": "departures", "layout": "lines", "times": "plain", "limit": 8},
+        {"type": "toggle", "label": {"zh": "顯示轉乘索引", "en": "Show the transfer index"}, "key": "index"},
+        {"type": "actions", "layout": "grid", "items": ["metro", "tra", "thsr", "youbike"], "when": "flag.index"}
+      ]
+    }
+  ]
+}

@@ -15,7 +15,10 @@ String validationMessage(AppLocalizations l10n, PackFormatException error) {
     PackIssue.reference => l10n.packReference,
     PackIssue.unreachable => l10n.packUnreachable,
   };
-  return '${error.path} · $reason';
+  final location = error.line == null
+      ? error.path
+      : l10n.packErrorLine(error.line!);
+  return '$location · $reason${error.hint == null ? '' : ' ${l10n.packSuggestion(error.hint!)}'}';
 }
 
 void packNotice(BuildContext context, String message) {

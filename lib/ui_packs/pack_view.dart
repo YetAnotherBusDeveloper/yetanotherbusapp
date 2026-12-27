@@ -6,6 +6,7 @@ import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_content_transition.dart';
 import 'pack.dart';
+import 'pack_theme.dart';
 import 'pack_widgets.dart';
 
 /// The entire data surface available to declarative blocks. null means that
@@ -93,11 +94,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     final base = Theme.of(context);
     if (identical(base, _base)) return;
     _base = base;
-    final colors = pack.theme.colors(base);
-    _theme = base.copyWith(
-      colorScheme: colors,
-      cardTheme: base.cardTheme.copyWith(color: colors.surface),
-    );
+    _theme = pack.theme.resolve(base);
   }
 
   @override
@@ -342,7 +339,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       child: Theme(
         data: _theme,
         child: Material(
-          color: _theme.colorScheme.surface,
+          color: _theme.scaffoldBackgroundColor,
           child: SafeArea(
             top: false,
             child: Center(

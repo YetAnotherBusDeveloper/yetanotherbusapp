@@ -1404,5 +1404,19 @@
   "packBadgeAbove": "Badge above",
   "packOpenFile": "Choose a .json file",
   "packSaveFile": "Save .json file",
-  "packFileError": "Could not read the selected file. You can paste JSON instead."
+  "packFileError": "Could not read the selected file. You can paste JSON instead.",
+  "packLive": "Toggle live preview",
+  "packLastValid": "Last valid preview",
+  "packPriorThemes": "Recover earlier themes",
+  "packPriorHint": "Preview and convert themes on this device without replacing the originals.",
+  "packConverted": "This earlier theme will be converted to an editable pack.",
+  "packCleaned": "Pasted formatting was cleaned up. Sharing uses standard JSON.",
+  "packConversionNote": "Converted from an earlier theme. Only supported home styles carry over. Navigation, arrival warning colors and other screens remain native.",
+  "packErrorLine": "Line {line}",
+  "@packErrorLine": {"placeholders": {"line": {"type": "int"}}},
+  "packSuggestion": "Did you mean {name}?",
+  "@packSuggestion": {"placeholders": {"name": {"type": "String"}}},
+  "packFilled": "Filled",
+  "packRing": "Ring",
+  "packPlain": "Plain"
 }

@@ -5,11 +5,21 @@ typedef _Object = Map<String, dynamic>;
 Never _invalid(String path, [PackIssue issue = PackIssue.invalidValue]) =>
     throw PackFormatException(path, issue);
 
+Never _syntax(String source, int offset) => throw PackFormatException(
+  r'$',
+  PackIssue.syntax,
+  line:
+      '\n'
+          .allMatches(source.substring(0, offset.clamp(0, source.length)))
+          .length +
+      1,
+);
+
 /// Guard the native decoder *before* it allocates a tree. Dart's JSON map
 /// decoding otherwise silently keeps the last occurrence of duplicate keys.
 /// This pass only recognizes nesting, quoted keys and number tokens. The SDK
 /// JSON parser is still authoritative for syntax and escape sequences.
-void _preflight(String source) {
+void _preflight(String source, {bool legacyNumbers = false}) {
   if (source.length > UiPack.maxBytes ||
       utf8.encode(source).length > UiPack.maxBytes) {
     _invalid(r'$', PackIssue.limit);
@@ -21,7 +31,7 @@ void _preflight(String source) {
       if (keys.length >= 12) _invalid(r'$', PackIssue.limit);
       keys.add(c == 0x7b ? <String>{} : null);
     } else if (c == 0x7d || c == 0x5d) {
-      if (keys.isEmpty) _invalid(r'$', PackIssue.syntax);
+      if (keys.isEmpty) _syntax(source, i);
       keys.removeLast();
     } else if (c == 0x22) {
       final start = i++;
@@ -29,7 +39,7 @@ void _preflight(String source) {
         if (source.codeUnitAt(i) == 0x5c) i++;
         i++;
       }
-      if (i >= source.length) _invalid(r'$', PackIssue.syntax);
+      if (i >= source.length) _syntax(source, start);
       var next = i + 1;
       while (next < source.length && source.codeUnitAt(next) <= 0x20) {
         next++;
@@ -40,7 +50,7 @@ void _preflight(String source) {
           _invalid(r'$', PackIssue.duplicate);
         }
       }
-    } else if (c >= 0x30 && c <= 0x39) {
+    } else if (!legacyNumbers && c >= 0x30 && c <= 0x39) {
       // v1 has only whole-number fields. 1.0 is an int on JS but not on VM.
       final next = i + 1 < source.length ? source.codeUnitAt(i + 1) : 0;
       if (next == 0x2e || next == 0x65 || next == 0x45) {
@@ -74,8 +84,8 @@ class _PackDecoder {
     try {
       _preflight(source);
       root = _object(jsonDecode(source), r'$');
-    } on FormatException {
-      _invalid(r'$', PackIssue.syntax);
+    } on FormatException catch (error) {
+      _syntax(source, error.offset ?? source.length);
     }
     if (root['schema'] != UiPack.schema) {
       _invalid('schema', PackIssue.unsupportedSchema);
@@ -230,15 +240,46 @@ class _PackDecoder {
 
   PackTheme _theme(Object? value) {
     final theme = _object(value, 'theme');
-    _only(theme, 'theme', const {'seed', 'shape', 'spacing', 'motion'});
-    int? seed;
-    if (theme.containsKey('seed')) {
-      final raw = theme['seed'];
-      if (raw is! String || !_seed.hasMatch(raw)) _invalid('theme.seed');
-      seed = 0xff000000 | int.parse(raw.substring(1), radix: 16);
+    _only(theme, 'theme', const {
+      'seed',
+      'shape',
+      'spacing',
+      'motion',
+      'font',
+      'bold',
+      'scale',
+      'cardRadius',
+      'timeRadius',
+      'borderWidth',
+      'light',
+      'dark',
+    });
+    int? between(String key, int min, int max) {
+      if (!theme.containsKey(key)) return null;
+      final value = theme[key];
+      if (value is! int || value < min || value > max) _invalid('theme.$key');
+      return value;
+    }
+
+    if (theme.containsKey('bold') && theme['bold'] is! bool) {
+      _invalid('theme.bold');
     }
     return (
-      seed: seed,
+      seed: theme.containsKey('seed')
+          ? _color(theme['seed'], 'theme.seed')
+          : null,
+      font: _choice(theme, 'font', 'theme.', PackFont.values, PackFont.system),
+      bold: (theme['bold'] as bool?) ?? false,
+      scale: between('scale', 100, 130) ?? 100,
+      cardRadius: between('cardRadius', 0, 40),
+      timeRadius: between('timeRadius', 0, 40),
+      borderWidth: between('borderWidth', 0, 4) ?? 1,
+      light: theme.containsKey('light')
+          ? _palette(theme['light'], 'theme.light')
+          : null,
+      dark: theme.containsKey('dark')
+          ? _palette(theme['dark'], 'theme.dark')
+          : null,
       shape: _choice(
         theme,
         'shape',
@@ -260,6 +301,33 @@ class _PackDecoder {
         PackMotion.values,
         PackMotion.fade,
       ),
+    );
+  }
+
+  int _color(Object? raw, String path) {
+    if (raw is! String || !_seed.hasMatch(raw)) _invalid(path);
+    return 0xff000000 | int.parse(raw.substring(1), radix: 16);
+  }
+
+  PackPalette _palette(Object? value, String path) {
+    final object = _object(value, path);
+    _only(object, path, {
+      'header',
+      ...PackColor.values.map((role) => role.name),
+    });
+    final header = object.containsKey('header')
+        ? _list(object['header'], '$path.header', 6)
+        : const [];
+    return (
+      colors: Map.unmodifiable({
+        for (final role in PackColor.values)
+          if (object.containsKey(role.name))
+            role: _color(object[role.name], '$path.${role.name}'),
+      }),
+      header: List.unmodifiable([
+        for (final (i, color) in header.indexed)
+          _color(color, '$path.header[$i]'),
+      ]),
     );
   }
 
@@ -343,7 +411,7 @@ class _PackDecoder {
         _flags[key] = initial;
         return PackToggle._(when, key, _text(node['label'], '$path.label', 64));
       case 'departures':
-        fields({'limit', 'layout'});
+        fields({'limit', 'layout', 'times'});
         if (nested || _pageHasDepartures) _invalid(path, PackIssue.limit);
         _pageHasDepartures = _departures = true;
         return PackDepartures._(
@@ -358,6 +426,13 @@ class _PackDecoder {
           node.containsKey('limit')
               ? _integer(node['limit'], '$path.limit', 8)
               : 4,
+          _choice(
+            node,
+            'times',
+            '$path.',
+            DepartureTimeStyle.values,
+            DepartureTimeStyle.filled,
+          ),
         );
       case 'divider':
         fields({});
@@ -398,9 +473,45 @@ class _PackDecoder {
       value is _Object ? value : _invalid(path);
 
   void _only(_Object value, String path, Set<String> allowed) {
-    if (value.keys.any((key) => !allowed.contains(key))) {
-      _invalid(path, PackIssue.unknownField);
+    for (final key in value.keys) {
+      if (allowed.contains(key)) continue;
+      throw PackFormatException(
+        path,
+        PackIssue.unknownField,
+        hint: _closestKey(key, allowed),
+      );
     }
+  }
+
+  // Only suggest known names. Keep edit distance work bounded even when the
+  // entire 16 KiB allowance is spent on one unrecognized key.
+  String? _closestKey(String key, Set<String> allowed) {
+    if (key.length > 32) return null;
+    final wanted = key.toLowerCase();
+    var best = key.length > 4 ? 3 : 2;
+    String? hint;
+    for (final name in allowed) {
+      if ((name.length - key.length).abs() >= best) continue;
+      final lower = name.toLowerCase();
+      final row = List.generate(name.length + 1, (index) => index);
+      for (var i = 0; i < wanted.length; i++) {
+        var diagonal = row[0];
+        row[0] = i + 1;
+        for (var j = 1; j <= name.length; j++) {
+          final old = row[j];
+          row[j] = math.min(
+            math.min(old, row[j - 1]) + 1,
+            diagonal + (wanted[i] == lower[j - 1] ? 0 : 1),
+          );
+          diagonal = old;
+        }
+      }
+      if (row.last < best) {
+        best = row.last;
+        hint = name;
+      }
+    }
+    return hint;
   }
 
   List<dynamic> _list(Object? value, String path, int max) {

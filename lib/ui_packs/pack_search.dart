@@ -5,7 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../widgets/route_name_badge.dart';
 import '../widgets/transit_station_name.dart';
 import 'pack.dart';
-import 'pack_widgets.dart';
+import 'pack_theme.dart';
 
 /// The host supplies *one* input and a lazy results list. Neither its query
 /// nor its controller is projected into the pack's data model.
@@ -47,7 +47,8 @@ class _PackSearchBodyState extends State<PackSearchBody> {
     final base = Theme.of(context);
     if (!identical(_base, base) || _theme == null) {
       _base = base;
-      _theme = base.copyWith(colorScheme: pack.theme.colors(base));
+      final colors = pack.theme.colors(base);
+      _theme = base.copyWith(colorScheme: colors);
     }
     return Theme(data: _theme!, child: body);
   }
@@ -128,7 +129,7 @@ class PackSearchTile extends StatelessWidget {
             ? Border(bottom: BorderSide(color: colors.outlineVariant))
             : RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(style.radius),
-                side: BorderSide(color: colors.outlineVariant),
+                side: style.border(colors.outlineVariant),
               ),
         clipBehavior: Clip.antiAlias,
         child: Semantics(
