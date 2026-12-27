@@ -9,7 +9,9 @@ import '../app/bus_app.dart';
 import '../core/app_routes.dart';
 import '../core/friendly_error.dart';
 import '../core/location_share.dart';
+import '../core/meetup_api.dart';
 import '../core/user_location.dart';
+import 'meetup_screen.dart';
 
 class SocialScreen extends StatefulWidget {
   const SocialScreen({super.key});
@@ -97,6 +99,18 @@ class _SocialScreenState extends State<SocialScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             children: [
+              if (meetupsEnabled && controller.isAuthenticated)
+                ListTile(
+                  leading: const Icon(Icons.people_outline),
+                  title: const Text('好友會合'),
+                  subtitle: const Text('限時分享公車路線或站牌，不使用定位'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MeetupScreen(),
+                    ),
+                  ),
+                ),
               if (!controller.isAuthenticated)
                 _LoginRequiredCard(theme: theme)
               else ...[
