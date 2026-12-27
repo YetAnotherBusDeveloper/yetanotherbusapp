@@ -20,7 +20,11 @@
     "theme": {"$ref": "#/$defs/theme"},
     "surfaces": {
       "type": "object", "additionalProperties": false,
-      "properties": {"search": {"$ref": "#/$defs/search"}, "station": {"$ref": "#/$defs/station"}}
+      "properties": {
+        "search": {"$ref": "#/$defs/search"},
+        "station": {"$ref": "#/$defs/station"},
+        "transit": {"$ref": "#/$defs/transit"}
+      }
     },
     "pages": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/page"}}
   },
@@ -77,6 +81,13 @@
           "type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true,
           "items": {"enum": ["stop", "route", "details"]}
         }
+      }
+    },
+    "transit": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mobile": {"enum": ["bar", "express"]},
+        "rail": {"enum": ["start", "end"]}
       }
     },
     "station": {

@@ -16,6 +16,7 @@ Contract (v1, UTF-8, maximum 16384 bytes):
   6. `divider`.
 - Optional `surfaces.search`: `input` top/bottom, `layout` cards/lines, `badge` leading/trailing/above, `fields` a permutation of `["stop","route","details"]`. The native search and result actions cannot be replaced.
 - Optional `surfaces.station`: `sides` tabs/overview, `layout` cards/board/lines, `times` filled/ring/plain. All directions and routes remain visible. Never put a limit on station rows.
+- Optional `surfaces.transit`: `mobile` bar/express, `rail` start/end. Express keeps the first two `modes` as shortcuts and all five available through the third button.
 - Never hide all the useful actions behind a condition. Check page and flag references, narrow screens and both light and dark modes before responding. Do not include a `$schema` field or wrap the response in prose.
 
 ```json

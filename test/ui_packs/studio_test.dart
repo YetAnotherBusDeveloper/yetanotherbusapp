@@ -26,6 +26,8 @@ import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_station.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
+import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
+import 'package:taiwanbus_flutter/widgets/transit_navigation.dart';
 
 import '../support/ad_test_controller.dart';
 import '../support/fake_location.dart';
@@ -469,6 +471,84 @@ void main() {
     },
   );
 
+  testWidgets('express pins two modes and keeps every other mode reachable', (
+    tester,
+  ) async {
+    await pump(tester, selected: 'focus');
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(key('express-bus'), findsOneWidget);
+    expect(key('express-metro'), findsOneWidget);
+    expect(find.text(l10n.packMoreModes), findsOneWidget);
+    await tap(tester, key('express-menu'));
+    expect(find.byType(PopupMenuItem<TransitMode>), findsNWidgets(5));
+    await tester.tap(find.text(l10n.transitThsr));
+    await tester.pumpAndSettle();
+    TransitMode mode() => tester
+        .widget<TransitNavigation>(find.byType(TransitNavigation))
+        .selected;
+    expect(mode(), TransitMode.thsr);
+    expect(
+      find.descendant(
+        of: key('express-menu'),
+        matching: find.text(l10n.transitThsr),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(PackHome), findsNothing);
+    await tap(tester, key('express-metro'));
+    expect(mode(), TransitMode.metro);
+    await tap(tester, key('express-bus'));
+    expect(mode(), TransitMode.bus);
+    await tap(tester, key('pack-restore'));
+    expect(key('express-menu'), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(mode(), TransitMode.bus);
+  });
+
+  testWidgets('the desktop rail moves sides without moving the selected mode', (
+    tester,
+  ) async {
+    await pump(tester, size: const Size(1410, 800), selected: 'focus');
+    final rail = find.byType(NavigationRail);
+    expect(tester.getCenter(rail).dx, greaterThan(705));
+    await tap(
+      tester,
+      find.descendant(of: rail, matching: find.text(l10n.transitMetro)),
+    );
+    final metro = tester.state(find.byType(MetroScreen));
+    await controller.uiPacks.useOriginal();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(rail).dx, lessThan(705));
+    expect(tester.state(find.byType(MetroScreen)), same(metro));
+    expect(tester.widget<NavigationRail>(rail).selectedIndex, 1);
+  });
+
+  testWidgets(
+    'express preview never mounts another mode or asks for location',
+    (tester) async {
+      await pump(
+        tester,
+        studio: true,
+        release: example('focus').digest,
+        size: const Size(320, 568),
+        scale: 1.8,
+      );
+      expect(key('express-menu'), findsOneWidget);
+      await tap(tester, key('express-menu'));
+      await tap(tester, find.text(l10n.transitYouBike));
+      expect(
+        tester
+            .widget<TransitNavigation>(find.byType(TransitNavigation))
+            .selected,
+        TransitMode.bus,
+      );
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(location.requests + location.checks, 0);
+      expect(repository.liveRequests, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'visibility and tab changes stop polling; native search remains native',
     (tester) async {
@@ -663,6 +743,8 @@ void main() {
       await tester.enterText(key('pack-page-name'), '轉乘小站');
       await tap(tester, key('pack-save-page'));
       await tap(tester, key('move-up-mode-metro'));
+      await tap(tester, key('pack-express'));
+      await tap(tester, key('pack-end-rail'));
       await tap(tester, key('pack-save-flow'));
       expect(find.text('轉乘小站'), findsOneWidget);
       await tap(tester, key('pack-editor-add'));
@@ -676,6 +758,8 @@ void main() {
       await tap(tester, key('pack-editor-preview'));
       final pack = tester.widget<PackView>(find.byType(PackView)).pack;
       expect(pack.modes.first, 'metro');
+      expect(pack.transit?.mobile, PackMobileNavigation.express);
+      expect(pack.transit?.rail, PackRailSide.end);
       expect(pack.navigation, PackNavigation.stack);
       expect(pack.pages.last.blocks.first.when!.flag, 'switch-1');
       await tap(tester, find.text('轉乘小站'));
@@ -758,7 +842,13 @@ void main() {
       );
       await tap(tester, key('pack-editor-switch'));
       await tap(tester, key('pack-editor-preview'));
-      expect(find.text(l10n.transitThsr), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PackView),
+          matching: find.text(l10n.transitThsr),
+        ),
+        findsOneWidget,
+      );
       await tap(tester, key('pack-primary'));
       await tap(tester, key('pack-install-only'));
       expect(controller.uiPacks.installed.single.pack.source, changed.source);

@@ -7586,6 +7586,36 @@ abstract class AppLocalizations {
   /// **'Preview station board'**
   String get packPreviewStation;
 
+  /// No description provided for @packExpress.
+  ///
+  /// In en, this message translates to:
+  /// **'Express navigation'**
+  String get packExpress;
+
+  /// No description provided for @packExpressHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin the first two modes on phones. Tap the third button for all modes.'**
+  String get packExpressHint;
+
+  /// No description provided for @packEndRail.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the navigation rail to the right on wide screens'**
+  String get packEndRail;
+
+  /// No description provided for @packModeMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch transit mode'**
+  String get packModeMenu;
+
+  /// No description provided for @packMoreModes.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get packMoreModes;
+
   /// No description provided for @packLinkCopied.
   ///
   /// In en, this message translates to:

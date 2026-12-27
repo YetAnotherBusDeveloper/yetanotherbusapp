@@ -140,6 +140,14 @@ class _PackPreviewState extends State<_PackPreview> {
               const SizedBox(height: 10),
               Text(l10n.packStationHint),
             ],
+            if (pack.transit?.mobile == PackMobileNavigation.express) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packExpressHint),
+            ],
+            if (pack.transit?.rail == PackRailSide.end) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packEndRail),
+            ],
             const SizedBox(height: 10),
             Text(l10n.packPrivacy),
             if (widget.rollback != null) ...[
@@ -388,14 +396,23 @@ class _PackPreviewState extends State<_PackPreview> {
             ),
           ),
           Expanded(
-            child: PackSample(
+            child: TransitNavigation(
               pack: pack,
-              empty: _empty,
-              brightness: _brightness,
-              open: _sampleAction,
-              onFrame: (healthy) {
-                if (healthy != _healthy) setState(() => _healthy = healthy);
+              selected: TransitMode.bus,
+              onSelected: (mode) {
+                if (mode != TransitMode.bus) {
+                  _sampleAction(PackAction.values.byName(mode.name));
+                }
               },
+              child: PackSample(
+                pack: pack,
+                empty: _empty,
+                brightness: _brightness,
+                open: _sampleAction,
+                onFrame: (healthy) {
+                  if (healthy != _healthy) setState(() => _healthy = healthy);
+                },
+              ),
             ),
           ),
         ],

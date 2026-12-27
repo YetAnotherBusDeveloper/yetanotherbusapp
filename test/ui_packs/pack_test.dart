@@ -58,6 +58,12 @@ void main() {
         PackResultField.values.map((e) => e.name),
       );
       final station = defs['station']['properties'];
+      final transit = defs['transit']['properties'];
+      expect(
+        transit['mobile']['enum'],
+        PackMobileNavigation.values.map((e) => e.name),
+      );
+      expect(transit['rail']['enum'], PackRailSide.values.map((e) => e.name));
       expect(
         station['sides']['enum'],
         PackStationSides.values.map((e) => e.name),
@@ -182,6 +188,17 @@ void main() {
         'theme': {'spacing': 'infinite'},
       },
       {'navigation': 'webview'},
+      for (final invalid in [
+        {'mobile': 'hidden'},
+        {'rail': 'overlay'},
+        {
+          'modes': ['bus'],
+        },
+        {'icon': 'custom'},
+      ])
+        {
+          'surfaces': {'transit': invalid},
+        },
       {
         'surfaces': {'account': {}},
       },

@@ -4249,6 +4249,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packPreviewStation => '預覽整站看板';
 
   @override
+  String get packExpress => '精簡運具列';
+
+  @override
+  String get packExpressHint => '手機底列常駐前兩項運具，點第三格可選擇全部運具。';
+
+  @override
+  String get packEndRail => '寬螢幕導覽列靠右';
+
+  @override
+  String get packModeMenu => '切換運具';
+
+  @override
+  String get packMoreModes => '更多';
+
+  @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
 
   @override
@@ -8501,6 +8516,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packPreviewStation => '預覽整站看板';
+
+  @override
+  String get packExpress => '精簡運具列';
+
+  @override
+  String get packExpressHint => '手機底列常駐前兩項運具，點第三格可選擇全部運具。';
+
+  @override
+  String get packEndRail => '寬螢幕導覽列靠右';
+
+  @override
+  String get packModeMenu => '切換運具';
+
+  @override
+  String get packMoreModes => '更多';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

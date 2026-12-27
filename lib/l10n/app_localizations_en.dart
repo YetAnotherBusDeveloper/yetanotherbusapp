@@ -4689,6 +4689,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packPreviewStation => 'Preview station board';
 
   @override
+  String get packExpress => 'Express navigation';
+
+  @override
+  String get packExpressHint =>
+      'Pin the first two modes on phones. Tap the third button for all modes.';
+
+  @override
+  String get packEndRail =>
+      'Move the navigation rail to the right on wide screens';
+
+  @override
+  String get packModeMenu => 'Switch transit mode';
+
+  @override
+  String get packMoreModes => 'More';
+
+  @override
   String get packLinkCopied =>
       'Link copied. It opens a preview in versions of YABus that include this release.';
 

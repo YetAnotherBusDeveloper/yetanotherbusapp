@@ -51,7 +51,12 @@
 
 ## 原生頁面插槽
 
-選填根欄位 `surfaces` 目前接受 `search` 與 `station`，兩者互相獨立。例如：`"surfaces":{"search":{"input":"bottom","layout":"lines","badge":"trailing","fields":["route","stop","details"]},"station":{"sides":"overview","layout":"board","times":"ring"}}`。
+選填根欄位 `surfaces` 下的插槽互相獨立。例如：`"surfaces":{"search":{"input":"bottom","layout":"lines","badge":"trailing","fields":["route","stop","details"]},"station":{"sides":"overview","layout":"board","times":"ring"},"transit":{"mobile":"express","rail":"end"}}`。
+
+### 運具導航 `transit`
+
+* `mobile`：`bar`（預設）顯示全部五項；`express` 常駐 `modes` 前兩項和一個可開啟全部運具的選單。`rail`：寬版導航列在 `start`（預設）或 `end`。
+* 不論順序，一律從公車開始。項目名稱與圖示是宿主的，在工坊預覽時點運具不會真正啟動服務。
 
 ### 搜尋 `search`
 

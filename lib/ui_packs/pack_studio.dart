@@ -7,6 +7,8 @@ import '../app/bus_app.dart';
 import '../core/app_routes.dart';
 import '../l10n/app_localizations.dart';
 import '../screens/feedback_screen.dart';
+import '../widgets/transit_drawer.dart';
+import '../widgets/transit_navigation.dart';
 import 'pack.dart';
 import 'pack_catalog.dart';
 import 'pack_editor.dart';

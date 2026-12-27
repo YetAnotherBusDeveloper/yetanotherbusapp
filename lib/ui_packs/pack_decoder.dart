@@ -151,7 +151,7 @@ class _PackDecoder {
     final surfaces = root.containsKey('surfaces')
         ? _object(root['surfaces'], 'surfaces')
         : const <String, dynamic>{};
-    _only(surfaces, 'surfaces', const {'search', 'station'});
+    _only(surfaces, 'surfaces', const {'search', 'station', 'transit'});
     final compact = jsonEncode(root);
     if (utf8.encode(compact).length > UiPack.maxBytes) {
       _invalid(r'$', PackIssue.limit);
@@ -177,9 +177,34 @@ class _PackDecoder {
       station: surfaces.containsKey('station')
           ? _station(surfaces['station'])
           : null,
+      transit: surfaces.containsKey('transit')
+          ? _transit(surfaces['transit'])
+          : null,
       initialFlags: Map.unmodifiable(_flags),
       usesFavorites: _readsFavorites || _departures,
       hasDepartures: _departures,
+    );
+  }
+
+  PackTransit _transit(Object? value) {
+    const path = 'surfaces.transit';
+    final transit = _object(value, path);
+    _only(transit, path, const {'mobile', 'rail'});
+    return (
+      mobile: _choice(
+        transit,
+        'mobile',
+        '$path.',
+        PackMobileNavigation.values,
+        PackMobileNavigation.bar,
+      ),
+      rail: _choice(
+        transit,
+        'rail',
+        '$path.',
+        PackRailSide.values,
+        PackRailSide.start,
+      ),
     );
   }
 

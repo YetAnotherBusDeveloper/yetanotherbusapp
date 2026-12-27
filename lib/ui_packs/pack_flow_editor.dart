@@ -21,6 +21,8 @@ class PackFlow {
     _copy['modes'] ?? UiPack.defaultModes,
   );
   late bool stack = _copy['navigation'] == 'stack';
+  late bool express = _copy['surfaces']?['transit']?['mobile'] == 'express';
+  late bool endRail = _copy['surfaces']?['transit']?['rail'] == 'end';
 
   String add(String title, PackPageIcon icon) {
     if (pages.length >= UiPack.maxPages) {
@@ -77,6 +79,14 @@ class PackFlow {
     final result = jsonDecode(jsonEncode(_copy)) as _Json;
     result['navigation'] = stack ? 'stack' : 'tabs';
     result['modes'] = modes;
+    if (express || endRail || result['surfaces']?['transit'] != null) {
+      final surfaces = result['surfaces'] as _Json? ?? <String, dynamic>{};
+      surfaces['transit'] = {
+        'mobile': express ? 'express' : 'bar',
+        'rail': endRail ? 'end' : 'start',
+      };
+      result['surfaces'] = surfaces;
+    }
     if (stack) {
       // Preserve hand-authored paths, adding only missing entry points. Work
       // on a fresh copy so retrying a failed edit cannot accumulate links.
@@ -353,6 +363,21 @@ class _PackFlowEditorState extends State<PackFlowEditor> {
                       _move(_flow.modes, index, 'mode-$name'),
                     ],
                   ),
+                SwitchListTile(
+                  key: const ValueKey('pack-express'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.packExpress),
+                  subtitle: Text(l10n.packExpressHint),
+                  value: _flow.express,
+                  onChanged: (value) => setState(() => _flow.express = value),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('pack-end-rail'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.packEndRail),
+                  value: _flow.endRail,
+                  onChanged: (value) => setState(() => _flow.endRail = value),
+                ),
               ],
             ),
           ),

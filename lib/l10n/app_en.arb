@@ -1462,6 +1462,11 @@
   "packStationTabs": "Tabs by side",
   "packStationOverview": "All sides",
   "packPreviewStation": "Preview station board",
+  "packExpress": "Express navigation",
+  "packExpressHint": "Pin the first two modes on phones. Tap the third button for all modes.",
+  "packEndRail": "Move the navigation rail to the right on wide screens",
+  "packModeMenu": "Switch transit mode",
+  "packMoreModes": "More",
   "packLinkCopied": "Link copied. It opens a preview in versions of YABus that include this release.",
   "packReleaseMissing": "This version of YABus does not include the shared release. No pack was applied.",
   "packCopyError": "Could not copy. Check clipboard access."

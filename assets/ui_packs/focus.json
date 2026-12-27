@@ -5,9 +5,10 @@
   "name": {"zh": "只看這班", "en": "One stop"},
   "author": "YABus",
   "description": {
-    "zh": "單頁、少動態。只顯示每組第一筆收藏，其他入口需要時再展開。",
-    "en": "One quiet page with the first favorite of each group. Reveal extra shortcuts on demand."
+    "zh": "單頁、少動態。只顯示每組第一筆收藏，底列常駐公車與捷運。其他運具需要時再展開。",
+    "en": "One quiet page with the first favorite of each group. Keep bus and metro handy, with other modes in a menu."
   },
+  "surfaces": {"transit": {"mobile": "express", "rail": "end"}},
   "theme": {"seed": "#993D22", "spacing": "regular", "shape": "soft", "motion": "none"},
   "pages": [
     {

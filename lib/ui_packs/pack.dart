@@ -26,6 +26,7 @@ final class UiPack {
     required this.pages,
     required this.search,
     required this.station,
+    required this.transit,
     required this.initialFlags,
     required this.usesFavorites,
     required this.hasDepartures,
@@ -56,6 +57,7 @@ final class UiPack {
   final List<PackPage> pages;
   final PackSearch? search;
   final PackStation? station;
+  final PackTransit? transit;
   final Map<String, bool> initialFlags;
   final bool usesFavorites;
   final bool hasDepartures;
@@ -135,6 +137,12 @@ typedef PackSearch = ({
 });
 
 enum PackStationSides { tabs, overview }
+
+enum PackMobileNavigation { bar, express }
+
+enum PackRailSide { start, end }
+
+typedef PackTransit = ({PackMobileNavigation mobile, PackRailSide rail});
 
 typedef PackStation = ({
   PackStationSides sides,
