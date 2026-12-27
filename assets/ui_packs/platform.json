@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "yabus.platform",
-  "version": 1,
+  "version": 2,
   "name": {"zh": "月台時計", "en": "Platform"},
   "author": "YABus",
   "description": {

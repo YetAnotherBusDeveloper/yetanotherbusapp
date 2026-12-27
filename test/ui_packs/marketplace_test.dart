@@ -12,6 +12,26 @@ import 'fixtures.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('a changed release requires a version bump, not a renamed file', () {
+    final previous = fixture(version: 3);
+    final edited = UiPack.decode(
+      previous.source.replaceFirst('Rider', 'Reader'),
+    );
+    for (final next in [edited, fixture(version: 2)]) {
+      expect(
+        () => publisher.checkVersions([previous], [next]),
+        throwsStateError,
+      );
+    }
+    publisher.checkVersions(
+      [previous],
+      [UiPack.decode('  ${previous.source} ')],
+    );
+    publisher.checkVersions([previous], [fixture(version: 4)]);
+    publisher.checkVersions([previous], [fixture(id: 'new.pack')]);
+    publisher.checkVersions([previous], []);
+  });
+
   test(
     'every public download opens the exact bundled revision in both languages',
     () async {

@@ -5,9 +5,19 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 
 /// Produce a small, script-free companion to the Flutter studio. No second
 /// renderer: preview always hands the pinned document back to the app.
-void main() {
+void main(List<String> args) {
   try {
     final approved = _read(Directory('assets/ui_packs'));
+    if (args.isNotEmpty) {
+      if (args.length != 2 || args.first != '--check-versions') {
+        throw StateError(
+          'Expected --check-versions <previous collection directory>',
+        );
+      }
+      checkVersions(_read(Directory(args.last)), approved);
+      stdout.writeln('Verified ${approved.length} UI Pack versions.');
+      return;
+    }
     final shipped = _read(Directory('build/web/assets/assets/ui_packs'));
     if (approved.length != shipped.length ||
         approved.any((pack) => !shipped.any((p) => p.digest == pack.digest))) {
@@ -39,9 +49,10 @@ List<UiPack> _read(Directory folder) {
   final files = folder.listSync(followLinks: false)
     ..sort((a, b) => a.path.compareTo(b.path));
   final packs = <UiPack>[];
+  final filename = RegExp(r'^[a-z][a-z0-9.-]{0,47}\.json$');
   for (final file in files) {
     if (file is! File ||
-        !file.path.endsWith('.json') ||
+        !filename.hasMatch(file.uri.pathSegments.last) ||
         file.lengthSync() > UiPack.maxBytes) {
       throw StateError(
         'Only bounded JSON files are allowed in the collection.',
@@ -50,6 +61,22 @@ List<UiPack> _read(Directory folder) {
     packs.add(UiPack.decode(file.readAsStringSync()));
   }
   return packs;
+}
+
+/// Compare by document identity, not filename or whitespace. Removal is
+/// permitted; changing a published document in place is not an update.
+void checkVersions(List<UiPack> previous, List<UiPack> current) {
+  final prior = {for (final pack in previous) pack.id: pack};
+  for (final pack in current) {
+    final old = prior[pack.id];
+    if (old == null) continue;
+    if (pack.version < old.version ||
+        (pack.version == old.version && pack.digest != old.digest)) {
+      throw StateError(
+        '${pack.id}: changed releases need a version above ${old.version}.',
+      );
+    }
+  }
 }
 
 void _write(Directory output, Map<String, String> files) {

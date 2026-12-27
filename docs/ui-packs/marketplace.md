@@ -15,6 +15,8 @@
 
 `test/ui_packs/catalog_review_test.dart` 自動掃描每一份投稿，逐頁測繁中及英文、窄版 200% 字級、無收藏、寬螢幕、每個切換時間與搜尋／整站預覽。`marketplace_test.dart` 逐一解碼發布檔並驗證連結，涵蓋文案編碼、隱藏能力及重複 id。結構檢查不取代人工審核。目前限制 32 份隨版作品，超過之前需加分頁與延遲載入。
 
+檔名使用小寫字母開頭，後續可含小寫字母、數字、點和連字號，副檔名 `.json` 前最多 48 字元。PR 會取出 base commit 的精選目錄，以 **id** 比對而不是檔名；同 id 內容有變就必須提高整數版號，改檔名不能繞過。只調整縮排不必改版號。可用 `dart run tool/build_ui_pack_marketplace.dart --check-versions <舊版資料夾>` 在本機重跑。核對已下架作品與多年前使用的 id 仍需檢查 Git 歷史。
+
 ## 建置
 
 使用專案 Flutter 與 Node 版本，從 repository 根目錄開始。增刪原生或 Web plugin 後請使用乾淨的建置環境；舊的 Flutter 增量快取可能保留過去的 plugin registrant，造成選擇檔案時無反應。

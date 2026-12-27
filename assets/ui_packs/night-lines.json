@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "yabus.night-lines",
-  "version": 1,
+  "version": 2,
   "name": {"zh": "夜市散場", "en": "Night Lines"},
   "author": "YABus",
   "description": {

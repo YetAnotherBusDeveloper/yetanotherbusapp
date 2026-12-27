@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dynamic_color/test_utils.dart';
 import 'package:flutter/material.dart';
@@ -470,14 +471,15 @@ void main() {
       expect(hidden.isActive, isFalse);
       await select(l10n.transitBus);
       expect(metro(), same(hidden));
+      final version = controller.uiPacks.active!.pack.version + 1;
       await controller.uiPacks.install(
-        example('ramble', version: 2),
+        example('ramble', version: version),
         PackOrigin.catalog,
       );
       await tester.pumpAndSettle();
       expect(
         tester.widget<PackHome>(find.byType(PackHome)).entry.pack.version,
-        2,
+        version,
       );
       expect(metro(), same(hidden));
       await tap(tester, key('pack-restore'));
@@ -1033,6 +1035,44 @@ void main() {
       await tap(tester, key('pack-install-only'));
       expect(controller.uiPacks.installed.single.pack.source, changed.source);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a real first-preview install can opt in to a catalog update and roll back',
+    (tester) async {
+      // This file is the exact approved document from the ff22d27 Android build.
+      final v1 = UiPack.decode(
+        File('test/fixtures/ui_pack_ramble_v1.json').readAsStringSync(),
+      );
+      final current = example('ramble');
+      await pump(tester, studio: true, size: const Size(1024, 1024));
+      final library = controller.uiPacks;
+      final installed = await library.install(v1, PackOrigin.catalog);
+      await library.activate(installed);
+      await library.acknowledge(installed);
+      await tester.pumpAndSettle();
+      expect(library.active!.pack.digest, v1.digest);
+      expect(find.text(l10n.packUpdateAvailable), findsOneWidget);
+      await tap(tester, find.text(l10n.packUpdateAvailable));
+      expect(
+        tester.widget<PackSample>(find.byType(PackSample)).pack.digest,
+        current.digest,
+      );
+      await tap(tester, key('pack-primary'));
+      expect(find.textContaining('v1 → v${current.version}'), findsOneWidget);
+      expect(key('pack-install-only'), findsNothing);
+      await tap(tester, key('pack-confirm'));
+      expect(library.active!.pack.digest, current.digest);
+      expect(library.active!.previous().digest, v1.digest);
+      await tap(tester, key('pack-card-catalog-yabus.ramble'));
+      await tap(tester, key('pack-tools'));
+      await tap(tester, find.text(l10n.packRollBack));
+      await tap(tester, key('pack-primary'));
+      await tap(tester, key('pack-confirm'));
+      expect(library.active!.pack.digest, v1.digest);
+      expect(library.active!.canRollBack, isFalse);
+      expect(find.text(l10n.packUpdateAvailable), findsOneWidget);
     },
   );
 

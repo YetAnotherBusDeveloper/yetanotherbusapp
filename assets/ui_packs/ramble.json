@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "yabus.ramble",
-  "version": 1,
+  "version": 2,
   "name": {"zh": "慢遊城市", "en": "Ramble"},
   "author": "YABus",
   "description": {
