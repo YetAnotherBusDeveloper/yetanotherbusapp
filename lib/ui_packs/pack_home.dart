@@ -159,7 +159,8 @@ class _PackHomeState extends State<PackHome> {
             ),
             open: _open,
             departures: (block) => HomeFavoritesView.departures(
-              style: pack.theme.departures(block),
+              style: pack.theme.rowStyle(block.layout, block.times),
+              limit: block.limit,
             ),
             midpoint: const AdBannerWidget(minimumDensity: 2, isInline: true),
             footer: const AdBannerWidget(isInline: true),

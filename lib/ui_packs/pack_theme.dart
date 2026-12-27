@@ -80,10 +80,9 @@ Color? _gradientInk(List<Color> colors, Color? preferred) {
 }
 
 extension PackStyle on PackTheme {
-  DepartureStyle departures(PackDepartures block) => (
-    limit: block.limit,
-    layout: block.layout,
-    times: block.times,
+  DepartureStyle rowStyle(DepartureLayout layout, DepartureTimeStyle times) => (
+    layout: layout,
+    times: times,
     timeRadius: timeRadius?.toDouble(),
     radius: radius,
     borderWidth: borderWidth.toDouble(),

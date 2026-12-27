@@ -5,12 +5,13 @@
   "name": {"zh": "月台時計", "en": "Platform"},
   "author": "YABus",
   "description": {
-    "zh": "先看還有幾分鐘。把常搭的車排成到站看板，轉乘工具收在第二頁。",
-    "en": "A clock and a compact departure board. Switch to the second tab for rail connections."
+    "zh": "把常搭的車排成到站看板，轉乘工具收在第二頁。打開整站，一眼比較馬路兩側。",
+    "en": "A clock, a compact departure board and a connections tab. Compare both sides of a stop on one screen."
   },
   "theme": {"seed": "#2451A6", "shape": "square", "spacing": "compact"},
   "navigation": "tabs",
   "surfaces": {
+    "station": {"sides": "overview", "layout": "board", "times": "ring"},
     "search": {
       "input": "bottom",
       "layout": "lines",

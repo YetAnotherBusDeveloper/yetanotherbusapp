@@ -33,6 +33,7 @@
   },
   "navigation": "stack",
   "surfaces": {
+    "station": {"sides": "overview", "layout": "cards", "times": "ring"},
     "search": {"input": "bottom", "layout": "cards", "fields": ["stop", "route", "details"]}
   },
   "pages": [

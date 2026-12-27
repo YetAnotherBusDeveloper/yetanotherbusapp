@@ -148,6 +148,10 @@ class _PackDecoder {
       ));
     }
     _checkLinks(pages.first.id, navigation);
+    final surfaces = root.containsKey('surfaces')
+        ? _object(root['surfaces'], 'surfaces')
+        : const <String, dynamic>{};
+    _only(surfaces, 'surfaces', const {'search', 'station'});
     final compact = jsonEncode(root);
     if (utf8.encode(compact).length > UiPack.maxBytes) {
       _invalid(r'$', PackIssue.limit);
@@ -167,19 +171,21 @@ class _PackDecoder {
       navigation: navigation,
       modes: List.unmodifiable(modes.cast<String>()),
       pages: List.unmodifiable(pages),
-      search: root.containsKey('surfaces') ? _surfaces(root['surfaces']) : null,
+      search: surfaces.containsKey('search')
+          ? _search(surfaces['search'])
+          : null,
+      station: surfaces.containsKey('station')
+          ? _station(surfaces['station'])
+          : null,
       initialFlags: Map.unmodifiable(_flags),
       usesFavorites: _readsFavorites || _departures,
       hasDepartures: _departures,
     );
   }
 
-  PackSearch? _surfaces(Object? value) {
-    final surfaces = _object(value, 'surfaces');
-    _only(surfaces, 'surfaces', const {'search'});
-    if (!surfaces.containsKey('search')) return null;
+  PackSearch _search(Object? value) {
     const path = 'surfaces.search';
-    final search = _object(surfaces['search'], path);
+    final search = _object(value, path);
     _only(search, path, const {'input', 'layout', 'badge', 'fields'});
     final all = PackResultField.values.asNameMap();
     final fields = search.containsKey('fields')
@@ -211,6 +217,35 @@ class _PackDecoder {
         PackBadgePosition.leading,
       ),
       fields: List.unmodifiable(fields.map((f) => all[f]!)),
+    );
+  }
+
+  PackStation _station(Object? value) {
+    const path = 'surfaces.station';
+    final station = _object(value, path);
+    _only(station, path, const {'sides', 'layout', 'times'});
+    return (
+      sides: _choice(
+        station,
+        'sides',
+        '$path.',
+        PackStationSides.values,
+        PackStationSides.tabs,
+      ),
+      layout: _choice(
+        station,
+        'layout',
+        '$path.',
+        DepartureLayout.values,
+        DepartureLayout.cards,
+      ),
+      times: _choice(
+        station,
+        'times',
+        '$path.',
+        DepartureTimeStyle.values,
+        DepartureTimeStyle.filled,
+      ),
     );
   }
 

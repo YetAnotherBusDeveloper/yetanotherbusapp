@@ -50,7 +50,7 @@ Future<void> main(List<String> args) async {
       stdout.writeln(
         '$label: OK ${pack.id} v${pack.version}, ${pack.pages.length} pages, '
         'favorites=${pack.usesFavorites}, arrivals=${pack.hasDepartures}, '
-        'search=${pack.search != null}',
+        'search=${pack.search != null}, station=${pack.station != null}',
       );
     } on PackFormatException catch (error) {
       stderr.writeln('$label: $error');

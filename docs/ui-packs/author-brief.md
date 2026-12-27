@@ -15,6 +15,7 @@ Contract (v1, UTF-8, maximum 16384 bytes):
   5. `departures` at most once per page, `layout` cards/board/lines, `limit` 1–8, `times` filled/ring/plain. Provide a useful alternative when there are no favorites.
   6. `divider`.
 - Optional `surfaces.search`: `input` top/bottom, `layout` cards/lines, `badge` leading/trailing/above, `fields` a permutation of `["stop","route","details"]`. The native search and result actions cannot be replaced.
+- Optional `surfaces.station`: `sides` tabs/overview, `layout` cards/board/lines, `times` filled/ring/plain. All directions and routes remain visible. Never put a limit on station rows.
 - Never hide all the useful actions behind a condition. Check page and flag references, narrow screens and both light and dark modes before responding. Do not include a `$schema` field or wrap the response in prose.
 
 ```json

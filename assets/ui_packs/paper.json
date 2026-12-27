@@ -32,6 +32,7 @@
     }
   },
   "surfaces": {
+    "station": {"sides": "tabs", "layout": "lines", "times": "plain"},
     "search": {"layout": "lines", "badge": "leading"}
   },
   "pages": [

@@ -51,12 +51,20 @@
 
 ## 原生頁面插槽
 
-選填根欄位 `surfaces` 目前只接受 `search`。例如：`"surfaces":{"search":{"input":"bottom","layout":"lines","badge":"trailing","fields":["route","stop","details"]}}`。
+選填根欄位 `surfaces` 目前接受 `search` 與 `station`，兩者互相獨立。例如：`"surfaces":{"search":{"input":"bottom","layout":"lines","badge":"trailing","fields":["route","stop","details"]},"station":{"sides":"overview","layout":"board","times":"ring"}}`。
+
+### 搜尋 `search`
 
 * `input`：`top`（預設）或 `bottom`（靠近拇指，在自訂鍵盤上方）。
 * `layout`：`cards`（預設）或 `lines`。`badge`：`leading`（預設）、`trailing` 或 `above`。
 * `fields`：`["stop","route","details"]` 的完整排列。第一個有資料的欄位最醒目。沒有符合站名時跳過 `stop`；其他資料不得隱藏或被作者替換。點擊仍由核心開啟同一筆搜尋結果。
 * 省略整個 `surfaces.search` 就維持原來的搜尋頁。鍵盤、歷史、搜尋字串、空狀態、重試與權限始終在原生側。
+
+### 整站 `station`
+
+* `sides`：`tabs`（預設）依站位分頁；`overview` 以方向分區，捲動時保留該側標頭。恰有兩側、寬度足夠且字級合適時自動並排比較。
+* `layout`：`cards`（預設）/ `board`（時間靠右）/ `lines`。`times`：`filled`（預設）/ `ring` / `plain`。
+* 每一側仍可見，不能指定 `limit`、替換方向、混排班次或變更點擊目標。省略整個 `surfaces.station` 時維持原版。捷徑、更新按鈕、錯誤、即時來源、時間有效性、路線與站牌 ID 都不交給包。
 
 ## 貼上與 #178 草稿
 

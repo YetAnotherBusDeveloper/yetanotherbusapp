@@ -20,7 +20,7 @@
     "theme": {"$ref": "#/$defs/theme"},
     "surfaces": {
       "type": "object", "additionalProperties": false,
-      "properties": {"search": {"$ref": "#/$defs/search"}}
+      "properties": {"search": {"$ref": "#/$defs/search"}, "station": {"$ref": "#/$defs/station"}}
     },
     "pages": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/page"}}
   },
@@ -77,6 +77,14 @@
           "type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true,
           "items": {"enum": ["stop", "route", "details"]}
         }
+      }
+    },
+    "station": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "sides": {"enum": ["tabs", "overview"]},
+        "layout": {"enum": ["cards", "board", "lines"]},
+        "times": {"enum": ["filled", "ring", "plain"]}
       }
     },
     "page": {

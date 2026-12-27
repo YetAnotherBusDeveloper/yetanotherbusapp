@@ -4234,6 +4234,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packCopyLink => '複製預覽連結';
 
   @override
+  String get packStation => '自訂整站看板';
+
+  @override
+  String get packStationHint => '一次比較各側來車，或分頁查看。每班車保留原來的方向及站位。';
+
+  @override
+  String get packStationTabs => '依站位分頁';
+
+  @override
+  String get packStationOverview => '同時看各側';
+
+  @override
+  String get packPreviewStation => '預覽整站看板';
+
+  @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
 
   @override
@@ -8471,6 +8486,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packCopyLink => '複製預覽連結';
+
+  @override
+  String get packStation => '自訂整站看板';
+
+  @override
+  String get packStationHint => '一次比較各側來車，或分頁查看。每班車保留原來的方向及站位。';
+
+  @override
+  String get packStationTabs => '依站位分頁';
+
+  @override
+  String get packStationOverview => '同時看各側';
+
+  @override
+  String get packPreviewStation => '預覽整站看板';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

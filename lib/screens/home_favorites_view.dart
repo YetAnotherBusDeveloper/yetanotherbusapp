@@ -37,16 +37,18 @@ import 'search_screen.dart';
 /// is there the moment the app opens. Search, nearby stops and the bus map stay
 /// one tap away around them.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key}) : style = null;
+  const HomeFavoritesView({super.key}) : style = null, limit = null;
 
   /// A native, non-scrolling island for an alternate home layout. Deliberately
   /// excludes the layout notice, suggestions and automatic nearby lookup.
   const HomeFavoritesView.departures({
     required DepartureStyle this.style,
+    required int this.limit,
     super.key,
   });
 
   final DepartureStyle? style;
+  final int? limit;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -602,9 +604,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           isUsual: true,
           saved: savedUsual != null,
         ),
-      for (final favorite in favorites.take(
-        widget.style?.limit ?? favorites.length,
-      ))
+      for (final favorite in favorites.take(widget.limit ?? favorites.length))
         if (usual == null || !favorite.sameAs(usual))
           _buildRow(controller, favorite, isUsual: false, saved: true),
     ];

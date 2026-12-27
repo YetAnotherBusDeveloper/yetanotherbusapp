@@ -43,19 +43,23 @@ class _PackPreviewState extends State<_PackPreview> {
 
   void _sampleAction(PackAction action) {
     if (action == PackAction.search && pack.search != null) {
-      final brightness = _brightness ?? Theme.of(context).brightness;
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => Theme(
-            data: ThemeData(brightness: brightness),
-            child: PackSearchPreview(pack: pack),
-          ),
-        ),
-      );
+      _showSurface(PackSearchPreview(pack: pack));
       return;
     }
     final l10n = AppLocalizations.of(context);
     packNotice(context, l10n.packPreviewOnly(action.label(l10n)));
+  }
+
+  void _showSurface(Widget preview) {
+    final brightness = _brightness ?? Theme.of(context).brightness;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Theme(
+          data: ThemeData(brightness: brightness),
+          child: preview,
+        ),
+      ),
+    );
   }
 
   String _primary(AppLocalizations l10n) {
@@ -131,6 +135,10 @@ class _PackPreviewState extends State<_PackPreview> {
             if (pack.search != null) ...[
               const SizedBox(height: 10),
               Text(l10n.packSearchHint),
+            ],
+            if (pack.station != null) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packStationHint),
             ],
             const SizedBox(height: 10),
             Text(l10n.packPrivacy),
@@ -357,6 +365,14 @@ class _PackPreviewState extends State<_PackPreview> {
                       color: colors.onSecondaryContainer,
                       icon: const Icon(Icons.search_rounded),
                       onPressed: () => _sampleAction(PackAction.search),
+                    ),
+                  if (pack.station != null)
+                    IconButton(
+                      tooltip: l10n.packPreviewStation,
+                      color: colors.onSecondaryContainer,
+                      icon: const Icon(Icons.view_timeline_outlined),
+                      onPressed: () =>
+                          _showSurface(PackStationPreview(pack: pack)),
                     ),
                   if (pack.usesFavorites)
                     IconButton(

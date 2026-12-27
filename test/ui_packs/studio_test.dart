@@ -23,6 +23,7 @@ import 'package:taiwanbus_flutter/ui_packs/pack_home.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_sample.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_station.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
 
@@ -359,6 +360,16 @@ void main() {
       expect(repository.liveRequests, 0);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip(l10n.packPreviewStation));
+      expect(find.byType(PackStationBody), findsOneWidget);
+      expect(find.byType(RefreshIndicator), findsNothing);
+      expect(find.byType(PackStationTile), findsWidgets);
+      await tap(tester, find.byType(PackStationTile).first);
+      expect(find.byType(PackStationPreview), findsOneWidget);
+      expect(location.requests + location.checks, 0);
+      expect(repository.liveRequests, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tap(tester, find.text(l10n.homeNearbyTitle));
       expect(location.requests + location.checks, 0);
       expect(controller.uiPacks.active, isNull);
@@ -678,6 +689,39 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('visual surface switches preserve independent templates', (
+    tester,
+  ) async {
+    await pump(tester, studio: true);
+    await tap(tester, key('pack-create'));
+    Future<void> change(String surface) async {
+      final target = key('pack-editor-$surface');
+      await tester.scrollUntilVisible(
+        target,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, target);
+    }
+
+    await change('search');
+    await change('station');
+    await tap(tester, find.text(l10n.packPlain));
+    await tap(tester, key('pack-editor-search'));
+    await tap(tester, key('pack-editor-switch'));
+    final source = tester.widget<TextField>(key('pack-json')).controller!.text;
+    final pack = UiPack.decode(source);
+    expect(pack.search, isNull);
+    expect(pack.station!.sides, PackStationSides.overview);
+    expect(pack.station!.times, DepartureTimeStyle.plain);
+    await tap(tester, key('pack-editor-switch'));
+    await change('search');
+    await tap(tester, key('pack-editor-preview'));
+    final preview = tester.widget<PackSample>(find.byType(PackSample));
+    expect(preview.pack.station, pack.station);
+    expect(preview.pack.search!.input, PackInputPosition.bottom);
+  });
 
   testWidgets(
     'visual reorder and actions round trip to JSON, preview and install',

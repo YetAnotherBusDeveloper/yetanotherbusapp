@@ -7556,6 +7556,36 @@ abstract class AppLocalizations {
   /// **'Copy preview link'**
   String get packCopyLink;
 
+  /// No description provided for @packStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize station boards'**
+  String get packStation;
+
+  /// No description provided for @packStationHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare all sides in one view or use tabs. Every bus keeps its original direction and stop.'**
+  String get packStationHint;
+
+  /// No description provided for @packStationTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs by side'**
+  String get packStationTabs;
+
+  /// No description provided for @packStationOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'All sides'**
+  String get packStationOverview;
+
+  /// No description provided for @packPreviewStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview station board'**
+  String get packPreviewStation;
+
   /// No description provided for @packLinkCopied.
   ///
   /// In en, this message translates to:

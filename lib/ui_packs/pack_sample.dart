@@ -57,7 +57,7 @@ class PackSample extends StatelessWidget {
         label: Text(l10n.homeSaveStopsTitle),
       );
     }
-    final style = pack.theme.departures(block);
+    final style = pack.theme.rowStyle(block.layout, block.times);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: switch (block.layout) {

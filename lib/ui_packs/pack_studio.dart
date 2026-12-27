@@ -15,12 +15,13 @@ import 'pack_library.dart';
 import 'pack_messages.dart';
 import 'pack_sample.dart';
 import 'pack_search.dart';
+import 'pack_station.dart';
 import 'pack_theme.dart';
 import 'pack_widgets.dart';
 
 part 'pack_preview.dart';
 
-enum _Filter { all, arrivals, search, multiPage, noFavorites }
+enum _Filter { all, arrivals, search, station, multiPage, noFavorites }
 
 Future<void> openPackStudio(BuildContext context) => Navigator.of(context).push(
   MaterialPageRoute<void>(
@@ -116,6 +117,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
     _Filter.all => l10n.commonAll,
     _Filter.arrivals => l10n.packDepartures,
     _Filter.search => l10n.packSearch,
+    _Filter.station => l10n.packStation,
     _Filter.multiPage => l10n.packMultiple,
     _Filter.noFavorites => l10n.packIndependent,
   };
@@ -124,6 +126,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
     _Filter.all => true,
     _Filter.arrivals => pack.hasDepartures,
     _Filter.search => pack.search != null,
+    _Filter.station => pack.station != null,
     _Filter.multiPage => pack.pages.length > 1,
     _Filter.noFavorites => !pack.usesFavorites,
   };

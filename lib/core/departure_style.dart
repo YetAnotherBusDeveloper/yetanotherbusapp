@@ -5,7 +5,6 @@ enum DepartureLayout { cards, board, lines }
 enum DepartureTimeStyle { filled, ring, plain }
 
 typedef DepartureStyle = ({
-  int limit,
   DepartureLayout layout,
   DepartureTimeStyle times,
   double radius,

@@ -233,6 +233,72 @@ class _PackComposerState extends State<PackComposer> {
         ),
         const Divider(height: 28),
         _searchControls(l10n),
+        const Divider(height: 28),
+        _stationControls(l10n),
+      ],
+    );
+  }
+
+  void _surface(String key, bool enabled, _Json initial) {
+    _change(() {
+      final surfaces = _draft['surfaces'] as _Json? ?? <String, dynamic>{};
+      if (enabled) {
+        surfaces[key] = initial;
+      } else {
+        surfaces.remove(key);
+      }
+      if (surfaces.isEmpty) {
+        _draft.remove('surfaces');
+      } else {
+        _draft['surfaces'] = surfaces;
+      }
+    });
+  }
+
+  Widget _stationControls(AppLocalizations l10n) {
+    final station = _draft['surfaces']?['station'] as _Json?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('pack-editor-station'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.packStation),
+          subtitle: Text(l10n.packStationHint),
+          value: station != null,
+          onChanged: (enabled) => _surface('station', enabled, {
+            'sides': 'overview',
+            'layout': 'board',
+          }),
+        ),
+        if (station != null) ...[
+          _Options(
+            values: {
+              'tabs': l10n.packStationTabs,
+              'overview': l10n.packStationOverview,
+            },
+            selected: station['sides'] ?? 'tabs',
+            onSelect: (value) => _change(() => station['sides'] = value),
+          ),
+          _Options(
+            values: {
+              'cards': l10n.packCards,
+              'board': l10n.packBoard,
+              'lines': l10n.packRows,
+            },
+            selected: station['layout'] ?? 'cards',
+            onSelect: (value) => _change(() => station['layout'] = value),
+          ),
+          _Options(
+            values: {
+              'filled': l10n.packFilled,
+              'ring': l10n.packRing,
+              'plain': l10n.packPlain,
+            },
+            selected: station['times'] ?? 'filled',
+            onSelect: (value) => _change(() => station['times'] = value),
+          ),
+        ],
       ],
     );
   }
@@ -248,17 +314,9 @@ class _PackComposerState extends State<PackComposer> {
           title: Text(l10n.packSearch),
           subtitle: Text(l10n.packSearchHint),
           value: search != null,
-          onChanged: (enable) => _change(() {
-            if (!enable) {
-              _draft.remove('surfaces');
-            } else {
-              _draft['surfaces'] = <String, dynamic>{
-                'search': <String, dynamic>{
-                  'input': 'bottom',
-                  'layout': 'lines',
-                },
-              };
-            }
+          onChanged: (enabled) => _surface('search', enabled, {
+            'input': 'bottom',
+            'layout': 'lines',
           }),
         ),
         if (search != null) ...[

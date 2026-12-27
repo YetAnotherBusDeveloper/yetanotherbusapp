@@ -25,6 +25,7 @@ final class UiPack {
     required this.modes,
     required this.pages,
     required this.search,
+    required this.station,
     required this.initialFlags,
     required this.usesFavorites,
     required this.hasDepartures,
@@ -54,6 +55,7 @@ final class UiPack {
   final List<String> modes;
   final List<PackPage> pages;
   final PackSearch? search;
+  final PackStation? station;
   final Map<String, bool> initialFlags;
   final bool usesFavorites;
   final bool hasDepartures;
@@ -130,6 +132,14 @@ typedef PackSearch = ({
   PackResultLayout layout,
   PackBadgePosition badge,
   List<PackResultField> fields,
+});
+
+enum PackStationSides { tabs, overview }
+
+typedef PackStation = ({
+  PackStationSides sides,
+  DepartureLayout layout,
+  DepartureTimeStyle times,
 });
 
 enum PackTest { dark, wide, hasFavorites, flag }

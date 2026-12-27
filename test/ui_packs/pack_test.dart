@@ -57,6 +57,19 @@ void main() {
         defs['search']['properties']['fields']['items']['enum'],
         PackResultField.values.map((e) => e.name),
       );
+      final station = defs['station']['properties'];
+      expect(
+        station['sides']['enum'],
+        PackStationSides.values.map((e) => e.name),
+      );
+      expect(
+        station['layout']['enum'],
+        DepartureLayout.values.map((e) => e.name),
+      );
+      expect(
+        station['times']['enum'],
+        DepartureTimeStyle.values.map((e) => e.name),
+      );
       expect(
         defs['departures']['properties']['times']['enum'],
         DepartureTimeStyle.values.map((e) => e.name),
@@ -140,6 +153,8 @@ void main() {
     'decoding compiles capabilities and immutable values, not runtime data',
     () {
       final board = example('platform');
+      expect(board.station!.sides, PackStationSides.overview);
+      expect(board.station!.times, DepartureTimeStyle.ring);
       expect(board.usesFavorites && board.hasDepartures, isTrue);
       expect(board.name.inLanguage('zh'), '月台時計');
       expect(board.theme.seed, 0xff2451a6);
@@ -173,6 +188,17 @@ void main() {
       {
         'surfaces': {'search': null},
       },
+      for (final invalid in [
+        null,
+        {'sides': 'hide'},
+        {'limit': 1},
+        {'times': 'fake'},
+        {'onTap': 'search'},
+        {'refresh': true},
+      ])
+        {
+          'surfaces': {'station': invalid},
+        },
       {
         'surfaces': {
           'search': {'input': 'overlay'},

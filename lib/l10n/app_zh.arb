@@ -1457,6 +1457,11 @@
   "packCopyBrief": "複製 AI 創作說明",
   "packBriefCopied": "已複製規格與範例。",
   "packCopyLink": "複製預覽連結",
+  "packStation": "自訂整站看板",
+  "packStationHint": "一次比較各側來車，或分頁查看。每班車保留原來的方向及站位。",
+  "packStationTabs": "依站位分頁",
+  "packStationOverview": "同時看各側",
+  "packPreviewStation": "預覽整站看板",
   "packLinkCopied": "已複製連結。收錄此版本的 YABus 可開啟預覽。",
   "packReleaseMissing": "目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。",
   "packCopyError": "無法複製，請檢查剪貼簿權限。"

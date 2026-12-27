@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../widgets/route_name_badge.dart';
 import '../widgets/transit_station_name.dart';
 import 'pack.dart';
+import 'pack_result_tile.dart';
 import 'pack_theme.dart';
 
 /// The host supplies *one* input and a lazy results list. Neither its query
@@ -113,46 +114,15 @@ class PackSearchTile extends StatelessWidget {
       };
     }
 
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: lines ? 2 : 5,
-      children: [
-        if (template.badge == PackBadgePosition.above) badge,
+    return PackResultTile(
+      style: style,
+      lines: lines,
+      badge: badge,
+      position: template.badge,
+      onTap: onTap,
+      fields: [
         for (final (index, field) in fields.indexed) render(field, index == 0),
       ],
-    );
-    return Padding(
-      padding: EdgeInsets.only(bottom: lines ? 0 : style.gap),
-      child: Material(
-        color: colors.surface,
-        shape: lines
-            ? Border(bottom: BorderSide(color: colors.outlineVariant))
-            : RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(style.radius),
-                side: style.border(colors.outlineVariant),
-              ),
-        clipBehavior: Clip.antiAlias,
-        child: Semantics(
-          button: true,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: lines ? 8 : 16,
-                vertical: style.gap + 2,
-              ),
-              child: Row(
-                spacing: 12,
-                children: [
-                  if (template.badge == PackBadgePosition.leading) badge,
-                  Expanded(child: text),
-                  if (template.badge == PackBadgePosition.trailing) badge,
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

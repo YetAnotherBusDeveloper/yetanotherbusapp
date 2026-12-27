@@ -4673,6 +4673,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packCopyLink => 'Copy preview link';
 
   @override
+  String get packStation => 'Customize station boards';
+
+  @override
+  String get packStationHint =>
+      'Compare all sides in one view or use tabs. Every bus keeps its original direction and stop.';
+
+  @override
+  String get packStationTabs => 'Tabs by side';
+
+  @override
+  String get packStationOverview => 'All sides';
+
+  @override
+  String get packPreviewStation => 'Preview station board';
+
+  @override
   String get packLinkCopied =>
       'Link copied. It opens a preview in versions of YABus that include this release.';
 

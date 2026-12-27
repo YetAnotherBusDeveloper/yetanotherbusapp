@@ -1457,6 +1457,11 @@
   "packCopyBrief": "Copy AI brief",
   "packBriefCopied": "Copied the brief and example.",
   "packCopyLink": "Copy preview link",
+  "packStation": "Customize station boards",
+  "packStationHint": "Compare all sides in one view or use tabs. Every bus keeps its original direction and stop.",
+  "packStationTabs": "Tabs by side",
+  "packStationOverview": "All sides",
+  "packPreviewStation": "Preview station board",
   "packLinkCopied": "Link copied. It opens a preview in versions of YABus that include this release.",
   "packReleaseMissing": "This version of YABus does not include the shared release. No pack was applied.",
   "packCopyError": "Could not copy. Check clipboard access."
