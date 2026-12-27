@@ -145,6 +145,8 @@ void main() {
       '{"colors":{},"colors":{}}',
       '{"colors":{},"dark":{"home":{"rows":"unknown"}}}',
       '{"home":{},"text":{"size":1e999}}',
+      '{"name":1e999,"home":{}}',
+      '{"version":${'9' * 600},"schema":1}',
       '{"home":{} /* no end }',
       '{"schema":1,"author":"test"}',
       '{}',

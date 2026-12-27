@@ -40,7 +40,7 @@ class _Preferences implements PackStore {
 }
 
 final class InstalledPack {
-  const InstalledPack._(this.slot, this.origin, this.pack, this._previous);
+  InstalledPack._(this.slot, this.origin, this.pack, this._previous);
 
   final int slot;
   final PackOrigin origin;
@@ -61,10 +61,13 @@ final class InstalledPack {
 
   // One preference write replaces current and previous together. Compact JSON
   // never contains literal line breaks. Checksum detects damage, not authorship.
-  String _encode() {
-    final body = '${origin.name}\n${pack.source}\n${_previous ?? ''}';
-    return '${sha256.convert(utf8.encode(body))}\n$body';
-  }
+  String get _body => '${origin.name}\n${pack.source}\n${_previous ?? ''}';
+  late final String _checksum = sha256.convert(utf8.encode(_body)).toString();
+  String _encode() => '$_checksum\n$_body';
+
+  // A healthy frame only confirms this exact record. Partial restores and
+  // reused slot numbers must never opt the user into a different document.
+  String get _confirmed => '$slot:$_checksum';
 
   static InstalledPack _decode(int slot, String value) {
     if (value.length > 2 * UiPack.maxBytes + 100 || value.indexOf('\n') != 64) {
@@ -103,7 +106,7 @@ class PackLibrary extends ChangeNotifier {
   final _slots = <int, InstalledPack>{};
   final _damaged = <int>{};
   InstalledPack? _active;
-  Future<void> _tail = Future.value();
+  Future<void>? _tail;
   Future<void>? _bootstrap;
   bool _disposed = false;
   bool _pending = false;
@@ -120,7 +123,7 @@ class PackLibrary extends ChangeNotifier {
       .firstOrNull;
 
   Future<T> _serial<T>(Future<T> Function() action) {
-    final result = _tail.then((_) async {
+    final result = (_tail ?? Future<void>.value()).then((_) async {
       if (_disposed) throw PackLibraryError.stale;
       try {
         return await action();
@@ -130,7 +133,11 @@ class PackLibrary extends ChangeNotifier {
         throw PackLibraryError.storage;
       }
     });
-    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    final done = result.then<void>((_) {}, onError: (Object _) {});
+    _tail = done;
+    done.whenComplete(() {
+      if (identical(_tail, done)) _tail = null;
+    });
     return result;
   }
 
@@ -144,13 +151,19 @@ class PackLibrary extends ChangeNotifier {
     try {
       final selected = await _store.read(_selection);
       if (selected == null) return;
-      final slot = int.tryParse(selected);
+      if (selected.length > 70) throw const FormatException();
+      final separator = selected.indexOf(':');
+      if (separator < 1 || selected.length != separator + 65) {
+        throw const FormatException();
+      }
+      final slot = int.tryParse(selected.substring(0, separator));
       if (slot == null || slot < 0 || slot >= maxInstalls) {
         throw const FormatException();
       }
       final value = await _store.read(_key(slot));
       if (value == null) throw const FormatException();
       final entry = InstalledPack._decode(slot, value);
+      if (entry._confirmed != selected) throw const FormatException();
       await _arm(entry);
       _slots[slot] = entry;
     } catch (_) {
@@ -170,7 +183,7 @@ class PackLibrary extends ChangeNotifier {
   Future<void> acknowledge(InstalledPack entry) => _serial(() async {
     if (!_pending || !identical(_active, entry)) return;
     try {
-      await _store.write(_selection, '${entry.slot}');
+      await _store.write(_selection, entry._confirmed);
       _pending = false;
     } catch (_) {
       await _reset(recovered: true);
@@ -247,7 +260,7 @@ class PackLibrary extends ChangeNotifier {
       await _store.write(_key(next.slot), next._encode());
     } catch (_) {
       if (replacingActive && !_pending) {
-        await _store.write(_selection, '${next.slot}');
+        await _store.write(_selection, _active!._confirmed);
       }
       rethrow;
     }

@@ -21,6 +21,8 @@ part 'pack_preview.dart';
 
 const _studioRoute = '/ui-packs';
 
+enum _Filter { all, arrivals, search, multiPage, noFavorites }
+
 Future<void> openPackStudio(BuildContext context) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     settings: const RouteSettings(name: _studioRoute),
@@ -104,6 +106,67 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
   Future<PackCatalog>? _loading;
   List<String> _priorThemes = const [];
+  _Filter _filter = _Filter.all;
+
+  String _filterName(AppLocalizations l10n, _Filter filter) => switch (filter) {
+    _Filter.all => l10n.commonAll,
+    _Filter.arrivals => l10n.packDepartures,
+    _Filter.search => l10n.packSearch,
+    _Filter.multiPage => l10n.packMultiple,
+    _Filter.noFavorites => l10n.packIndependent,
+  };
+
+  bool _matches(UiPack pack) => switch (_filter) {
+    _Filter.all => true,
+    _Filter.arrivals => pack.hasDepartures,
+    _Filter.search => pack.search != null,
+    _Filter.multiPage => pack.pages.length > 1,
+    _Filter.noFavorites => !pack.usesFavorites,
+  };
+
+  Future<void> _help() async {
+    final l10n = AppLocalizations.of(context);
+    final bundle = DefaultAssetBundle.of(context);
+    final copy = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(l10n.packGuide),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 16,
+          children: [
+            Text(l10n.packGuideUse),
+            Text(l10n.packGuideSubmit),
+            Text(l10n.packGuideAI),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.commonClose),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy_rounded),
+            onPressed: () => Navigator.pop(context, true),
+            label: Text(l10n.packCopyBrief),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || copy != true) return;
+    try {
+      // A static, tested spec and synthetic example only. No personal data or
+      // installed source is sent to any external AI service.
+      final brief = await bundle.loadString('docs/ui-packs/author-brief.md');
+      if (!mounted) return;
+      await Clipboard.setData(ClipboardData(text: brief));
+      if (mounted) packNotice(context, l10n.packBriefCopied);
+    } catch (_) {
+      if (mounted) packNotice(context, l10n.packCopyError);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -165,7 +228,33 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.packStudio)),
+      appBar: AppBar(
+        title: Text(l10n.packStudio),
+        actions: [
+          PopupMenuButton<_Filter>(
+            tooltip: l10n.packFilter,
+            initialValue: _filter,
+            icon: Icon(
+              _filter == _Filter.all
+                  ? Icons.filter_list_rounded
+                  : Icons.filter_alt_rounded,
+            ),
+            onSelected: (value) => setState(() => _filter = value),
+            itemBuilder: (_) => [
+              for (final filter in _Filter.values)
+                PopupMenuItem(
+                  value: filter,
+                  child: Text(_filterName(l10n, filter)),
+                ),
+            ],
+          ),
+          IconButton(
+            tooltip: l10n.packGuide,
+            onPressed: _help,
+            icon: const Icon(Icons.help_outline_rounded),
+          ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Center(
@@ -191,6 +280,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
     final active = _library.active;
     final available = <_PackCard>[];
     for (final pack in snapshot.data?.packs ?? const <UiPack>[]) {
+      if (!_matches(pack)) continue;
       final installed = _library.find(PackOrigin.catalog, pack.id);
       if (installed != null && installed.pack.version >= pack.version) continue;
       available.add(
@@ -203,8 +293,11 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
         ),
       );
     }
-    final installed = _library.installed;
+    final installed = _library.installed
+        .where((item) => _matches(item.pack))
+        .toList();
     return ListView(
+      key: ValueKey(_filter),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
         if (_library.recovered) ...[
@@ -276,6 +369,16 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
             ),
           ),
         ),
+        if (_filter != _Filter.all)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: InputChip(
+              label: Text(_filterName(l10n, _filter)),
+              onDeleted: () => setState(() => _filter = _Filter.all),
+            ),
+          ),
+        if (snapshot.hasData && installed.isEmpty && available.isEmpty)
+          Text(l10n.packNoMatches),
         if (_priorThemes.isNotEmpty)
           ListTile(
             key: const ValueKey('pack-prior-themes'),

@@ -107,6 +107,7 @@ flutter:
 
   assets:
     - assets/ui_packs/
+    - docs/ui-packs/author-brief.md
     - assets/branding/YABus-black.svg
     - assets/branding/icon.svg
     - assets/branding/icon.png

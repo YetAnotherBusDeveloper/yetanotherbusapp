@@ -170,6 +170,10 @@ class _Theme178 {
         ? root['name']
         : {'zh': '轉入的主題', 'en': 'Imported theme'};
     final author = root.containsKey('author') ? root['author'] : 'Local';
+    // Reject malformed metadata before deriving a content id. A very large
+    // JSON number may otherwise decode to infinity and fail during encoding.
+    _reader._text(name, 'name', 48);
+    _reader._string(author, 'author', 40);
     final list = light['home.layout'] == 'list';
     final plain = light['home.header'] == 'plain';
     final theme = <String, dynamic>{

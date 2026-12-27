@@ -94,13 +94,8 @@ class _EtaBadgeState extends State<EtaBadge> {
     final ink = isLoading
         ? theme.colorScheme.onSurfaceVariant
         : eta.foregroundColor;
-    final foreground = style == null
-        ? ink
-        : ring || plain
-        ? (colorContrast(base, theme.colorScheme.surface) >= 4.5
-              ? base
-              : theme.colorScheme.onSurface)
-        : legibleInk(base, ink);
+    final face = ring || plain ? _standaloneInk(base, theme.colorScheme) : null;
+    final foreground = style == null ? ink : face ?? legibleInk(base, ink);
     final radius = (style?.timeRadius ?? size * (ring ? .5 : .31)).clamp(
       0.0,
       size / 2,
@@ -139,14 +134,7 @@ class _EtaBadgeState extends State<EtaBadge> {
         decoration: BoxDecoration(
           color: ring || plain ? theme.colorScheme.surface : base,
           borderRadius: BorderRadius.circular(radius),
-          border: ring
-              ? Border.all(
-                  color: colorContrast(base, theme.colorScheme.surface) >= 3
-                      ? base
-                      : theme.colorScheme.primary,
-                  width: 2,
-                )
-              : null,
+          border: ring ? Border.all(color: face!, width: 2) : null,
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: size * 0.08),
@@ -172,6 +160,18 @@ class _EtaBadgeState extends State<EtaBadge> {
         ),
       ),
     );
+  }
+
+  // Keep the host's red/orange urgency cues when removing the badge fill.
+  // A light background may need a darker shade of the same warning color.
+  Color _standaloneInk(Color base, ColorScheme colors) {
+    if (base == colors.surfaceContainerHighest) return colors.onSurfaceVariant;
+    if (base == colors.primaryContainer) return colors.primary;
+    for (final step in [0.0, .25, .5, .75]) {
+      final candidate = Color.lerp(base, colors.onSurface, step)!;
+      if (colorContrast(candidate, colors.surface) >= 4.5) return candidate;
+    }
+    return colors.onSurface;
   }
 }
 

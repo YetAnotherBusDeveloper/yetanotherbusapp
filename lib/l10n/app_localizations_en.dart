@@ -4620,4 +4620,55 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packInk => 'Accent';
+
+  @override
+  String get packReplaceColors => 'Replace custom palettes?';
+
+  @override
+  String get packReplaceColorsHint =>
+      'A quick color replaces both light and dark palettes in this draft. Installed versions are unchanged.';
+
+  @override
+  String packAuthorChanged(String name) {
+    return 'The previous author field was “$name”. Check the source before updating.';
+  }
+
+  @override
+  String get packNewAccess => 'This version uses more favorites information';
+
+  @override
+  String get packMultiple => 'Multiple pages';
+
+  @override
+  String get packIndependent => 'No favorites data';
+
+  @override
+  String get packNoMatches => 'No packs match this filter.';
+
+  @override
+  String get packFilter => 'Filter packs';
+
+  @override
+  String get packGuide => 'Use and create packs';
+
+  @override
+  String get packGuideUse =>
+      'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the restore icon to return to the original layout.';
+
+  @override
+  String get packGuideSubmit =>
+      'Remix, copy or share JSON in the preview menu. Submit an original file under assets/ui_packs/ in a YABus GitHub pull request. Reviewed packs ship with app releases.';
+
+  @override
+  String get packGuideAI =>
+      'Copy the brief for an AI assistant, describe a layout and import the returned JSON. Only public instructions and an example are copied, not your favorites, trips or account.';
+
+  @override
+  String get packCopyBrief => 'Copy AI brief';
+
+  @override
+  String get packBriefCopied => 'Copied the brief and example.';
+
+  @override
+  String get packCopyError => 'Could not copy. Check clipboard access.';
 }

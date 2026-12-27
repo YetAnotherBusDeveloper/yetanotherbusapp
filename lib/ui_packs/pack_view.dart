@@ -309,7 +309,9 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     final blocks = _page.blocks.where((b) => _matches(b.when, width)).toList();
     final gap = pack.theme.gap;
     final content = <Widget>[
-      if (pack.pages.length > 1) _navigation(),
+      if (pack.pages.length > 1 &&
+          (pack.navigation == PackNavigation.tabs || _canReturn))
+        _navigation(),
       if (blocks.isEmpty) Text(AppLocalizations.of(context).packEmpty),
       for (final (i, block) in blocks.indexed) ...[
         if (i == blocks.length ~/ 2) ?widget.midpoint,

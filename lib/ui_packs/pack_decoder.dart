@@ -25,8 +25,10 @@ void _preflight(String source, {bool legacyNumbers = false}) {
     _invalid(r'$', PackIssue.limit);
   }
   final keys = <Set<String>?>[];
+  var digits = 0;
   for (var i = 0; i < source.length; i++) {
     final c = source.codeUnitAt(i);
+    if (c < 0x30 || c > 0x39) digits = 0;
     if (c == 0x7b || c == 0x5b) {
       if (keys.length >= 12) _invalid(r'$', PackIssue.limit);
       keys.add(c == 0x7b ? <String>{} : null);
@@ -52,6 +54,7 @@ void _preflight(String source, {bool legacyNumbers = false}) {
       }
     } else if (!legacyNumbers && c >= 0x30 && c <= 0x39) {
       // v1 has only whole-number fields. 1.0 is an int on JS but not on VM.
+      if (++digits > 6) _invalid(r'$');
       final next = i + 1 < source.length ? source.codeUnitAt(i + 1) : 0;
       if (next == 0x2e || next == 0x65 || next == 0x45) {
         _invalid(r'$');

@@ -64,7 +64,46 @@ class _PackComposerState extends State<PackComposer> {
 
   List<dynamic> get _pages => _draft['pages'] as List;
   List<dynamic> get _blocks => _pages[_page]['blocks'] as List;
-  _Json get _theme => _draft['theme'] ??= <String, dynamic>{};
+  _Json get _theme => _draft['theme'] as _Json? ?? const {};
+
+  void _setStyle(String key, String value) => _change(() {
+    _draft['theme'] = <String, dynamic>{..._theme, key: value};
+  });
+
+  Future<void> _selectColor(String? seed) async {
+    final l10n = AppLocalizations.of(context);
+    final custom = _theme.containsKey('light') || _theme.containsKey('dark');
+    if (custom) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(l10n.packReplaceColors),
+          content: Text(l10n.packReplaceColorsHint),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n.commonCancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.commonOkay),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    _change(() {
+      _draft['theme'] = <String, dynamic>{
+        for (final item in _theme.entries)
+          if (!const {'seed', 'light', 'dark'}.contains(item.key))
+            item.key: item.value,
+        'seed': ?seed,
+      };
+    });
+  }
+
   String get _language =>
       Localizations.localeOf(context).languageCode == 'zh' ? 'zh' : 'en';
   String _local(dynamic value) =>
@@ -123,7 +162,7 @@ class _PackComposerState extends State<PackComposer> {
             IconButton(
               tooltip: l10n.packDefaultColor,
               isSelected: _theme['seed'] == null,
-              onPressed: () => _change(() => _theme.remove('seed')),
+              onPressed: () => _selectColor(null),
               icon: const Icon(Icons.color_lens_outlined),
               selectedIcon: Icon(Icons.check_circle, color: colors.primary),
             ),
@@ -140,7 +179,7 @@ class _PackComposerState extends State<PackComposer> {
                       ? const Icon(Icons.check, color: Colors.white)
                       : null,
                 ),
-                onPressed: () => _change(() => _theme['seed'] = seed),
+                onPressed: () => _selectColor(seed),
               ),
           ],
         ),
@@ -153,14 +192,14 @@ class _PackComposerState extends State<PackComposer> {
             'airy': l10n.packAiry,
           },
           selected: _theme['spacing'] ?? 'regular',
-          onSelect: (value) => _change(() => _theme['spacing'] = value),
+          onSelect: (value) => _setStyle('spacing', value),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.packMotion),
           value: _theme['motion'] != 'none',
           onChanged: (enabled) =>
-              _change(() => _theme['motion'] = enabled ? 'fade' : 'none'),
+              _setStyle('motion', enabled ? 'fade' : 'none'),
         ),
         const Divider(height: 28),
         ListTile(

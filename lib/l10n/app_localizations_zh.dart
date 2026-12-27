@@ -4182,6 +4182,56 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packInk => '主色底';
+
+  @override
+  String get packReplaceColors => '取代自訂配色？';
+
+  @override
+  String get packReplaceColorsHint => '快速配色會取代這份草稿的亮色與暗色設定。已安裝的版本不會變動。';
+
+  @override
+  String packAuthorChanged(String name) {
+    return '原作者欄位是「$name」。請確認來源後再更新。';
+  }
+
+  @override
+  String get packNewAccess => '這一版使用更多收藏資訊';
+
+  @override
+  String get packMultiple => '多頁導覽';
+
+  @override
+  String get packIndependent => '不使用收藏資料';
+
+  @override
+  String get packNoMatches => '沒有符合條件的介面包。';
+
+  @override
+  String get packFilter => '篩選介面包';
+
+  @override
+  String get packGuide => '使用與創作說明';
+
+  @override
+  String get packGuideUse =>
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點右上方的還原圖示就能回到原版。';
+
+  @override
+  String get packGuideSubmit =>
+      '在預覽選單改編、複製或分享 JSON。投稿請將原創檔案放進 YABus 專案的 assets/ui_packs/ 並提出 GitHub PR，通過審查後隨 App 發行。';
+
+  @override
+  String get packGuideAI =>
+      '也可複製規格給 AI，描述想要的功能，再匯入回傳的 JSON。只複製公開規格與範例，不傳送收藏、行程或帳號。';
+
+  @override
+  String get packCopyBrief => '複製 AI 創作說明';
+
+  @override
+  String get packBriefCopied => '已複製規格與範例。';
+
+  @override
+  String get packCopyError => '無法複製，請檢查剪貼簿權限。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8362,4 +8412,54 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packInk => '主色底';
+
+  @override
+  String get packReplaceColors => '取代自訂配色？';
+
+  @override
+  String get packReplaceColorsHint => '快速配色會取代這份草稿的亮色與暗色設定。已安裝的版本不會變動。';
+
+  @override
+  String packAuthorChanged(String name) {
+    return '原作者欄位是「$name」。請確認來源後再更新。';
+  }
+
+  @override
+  String get packNewAccess => '這一版使用更多收藏資訊';
+
+  @override
+  String get packMultiple => '多頁導覽';
+
+  @override
+  String get packIndependent => '不使用收藏資料';
+
+  @override
+  String get packNoMatches => '沒有符合條件的介面包。';
+
+  @override
+  String get packFilter => '篩選介面包';
+
+  @override
+  String get packGuide => '使用與創作說明';
+
+  @override
+  String get packGuideUse =>
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點右上方的還原圖示就能回到原版。';
+
+  @override
+  String get packGuideSubmit =>
+      '在預覽選單改編、複製或分享 JSON。投稿請將原創檔案放進 YABus 專案的 assets/ui_packs/ 並提出 GitHub PR，通過審查後隨 App 發行。';
+
+  @override
+  String get packGuideAI =>
+      '也可複製規格給 AI，描述想要的功能，再匯入回傳的 JSON。只複製公開規格與範例，不傳送收藏、行程或帳號。';
+
+  @override
+  String get packCopyBrief => '複製 AI 創作說明';
+
+  @override
+  String get packBriefCopied => '已複製規格與範例。';
+
+  @override
+  String get packCopyError => '無法複製，請檢查剪貼簿權限。';
 }

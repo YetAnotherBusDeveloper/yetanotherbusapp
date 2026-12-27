@@ -5,13 +5,20 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 
 /// Offline check for authors and catalogue review. No app initialization.
 Future<void> main(List<String> args) async {
-  if (args.isEmpty || args.contains('--help')) {
+  final convert = args.firstOrNull == '--convert';
+  if (args.isEmpty ||
+      args.contains('--help') ||
+      (convert && args.length != 3)) {
     stdout.writeln('dart run tool/ui_pack.dart <pack.json> [more.json ...]');
-    exitCode = args.isEmpty ? 64 : 0;
+    stdout.writeln(
+      'dart run tool/ui_pack.dart --convert <draft.json> <new.json>',
+    );
+    exitCode = args.contains('--help') ? 0 : 64;
     return;
   }
+  final sources = convert ? [args[1]] : args;
   final ids = <String>{};
-  for (final (index, path) in args.indexed) {
+  for (final (index, path) in sources.indexed) {
     final label = 'document ${index + 1}';
     try {
       final file = File(path);
@@ -23,19 +30,33 @@ Future<void> main(List<String> args) async {
       if (await file.length() > UiPack.maxBytes) {
         throw const PackFormatException(r'$', PackIssue.limit);
       }
-      final pack = UiPack.decode(await file.readAsString(encoding: utf8));
+      final source = await file.readAsString(encoding: utf8);
+      final pack = convert
+          ? PackImport.parse(source).pack
+          : UiPack.decode(source);
       if (!ids.add(pack.id)) {
         throw const PackFormatException('id', PackIssue.duplicate);
       }
+      if (convert) {
+        if (!args[2].endsWith('.json')) {
+          stderr.writeln('Expected a new .json output file');
+          exitCode = 1;
+          return;
+        }
+        final output = File(args[2]);
+        await output.create(exclusive: true);
+        await output.writeAsString(pack.source, encoding: utf8);
+      }
       stdout.writeln(
         '$label: OK ${pack.id} v${pack.version}, ${pack.pages.length} pages, '
-        'favorites=${pack.usesFavorites}, arrivals=${pack.hasDepartures}',
+        'favorites=${pack.usesFavorites}, arrivals=${pack.hasDepartures}, '
+        'search=${pack.search != null}',
       );
     } on PackFormatException catch (error) {
       stderr.writeln('$label: $error');
       exitCode = 1;
     } on FileSystemException {
-      stderr.writeln('$label: cannot read file');
+      stderr.writeln('$label: cannot read input or create a new output file');
       exitCode = 1;
     } on FormatException {
       stderr.writeln('$label: invalid UTF-8');

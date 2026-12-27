@@ -100,6 +100,26 @@ void main() {
     expect((await start()).active, isNull);
   });
 
+  test('restoring a stale selection never activates a reused slot', () async {
+    final library = await start();
+    final approved = await library.install(example('ramble'), local);
+    await library.activate(approved);
+    await library.acknowledge(approved);
+    final key = store.data.keys.singleWhere((key) => key.endsWith('.active'));
+    final selection = store.data[key]!;
+    await library.remove(approved);
+    final replacement = await library.install(example('focus'), local);
+    expect(replacement.slot, approved.slot);
+    store.data[key] = selection;
+    final again = await start();
+    expect(again.active, isNull);
+    expect(again.recovered, isTrue);
+    expect(store.data.containsKey(key), isFalse);
+    await again.load();
+    expect(again.installed.single.pack.id, replacement.pack.id);
+    expect(again.damaged, isEmpty);
+  });
+
   test(
     'updates are isolated by origin, opt-in and rollback keep one previous version',
     () async {

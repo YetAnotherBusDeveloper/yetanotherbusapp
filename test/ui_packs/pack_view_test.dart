@@ -184,7 +184,13 @@ void main() {
   );
 
   for (final locale in const [Locale('en'), Locale('zh', 'TW')]) {
-    for (final file in ['focus', 'platform', 'ramble']) {
+    for (final file in [
+      'focus',
+      'platform',
+      'ramble',
+      'night-lines',
+      'paper',
+    ]) {
       testWidgets(
         '$file, $locale is scrollable on a narrow phone with large text',
         (tester) async {

@@ -7465,6 +7465,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Accent'**
   String get packInk;
+
+  /// No description provided for @packReplaceColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace custom palettes?'**
+  String get packReplaceColors;
+
+  /// No description provided for @packReplaceColorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A quick color replaces both light and dark palettes in this draft. Installed versions are unchanged.'**
+  String get packReplaceColorsHint;
+
+  /// No description provided for @packAuthorChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The previous author field was “{name}”. Check the source before updating.'**
+  String packAuthorChanged(String name);
+
+  /// No description provided for @packNewAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'This version uses more favorites information'**
+  String get packNewAccess;
+
+  /// No description provided for @packMultiple.
+  ///
+  /// In en, this message translates to:
+  /// **'Multiple pages'**
+  String get packMultiple;
+
+  /// No description provided for @packIndependent.
+  ///
+  /// In en, this message translates to:
+  /// **'No favorites data'**
+  String get packIndependent;
+
+  /// No description provided for @packNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No packs match this filter.'**
+  String get packNoMatches;
+
+  /// No description provided for @packFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter packs'**
+  String get packFilter;
+
+  /// No description provided for @packGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Use and create packs'**
+  String get packGuide;
+
+  /// No description provided for @packGuideUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the restore icon to return to the original layout.'**
+  String get packGuideUse;
+
+  /// No description provided for @packGuideSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Remix, copy or share JSON in the preview menu. Submit an original file under assets/ui_packs/ in a YABus GitHub pull request. Reviewed packs ship with app releases.'**
+  String get packGuideSubmit;
+
+  /// No description provided for @packGuideAI.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the brief for an AI assistant, describe a layout and import the returned JSON. Only public instructions and an example are copied, not your favorites, trips or account.'**
+  String get packGuideAI;
+
+  /// No description provided for @packCopyBrief.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy AI brief'**
+  String get packCopyBrief;
+
+  /// No description provided for @packBriefCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied the brief and example.'**
+  String get packBriefCopied;
+
+  /// No description provided for @packCopyError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not copy. Check clipboard access.'**
+  String get packCopyError;
 }
 
 class _AppLocalizationsDelegate

@@ -70,6 +70,11 @@ class _PackPreviewState extends State<_PackPreview> {
     final language = Localizations.localeOf(context).languageCode;
     final old = _installed;
     final replacing = _update && identical(old, _library.active);
+    final newAccess =
+        old != null &&
+        !_same &&
+        ((!old.pack.usesFavorites && pack.usesFavorites) ||
+            (!old.pack.hasDepartures && pack.hasDepartures));
     final canInstallOnly = !_same && !replacing && widget.rollback == null;
     final version = old != null && !_same
         ? 'v${old.pack.version} → v${pack.version}'
@@ -94,6 +99,11 @@ class _PackPreviewState extends State<_PackPreview> {
             ),
             Text('${pack.id} · $version'),
             Text('${l10n.packAuthor}: ${pack.author}'),
+            if (old != null && old.pack.author != pack.author)
+              Text(
+                l10n.packAuthorChanged(old.pack.author),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             if (pack.description case final value?) ...[
               const SizedBox(height: 8),
               Text(value.inLanguage(language)),
@@ -106,6 +116,11 @@ class _PackPreviewState extends State<_PackPreview> {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
+            if (newAccess)
+              Text(
+                l10n.packNewAccess,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             Text(access),
             if (widget.converted) ...[
               const SizedBox(height: 10),

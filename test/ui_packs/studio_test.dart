@@ -169,6 +169,92 @@ void main() {
     expect(find.byType(PackStudioScreen), findsOneWidget);
   }
 
+  testWidgets('the creator guide copies only the public, valid example', (
+    tester,
+  ) async {
+    await pump(tester, studio: true, includeLocal: true);
+    final contents = <String>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        contents.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tap(tester, find.byTooltip(l10n.packGuide));
+    expect(contents, isEmpty);
+    await tap(tester, find.text(l10n.packCopyBrief));
+    final copied = contents.single;
+    expect(
+      copied,
+      await rootBundle.loadString('docs/ui-packs/author-brief.md'),
+    );
+    expect(copied, isNot(contains('測試上車站')));
+    expect(copied, isNot(contains('community.rider')));
+    final sample = RegExp(r'```json\s*([\s\S]+?)```').firstMatch(copied);
+    expect(UiPack.decode(sample!.group(1)!).id, 'rider.quick');
+    expect(controller.favoritesReady, isFalse);
+    expect(location.requests + location.checks, 0);
+    expect(repository.liveRequests, 0);
+  });
+
+  testWidgets('filter by data use, then preview on a narrow large-text phone', (
+    tester,
+  ) async {
+    const locale = Locale('en');
+    final en = lookupAppLocalizations(locale);
+    await pump(
+      tester,
+      studio: true,
+      size: const Size(320, 568),
+      locale: locale,
+      scale: 1.8,
+    );
+    await tap(tester, find.byTooltip(en.packFilter));
+    await tap(tester, find.text(en.packIndependent));
+    final ramble = key('pack-card-catalog-yabus.ramble');
+    await tester.scrollUntilVisible(
+      ramble,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(key('pack-card-catalog-yabus.platform'), findsNothing);
+    await tap(tester, ramble);
+    expect(find.byType(PackSample), findsOneWidget);
+    await tap(tester, key('pack-primary'));
+    expect(find.text(en.packReview), findsOneWidget);
+    await tap(tester, find.text(en.commonCancel));
+    expect(controller.uiPacks.installed, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a small editor keeps validation and input above the keyboard', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      studio: true,
+      size: const Size(320, 568),
+      locale: const Locale('en'),
+      scale: 1.8,
+    );
+    await tap(tester, key('pack-import'));
+    final json = key('pack-json');
+    await tester.showKeyboard(json);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    await tester.enterText(json, '{"schema":');
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(json).height, greaterThan(40));
+    expect(tester.getBottomLeft(json).dy, lessThanOrEqualTo(568 - 290));
+    await tap(tester, key('pack-editor-preview'));
+    expect(find.byType(PackEditorScreen), findsOneWidget);
+    expect(controller.uiPacks.installed, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Appearance → offline preview → opt in → live groups → restart → original',
     (tester) async {

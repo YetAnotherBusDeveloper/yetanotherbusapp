@@ -178,6 +178,21 @@ extension PackStyle on PackTheme {
       displayColor: text,
       bodyColor: text,
       fontFamily: family,
+      fontFamilyFallback: family == null
+          ? null
+          : [
+              if (font == PackFont.serif) ...const [
+                'Times New Roman',
+                'Noto Serif TC',
+                'Songti TC',
+                'PMingLiU',
+              ] else ...const ['Menlo', 'Consolas'],
+              ?base.textTheme.bodyMedium?.fontFamily,
+              'Roboto',
+              'Noto Sans TC',
+              'PingFang TC',
+              'Microsoft JhengHei',
+            ],
     );
     if (bold || scale != 100) {
       // ThemeData may still contain unsized styles before localization.

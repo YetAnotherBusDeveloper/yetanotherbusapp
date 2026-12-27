@@ -1393,5 +1393,21 @@
   "packHeadline": "大標題",
   "packEyebrow": "小標",
   "packSoft": "淺色底",
-  "packInk": "主色底"
+  "packInk": "主色底",
+  "packReplaceColors": "取代自訂配色？",
+  "packReplaceColorsHint": "快速配色會取代這份草稿的亮色與暗色設定。已安裝的版本不會變動。",
+  "packAuthorChanged": "原作者欄位是「{name}」。請確認來源後再更新。",
+  "@packAuthorChanged": {"placeholders": {"name": {"type": "String"}}},
+  "packNewAccess": "這一版使用更多收藏資訊",
+  "packMultiple": "多頁導覽",
+  "packIndependent": "不使用收藏資料",
+  "packNoMatches": "沒有符合條件的介面包。",
+  "packFilter": "篩選介面包",
+  "packGuide": "使用與創作說明",
+  "packGuideUse": "預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點右上方的還原圖示就能回到原版。",
+  "packGuideSubmit": "在預覽選單改編、複製或分享 JSON。投稿請將原創檔案放進 YABus 專案的 assets/ui_packs/ 並提出 GitHub PR，通過審查後隨 App 發行。",
+  "packGuideAI": "也可複製規格給 AI，描述想要的功能，再匯入回傳的 JSON。只複製公開規格與範例，不傳送收藏、行程或帳號。",
+  "packCopyBrief": "複製 AI 創作說明",
+  "packBriefCopied": "已複製規格與範例。",
+  "packCopyError": "無法複製，請檢查剪貼簿權限。"
 }

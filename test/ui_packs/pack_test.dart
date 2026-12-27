@@ -21,6 +21,53 @@ void main() {
     );
   });
 
+  test(
+    'editor schema and runtime agree on version, limits and capabilities',
+    () {
+      final schema =
+          jsonDecode(
+                File('docs/ui-packs/pack-v1.schema.json').readAsStringSync(),
+              )
+              as Map<String, dynamic>;
+      final defs = schema[r'$defs'];
+      final props = schema['properties'];
+      final leaves = defs['leaf']['oneOf'] as List;
+      final actions = leaves[1]['properties'];
+      expect(props['schema']['const'], UiPack.schema);
+      expect(props['version']['maximum'], UiPack.maxVersion);
+      expect(props['modes']['items']['enum'], UiPack.defaultModes);
+      expect(props['pages']['maxItems'], UiPack.maxPages);
+      expect(
+        defs['page']['properties']['blocks']['maxItems'],
+        UiPack.maxSiblings,
+      );
+      expect(
+        defs['page']['properties']['icon']['enum'],
+        PackPageIcon.values.map((e) => e.name),
+      );
+      expect(
+        leaves[0]['properties']['bind']['enum'],
+        PackBinding.values.map((e) => e.wireName),
+      );
+      expect(
+        actions['items']['items']['oneOf'][0]['enum'],
+        PackAction.values.where((e) => e != PackAction.page).map((e) => e.name),
+      );
+      expect(
+        defs['search']['properties']['fields']['items']['enum'],
+        PackResultField.values.map((e) => e.name),
+      );
+      expect(
+        defs['departures']['properties']['times']['enum'],
+        DepartureTimeStyle.values.map((e) => e.name),
+      );
+      expect(
+        (defs['palette']['properties'] as Map).keys,
+        unorderedEquals(['header', ...PackColor.values.map((e) => e.name)]),
+      );
+    },
+  );
+
   Matcher issue([PackIssue? issue]) => throwsA(
     isA<PackFormatException>().having(
       (e) => e.issue,
@@ -78,11 +125,13 @@ void main() {
         expect(UiPack.decode(pack.source).source, pack.source);
       }
       expect(ids.length, greaterThanOrEqualTo(2));
-      final spec = File('docs/ui-packs/spec.md').readAsStringSync();
-      final samples = RegExp(r'```json\s*([\s\S]+?)```').allMatches(spec);
-      expect(samples, isNotEmpty);
-      for (final sample in samples) {
-        UiPack.decode(sample.group(1)!);
+      for (final file in ['spec.md', 'author-brief.md']) {
+        final spec = File('docs/ui-packs/$file').readAsStringSync();
+        final samples = RegExp(r'```json\s*([\s\S]+?)```').allMatches(spec);
+        expect(samples, isNotEmpty, reason: file);
+        for (final sample in samples) {
+          UiPack.decode(sample.group(1)!);
+        }
       }
     },
   );
