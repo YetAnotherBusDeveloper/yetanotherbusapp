@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_catalog.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_flow_editor.dart';
 
 import 'fixtures.dart';
 
@@ -27,6 +28,41 @@ void main() {
       issue ?? anything,
     ),
   );
+
+  test('flow edits repair entry links and stay detached from the original', () {
+    final draft = fixture().draft();
+    final edit = PackFlow(draft)..stack = true;
+    final target = edit.add('Trains', PackPageIcon.rail);
+    final first = edit.finish();
+    final second = edit.finish();
+    expect(second, first);
+    final pack = UiPack.decode(jsonEncode(first));
+    final link = pack.pages.first.blocks.last as PackActions;
+    expect(link.items.single.page, target);
+    expect(pack.pages.last.icon, PackPageIcon.rail);
+    expect(draft['pages'], hasLength(1));
+    final after = PackFlow(first)..remove(1);
+    final pruned = UiPack.decode(jsonEncode(after.finish()));
+    expect(pruned.pages, hasLength(1));
+    expect(pruned.pages.single.blocks, hasLength(1));
+    expect(pruned.source, isNot(contains('page:$target')));
+    expect(first['pages'], hasLength(2));
+  });
+
+  test('visual graph edits never bypass document limits', () {
+    final draft = fixture().draft();
+    final flow = PackFlow(draft);
+    for (var i = 1; i < UiPack.maxPages; i++) {
+      flow.add('Page $i', PackPageIcon.page);
+    }
+    expect(
+      () => flow.add('Overflow', PackPageIcon.walk),
+      issue(PackIssue.limit),
+    );
+    flow.modes.removeLast();
+    expect(flow.finish, issue(PackIssue.invalidValue));
+    expect(draft['pages'], hasLength(1));
+  });
   void reject(Object? value, [PackIssue? why]) =>
       expect(() => UiPack.decode(jsonEncode(value)), issue(why));
 

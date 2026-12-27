@@ -7333,6 +7333,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Plain'**
   String get packPlain;
+
+  /// No description provided for @packFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages and navigation'**
+  String get packFlow;
+
+  /// No description provided for @packAddPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Add page'**
+  String get packAddPage;
+
+  /// No description provided for @packPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Page title'**
+  String get packPageTitle;
+
+  /// No description provided for @packRemovePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this page and its shortcuts? You can still cancel the navigation edit.'**
+  String get packRemovePage;
+
+  /// No description provided for @packStack.
+  ///
+  /// In en, this message translates to:
+  /// **'Drill-down navigation'**
+  String get packStack;
+
+  /// No description provided for @packStackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off uses tabs. On adds back navigation and links any unreachable pages from the first page.'**
+  String get packStackHint;
+
+  /// No description provided for @packModeOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Transit bar order'**
+  String get packModeOrder;
+
+  /// No description provided for @packVisibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Show when'**
+  String get packVisibility;
+
+  /// No description provided for @packAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get packAlways;
+
+  /// No description provided for @packIfSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Has favorites'**
+  String get packIfSaved;
+
+  /// No description provided for @packIfEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No favorites'**
+  String get packIfEmpty;
+
+  /// No description provided for @packWide.
+  ///
+  /// In en, this message translates to:
+  /// **'Wide screen'**
+  String get packWide;
+
+  /// No description provided for @packNarrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Narrow screen'**
+  String get packNarrow;
+
+  /// No description provided for @packOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get packOn;
+
+  /// No description provided for @packOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get packOff;
+
+  /// No description provided for @packInitiallyOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Initially on'**
+  String get packInitiallyOn;
+
+  /// No description provided for @packBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Body'**
+  String get packBody;
+
+  /// No description provided for @packTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get packTitle;
+
+  /// No description provided for @packHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Headline'**
+  String get packHeadline;
+
+  /// No description provided for @packEyebrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Caption'**
+  String get packEyebrow;
+
+  /// No description provided for @packSoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Tinted'**
+  String get packSoft;
+
+  /// No description provided for @packInk.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get packInk;
 }
 
 class _AppLocalizationsDelegate

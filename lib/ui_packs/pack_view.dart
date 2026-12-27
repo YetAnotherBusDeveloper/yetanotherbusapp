@@ -24,6 +24,7 @@ class PackView extends StatefulWidget {
     required this.departures,
     this.midpoint,
     this.footer,
+    this.initialPage,
     this.onFrame,
     super.key,
   });
@@ -34,6 +35,7 @@ class PackView extends StatefulWidget {
   final Widget Function(PackDepartures block) departures;
   final Widget? midpoint;
   final Widget? footer;
+  final String? initialPage;
   final ValueChanged<bool>? onFrame;
 
   @override
@@ -63,7 +65,10 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
 
   void _start() {
     _flags = {...pack.initialFlags};
-    _history = [pack.pages.first.id];
+    final page = pack.pages
+        .where((p) => p.id == widget.initialPage)
+        .firstOrNull;
+    _history = [page?.id ?? pack.pages.first.id];
     _base = null;
     _checkFrame();
   }
@@ -71,7 +76,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(PackView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (pack != oldWidget.pack) {
+    if (pack != oldWidget.pack || widget.initialPage != oldWidget.initialPage) {
       _start();
       _syncTheme();
       _syncClock();

@@ -4552,4 +4552,72 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packPlain => 'Plain';
+
+  @override
+  String get packFlow => 'Pages and navigation';
+
+  @override
+  String get packAddPage => 'Add page';
+
+  @override
+  String get packPageTitle => 'Page title';
+
+  @override
+  String get packRemovePage =>
+      'Remove this page and its shortcuts? You can still cancel the navigation edit.';
+
+  @override
+  String get packStack => 'Drill-down navigation';
+
+  @override
+  String get packStackHint =>
+      'Off uses tabs. On adds back navigation and links any unreachable pages from the first page.';
+
+  @override
+  String get packModeOrder => 'Transit bar order';
+
+  @override
+  String get packVisibility => 'Show when';
+
+  @override
+  String get packAlways => 'Always';
+
+  @override
+  String get packIfSaved => 'Has favorites';
+
+  @override
+  String get packIfEmpty => 'No favorites';
+
+  @override
+  String get packWide => 'Wide screen';
+
+  @override
+  String get packNarrow => 'Narrow screen';
+
+  @override
+  String get packOn => 'On';
+
+  @override
+  String get packOff => 'Off';
+
+  @override
+  String get packInitiallyOn => 'Initially on';
+
+  @override
+  String get packBody => 'Body';
+
+  @override
+  String get packTitle => 'Title';
+
+  @override
+  String get packHeadline => 'Headline';
+
+  @override
+  String get packEyebrow => 'Caption';
+
+  @override
+  String get packSoft => 'Tinted';
+
+  @override
+  String get packInk => 'Accent';
 }

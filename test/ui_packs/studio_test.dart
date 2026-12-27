@@ -473,6 +473,44 @@ void main() {
   );
 
   testWidgets(
+    'compose a second page, transit order and conditional shortcut without writing code',
+    (tester) async {
+      await pump(tester, studio: true, size: const Size(430, 940));
+      await tap(tester, key('pack-create'));
+      await tap(tester, key('pack-flow'));
+      await tap(tester, key('pack-flow-stack'));
+      await tap(tester, key('pack-add-page'));
+      await tester.enterText(key('pack-page-name'), '轉乘小站');
+      await tap(tester, key('pack-save-page'));
+      await tap(tester, key('move-up-mode-metro'));
+      await tap(tester, key('pack-save-flow'));
+      expect(find.text('轉乘小站'), findsOneWidget);
+      await tap(tester, key('pack-editor-add'));
+      await tap(tester, find.text(l10n.packSwitch));
+      await tester.enterText(key('pack-block-label'), '顯示工具');
+      await tap(tester, key('pack-block-save'));
+      await tap(tester, key('pack-block-0'));
+      await tap(tester, find.text(l10n.packVisibility));
+      await tap(tester, find.text('顯示工具 · 開'));
+      await tap(tester, key('pack-block-save'));
+      await tap(tester, key('pack-editor-preview'));
+      final pack = tester.widget<PackView>(find.byType(PackView)).pack;
+      expect(pack.modes.first, 'metro');
+      expect(pack.navigation, PackNavigation.stack);
+      expect(pack.pages.last.blocks.first.when!.flag, 'switch-1');
+      await tap(tester, find.text('轉乘小站'));
+      expect(find.text(l10n.homeSearchTitle), findsNothing);
+      await tap(tester, find.text('顯示工具'));
+      expect(find.text(l10n.homeSearchTitle), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('顯示工具'), findsNothing);
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'visual reorder and actions round trip to JSON, preview and install',
     (tester) async {
       await pump(tester, studio: true);

@@ -4116,6 +4116,72 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packPlain => '純文字';
+
+  @override
+  String get packFlow => '頁面與導覽';
+
+  @override
+  String get packAddPage => '新增頁面';
+
+  @override
+  String get packPageTitle => '頁面名稱';
+
+  @override
+  String get packRemovePage => '移除此頁和前往它的捷徑？離開導覽編輯器前可取消變更。';
+
+  @override
+  String get packStack => '逐頁進入';
+
+  @override
+  String get packStackHint => '關閉時使用頁籤。開啟時可按返回鍵，無入口的頁面會在第一頁加入捷徑。';
+
+  @override
+  String get packModeOrder => '運具列順序';
+
+  @override
+  String get packVisibility => '顯示條件';
+
+  @override
+  String get packAlways => '一律顯示';
+
+  @override
+  String get packIfSaved => '有收藏';
+
+  @override
+  String get packIfEmpty => '沒有收藏';
+
+  @override
+  String get packWide => '寬螢幕';
+
+  @override
+  String get packNarrow => '窄螢幕';
+
+  @override
+  String get packOn => '開';
+
+  @override
+  String get packOff => '關';
+
+  @override
+  String get packInitiallyOn => '預設開啟';
+
+  @override
+  String get packBody => '內文';
+
+  @override
+  String get packTitle => '標題';
+
+  @override
+  String get packHeadline => '大標題';
+
+  @override
+  String get packEyebrow => '小標';
+
+  @override
+  String get packSoft => '淺色底';
+
+  @override
+  String get packInk => '主色底';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8230,4 +8296,70 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packPlain => '純文字';
+
+  @override
+  String get packFlow => '頁面與導覽';
+
+  @override
+  String get packAddPage => '新增頁面';
+
+  @override
+  String get packPageTitle => '頁面名稱';
+
+  @override
+  String get packRemovePage => '移除此頁和前往它的捷徑？離開導覽編輯器前可取消變更。';
+
+  @override
+  String get packStack => '逐頁進入';
+
+  @override
+  String get packStackHint => '關閉時使用頁籤。開啟時可按返回鍵，無入口的頁面會在第一頁加入捷徑。';
+
+  @override
+  String get packModeOrder => '運具列順序';
+
+  @override
+  String get packVisibility => '顯示條件';
+
+  @override
+  String get packAlways => '一律顯示';
+
+  @override
+  String get packIfSaved => '有收藏';
+
+  @override
+  String get packIfEmpty => '沒有收藏';
+
+  @override
+  String get packWide => '寬螢幕';
+
+  @override
+  String get packNarrow => '窄螢幕';
+
+  @override
+  String get packOn => '開';
+
+  @override
+  String get packOff => '關';
+
+  @override
+  String get packInitiallyOn => '預設開啟';
+
+  @override
+  String get packBody => '內文';
+
+  @override
+  String get packTitle => '標題';
+
+  @override
+  String get packHeadline => '大標題';
+
+  @override
+  String get packEyebrow => '小標';
+
+  @override
+  String get packSoft => '淺色底';
+
+  @override
+  String get packInk => '主色底';
 }
