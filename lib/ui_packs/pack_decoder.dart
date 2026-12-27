@@ -64,6 +64,7 @@ class _PackDecoder {
   final _pageLinks = <String, Map<String, String>>{};
   late String _currentPage;
   var _blockCount = 0;
+  var _targetCount = 0;
   var _readsFavorites = false;
   var _departures = false;
   var _pageHasDepartures = false;
@@ -90,6 +91,7 @@ class _PackDecoder {
       'modes',
       'navigation',
       'pages',
+      'surfaces',
     });
     final navigation = _choice(
       root,
@@ -112,7 +114,7 @@ class _PackDecoder {
     for (final (index, item) in documents.indexed) {
       final path = 'pages[$index]';
       final page = _object(item, path);
-      _only(page, path, const {'id', 'title', 'blocks'});
+      _only(page, path, const {'id', 'title', 'icon', 'blocks'});
       _currentPage = _identifier(page['id'], '$path.id');
       if (_pageLinks.containsKey(_currentPage)) {
         _invalid('$path.id', PackIssue.duplicate);
@@ -122,6 +124,13 @@ class _PackDecoder {
       pages.add((
         id: _currentPage,
         title: _text(page['title'], '$path.title', 32),
+        icon: _choice(
+          page,
+          'icon',
+          '$path.',
+          PackPageIcon.values,
+          PackPageIcon.page,
+        ),
         blocks: _blocks(page['blocks'], '$path.blocks'),
       ));
     }
@@ -145,9 +154,50 @@ class _PackDecoder {
       navigation: navigation,
       modes: List.unmodifiable(modes.cast<String>()),
       pages: List.unmodifiable(pages),
+      search: root.containsKey('surfaces') ? _surfaces(root['surfaces']) : null,
       initialFlags: Map.unmodifiable(_flags),
       usesFavorites: _readsFavorites || _departures,
       hasDepartures: _departures,
+    );
+  }
+
+  PackSearch? _surfaces(Object? value) {
+    final surfaces = _object(value, 'surfaces');
+    _only(surfaces, 'surfaces', const {'search'});
+    if (!surfaces.containsKey('search')) return null;
+    const path = 'surfaces.search';
+    final search = _object(surfaces['search'], path);
+    _only(search, path, const {'input', 'layout', 'badge', 'fields'});
+    final all = PackResultField.values.asNameMap();
+    final fields = search.containsKey('fields')
+        ? _list(search['fields'], '$path.fields', all.length)
+        : all.keys.toList();
+    if (fields.length != all.length || !fields.toSet().containsAll(all.keys)) {
+      _invalid('$path.fields');
+    }
+    return (
+      input: _choice(
+        search,
+        'input',
+        '$path.',
+        PackInputPosition.values,
+        PackInputPosition.top,
+      ),
+      layout: _choice(
+        search,
+        'layout',
+        '$path.',
+        PackResultLayout.values,
+        PackResultLayout.cards,
+      ),
+      badge: _choice(
+        search,
+        'badge',
+        '$path.',
+        PackBadgePosition.values,
+        PackBadgePosition.leading,
+      ),
+      fields: List.unmodifiable(fields.map((f) => all[f]!)),
     );
   }
 
@@ -268,6 +318,10 @@ class _PackDecoder {
       case 'actions':
         fields({'layout', 'items'});
         final items = _list(node['items'], '$path.items', 8);
+        _targetCount += items.length;
+        if (_targetCount > UiPack.maxTargets) {
+          _invalid('$path.items', PackIssue.limit);
+        }
         final targets = <PackTarget>{};
         for (final (index, item) in items.indexed) {
           final itemPath = '$path.items[$index]';

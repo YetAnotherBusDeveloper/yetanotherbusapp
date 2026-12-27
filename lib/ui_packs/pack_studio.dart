@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/bus_app.dart';
+import '../core/models.dart' show StopInfo;
 import '../l10n/app_localizations.dart';
 import '../screens/feedback_screen.dart';
 import '../screens/home_favorites_view.dart';
@@ -14,6 +15,7 @@ import 'pack_catalog.dart';
 import 'pack_editor.dart';
 import 'pack_library.dart';
 import 'pack_messages.dart';
+import 'pack_search.dart';
 import 'pack_view.dart';
 import 'pack_widgets.dart';
 
@@ -414,9 +416,10 @@ class _PackCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Flexible(
+                        Expanded(
                           child: Text(
                             badge,
+                            textAlign: TextAlign.end,
                             style: theme.textTheme.labelLarge?.copyWith(
                               color: scheme.primary,
                             ),

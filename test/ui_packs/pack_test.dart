@@ -82,6 +82,43 @@ void main() {
         'theme': {'spacing': 'infinite'},
       },
       {'navigation': 'webview'},
+      {
+        'surfaces': {'account': {}},
+      },
+      {
+        'surfaces': {'search': null},
+      },
+      {
+        'surfaces': {
+          'search': {'input': 'overlay'},
+        },
+      },
+      {
+        'surfaces': {
+          'search': {
+            'fields': ['route', 'stop'],
+          },
+        },
+      },
+      {
+        'surfaces': {
+          'search': {
+            'fields': ['route', 'stop', 'stop'],
+          },
+        },
+      },
+      {
+        'surfaces': {
+          'search': {
+            'fields': ['route', 'stop', 'history'],
+          },
+        },
+      },
+      {
+        'surfaces': {
+          'search': {'onTap': 'nearby'},
+        },
+      },
       {'author': 'x\u202ey'},
       {'name': 'x\nb'},
       {
@@ -241,6 +278,24 @@ void main() {
       );
       expect(() => UiPack.decode('站' * 5600), issue(PackIssue.limit));
       const divider = {'type': 'divider'};
+      reject(
+        document(
+          blocks: List.filled(7, {
+            'type': 'actions',
+            'items': [
+              'nearby',
+              'search',
+              'favorites',
+              'map',
+              'metro',
+              'thsr',
+              'tra',
+              'youbike',
+            ],
+          }),
+        ),
+        PackIssue.limit,
+      );
       reject(document(blocks: List.filled(17, divider)), PackIssue.limit);
       reject(
         document(

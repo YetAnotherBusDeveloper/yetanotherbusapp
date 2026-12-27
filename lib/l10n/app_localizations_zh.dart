@@ -4046,6 +4046,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packEditorHint => '預覽後再決定是否安裝。進階設定可直接編輯 JSON。';
+
+  @override
+  String get packSearch => '自訂搜尋頁';
+
+  @override
+  String get packPreviewSearch => '預覽搜尋結果';
+
+  @override
+  String get packSearchHint => '調整公車搜尋頁的排版，不改變查詢內容與結果順序。';
+
+  @override
+  String get packInputBottom => '將搜尋框放在底部';
+
+  @override
+  String get packBadgeStart => '路線在左';
+
+  @override
+  String get packBadgeEnd => '路線在右';
+
+  @override
+  String get packBadgeAbove => '路線在上';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8090,4 +8111,25 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packEditorHint => '預覽後再決定是否安裝。進階設定可直接編輯 JSON。';
+
+  @override
+  String get packSearch => '自訂搜尋頁';
+
+  @override
+  String get packPreviewSearch => '預覽搜尋結果';
+
+  @override
+  String get packSearchHint => '調整公車搜尋頁的排版，不改變查詢內容與結果順序。';
+
+  @override
+  String get packInputBottom => '將搜尋框放在底部';
+
+  @override
+  String get packBadgeStart => '路線在左';
+
+  @override
+  String get packBadgeEnd => '路線在右';
+
+  @override
+  String get packBadgeAbove => '路線在上';
 }

@@ -4476,4 +4476,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get packEditorHint =>
       'Preview before installing. For advanced changes, edit the JSON.';
+
+  @override
+  String get packSearch => 'Custom search layout';
+
+  @override
+  String get packPreviewSearch => 'Preview search results';
+
+  @override
+  String get packSearchHint =>
+      'Changes the layout of bus search, not the query or the order of results.';
+
+  @override
+  String get packInputBottom => 'Keep the search box at the bottom';
+
+  @override
+  String get packBadgeStart => 'Badge on left';
+
+  @override
+  String get packBadgeEnd => 'Badge on right';
+
+  @override
+  String get packBadgeAbove => 'Badge above';
 }

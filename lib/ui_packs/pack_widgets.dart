@@ -50,6 +50,17 @@ extension PackActionPresentation on PackAction {
   };
 }
 
+extension PagePresentation on PackPageIcon {
+  IconData get icon => switch (this) {
+    PackPageIcon.page => Icons.layers_outlined,
+    PackPageIcon.bus => Icons.directions_bus_rounded,
+    PackPageIcon.rail => Icons.train_rounded,
+    PackPageIcon.clock => Icons.schedule_rounded,
+    PackPageIcon.walk => Icons.directions_walk_rounded,
+    PackPageIcon.bike => Icons.pedal_bike_rounded,
+  };
+}
+
 /// A small, non-interactive transit line illustration. Uses only the current
 /// color pair, without layout-changing images or downloadable content.
 class TrackPattern extends CustomPainter {
@@ -138,19 +149,34 @@ class PackActionList extends StatelessWidget {
   const PackActionList({
     required this.block,
     required this.style,
-    required this.title,
+    required this.pages,
     required this.onOpen,
     super.key,
   });
 
   final PackActions block;
   final PackTheme style;
-  final String Function(PackTarget) title;
+  final List<PackPage> pages;
   final ValueChanged<PackTarget> onOpen;
 
   @override
   Widget build(BuildContext context) {
     final gap = style.gap.clamp(8.0, 12.0);
+    final language = Localizations.localeOf(context).languageCode;
+    final l10n = AppLocalizations.of(context);
+    Widget shortcut(PackTarget item) {
+      final page = item.page == null
+          ? null
+          : pages.firstWhere((p) => p.id == item.page);
+      return _Shortcut(
+        layout: block.layout,
+        radius: style.radius,
+        icon: page?.icon.icon ?? item.action.icon,
+        label: page?.title.inLanguage(language) ?? item.action.label(l10n),
+        onTap: () => onOpen(item),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final grid = block.layout == PackLayout.grid;
@@ -168,16 +194,7 @@ class PackActionList extends StatelessWidget {
           runSpacing: gap,
           children: [
             for (final item in block.items)
-              SizedBox(
-                width: pill ? null : width,
-                child: _Shortcut(
-                  layout: block.layout,
-                  radius: style.radius,
-                  icon: item.action.icon,
-                  label: title(item),
-                  onTap: () => onOpen(item),
-                ),
-              ),
+              SizedBox(width: pill ? null : width, child: shortcut(item)),
           ],
         );
       },

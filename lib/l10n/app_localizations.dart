@@ -7201,6 +7201,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preview before installing. For advanced changes, edit the JSON.'**
   String get packEditorHint;
+
+  /// No description provided for @packSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom search layout'**
+  String get packSearch;
+
+  /// No description provided for @packPreviewSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview search results'**
+  String get packPreviewSearch;
+
+  /// No description provided for @packSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the layout of bus search, not the query or the order of results.'**
+  String get packSearchHint;
+
+  /// No description provided for @packInputBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the search box at the bottom'**
+  String get packInputBottom;
+
+  /// No description provided for @packBadgeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge on left'**
+  String get packBadgeStart;
+
+  /// No description provided for @packBadgeEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge on right'**
+  String get packBadgeEnd;
+
+  /// No description provided for @packBadgeAbove.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge above'**
+  String get packBadgeAbove;
 }
 
 class _AppLocalizationsDelegate

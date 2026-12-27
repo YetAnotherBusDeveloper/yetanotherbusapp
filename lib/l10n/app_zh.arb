@@ -1394,5 +1394,12 @@
   "packDefaultColor": "跟隨 App",
   "packDiscard": "放棄這次編輯？",
   "packDiscardAction": "放棄",
-  "packEditorHint": "預覽後再決定是否安裝。進階設定可直接編輯 JSON。"
+  "packEditorHint": "預覽後再決定是否安裝。進階設定可直接編輯 JSON。",
+  "packSearch": "自訂搜尋頁",
+  "packPreviewSearch": "預覽搜尋結果",
+  "packSearchHint": "調整公車搜尋頁的排版，不改變查詢內容與結果順序。",
+  "packInputBottom": "將搜尋框放在底部",
+  "packBadgeStart": "路線在左",
+  "packBadgeEnd": "路線在右",
+  "packBadgeAbove": "路線在上"
 }

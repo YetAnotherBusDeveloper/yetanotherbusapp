@@ -277,11 +277,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       PackActions() => PackActionList(
         block: block,
         style: pack.theme,
-        title: (item) => item.page == null
-            ? item.action.label(AppLocalizations.of(context))
-            : _localized(
-                pack.pages.firstWhere((page) => page.id == item.page).title,
-              ),
+        pages: pack.pages,
         onOpen: (item) => item.page == null
             ? widget.open(item.action)
             : _showPage(item.page!),

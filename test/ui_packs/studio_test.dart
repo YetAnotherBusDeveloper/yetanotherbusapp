@@ -19,6 +19,7 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_editor.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_home.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
 
@@ -179,6 +180,14 @@ void main() {
       expect(controller.favoritesReady, isFalse);
       expect(repository.liveRequests, 0);
       expect(location.requests + location.checks, 0);
+      await tap(tester, find.byTooltip(l10n.packPreviewSearch));
+      expect(find.byType(PackSearchTile), findsNWidgets(2));
+      expect(find.byType(TextField), findsNothing);
+      expect(controller.routeHistoryReady, isFalse);
+      expect(controller.favoritesReady, isFalse);
+      expect(repository.liveRequests, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tap(tester, find.text(l10n.homeNearbyTitle));
       expect(location.requests + location.checks, 0);
       expect(controller.uiPacks.active, isNull);
@@ -340,11 +349,18 @@ void main() {
       await tap(tester, find.text(l10n.commonDone));
       await tap(tester, key('pack-editor-add'));
       await tap(tester, find.text(l10n.packCount));
+      await tester.scrollUntilVisible(
+        key('pack-editor-search'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tap(tester, key('pack-editor-search'));
       await tap(tester, key('pack-editor-switch'));
       final raw = tester.widget<TextField>(key('pack-json')).controller!.text;
       final changed = UiPack.decode(raw);
       expect(changed.name.zh, '新介面');
       expect(changed.theme.seed, 0xffa93f20);
+      expect(changed.search?.input, PackInputPosition.bottom);
       final actions = changed.pages.first.blocks.first as PackActions;
       expect(actions.layout, PackLayout.rows);
       expect(actions.items.last.action, PackAction.thsr);

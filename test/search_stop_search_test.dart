@@ -20,6 +20,12 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
+import 'package:taiwanbus_flutter/widgets/route_name_badge.dart';
+import 'package:taiwanbus_flutter/widgets/route_search_keypad.dart';
+
+import 'ui_packs/fixtures.dart';
 
 StopRouteSearchResult result(
   String name, {
@@ -214,6 +220,99 @@ void searchTest(String name, Future<void> Function(WidgetTester) body) {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  for (final file in ['platform', 'ramble']) {
+    searchTest(
+      '$file reorders native search without changing station launch or query fan-out',
+      (tester) async {
+        final controller = await _createController();
+        addTearDown(controller.dispose);
+        await controller.initializeForFirstFrame();
+        final library = controller.uiPacks;
+        await library.activate(
+          await library.install(example(file), PackOrigin.catalog),
+        );
+        final observer = _Observer();
+        await _pumpSearch(tester, controller, observer: observer);
+        await typeQuery(tester, 'Terminal 1');
+        await tester.pumpAndSettle();
+        final station = find.text('第1航廈');
+        expect(station, findsOneWidget);
+        expect(find.text('Terminal 1'), findsWidgets);
+        expect(find.byType(PackSearchTile), findsOneWidget);
+        final input = tester.getCenter(find.byType(TextField));
+        final badge = tester.getCenter(find.byType(RouteNameBadge));
+        final name = tester.getCenter(station);
+        if (file == 'platform') {
+          expect(input.dy, greaterThan(name.dy));
+          expect(badge.dx, greaterThan(name.dx));
+        } else {
+          expect(input.dy, lessThan(name.dy));
+          expect(badge.dy, lessThan(name.dy));
+        }
+        expect(controller.routeQueries, ['Terminal 1']);
+        expect(controller.remoteQueries, ['Terminal 1']);
+        expect(controller.stopListLoads, 0);
+        await tester.tap(station);
+        await tester.pump();
+        final uri = Uri.parse(observer.lastPushed!.settings.name!);
+        expect(uri.queryParameters['pathId'], '1');
+        expect(uri.queryParameters['stopId'], '123');
+        expect(uri.queryParameters['destinationStopId'], isNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  searchTest(
+    'disabling the pack retains results, text and original search layout',
+    (tester) async {
+      final controller = await _createController();
+      addTearDown(controller.dispose);
+      await controller.initializeForFirstFrame();
+      final library = controller.uiPacks;
+      await library.activate(
+        await library.install(example('platform'), PackOrigin.local),
+      );
+      await _pumpSearch(tester, controller);
+      await typeQuery(tester, 'Terminal 1');
+      await tester.pumpAndSettle();
+      await library.useOriginal();
+      await tester.pumpAndSettle();
+      expect(find.byType(PackSearchTile), findsNothing);
+      expect(find.text('第1航廈'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Terminal 1',
+      );
+      expect(controller.remoteQueries, hasLength(1));
+      expect(
+        tester.getCenter(find.byType(TextField)).dy,
+        lessThan(tester.getCenter(find.text('第1航廈')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  searchTest('bottom search stays above the original Android route keypad', (
+    tester,
+  ) async {
+    final controller = await _createController();
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    final library = controller.uiPacks;
+    await library.activate(
+      await library.install(example('platform'), PackOrigin.local),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await _pumpSearch(tester, controller);
+    final input = tester.getRect(find.byType(TextField));
+    final keypad = tester.getRect(find.byType(RouteSearchKeypad));
+    expect(input.bottom, lessThanOrEqualTo(keypad.top));
+    expect(keypad.top - input.bottom, lessThan(48));
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   searchTest(

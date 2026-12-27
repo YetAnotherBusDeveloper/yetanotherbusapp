@@ -10,6 +10,14 @@
   },
   "theme": {"seed": "#2451A6", "shape": "square", "spacing": "compact"},
   "navigation": "tabs",
+  "surfaces": {
+    "search": {
+      "input": "bottom",
+      "layout": "lines",
+      "badge": "trailing",
+      "fields": ["route", "stop", "details"]
+    }
+  },
   "pages": [
     {
       "id": "board",

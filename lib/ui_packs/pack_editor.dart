@@ -379,6 +379,59 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
           icon: const Icon(Icons.add_rounded),
           label: Text(l10n.packAdd),
         ),
+        const Divider(height: 28),
+        _searchControls(l10n),
+      ],
+    );
+  }
+
+  Widget _searchControls(AppLocalizations l10n) {
+    final search = _draft['surfaces']?['search'] as _Json?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('pack-editor-search'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.packSearch),
+          subtitle: Text(l10n.packSearchHint),
+          value: search != null,
+          onChanged: (enable) => _change(() {
+            if (!enable) {
+              _draft.remove('surfaces');
+            } else {
+              _draft['surfaces'] = <String, dynamic>{
+                'search': <String, dynamic>{
+                  'input': 'bottom',
+                  'layout': 'lines',
+                },
+              };
+            }
+          }),
+        ),
+        if (search != null) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.packInputBottom),
+            value: search['input'] == 'bottom',
+            onChanged: (bottom) =>
+                _change(() => search['input'] = bottom ? 'bottom' : 'top'),
+          ),
+          _Options(
+            values: {'cards': l10n.packCards, 'lines': l10n.packRows},
+            selected: search['layout'] ?? 'cards',
+            onSelect: (value) => _change(() => search['layout'] = value),
+          ),
+          _Options(
+            values: {
+              'leading': l10n.packBadgeStart,
+              'trailing': l10n.packBadgeEnd,
+              'above': l10n.packBadgeAbove,
+            },
+            selected: search['badge'] ?? 'leading',
+            onSelect: (value) => _change(() => search['badge'] = value),
+          ),
+        ],
       ],
     );
   }

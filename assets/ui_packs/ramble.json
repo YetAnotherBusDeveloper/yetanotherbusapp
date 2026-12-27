@@ -11,6 +11,12 @@
   "theme": {"seed": "#006853", "shape": "round", "spacing": "airy"},
   "navigation": "stack",
   "modes": ["bus", "youbike", "metro", "tra", "thsr"],
+  "surfaces": {
+    "search": {
+      "badge": "above",
+      "fields": ["stop", "details", "route"]
+    }
+  },
   "pages": [
     {
       "id": "go",
@@ -34,6 +40,7 @@
     },
     {
       "id": "ride",
+      "icon": "bus",
       "title": {"zh": "搭公車去", "en": "By bus"},
       "blocks": [
         {"type": "text", "style": "headline", "text": {"zh": "找一條路線", "en": "Find a route"}},
@@ -43,6 +50,7 @@
     },
     {
       "id": "rail",
+      "icon": "rail",
       "title": {"zh": "搭火車或捷運", "en": "By rail"},
       "blocks": [
         {"type": "text", "style": "headline", "text": {"zh": "沿著軌道走", "en": "Follow the tracks"}},

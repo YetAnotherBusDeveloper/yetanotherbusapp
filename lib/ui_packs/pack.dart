@@ -16,6 +16,7 @@ final class UiPack {
     required this.navigation,
     required this.modes,
     required this.pages,
+    required this.search,
     required this.initialFlags,
     required this.usesFavorites,
     required this.hasDepartures,
@@ -26,6 +27,7 @@ final class UiPack {
   static const schema = 1;
   static const maxBytes = 16 * 1024;
   static const maxBlocks = 48;
+  static const maxTargets = 48;
   static const maxSiblings = 16;
   static const maxPages = 5;
   static const maxVersion = 999999;
@@ -42,6 +44,7 @@ final class UiPack {
   final PackNavigation navigation;
   final List<String> modes;
   final List<PackPage> pages;
+  final PackSearch? search;
   final Map<String, bool> initialFlags;
   final bool usesFavorites;
   final bool hasDepartures;
@@ -71,7 +74,30 @@ typedef PackTheme = ({
   PackMotion motion,
 });
 
-typedef PackPage = ({String id, PackText title, List<PackBlock> blocks});
+enum PackPageIcon { page, bus, rail, clock, walk, bike }
+
+typedef PackPage = ({
+  String id,
+  PackText title,
+  PackPageIcon icon,
+  List<PackBlock> blocks,
+});
+
+enum PackInputPosition { top, bottom }
+
+enum PackResultLayout { cards, lines }
+
+enum PackBadgePosition { leading, trailing, above }
+
+enum PackResultField { stop, route, details }
+
+/// The pack specifies ordering, never the values or launch arguments.
+typedef PackSearch = ({
+  PackInputPosition input,
+  PackResultLayout layout,
+  PackBadgePosition badge,
+  List<PackResultField> fields,
+});
 
 enum PackTest { dark, wide, hasFavorites, flag }
 

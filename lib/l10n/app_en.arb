@@ -1394,5 +1394,12 @@
   "packDefaultColor": "Match app",
   "packDiscard": "Discard this edit?",
   "packDiscardAction": "Discard",
-  "packEditorHint": "Preview before installing. For advanced changes, edit the JSON."
+  "packEditorHint": "Preview before installing. For advanced changes, edit the JSON.",
+  "packSearch": "Custom search layout",
+  "packPreviewSearch": "Preview search results",
+  "packSearchHint": "Changes the layout of bus search, not the query or the order of results.",
+  "packInputBottom": "Keep the search box at the bottom",
+  "packBadgeStart": "Badge on left",
+  "packBadgeEnd": "Badge on right",
+  "packBadgeAbove": "Badge above"
 }

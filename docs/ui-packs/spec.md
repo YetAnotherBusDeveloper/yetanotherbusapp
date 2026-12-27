@@ -28,7 +28,7 @@
 
 * `schema` 固定為 1；`version` 是 1–999999 的遞增整數，不是 App 版本。發布後內容改變須加號。`id` 在同一來源唯一：小寫英文字開頭，再接小寫英文、數字、點或連字號，最多 48 字元。頁面 id、旗標 key 則不含點，最多 24 字元。
 * `name` 必填（最多 48），`description` 可省（最多 160），`author` 是必填純字串（最多 40）。除 `author` 外所有顯示字串都可寫成單一字串或 `{"zh":"繁中","en":"English"}`。前後空白不構成內容。長度按 UTF-16 單元計算，不接受控制字元、雙向覆寫字元或無配對 surrogate。只顯示純文字。
-* `pages` 為 1–5 頁，順序即頁籤順序，第一頁是起點。每頁需要唯一 `id`、`title`（最多 32）與非空 `blocks`。`navigation` 預設 `tabs`；`stack` 透過 `page:<id>` 深入，所有頁面都要能從起點經引用抵達。返回由 host 提供。重訪已在路徑上的頁會退回那一層。
+* `pages` 為 1–5 頁，順序即頁籤順序，第一頁是起點。每頁需要唯一 `id`、`title`（最多 32）與非空 `blocks`。`icon` 可設為 `page`（預設）、`bus`、`rail`、`clock`、`walk` 或 `bike`，用於前往該頁的包內捷徑。`navigation` 預設 `tabs`；`stack` 透過 `page:<id>` 深入，所有頁面都要能從起點經引用抵達。返回由 host 提供。重訪已在路徑上的頁會退回那一層。
 * `modes` 可省略；若提供，必須為 `["bus","metro","thsr","tra","youbike"]` 的完整排列。指定的是入口順序，不會自動開啟運具或權限。
 * 可選 `theme`：`seed` 為 `#RRGGBB`（省略跟隨 App）；`shape` = `square` / `soft`（預設）/ `round`；`spacing` = `compact` / `regular`（預設）/ `airy`；`motion` = `fade`（預設）/ `none`。宿主無障礙設定優先。
 
@@ -45,7 +45,16 @@
 
 所有區塊可加 `when`，值為 `dark`、`wide`（可用寬度 ≥ 680dp）、`hasFavorites` 或 `flag.<key>`，可加單一 `!` 表示相反。載入中不推論「沒有收藏」。所有引用（含隱藏分支）都必須存在。目的地只有 `search`、`favorites`、`nearby`、`map`、`metro`、`thsr`、`tra`、`youbike`、`page:<id>`。沒有自訂 URI、資料插值或隱式動作。
 
-上限：每份 16 KiB UTF-8，原始 JSON 深度 12，總計 48 個區塊（含 panel 及子項）、每個 `blocks` 最多 16 個。拒絕重複 JSON key、未知欄位、錯誤型別與 null。每台裝置最多 8 個安裝，每個保留一版可回退。不將自填作者當作可信憑證。
+上限：每份 16 KiB UTF-8，原始 JSON 深度 12，總計 48 個區塊（含 panel 及子項）及 48 個目的地、每個 `blocks` 最多 16 個。拒絕重複 JSON key、未知欄位、錯誤型別與 null。每台裝置最多 8 個安裝，每個保留一版可回退。不將自填作者當作可信憑證。
+
+## 原生頁面插槽
+
+選填根欄位 `surfaces` 目前只接受 `search`。例如：`"surfaces":{"search":{"input":"bottom","layout":"lines","badge":"trailing","fields":["route","stop","details"]}}`。
+
+* `input`：`top`（預設）或 `bottom`（靠近拇指，在自訂鍵盤上方）。
+* `layout`：`cards`（預設）或 `lines`。`badge`：`leading`（預設）、`trailing` 或 `above`。
+* `fields`：`["stop","route","details"]` 的完整排列。第一個有資料的欄位最醒目。沒有符合站名時跳過 `stop`；其他資料不得隱藏或被作者替換。點擊仍由核心開啟同一筆搜尋結果。
+* 省略整個 `surfaces.search` 就維持原來的搜尋頁。鍵盤、歷史、搜尋字串、空狀態、重試與權限始終在原生側。
 
 ## 給人與 AI 的創作配方
 

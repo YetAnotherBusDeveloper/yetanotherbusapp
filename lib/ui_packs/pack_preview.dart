@@ -33,6 +33,12 @@ class _PackPreviewState extends State<_PackPreview> {
       widget.rollback == null && _installed != null && !_same && !_update;
 
   void _sampleAction(PackAction action) {
+    if (action == PackAction.search && pack.search != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => PackSearchPreview(pack: pack)),
+      );
+      return;
+    }
     final l10n = AppLocalizations.of(context);
     packNotice(context, l10n.packPreviewOnly(action.label(l10n)));
   }
@@ -64,7 +70,20 @@ class _PackPreviewState extends State<_PackPreview> {
             suffix: stop,
             board: board,
             details: l10n.packSample,
-            leading: GenericEtaBadge(seconds: seconds, size: 50),
+            leading: EtaBadge(
+              stop: StopInfo(
+                routeKey: 0,
+                pathId: 0,
+                stopId: 0,
+                stopName: stop,
+                sequence: 0,
+                lon: 0,
+                lat: 0,
+                sec: seconds,
+              ),
+              alwaysShowSeconds: false,
+              size: 50,
+            ),
             onTap: () => _sampleAction(PackAction.favorites),
           ),
       ],
@@ -122,6 +141,10 @@ class _PackPreviewState extends State<_PackPreview> {
             ),
             const SizedBox(height: 10),
             Text(access),
+            if (pack.search != null) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packSearchHint),
+            ],
             const SizedBox(height: 10),
             Text(l10n.packPrivacy),
             if (widget.rollback != null) ...[
@@ -321,6 +344,13 @@ class _PackPreviewState extends State<_PackPreview> {
                       ),
                     ),
                   ),
+                  if (pack.search != null)
+                    IconButton(
+                      tooltip: l10n.packPreviewSearch,
+                      color: colors.onSecondaryContainer,
+                      icon: const Icon(Icons.search_rounded),
+                      onPressed: () => _sampleAction(PackAction.search),
+                    ),
                   if (pack.usesFavorites)
                     IconButton(
                       tooltip: l10n.packSampleEmpty,
