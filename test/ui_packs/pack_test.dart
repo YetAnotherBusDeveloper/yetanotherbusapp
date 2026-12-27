@@ -1,0 +1,276 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack.dart';
+
+import 'fixtures.dart';
+
+void main() {
+  Matcher issue([PackIssue? issue]) => throwsA(
+    isA<PackFormatException>().having(
+      (e) => e.issue,
+      'issue',
+      issue ?? anything,
+    ),
+  );
+  void reject(Object? value, [PackIssue? why]) =>
+      expect(() => UiPack.decode(jsonEncode(value)), issue(why));
+
+  test(
+    'all catalogue files and author examples use the production contract',
+    () {
+      final ids = <String>{};
+      for (final file in Directory(
+        'assets/ui_packs',
+      ).listSync().whereType<File>()) {
+        final pack = UiPack.decode(file.readAsStringSync());
+        expect(ids.add(pack.id), isTrue);
+        expect(UiPack.decode(pack.source).source, pack.source);
+      }
+      expect(ids.length, greaterThanOrEqualTo(2));
+      final spec = File('docs/ui-packs/spec.md').readAsStringSync();
+      final samples = RegExp(r'```json\s*([\s\S]+?)```').allMatches(spec);
+      expect(samples, isNotEmpty);
+      for (final sample in samples) {
+        UiPack.decode(sample.group(1)!);
+      }
+    },
+  );
+
+  test(
+    'decoding compiles capabilities and immutable values, not runtime data',
+    () {
+      final board = example('platform');
+      expect(board.usesFavorites && board.hasDepartures, isTrue);
+      expect(board.name.inLanguage('zh'), '月台時計');
+      expect(board.theme.seed, 0xff2451a6);
+      final guide = example('ramble');
+      expect(guide.usesFavorites, isFalse);
+      expect(guide.navigation, PackNavigation.stack);
+      expect(guide.modes[1], 'youbike');
+      expect(guide.initialFlags, {'bike': false});
+      expect(() => guide.initialFlags['bike'] = true, throwsUnsupportedError);
+      expect(() => board.pages.first.blocks.clear(), throwsUnsupportedError);
+      expect(() => guide.modes.clear(), throwsUnsupportedError);
+      final draft = guide.draft()..['name'] = 'Edited';
+      expect(guide.name.en, 'Ramble');
+      expect(UiPack.decode(jsonEncode(draft)).name.zh, 'Edited');
+    },
+  );
+
+  test('reject unsupported, misspelled, malicious and null fields', () {
+    for (final override in [
+      {'theme': null},
+      {
+        'theme': {'seed': '#ffeeaa00'},
+      },
+      {
+        'theme': {'spacing': 'infinite'},
+      },
+      {'navigation': 'webview'},
+      {'author': 'x\u202ey'},
+      {'name': 'x\nb'},
+      {
+        'description': {'en': 'Missing a language'},
+      },
+      {
+        'name': {'en': '', 'zh': '測試'},
+      },
+      {'id': '../unsafe'},
+      {'id': 'UPPER'},
+      {'id': 'x' * 49},
+      {'version': true},
+      {'version': 0},
+      {'version': 1000000},
+      {'version': 1.3},
+      {'pages': []},
+      {
+        'modes': ['bus'],
+      },
+      {
+        'modes': ['bus', 'metro', 'tra', 'thsr', 'bus'],
+      },
+      {
+        'modes': ['bus', 'metro', 'tra', 'thsr', 'custom'],
+      },
+    ]) {
+      reject({...document(), ...override});
+    }
+    reject({...document(), 'schema': 2}, PackIssue.unsupportedSchema);
+    reject({...document(), 'onLoad': 'anything'}, PackIssue.unknownField);
+    final raw = fixture().source;
+    for (final value in ['1e0', '1.0']) {
+      expect(
+        () =>
+            UiPack.decode(raw.replaceFirst('"version":1', '"version":$value')),
+        issue(),
+      );
+    }
+  });
+
+  test(
+    'does not silently merge duplicate or escaped keys; strings stay inert',
+    () {
+      expect(
+        () => UiPack.decode(r'{"id":1,"\u0069d":2}'),
+        issue(PackIssue.duplicate),
+      );
+      expect(
+        () => UiPack.decode(r'{"a":[{"b":3,"b":4}]}'),
+        issue(PackIssue.duplicate),
+      );
+      final tricky = r'"a": 1.2 \\ { [ ] } " { }';
+      final pack = UiPack.decode(jsonEncode({...document(), 'name': tricky}));
+      expect(pack.name.zh, tricky);
+      expect(() => UiPack.decode(r'{"name":"\ud800","schema":1}'), issue());
+      try {
+        UiPack.decode('{"schema":1,"private input": 1}');
+        fail('Expected rejection');
+      } on PackFormatException catch (e) {
+        expect(e.toString(), isNot(contains('private input')));
+      }
+    },
+  );
+
+  test('all branches are checked, including ones invisible at startup', () {
+    for (final block in [
+      {'type': 'script'},
+      {'type': 'text', 'bind': 'account.email'},
+      {'type': 'text', 'bind': 'clock', 'text': 'both'},
+      {'type': 'text', 'text': ' '},
+      {'type': 'text', 'text': 'x' * 141},
+      {'type': 'text', 'text': 'A', 'style': 'invisible'},
+      {'type': 'text', 'text': 'A', 'url': 'https://invalid.example'},
+      {
+        'type': 'actions',
+        'items': ['page'],
+      },
+      {
+        'type': 'actions',
+        'items': ['page:missing'],
+      },
+      {
+        'type': 'actions',
+        'items': ['account'],
+      },
+      {
+        'type': 'actions',
+        'items': ['/search'],
+      },
+      {
+        'type': 'actions',
+        'items': ['https://invalid.example'],
+      },
+      {
+        'type': 'actions',
+        'items': ['map', 'map'],
+      },
+      {'type': 'actions', 'items': []},
+      {
+        'type': 'actions',
+        'items': [
+          {'open': 'nearby'},
+        ],
+      },
+      {'type': 'toggle', 'label': 'A', 'key': 'x', 'initial': 1},
+      {'type': 'toggle', 'label': 'A', 'key': 'x.y'},
+      {'type': 'departures', 'limit': 9},
+      {'type': 'departures', 'interval': 0},
+      {'type': 'divider', 'when': '!flag.missing'},
+      {'type': 'divider', 'when': '!!dark'},
+      {'type': 'divider', 'when': 'location.allowed'},
+      {
+        'type': 'panel',
+        'blocks': [
+          {'type': 'departures'},
+        ],
+      },
+      {
+        'type': 'panel',
+        'blocks': [
+          {
+            'type': 'panel',
+            'blocks': [
+              {'type': 'divider'},
+            ],
+          },
+        ],
+      },
+    ]) {
+      reject(
+        document(
+          blocks: [
+            {'when': 'dark', ...block},
+          ],
+        ),
+      );
+    }
+    final toggle = {'type': 'toggle', 'label': 'A', 'key': 'x'};
+    reject(document(blocks: [toggle, toggle]), PackIssue.duplicate);
+    final live = {'type': 'departures'};
+    reject(document(blocks: [live, live]), PackIssue.limit);
+    final guide = example('ramble').draft();
+    (guide['pages'][0] as Map)['blocks'] = [
+      {'type': 'divider'},
+    ];
+    reject(guide, PackIssue.unreachable);
+    (guide['pages'][1] as Map)['id'] = 'go';
+    reject(guide, PackIssue.duplicate);
+  });
+
+  test(
+    'raw UTF-8, nesting, page and expanded node budgets are independent',
+    () {
+      expect(
+        () => UiPack.decode('[' * 2000 + ']' * 2000),
+        issue(PackIssue.limit),
+      );
+      expect(() => UiPack.decode('站' * 5600), issue(PackIssue.limit));
+      const divider = {'type': 'divider'};
+      reject(document(blocks: List.filled(17, divider)), PackIssue.limit);
+      reject(
+        document(
+          blocks: List.filled(3, {
+            'type': 'panel',
+            'blocks': List.filled(16, divider),
+          }),
+        ),
+        PackIssue.limit,
+      );
+      reject({...document(), 'pages': List.filled(6, null)}, PackIssue.limit);
+    },
+  );
+
+  test('bounded malformed documents yield only sanitized validation errors', () {
+    final random = Random(287);
+    final input = fixture().source;
+    const noise = [
+      '"',
+      ']',
+      '{',
+      ':',
+      '\u0000',
+      '\ud800',
+      '\\',
+      'false',
+      '5.1',
+      '🚏',
+    ];
+    for (var i = 0; i < 600; i++) {
+      final start = random.nextInt(input.length);
+      final mutated = input.replaceRange(
+        start,
+        start + random.nextInt(input.length - start),
+        noise[random.nextInt(noise.length)],
+      );
+      try {
+        final pack = UiPack.decode(mutated);
+        expect(UiPack.decode(pack.source).source, pack.source);
+      } on PackFormatException {
+        // Expected. Type casts, range errors and raw parser errors should fail.
+      }
+    }
+  });
+}

@@ -1,0 +1,298 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'pack.dart';
+
+enum PackOrigin { catalog, local }
+
+enum PackLibraryError implements Exception { full, version, stale, storage }
+
+/// Small, device-only preference records. No pack-controlled preference keys.
+abstract interface class PackStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String? value);
+}
+
+class _Preferences implements PackStore {
+  const _Preferences();
+
+  @override
+  Future<String?> read(String key) async =>
+      (await SharedPreferences.getInstance()).getString(key);
+
+  @override
+  Future<void> write(String key, String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final saved = value == null
+          ? await prefs.remove(key)
+          : await prefs.setString(key, value);
+      if (!saved) throw PackLibraryError.storage;
+    } catch (_) {
+      // The legacy plugin mutates its cache *before* the platform write.
+      await prefs.reload();
+      throw PackLibraryError.storage;
+    }
+  }
+}
+
+final class InstalledPack {
+  const InstalledPack._(this.slot, this.origin, this.pack, this._previous);
+
+  final int slot;
+  final PackOrigin origin;
+  final UiPack pack;
+  final String? _previous;
+
+  bool get canRollBack => _previous != null;
+
+  UiPack previous() {
+    final source = _previous;
+    if (source == null) throw PackLibraryError.stale;
+    final previous = UiPack.decode(source);
+    if (previous.id != pack.id || previous.version >= pack.version) {
+      throw PackLibraryError.stale;
+    }
+    return previous;
+  }
+
+  // One preference write replaces current and previous together. Compact JSON
+  // never contains literal line breaks. Checksum detects damage, not authorship.
+  String _encode() {
+    final body = '${origin.name}\n${pack.source}\n${_previous ?? ''}';
+    return '${sha256.convert(utf8.encode(body))}\n$body';
+  }
+
+  static InstalledPack _decode(int slot, String value) {
+    if (value.length > 2 * UiPack.maxBytes + 100 || value.indexOf('\n') != 64) {
+      throw const FormatException();
+    }
+    final body = value.substring(65);
+    if (sha256.convert(utf8.encode(body)).toString() !=
+        value.substring(0, 64)) {
+      throw const FormatException();
+    }
+    final parts = body.split('\n');
+    if (parts.length != 3) throw const FormatException();
+    final origin = PackOrigin.values.asNameMap()[parts[0]];
+    if (origin == null) throw const FormatException();
+    return InstalledPack._(
+      slot,
+      origin,
+      UiPack.decode(parts[1]),
+      parts[2].isEmpty ? null : parts[2],
+    );
+  }
+}
+
+/// Per-controller, deliberately not part of AppSettings or account sync.
+/// Serializing activation, acknowledgement and updates prevents a delayed
+/// frame from confirming a different install or reviving a removed pack.
+class PackLibrary extends ChangeNotifier {
+  PackLibrary({PackStore? store}) : _store = store ?? const _Preferences();
+
+  static const maxInstalls = 8;
+  static const _prefix = 'ui_packs.v1.';
+  static const _selection = '${_prefix}active';
+  static String _key(int slot) => '${_prefix}slot.$slot';
+
+  final PackStore _store;
+  final _slots = <int, InstalledPack>{};
+  final _damaged = <int>{};
+  InstalledPack? _active;
+  Future<void> _tail = Future.value();
+  Future<void>? _bootstrap;
+  bool _disposed = false;
+  bool _pending = false;
+  bool _loaded = false;
+  bool _recovered = false;
+
+  InstalledPack? get active => _active;
+  bool get recovered => _recovered;
+  List<InstalledPack> get installed => List.unmodifiable(_slots.values);
+  List<int> get damaged => List.unmodifiable(_damaged);
+
+  InstalledPack? find(PackOrigin origin, String id) => _slots.values
+      .where((entry) => entry.origin == origin && entry.pack.id == id)
+      .firstOrNull;
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final result = _tail.then((_) async {
+      if (_disposed) throw PackLibraryError.stale;
+      try {
+        return await action();
+      } on PackLibraryError {
+        rethrow;
+      } catch (_) {
+        throw PackLibraryError.storage;
+      }
+    });
+    _tail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Default startup reads one cached preference, no catalog or other slots.
+  /// A pending marker is left in place until the host confirms a healthy frame.
+  Future<void> restore() => _bootstrap ??= _serial(() async {
+    try {
+      final selected = await _store.read(_selection);
+      if (selected == null) return;
+      final slot = int.tryParse(selected);
+      if (slot == null || slot < 0 || slot >= maxInstalls) {
+        throw const FormatException();
+      }
+      final value = await _store.read(_key(slot));
+      if (value == null) throw const FormatException();
+      final entry = InstalledPack._decode(slot, value);
+      await _arm(entry);
+      _slots[slot] = entry;
+    } catch (_) {
+      // Corrupt storage or an interrupted first frame must not prevent launch.
+      await _reset(recovered: true);
+    }
+  });
+
+  Future<void> _arm(InstalledPack entry) async {
+    await _store.write(_selection, '!${entry.slot}');
+    _pending = true;
+    _active = entry;
+    _recovered = false;
+    _changed();
+  }
+
+  Future<void> acknowledge(InstalledPack entry) => _serial(() async {
+    if (!_pending || !identical(_active, entry)) return;
+    try {
+      await _store.write(_selection, '${entry.slot}');
+      _pending = false;
+    } catch (_) {
+      await _reset(recovered: true);
+    }
+  });
+
+  Future<void> recover(InstalledPack entry) => _serial(() async {
+    if (identical(_active, entry)) await _reset(recovered: true);
+  });
+
+  Future<void> _reset({bool recovered = false}) async {
+    _active = null;
+    _pending = false;
+    _recovered = recovered;
+    _changed();
+    try {
+      await _store.write(_selection, null);
+    } catch (_) {
+      // Remain on the original UI in memory even if the device is full.
+      if (!recovered) throw PackLibraryError.storage;
+    }
+  }
+
+  Future<void> useOriginal() => _serial(_reset);
+
+  Future<void> load() => _serial(_load);
+
+  Future<void> _load() async {
+    if (_loaded) return;
+    for (var slot = 0; slot < maxInstalls; slot++) {
+      if (_slots.containsKey(slot)) continue;
+      try {
+        final raw = await _store.read(_key(slot));
+        if (raw == null) continue;
+        final entry = InstalledPack._decode(slot, raw);
+        if (find(entry.origin, entry.pack.id) != null) {
+          throw const FormatException();
+        }
+        _slots[slot] = entry;
+      } on FormatException {
+        _damaged.add(slot);
+      } on PackFormatException {
+        _damaged.add(slot);
+      } on TypeError {
+        _damaged.add(slot);
+      }
+    }
+    _loaded = true;
+    _changed();
+  }
+
+  Future<InstalledPack> install(UiPack pack, PackOrigin origin) =>
+      _serial(() async {
+        await _load();
+        final old = find(origin, pack.id);
+        if (old != null && pack.version <= old.pack.version) {
+          throw PackLibraryError.version;
+        }
+        final slot =
+            old?.slot ??
+            Iterable<int>.generate(maxInstalls)
+                .where((i) => !_slots.containsKey(i) && !_damaged.contains(i))
+                .firstOrNull;
+        if (slot == null) throw PackLibraryError.full;
+        final entry = InstalledPack._(slot, origin, pack, old?.pack.source);
+        await _replace(entry);
+        return entry;
+      });
+
+  Future<void> _replace(InstalledPack next) async {
+    final replacingActive = _active?.slot == next.slot;
+    if (replacingActive) await _store.write(_selection, '!${next.slot}');
+    try {
+      await _store.write(_key(next.slot), next._encode());
+    } catch (_) {
+      if (replacingActive && !_pending) {
+        await _store.write(_selection, '${next.slot}');
+      }
+      rethrow;
+    }
+    _slots[next.slot] = next;
+    if (replacingActive) {
+      _active = next;
+      _pending = true;
+    }
+    _changed();
+  }
+
+  Future<void> activate(InstalledPack entry) => _serial(() async {
+    _requireCurrent(entry);
+    if (!identical(entry, _active)) await _arm(entry);
+  });
+
+  Future<void> rollBack(InstalledPack entry) => _serial(() async {
+    _requireCurrent(entry);
+    await _replace(
+      InstalledPack._(entry.slot, entry.origin, entry.previous(), null),
+    );
+  });
+
+  Future<void> remove(InstalledPack entry) => _serial(() async {
+    _requireCurrent(entry);
+    if (identical(_active, entry)) await _reset();
+    await _store.write(_key(entry.slot), null);
+    _slots.remove(entry.slot);
+    _changed();
+  });
+
+  Future<void> removeDamaged(int slot) => _serial(() async {
+    if (!_damaged.contains(slot)) throw PackLibraryError.stale;
+    await _store.write(_key(slot), null);
+    _damaged.remove(slot);
+    _changed();
+  });
+
+  void _requireCurrent(InstalledPack entry) {
+    if (!identical(entry, _slots[entry.slot])) throw PackLibraryError.stale;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

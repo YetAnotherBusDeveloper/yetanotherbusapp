@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "yabus.platform",
+  "version": 1,
+  "name": {"zh": "月台時計", "en": "Platform"},
+  "author": "YABus",
+  "description": {
+    "zh": "先看還有幾分鐘。把常搭的車排成到站看板，轉乘工具收在第二頁。",
+    "en": "A clock and a compact departure board. Switch to the second tab for rail connections."
+  },
+  "theme": {"seed": "#2451A6", "shape": "square", "spacing": "compact"},
+  "navigation": "tabs",
+  "pages": [
+    {
+      "id": "board",
+      "title": {"zh": "到站看板", "en": "Departures"},
+      "blocks": [
+        {
+          "type": "panel",
+          "tone": "ink",
+          "blocks": [
+            {"type": "text", "style": "eyebrow", "text": {"zh": "01  /  現在時間", "en": "01  /  LOCAL TIME"}},
+            {"type": "text", "style": "headline", "bind": "clock"},
+            {"type": "text", "bind": "favorites.count", "when": "hasFavorites"}
+          ]
+        },
+        {"type": "actions", "layout": "pills", "items": ["search", "nearby", "map"]},
+        {"type": "departures", "layout": "board", "limit": 6},
+        {"type": "text", "when": "!hasFavorites", "text": {"zh": "先搜尋路線，再將上車站加入收藏。", "en": "Search for a route and save your boarding stop to get started."}}
+      ]
+    },
+    {
+      "id": "connections",
+      "title": {"zh": "轉乘", "en": "Connections"},
+      "blocks": [
+        {"type": "text", "style": "eyebrow", "text": {"zh": "02  /  轉乘", "en": "02  /  CHANGE HERE"}},
+        {"type": "text", "style": "headline", "text": {"zh": "下一段旅程", "en": "Next leg"}},
+        {"type": "actions", "layout": "grid", "items": ["metro", "tra", "thsr", "youbike"]},
+        {"type": "divider"},
+        {"type": "actions", "items": ["map", "favorites"]}
+      ]
+    }
+  ]
+}

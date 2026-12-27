@@ -1,0 +1,177 @@
+import 'dart:convert';
+
+part 'pack_decoder.dart';
+
+/// Validated, immutable presentation data. Neither the CLI nor the decoder
+/// depends on Flutter, an application controller, or a network client.
+final class UiPack {
+  UiPack._({
+    required this.source,
+    required this.id,
+    required this.version,
+    required this.name,
+    required this.author,
+    required this.description,
+    required this.theme,
+    required this.navigation,
+    required this.modes,
+    required this.pages,
+    required this.initialFlags,
+    required this.usesFavorites,
+    required this.hasDepartures,
+  });
+
+  factory UiPack.decode(String source) => _PackDecoder().decode(source);
+
+  static const schema = 1;
+  static const maxBytes = 16 * 1024;
+  static const maxBlocks = 48;
+  static const maxSiblings = 16;
+  static const maxPages = 5;
+  static const maxVersion = 999999;
+  static const defaultModes = ['bus', 'metro', 'thsr', 'tra', 'youbike'];
+
+  /// The sole export format. Never serialize widget state or resolved values.
+  final String source;
+  final String id;
+  final int version;
+  final PackText name;
+  final String author;
+  final PackText? description;
+  final PackTheme theme;
+  final PackNavigation navigation;
+  final List<String> modes;
+  final List<PackPage> pages;
+  final Map<String, bool> initialFlags;
+  final bool usesFavorites;
+  final bool hasDepartures;
+
+  /// Editing always starts on a detached copy and ends with another decode.
+  Map<String, dynamic> draft() => jsonDecode(source) as Map<String, dynamic>;
+}
+
+typedef PackText = ({String zh, String en});
+
+extension LocalizedPackText on PackText {
+  String inLanguage(String code) => code == 'zh' ? zh : en;
+}
+
+enum PackNavigation { tabs, stack }
+
+enum PackShape { square, soft, round }
+
+enum PackSpacing { compact, regular, airy }
+
+enum PackMotion { fade, none }
+
+typedef PackTheme = ({
+  int? seed,
+  PackShape shape,
+  PackSpacing spacing,
+  PackMotion motion,
+});
+
+typedef PackPage = ({String id, PackText title, List<PackBlock> blocks});
+
+enum PackTest { dark, wide, hasFavorites, flag }
+
+typedef PackCondition = ({PackTest test, String? flag, bool inverted});
+
+sealed class PackBlock {
+  const PackBlock(this.when);
+  final PackCondition? when;
+}
+
+enum PackTextStyle { eyebrow, headline, title, body }
+
+enum PackBinding {
+  clock('clock'),
+  favorites('favorites.count'),
+  regions('regions.count');
+
+  const PackBinding(this.wireName);
+  final String wireName;
+}
+
+final class PackLabel extends PackBlock {
+  const PackLabel._(super.when, this.style, this.text, this.binding);
+
+  final PackTextStyle style;
+  final PackText? text;
+  final PackBinding? binding;
+}
+
+enum PackTone { card, soft, ink }
+
+final class PackPanel extends PackBlock {
+  const PackPanel._(super.when, this.tone, this.blocks);
+
+  final PackTone tone;
+  final List<PackBlock> blocks;
+}
+
+enum PackLayout { rows, grid, pills }
+
+enum PackAction {
+  search,
+  favorites,
+  nearby,
+  map,
+  metro,
+  thsr,
+  tra,
+  youbike,
+  page,
+}
+
+typedef PackTarget = ({PackAction action, String? page});
+
+final class PackActions extends PackBlock {
+  const PackActions._(super.when, this.layout, this.items);
+
+  final PackLayout layout;
+  final List<PackTarget> items;
+}
+
+final class PackToggle extends PackBlock {
+  const PackToggle._(super.when, this.key, this.label);
+
+  final String key;
+  final PackText label;
+}
+
+enum DepartureLayout { cards, board }
+
+final class PackDepartures extends PackBlock {
+  const PackDepartures._(super.when, this.layout, this.limit);
+
+  final DepartureLayout layout;
+  final int limit;
+}
+
+final class PackDivider extends PackBlock {
+  const PackDivider._(super.when);
+}
+
+enum PackIssue {
+  syntax,
+  unsupportedSchema,
+  unknownField,
+  invalidValue,
+  limit,
+  duplicate,
+  reference,
+  unreachable,
+}
+
+/// Paths contain only known field names and bounded array indexes. Avoid
+/// including arbitrary imported data in errors, analytics or terminal output.
+final class PackFormatException implements Exception {
+  const PackFormatException(this.path, this.issue);
+
+  final String path;
+  final PackIssue issue;
+
+  @override
+  String toString() => '$path: ${issue.name}';
+}

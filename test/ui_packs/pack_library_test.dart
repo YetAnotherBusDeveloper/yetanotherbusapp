@@ -1,0 +1,264 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
+
+import '../support/ad_test_controller.dart';
+import 'fixtures.dart';
+
+class _Memory implements PackStore {
+  final data = <String, String>{};
+  final reads = <String>[];
+  bool failSelection = false;
+  bool failSlot = false;
+
+  @override
+  Future<String?> read(String key) async {
+    reads.add(key);
+    return data[key];
+  }
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (key.endsWith('.active') ? failSelection : failSlot) {
+      throw StateError('full');
+    }
+    if (value == null) {
+      data.remove(key);
+    } else {
+      data[key] = value;
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _Memory store;
+  const local = PackOrigin.local;
+
+  Future<PackLibrary> start() async {
+    final library = PackLibrary(store: store);
+    addTearDown(library.dispose);
+    await library.restore();
+    return library;
+  }
+
+  setUp(() => store = _Memory());
+
+  test(
+    'original startup never decodes the shelf; installing is not opting in',
+    () async {
+      final library = await start();
+      expect(store.reads.length, 1);
+      expect(store.data, isEmpty);
+      await library.install(example('ramble'), local);
+      await library.install(example('focus'), local);
+      store.reads.clear();
+      final again = await start();
+      expect(again.active, isNull);
+      expect(store.reads.length, 1);
+      await again.load();
+      expect(again.installed, hasLength(2));
+    },
+  );
+
+  test(
+    'only a healthy activation survives; interruption is not a boot loop',
+    () async {
+      final library = await start();
+      final saved = await library.install(
+        example('platform'),
+        PackOrigin.catalog,
+      );
+      await library.activate(saved);
+      await library.acknowledge(saved);
+      store.reads.clear();
+      final again = await start();
+      expect(store.reads.length, 2);
+      expect(again.active!.pack.id, saved.pack.id);
+      // Process dies before the first frame of this launch.
+      final fallback = await start();
+      expect(fallback.recovered, isTrue);
+      expect(fallback.active, isNull);
+      await fallback.load();
+      expect(fallback.installed.single.pack.name.zh, '月台時計');
+      expect((await start()).recovered, isFalse);
+    },
+  );
+
+  test('a delayed frame cannot activate or quarantine another pack', () async {
+    final library = await start();
+    final first = await library.install(example('platform'), local);
+    final second = await library.install(example('focus'), local);
+    await library.activate(first);
+    await library.activate(second);
+    await library.acknowledge(first);
+    await library.recover(first);
+    expect(library.active, same(second));
+    expect((await start()).active, isNull);
+  });
+
+  test(
+    'updates are isolated by origin, opt-in and rollback keep one previous version',
+    () async {
+      final library = await start();
+      final curated = await library.install(
+        example('focus'),
+        PackOrigin.catalog,
+      );
+      await library.activate(curated);
+      await library.acknowledge(curated);
+      final localCopy = await library.install(
+        example('focus', version: 3),
+        local,
+      );
+      expect(library.active, same(curated));
+      expect(localCopy.slot, isNot(curated.slot));
+      final newer = await library.install(
+        example('focus', version: 2),
+        PackOrigin.catalog,
+      );
+      expect(library.active, same(newer));
+      expect(newer.previous().source, curated.pack.source);
+      expect(library.remove(curated), throwsA(PackLibraryError.stale));
+      await library.acknowledge(newer);
+      final again = await start();
+      await again.load();
+      await again.rollBack(again.active!);
+      expect(again.active!.pack.version, 1);
+      expect(again.active!.canRollBack, isFalse);
+      await again.acknowledge(again.active!);
+      expect(again.find(local, 'yabus.focus')!.pack.version, 3);
+      await again.remove(again.active!);
+      expect(again.active, isNull);
+      final after = await start();
+      await after.load();
+      expect(after.installed.single.origin, local);
+    },
+  );
+
+  test(
+    'overlapping installs serialize and same or lower versions cannot overwrite',
+    () async {
+      final library = await start();
+      final installed = await Future.wait([
+        library.install(fixture(), local),
+        library.install(fixture(version: 2), local),
+        library.install(fixture(version: 3), local),
+      ]);
+      expect(installed.map((e) => e.slot).toSet(), hasLength(1));
+      expect(library.installed.single.previous().version, 2);
+      for (final version in [1, 3]) {
+        await expectLater(
+          library.install(fixture(version: version), local),
+          throwsA(PackLibraryError.version),
+        );
+      }
+      expect(library.installed.single.pack.version, 3);
+      await library.activate(installed.last);
+      await library.recover(installed.last);
+      expect(library.active, isNull);
+      expect(library.recovered, isTrue);
+    },
+  );
+
+  test('bounded shelf never evicts a document to make room', () async {
+    final library = await start();
+    for (var i = 0; i < PackLibrary.maxInstalls; i++) {
+      await library.install(fixture(id: 'rider-$i'), local);
+    }
+    await expectLater(
+      library.install(fixture(), local),
+      throwsA(PackLibraryError.full),
+    );
+    await library.install(fixture(id: 'rider-0', version: 2), local);
+    expect(library.installed.length, PackLibrary.maxInstalls);
+    await library.remove(library.installed.first);
+    await library.install(fixture(), local);
+    expect(library.installed.length, PackLibrary.maxInstalls);
+  });
+
+  test(
+    'damage to a valid-looking current document is quarantined per slot',
+    () async {
+      final library = await start();
+      final bad = await library.install(fixture(), local);
+      await library.install(example('focus'), local);
+      await library.activate(bad);
+      await library.acknowledge(bad);
+      final badKey = store.data.keys.firstWhere(
+        (key) => key.endsWith('slot.${bad.slot}'),
+      );
+      store.data[badKey] = store.data[badKey]!.replaceFirst('Rider', 'Edited');
+      final again = await start();
+      expect(again.active, isNull);
+      expect(again.recovered, isTrue);
+      await again.load();
+      expect(again.installed.single.pack.id, 'yabus.focus');
+      expect(again.damaged, [bad.slot]);
+      await again.removeDamaged(bad.slot);
+      expect(store.data.containsKey(badKey), isFalse);
+      expect(again.installed, hasLength(1));
+    },
+  );
+
+  test('an unsuccessful write cannot replace data or trap the user', () async {
+    final library = await start();
+    final original = await library.install(fixture(), local);
+    await library.activate(original);
+    await library.acknowledge(original);
+    store.failSlot = true;
+    await expectLater(
+      library.install(fixture(version: 2), local),
+      throwsA(PackLibraryError.storage),
+    );
+    expect(library.active, same(original));
+    final restart = await start();
+    expect(restart.active!.pack.version, 1);
+    store.failSelection = true;
+    await restart.acknowledge(restart.active!);
+    expect(restart.active, isNull);
+    expect(restart.recovered, isTrue);
+    expect((await start()).active, isNull);
+    await expectLater(library.useOriginal(), throwsA(PackLibraryError.storage));
+    expect(library.active, isNull);
+  });
+
+  test(
+    'actual preferences keep original layout, favorites and sync times intact',
+    () async {
+      final existing = {
+        'app_settings': jsonEncode({
+          'homeLayout': 'classic',
+          'hasCompletedOnboarding': true,
+        }),
+        'favorite_groups': jsonEncode({'one': []}),
+        'app_settings_last_modified_at_ms': 1234,
+        'favorite_groups_last_modified_at_ms': 5678,
+        'home_auto_update': false,
+      };
+      SharedPreferences.setMockInitialValues(existing);
+      final controller = await createAdTestController();
+      addTearDown(controller.dispose);
+      await controller.initializeForFirstFrame();
+      final library = controller.uiPacks;
+      final entry = await library.install(fixture(), local);
+      await library.activate(entry);
+      await library.acknowledge(entry);
+      final again = await createAdTestController();
+      addTearDown(again.dispose);
+      await again.initializeForFirstFrame();
+      expect(again.settings.homeLayout, HomeLayout.classic);
+      expect(again.uiPacks.active!.pack.id, entry.pack.id);
+      expect(again.favoritesReady, isFalse);
+      await again.uiPacks.useOriginal();
+      await again.uiPacks.remove(again.uiPacks.installed.single);
+      final prefs = await SharedPreferences.getInstance();
+      for (final entry in existing.entries) {
+        expect(prefs.get(entry.key), entry.value);
+      }
+    },
+  );
+}

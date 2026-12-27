@@ -105,6 +105,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/ui_packs/
     - assets/branding/YABus-black.svg
     - assets/branding/icon.svg
     - assets/branding/icon.png

@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "yabus.focus",
+  "version": 1,
+  "name": {"zh": "只看這班", "en": "One stop"},
+  "author": "YABus",
+  "description": {
+    "zh": "單頁、少動態。只顯示每組第一筆收藏，其他入口需要時再展開。",
+    "en": "One quiet page with the first favorite of each group. Reveal extra shortcuts on demand."
+  },
+  "theme": {"seed": "#993D22", "spacing": "regular", "shape": "soft", "motion": "none"},
+  "pages": [
+    {
+      "id": "home",
+      "title": {"zh": "首頁", "en": "Home"},
+      "blocks": [
+        {"type": "text", "style": "headline", "when": "hasFavorites", "text": {"zh": "我的下一班", "en": "My next ride"}},
+        {"type": "text", "style": "headline", "when": "!hasFavorites", "text": {"zh": "先找一班車", "en": "Find a bus"}},
+        {"type": "departures", "limit": 1, "when": "hasFavorites"},
+        {"type": "actions", "items": ["search", "nearby"]},
+        {"type": "toggle", "key": "more", "label": {"zh": "更多選項", "en": "More options"}},
+        {
+          "type": "panel",
+          "when": "flag.more",
+          "blocks": [
+            {"type": "actions", "layout": "grid", "items": ["favorites", "map", "metro", "youbike"]}
+          ]
+        }
+      ]
+    }
+  ]
+}
