@@ -33,7 +33,7 @@ val discordSdkAar = ((findProperty("discordSdkAar") as String?) ?: System.getenv
     ?.takeIf { it.isNotBlank() }
     ?.let { file(it) }
     ?.takeIf { it.isFile }
-// Lets a test build install next to the store build: -PappIdSuffix=.discordexp
+// Lets a test build install next to the store build: .discordexp or .studio.
 val appIdSuffixOverride = ((findProperty("appIdSuffix") as String?) ?: System.getenv("APP_ID_SUFFIX"))
     ?.takeIf { it.isNotBlank() }
 
@@ -79,8 +79,11 @@ android {
         buildConfigField("String", "GIT_SHA", "\"${escapeBuildConfigString(appGitSha)}\"")
         buildConfigField("boolean", "HAS_DISCORD_SDK", (discordSdkAar != null).toString())
         appIdSuffixOverride?.let { applicationIdSuffix = it }
-        manifestPlaceholders["appLabel"] =
-            if (appIdSuffixOverride != null) "YABus Discord 測試" else "YABus"
+        manifestPlaceholders["appLabel"] = when (appIdSuffixOverride) {
+            null -> "YABus"
+            ".studio" -> "YABus Studio"
+            else -> "YABus Discord 測試"
+        }
 
         val isAabBuild = System.getenv("APP_BUILD_AAB") == "true" || project.hasProperty("APP_BUILD_AAB")
         manifestPlaceholders["installPackagesPermission"] = if (isAabBuild) {
