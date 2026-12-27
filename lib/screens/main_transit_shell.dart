@@ -33,6 +33,11 @@ class _MainTransitShellState extends State<MainTransitShell>
   TransitMode _currentMode = TransitMode.bus;
   TransitMode? _outgoingMode;
   final Set<TransitMode> _loadedModes = {TransitMode.bus};
+  final _pages =
+      <
+        TransitMode,
+        ({bool active, bool mobile, InstalledPack? entry, Widget page})
+      >{};
   late final AnimationController _modeTransitionController;
 
   static const _desktopRailExtendedBreakpoint = 1280.0;
@@ -136,10 +141,10 @@ class _MainTransitShellState extends State<MainTransitShell>
         .map(
           (destination) => (
             mode: destination.mode,
-            child: _buildScreenForMode(
+            child: _pageForMode(
               destination.mode,
               isMobile: isMobile,
-              entry: entry,
+              entry: destination.mode == TransitMode.bus ? entry : null,
             ),
           ),
         )
@@ -271,43 +276,52 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
   }
 
-  Widget _buildScreenForMode(
+  /// Adapted from #178: don't rebuild every visited transit screen at both
+  /// ends of a fade. Include the install identity for the bus page only.
+  /// TickerMode, localization, settings and other inherited inputs still flow.
+  Widget _pageForMode(
     TransitMode mode, {
     required bool isMobile,
     required InstalledPack? entry,
   }) {
-    return switch (mode) {
+    final active = mode == _currentMode;
+    final cached = _pages[mode];
+    if (cached != null &&
+        cached.active == active &&
+        cached.mobile == isMobile &&
+        identical(cached.entry, entry)) {
+      return cached.page;
+    }
+    final screen = switch (mode) {
       TransitMode.bus =>
         entry == null
             ? const HomeScreen()
             : HomeScreen.withPack(entry: entry, selectMode: _setMode),
       TransitMode.metro => MetroScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.thsr => ThsrScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.tra => TraScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.youbike => YouBikeScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
     };
+    final page = BackgroundImageWrapper(pageKey: 'bus', child: screen);
+    _pages[mode] = (active: active, mobile: isMobile, entry: entry, page: page);
+    return page;
   }
 
   Widget _buildModeLayer({required TransitMode mode, required Widget child}) {
     final isActive = mode == _currentMode;
     final isOutgoing = mode == _outgoingMode;
-    // All 5 transit modes share the 'bus' (main/home) page key
-    // so the background image is shared across the home page tabs.
-    const pageKey = 'bus';
-    final content = BackgroundImageWrapper(pageKey: pageKey, child: child);
-
     return Offstage(
       offstage: !isActive && !isOutgoing,
       child: IgnorePointer(
@@ -318,7 +332,7 @@ class _MainTransitShellState extends State<MainTransitShell>
             enabled: isActive,
             child: AnimatedBuilder(
               animation: _modeTransitionController,
-              child: content,
+              child: child,
               builder: (context, child) {
                 final opacity = isActive && _outgoingMode != null
                     ? AppMotion.curve.transform(_modeTransitionController.value)

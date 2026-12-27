@@ -13,6 +13,7 @@ import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/home_favorites_view.dart';
 import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
+import 'package:taiwanbus_flutter/screens/metro_dashboard_screen.dart';
 import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
 import 'package:taiwanbus_flutter/screens/search_screen.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack.dart';
@@ -221,6 +222,45 @@ void main() {
       final before = repository.liveRequests;
       await tester.pump(const Duration(seconds: 30));
       expect(repository.liveRequests, before);
+    },
+  );
+
+  testWidgets(
+    'unrelated mode pages survive fades, pack updates and restoration',
+    (tester) async {
+      await pump(tester, selected: 'ramble');
+      final navigation = find.byType(NavigationBar);
+      Future<void> select(String label) async {
+        await tester.tap(
+          find.descendant(of: navigation, matching: find.text(label)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      MetroScreen metro() => tester.widget<MetroScreen>(
+        find.byType(MetroScreen, skipOffstage: false),
+      );
+      await select(l10n.transitMetro);
+      await select(l10n.transitThsr);
+      final hidden = metro();
+      expect(hidden.isActive, isFalse);
+      await select(l10n.transitBus);
+      expect(metro(), same(hidden));
+      await controller.uiPacks.install(
+        example('ramble', version: 2),
+        PackOrigin.catalog,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PackHome>(find.byType(PackHome)).entry.pack.version,
+        2,
+      );
+      expect(metro(), same(hidden));
+      await tap(tester, key('pack-restore'));
+      expect(metro(), same(hidden));
+      await select(l10n.transitMetro);
+      expect(metro().isActive, isTrue);
     },
   );
 
