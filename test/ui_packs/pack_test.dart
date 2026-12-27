@@ -196,7 +196,7 @@ void main() {
       final ranges = [
         for (final block
             in (shifts.pages.first.blocks.first as PackPanel).blocks)
-          if (block.when?.window case final window?) window,
+          ?block.when?.window,
       ];
       for (var m = 0; m < 1440; m++) {
         expect(ranges.where((range) => range.contains(m)), hasLength(1));
@@ -491,12 +491,33 @@ void main() {
     final live = {'type': 'departures'};
     reject(document(blocks: [live, live]), PackIssue.limit);
     final guide = example('ramble').draft();
+    (guide['pages'][0] as Map).remove('splitAfter');
     (guide['pages'][0] as Map)['blocks'] = [
       {'type': 'divider'},
     ];
     reject(guide, PackIssue.unreachable);
     (guide['pages'][1] as Map)['id'] = 'go';
     reject(guide, PackIssue.duplicate);
+  });
+
+  test('a wide split is an interior boundary, not arbitrary constraints', () {
+    final draft = example('platform').draft();
+    final first = (draft['pages'] as List).first as Map<String, dynamic>;
+    final count = (first['blocks'] as List).length;
+    for (final boundary in [0, -1, count, count + 1, true, null, '1']) {
+      first['splitAfter'] = boundary;
+      reject(draft);
+    }
+    first['splitAfter'] = count - 1;
+    expect(UiPack.decode(jsonEncode(draft)).pages.first.splitAfter, count - 1);
+    (first['blocks'] as List).removeLast();
+    repairSplit(first);
+    expect(UiPack.decode(jsonEncode(draft)).pages.first.splitAfter, count - 2);
+    first['blocks'] = [
+      {'type': 'divider'},
+    ];
+    repairSplit(first);
+    expect(first.containsKey('splitAfter'), isFalse);
   });
 
   test(

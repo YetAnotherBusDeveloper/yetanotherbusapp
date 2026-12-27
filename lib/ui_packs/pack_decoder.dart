@@ -128,13 +128,14 @@ class _PackDecoder {
     for (final (index, item) in documents.indexed) {
       final path = 'pages[$index]';
       final page = _object(item, path);
-      _only(page, path, const {'id', 'title', 'icon', 'blocks'});
+      _only(page, path, const {'id', 'title', 'icon', 'blocks', 'splitAfter'});
       _currentPage = _identifier(page['id'], '$path.id');
       if (_pageLinks.containsKey(_currentPage)) {
         _invalid('$path.id', PackIssue.duplicate);
       }
       _pageLinks[_currentPage] = {};
       _pageHasDepartures = false;
+      final blocks = _blocks(page['blocks'], '$path.blocks');
       pages.add((
         id: _currentPage,
         title: _text(page['title'], '$path.title', 32),
@@ -145,7 +146,14 @@ class _PackDecoder {
           PackPageIcon.values,
           PackPageIcon.page,
         ),
-        blocks: _blocks(page['blocks'], '$path.blocks'),
+        blocks: blocks,
+        splitAfter: page.containsKey('splitAfter')
+            ? _integer(
+                page['splitAfter'],
+                '$path.splitAfter',
+                blocks.length - 1,
+              )
+            : null,
       ));
     }
     _checkLinks(pages.first.id, navigation);
@@ -536,8 +544,9 @@ class _PackDecoder {
       );
     }
     final test = PackTest.values.asNameMap()[name];
-    if (test == null || test == PackTest.flag || test == PackTest.time)
+    if (test == null || test == PackTest.flag || test == PackTest.time) {
       _invalid(path);
+    }
     if (test == PackTest.hasFavorites) _readsFavorites = true;
     return (test: test, flag: null, window: null, inverted: inverted);
   }

@@ -181,7 +181,7 @@ class PackActionList extends StatelessWidget {
         final columns = grid
             ? ((constraints.maxWidth + gap) / (minWidth + gap)).floor().clamp(
                 1,
-                4,
+                block.items.length.clamp(1, 4),
               )
             : 1;
         final width = (constraints.maxWidth + gap) / columns - gap;

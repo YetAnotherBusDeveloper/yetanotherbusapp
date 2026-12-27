@@ -20,6 +20,7 @@
   "pages": [
     {
       "id": "go",
+      "splitAfter": 1,
       "title": {"zh": "出發", "en": "Start"},
       "blocks": [
         {

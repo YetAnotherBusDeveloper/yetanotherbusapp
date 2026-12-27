@@ -4759,6 +4759,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packEmptyWindow => 'Choose two different times.';
 
   @override
+  String get packSplit => 'Use two columns on wide screens';
+
+  @override
+  String get packSplitHint =>
+      'Move the divider to choose the second column. Phones still show everything in order.';
+
+  @override
+  String get packSecondLane => 'Second column starts here';
+
+  @override
   String get packLinkCopied =>
       'Link copied. It opens a preview in versions of YABus that include this release.';
 

@@ -33,6 +33,9 @@ class _MainTransitShellState extends State<MainTransitShell>
   TransitMode _currentMode = TransitMode.bus;
   TransitMode? _outgoingMode;
   final Set<TransitMode> _loadedModes = {TransitMode.bus};
+  // Crossing the rail breakpoint reparents the stack from Column to Row.
+  // Preserve open pages, pack-local state, and any ongoing native polling.
+  final _stackKey = GlobalKey();
   final _pages =
       <
         TransitMode,
@@ -146,6 +149,7 @@ class _MainTransitShellState extends State<MainTransitShell>
     ];
 
     final modeStack = Stack(
+      key: _stackKey,
       fit: StackFit.expand,
       children: [
         for (final screen in orderedScreens)

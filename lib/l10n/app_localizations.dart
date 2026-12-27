@@ -7718,6 +7718,24 @@ abstract class AppLocalizations {
   /// **'Choose two different times.'**
   String get packEmptyWindow;
 
+  /// No description provided for @packSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'Use two columns on wide screens'**
+  String get packSplit;
+
+  /// No description provided for @packSplitHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the divider to choose the second column. Phones still show everything in order.'**
+  String get packSplitHint;
+
+  /// No description provided for @packSecondLane.
+  ///
+  /// In en, this message translates to:
+  /// **'Second column starts here'**
+  String get packSecondLane;
+
   /// No description provided for @packLinkCopied.
   ///
   /// In en, this message translates to:

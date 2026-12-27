@@ -524,6 +524,38 @@ void main() {
   });
 
   testWidgets(
+    'resize across both breakpoints without restarting the ETA island',
+    (tester) async {
+      await pump(tester, selected: 'platform', size: const Size(600, 850));
+      expect(repository.liveRequests, 1);
+      final home = tester.state(find.byType(PackView));
+      final arrivals = tester.state(find.byType(HomeFavoritesView));
+      for (final width in [980.0, 1440.0, 880.0, 390.0, 1300.0]) {
+        tester.view.physicalSize = Size(width, 850);
+        await tester.pumpAndSettle();
+        expect(tester.state(find.byType(PackView)), same(home));
+        expect(tester.state(find.byType(HomeFavoritesView)), same(arrivals));
+        expect(repository.liveRequests, 1);
+        final time = tester.getTopLeft(find.text('3分'));
+        final title = tester.getTopLeft(find.text('01  /  現在時間'));
+        if (width >= 840) {
+          expect(time.dx, greaterThan(width * .55));
+          expect(find.byType(SliverCrossAxisGroup), findsOneWidget);
+        } else {
+          expect(time.dy, greaterThan(title.dy));
+          expect(find.byType(SliverCrossAxisGroup), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+      await tap(tester, find.text('轉乘'));
+      tester.view.physicalSize = const Size(390, 850);
+      await tester.pumpAndSettle();
+      expect(find.text('下一段旅程'), findsOneWidget);
+      expect(find.byType(HomeFavoritesView), findsNothing);
+    },
+  );
+
+  testWidgets(
     'express preview never mounts another mode or asks for location',
     (tester) async {
       await pump(
@@ -779,6 +811,13 @@ void main() {
   ) async {
     await pump(tester, studio: true);
     await tap(tester, key('pack-create'));
+    await tester.scrollUntilVisible(
+      key('pack-split'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tap(tester, key('pack-split'));
+    await tap(tester, key('pack-split-up'));
     Future<void> change(String surface) async {
       final target = key('pack-editor-$surface');
       await tester.scrollUntilVisible(
@@ -796,6 +835,7 @@ void main() {
     await tap(tester, key('pack-editor-switch'));
     final source = tester.widget<TextField>(key('pack-json')).controller!.text;
     final pack = UiPack.decode(source);
+    expect(pack.pages.first.splitAfter, 1);
     expect(pack.search, isNull);
     expect(pack.station!.sides, PackStationSides.overview);
     expect(pack.station!.times, DepartureTimeStyle.plain);

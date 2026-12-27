@@ -39,6 +39,7 @@
   "pages": [
     {
       "id": "market",
+      "splitAfter": 1,
       "title": {"zh": "夜市散場", "en": "Night Lines"},
       "blocks": [
         {

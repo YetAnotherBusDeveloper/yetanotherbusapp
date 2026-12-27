@@ -16,7 +16,7 @@ class PackDraftHistory {
   bool get canUndo => _past.isNotEmpty;
   bool get canRedo => _future.isNotEmpty;
 
-  void beforeEdit(_Json draft, int page, {String? field}) {
+  void beforeEdit(Map<String, dynamic> draft, int page, {String? field}) {
     if (field != null && _typing == field) return;
     _typing = field;
     _future.clear();
@@ -35,7 +35,7 @@ class PackDraftHistory {
     list.add((source: source, page: page));
   }
 
-  int restore(_Json draft, int page, {required bool redo}) {
+  int restore(Map<String, dynamic> draft, int page, {required bool redo}) {
     final from = redo ? _future : _past;
     if (from.isEmpty) return page;
     _typing = null;
@@ -74,4 +74,17 @@ List<Map<String, dynamic>> dependentConditions(List pages, List removing) {
       for (final block in draftBlocks(page['blocks'] as List))
         if (!removed.contains(block) && flags.contains(block['when'])) block,
   ];
+}
+
+/// Deleting a final block or its only page link must not leave a split past
+/// the end of the document. Do not invent new blocks to fill an empty lane.
+void repairSplit(Map<String, dynamic> page) {
+  final split = page['splitAfter'] as int?;
+  if (split == null) return;
+  final count = (page['blocks'] as List).length;
+  if (count < 2) {
+    page.remove('splitAfter');
+  } else if (split >= count) {
+    page['splitAfter'] = count - 1;
+  }
 }

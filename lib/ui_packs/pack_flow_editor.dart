@@ -77,6 +77,7 @@ class PackFlow {
           'items': ['search'],
         });
       }
+      repairSplit(page);
     }
   }
 

@@ -56,6 +56,11 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
   bool _checkScheduled = false;
   bool _visible = false;
   bool? _wide;
+  bool _sideBySide = false;
+  // Only used by pages with a breakpoint. Keep the lazy children (including
+  // the live ETA island) alive when reparenting the lanes on window resize.
+  late final _primaryLane = GlobalKey();
+  late final _secondaryLane = GlobalKey();
 
   UiPack get pack => widget.pack;
   PackPage get _page => pack.pages.firstWhere((p) => p.id == _history.last);
@@ -346,31 +351,85 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       _wide = wide;
       _checkFrame();
     }
-    final blocks = _page.blocks.where((b) => _matches(b.when)).toList();
+    final page = _page;
+    final split = page.splitAfter;
+    final blocks = page.blocks.indexed
+        .where((pair) => _matches(pair.$2.when))
+        .toList();
     final gap = pack.theme.gap;
-    final content = <Widget>[
+    Widget pad(Widget child) => Padding(
+      key: child.key,
+      padding: EdgeInsets.only(bottom: gap),
+      child: child,
+    );
+    final header = <Widget>[
       if (pack.pages.length > 1 &&
           (pack.navigation == PackNavigation.tabs || _canReturn))
         _navigation(),
       if (blocks.isEmpty) Text(AppLocalizations.of(context).packEmpty),
-      for (final (i, block) in blocks.indexed) ...[
-        if (i == blocks.length ~/ 2) ?widget.midpoint,
-        _block(block),
-      ],
-      ?widget.footer,
-    ];
-    final list = ListView(
-      key: ValueKey(_page.id),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      children: [
-        for (final child in content)
-          Padding(
-            key: child.key,
-            padding: EdgeInsets.only(bottom: gap),
-            child: child,
+    ].map(pad);
+    final main = <Widget>[];
+    final aside = <Widget>[];
+    for (final (i, (sourceIndex, block)) in blocks.indexed) {
+      final lane = split != null && sourceIndex >= split ? aside : main;
+      if (i == blocks.length ~/ 2 && widget.midpoint != null) {
+        lane.add(pad(widget.midpoint!));
+      }
+      lane.add(pad(_block(block)));
+    }
+    final footer = widget.footer == null ? null : pad(widget.footer!);
+    const insets = EdgeInsets.fromLTRB(16, 8, 16, 24);
+    final key = ValueKey(page.id);
+    final Widget list;
+    if (split == null || blocks.isEmpty) {
+      list = ListView(
+        key: key,
+        padding: insets,
+        children: [...header, ...main, ?footer],
+      );
+    } else {
+      final two =
+          main.isNotEmpty &&
+          aside.isNotEmpty &&
+          constraints.maxWidth >= 840 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 22;
+      if (_sideBySide != two) {
+        _sideBySide = two;
+        _checkFrame();
+      }
+      final lanes = [
+        if (main.isNotEmpty)
+          SliverPadding(
+            key: _primaryLane,
+            padding: EdgeInsets.only(right: two ? gap / 2 : 0),
+            sliver: SliverList.list(children: main),
           ),
-      ],
-    );
+        if (aside.isNotEmpty)
+          SliverPadding(
+            key: _secondaryLane,
+            padding: EdgeInsets.only(left: two ? gap / 2 : 0),
+            sliver: SliverList.list(children: aside),
+          ),
+      ];
+      list = CustomScrollView(
+        key: key,
+        slivers: [
+          SliverPadding(
+            padding: insets,
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                for (final child in header) SliverToBoxAdapter(child: child),
+                if (two)
+                  SliverCrossAxisGroup(slivers: lanes)
+                else
+                  SliverMainAxisGroup(slivers: lanes),
+                if (footer != null) SliverToBoxAdapter(child: footer),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return pack.theme.motion == PackMotion.none || AppMotion.isReduced(context)
         ? list
         : AppContentTransition(state: _history.last, child: list);
@@ -391,7 +450,9 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
             top: false,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 880),
+                constraints: BoxConstraints(
+                  maxWidth: _page.splitAfter == null ? 880 : 1240,
+                ),
                 child: LayoutBuilder(builder: _layout),
               ),
             ),

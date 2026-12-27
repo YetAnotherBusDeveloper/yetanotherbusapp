@@ -1484,6 +1484,9 @@
   "packOutsideHours": "在此時段以外顯示",
   "packSetHours": "選擇時段",
   "packEmptyWindow": "開始和結束時間不可相同。",
+  "packSplit": "寬螢幕分成兩欄",
+  "packSplitHint": "移動分欄線來安排右欄。手機仍會依序顯示。",
+  "packSecondLane": "右欄從這裡開始",
   "packLinkCopied": "已複製連結。收錄此版本的 YABus 可開啟預覽。",
   "packReleaseMissing": "目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。",
   "packCopyError": "無法複製，請檢查剪貼簿權限。"

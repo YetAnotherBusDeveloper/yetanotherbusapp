@@ -29,6 +29,7 @@
 * `schema` 固定為 1；`version` 是 1–999999 的遞增整數，不是 App 版本。發布後內容改變須加號。`id` 在同一來源唯一：小寫英文字開頭，再接小寫英文、數字、點或連字號，最多 48 字元。頁面 id、旗標 key 則不含點，最多 24 字元。
 * `name` 必填（最多 48），`description` 可省（最多 160），`author` 是必填純字串（最多 40）。除 `author` 外所有顯示字串都可寫成單一字串或 `{"zh":"繁中","en":"English"}`。前後空白不構成內容。長度按 UTF-16 單元計算，不接受控制字元、雙向覆寫字元或無配對 surrogate。只顯示純文字。
 * `pages` 為 1–5 頁，順序即頁籤順序，第一頁是起點。每頁需要唯一 `id`、`title`（最多 32）與非空 `blocks`。`icon` 可設為 `page`（預設）、`bus`、`rail`、`clock`、`walk` 或 `bike`，用於前往該頁的包內捷徑。`navigation` 預設 `tabs`；`stack` 透過 `page:<id>` 深入，所有頁面都要能從起點經引用抵達。返回由 host 提供。重訪已在路徑上的頁會退回那一層。
+* 每頁可指定 `splitAfter`（整數 1 到本頁根區塊數減 1），例如 2 代表從第三個根區塊起排到右欄。條件隱藏的區塊仍計入位置。可用寬度 ≥ 840dp、字級合適且兩欄都有內容時才分欄，否則仍依序顯示。所有欄位共享同一捲動軸及每頁一個到站區塊的限制。
 * `modes` 可省略；若提供，必須為 `["bus","metro","thsr","tra","youbike"]` 的完整排列。指定的是入口順序，不會自動開啟運具或權限。
 * 可選 `theme`：`seed` 為 `#RRGGBB`（省略跟隨 App）；`shape` = `square` / `soft`（預設）/ `round`；`spacing` = `compact` / `regular`（預設）/ `airy`；`motion` = `fade`（預設）/ `none`。宿主無障礙設定優先。
 * 選填外觀欄位：`theme.font` 為 `system` / `mono` / `serif`，`bold` 為布林，`scale` 為文字樣式倍率 100–130（整數百分比，不取代使用者字級）。`cardRadius` / `timeRadius` 為 0–40 整數，前者優先於 `shape`，後者受限於時間框寬度；`borderWidth` 為 0–4 整數。

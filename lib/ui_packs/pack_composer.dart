@@ -76,6 +76,7 @@ class _PackComposerState extends State<PackComposer> {
 
   List<dynamic> get _pages => _draft['pages'] as List;
   List<dynamic> get _blocks => _pages[_page]['blocks'] as List;
+  int? get _split => _pages[_page]['splitAfter'] as int?;
   _Json get _theme => _draft['theme'] as _Json? ?? const {};
 
   void _setStyle(String key, String value) => _change(() {
@@ -258,8 +259,10 @@ class _PackComposerState extends State<PackComposer> {
             onSelect: (value) => _selectPage(int.parse(value)),
           ),
         const SizedBox(height: 8),
-        for (final index in Iterable<int>.generate(_blocks.length))
+        for (final index in Iterable<int>.generate(_blocks.length)) ...[
+          if (index == _split) _boundary(l10n, index),
           _row(l10n, _blocks, index),
+        ],
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey('pack-editor-add'),
@@ -267,10 +270,50 @@ class _PackComposerState extends State<PackComposer> {
           icon: const Icon(Icons.add_rounded),
           label: Text(l10n.packAdd),
         ),
+        if (_blocks.length > 1)
+          SwitchListTile(
+            key: const ValueKey('pack-split'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.packSplit),
+            subtitle: Text(l10n.packSplitHint),
+            value: _split != null,
+            onChanged: (value) => _change(() {
+              final page = _pages[_page] as _Json;
+              if (value) {
+                page['splitAfter'] = (_blocks.length + 1) ~/ 2;
+              } else {
+                page.remove('splitAfter');
+              }
+            }),
+          ),
         const Divider(height: 28),
         _searchControls(l10n),
         const Divider(height: 28),
         _stationControls(l10n),
+      ],
+    );
+  }
+
+  Widget _boundary(AppLocalizations l10n, int index) {
+    void move(int delta) =>
+        _change(() => _pages[_page]['splitAfter'] = index + delta);
+    return Row(
+      children: [
+        const Icon(Icons.view_column_outlined),
+        const SizedBox(width: 8),
+        Expanded(child: Text(l10n.packSecondLane)),
+        IconButton(
+          key: const ValueKey('pack-split-up'),
+          tooltip: l10n.packUp,
+          onPressed: index == 1 ? null : () => move(-1),
+          icon: const Icon(Icons.arrow_upward_rounded),
+        ),
+        IconButton(
+          key: const ValueKey('pack-split-down'),
+          tooltip: l10n.packDown,
+          onPressed: index == _blocks.length - 1 ? null : () => move(1),
+          icon: const Icon(Icons.arrow_downward_rounded),
+        ),
       ],
     );
   }
@@ -445,6 +488,7 @@ class _PackComposerState extends State<PackComposer> {
         link.remove('when');
       }
       blocks.removeAt(index);
+      repairSplit(_pages[_page] as _Json);
     });
   }
 

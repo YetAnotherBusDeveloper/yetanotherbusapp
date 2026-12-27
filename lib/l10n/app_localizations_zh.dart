@@ -4315,6 +4315,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packEmptyWindow => '開始和結束時間不可相同。';
 
   @override
+  String get packSplit => '寬螢幕分成兩欄';
+
+  @override
+  String get packSplitHint => '移動分欄線來安排右欄。手機仍會依序顯示。';
+
+  @override
+  String get packSecondLane => '右欄從這裡開始';
+
+  @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
 
   @override
@@ -8633,6 +8642,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packEmptyWindow => '開始和結束時間不可相同。';
+
+  @override
+  String get packSplit => '寬螢幕分成兩欄';
+
+  @override
+  String get packSplitHint => '移動分欄線來安排右欄。手機仍會依序顯示。';
+
+  @override
+  String get packSecondLane => '右欄從這裡開始';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

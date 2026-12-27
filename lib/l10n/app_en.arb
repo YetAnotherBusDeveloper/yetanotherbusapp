@@ -1484,6 +1484,9 @@
   "packOutsideHours": "Outside this time",
   "packSetHours": "Choose time range",
   "packEmptyWindow": "Choose two different times.",
+  "packSplit": "Use two columns on wide screens",
+  "packSplitHint": "Move the divider to choose the second column. Phones still show everything in order.",
+  "packSecondLane": "Second column starts here",
   "packLinkCopied": "Link copied. It opens a preview in versions of YABus that include this release.",
   "packReleaseMissing": "This version of YABus does not include the shared release. No pack was applied.",
   "packCopyError": "Could not copy. Check clipboard access."

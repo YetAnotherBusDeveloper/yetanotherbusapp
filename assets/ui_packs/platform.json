@@ -22,6 +22,7 @@
   "pages": [
     {
       "id": "board",
+      "splitAfter": 2,
       "title": {"zh": "到站看板", "en": "Departures"},
       "blocks": [
         {

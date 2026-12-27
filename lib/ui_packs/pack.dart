@@ -120,6 +120,7 @@ typedef PackPage = ({
   String id,
   PackText title,
   PackPageIcon icon,
+  int? splitAfter,
   List<PackBlock> blocks,
 });
 
