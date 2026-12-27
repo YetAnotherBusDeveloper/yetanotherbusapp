@@ -4706,6 +4706,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packMoreModes => 'More';
 
   @override
+  String get packRedo => 'Redo';
+
+  @override
+  String get packPanelContents => 'Edit contents';
+
+  @override
+  String get packUnlinkConditions =>
+      'This removes a switch used elsewhere. Blocks controlled by that switch will become unconditional.';
+
+  @override
+  String get packActionOrder => 'Shortcut order';
+
+  @override
+  String get packFieldOrder => 'Search field order';
+
+  @override
+  String get packFieldStop => 'Matched stop';
+
+  @override
+  String get packFieldRoute => 'Route name';
+
+  @override
+  String get packFieldDetails => 'Details';
+
+  @override
   String get packLinkCopied =>
       'Link copied. It opens a preview in versions of YABus that include this release.';
 

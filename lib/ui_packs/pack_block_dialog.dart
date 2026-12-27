@@ -173,6 +173,13 @@ class _BlockDialogState extends State<_BlockDialog> {
                     ),
                 ],
               ),
+              if (_items.length > 1)
+                _Order(
+                  title: l10n.packActionOrder,
+                  items: _items,
+                  labels: targets,
+                  onChange: (value) => setState(() => _edit['items'] = value),
+                ),
             ],
             if (_type == 'departures') ...[
               _choice('layout', {

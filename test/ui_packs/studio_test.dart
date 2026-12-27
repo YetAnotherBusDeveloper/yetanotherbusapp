@@ -808,6 +808,42 @@ void main() {
   });
 
   testWidgets(
+    'edit a panel, reorder its children, undo and redo without JSON',
+    (tester) async {
+      await pump(tester, studio: true, size: const Size(960, 1050));
+      await tap(tester, key('pack-create'));
+      await tester.enterText(key('pack-editor-name'), '視覺版面');
+      await tap(tester, key('pack-undo'));
+      expect(find.text(l10n.packNewName), findsOneWidget);
+      await tap(tester, key('pack-redo'));
+      expect(find.text('視覺版面'), findsOneWidget);
+      await tap(tester, key('pack-editor-add'));
+      await tap(tester, find.text(l10n.packPanel));
+      await tester.enterText(key('pack-block-label'), '車站大廳');
+      await tap(tester, key('pack-block-save'));
+      await tap(tester, key('pack-panel-3'));
+      await tap(tester, key('pack-panel-add-3'));
+      expect(find.byType(SimpleDialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SimpleDialog),
+          matching: find.text(l10n.packPanel),
+        ),
+        findsNothing,
+      );
+      await tap(tester, find.text(l10n.packRegions));
+      await tap(tester, key('pack-up-3-2'));
+      await tap(tester, key('pack-editor-preview'));
+      final pack = tester.widget<PackSample>(find.byType(PackSample)).pack;
+      final panel = pack.pages.first.blocks.last as PackPanel;
+      expect((panel.blocks[0] as PackLabel).text!.zh, '車站大廳');
+      expect((panel.blocks[1] as PackLabel).binding, PackBinding.regions);
+      expect((panel.blocks[2] as PackLabel).binding, PackBinding.clock);
+      expect(controller.uiPacks.installed, isEmpty);
+    },
+  );
+
+  testWidgets(
     'visual reorder and actions round trip to JSON, preview and install',
     (tester) async {
       await pump(tester, studio: true);
@@ -818,6 +854,8 @@ void main() {
       await tap(tester, key('pack-block-0'));
       await tap(tester, find.text(l10n.packRows));
       await tap(tester, find.text(l10n.transitThsr));
+      await tap(tester, find.text(l10n.packActionOrder));
+      await tap(tester, key('pack-order-up-thsr'));
       await tap(tester, find.text(l10n.commonDone));
       await tap(tester, key('pack-editor-add'));
       await tap(tester, find.text(l10n.packCount));
@@ -827,15 +865,18 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tap(tester, key('pack-editor-search'));
+      await tap(tester, find.text(l10n.packFieldOrder));
+      await tap(tester, key('pack-order-up-route'));
       await tap(tester, key('pack-editor-switch'));
       final raw = tester.widget<TextField>(key('pack-json')).controller!.text;
       final changed = UiPack.decode(raw);
       expect(changed.name.zh, '新介面');
       expect(changed.theme.seed, 0xffa93f20);
       expect(changed.search?.input, PackInputPosition.bottom);
+      expect(changed.search?.fields.first, PackResultField.route);
       final actions = changed.pages.first.blocks.first as PackActions;
       expect(actions.layout, PackLayout.rows);
-      expect(actions.items.last.action, PackAction.thsr);
+      expect(actions.items[1].action, PackAction.thsr);
       expect(
         (changed.pages.first.blocks.last as PackLabel).binding,
         PackBinding.favorites,

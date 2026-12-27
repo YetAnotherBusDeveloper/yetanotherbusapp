@@ -4264,6 +4264,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packMoreModes => '更多';
 
   @override
+  String get packRedo => '重做';
+
+  @override
+  String get packPanelContents => '編輯群組內容';
+
+  @override
+  String get packUnlinkConditions => '即將移除其他區塊用到的開關。這些區塊會改成不受此開關限制。';
+
+  @override
+  String get packActionOrder => '捷徑順序';
+
+  @override
+  String get packFieldOrder => '搜尋結果欄位順序';
+
+  @override
+  String get packFieldStop => '符合的站名';
+
+  @override
+  String get packFieldRoute => '路線名稱';
+
+  @override
+  String get packFieldDetails => '補充資訊';
+
+  @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
 
   @override
@@ -8531,6 +8555,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packMoreModes => '更多';
+
+  @override
+  String get packRedo => '重做';
+
+  @override
+  String get packPanelContents => '編輯群組內容';
+
+  @override
+  String get packUnlinkConditions => '即將移除其他區塊用到的開關。這些區塊會改成不受此開關限制。';
+
+  @override
+  String get packActionOrder => '捷徑順序';
+
+  @override
+  String get packFieldOrder => '搜尋結果欄位順序';
+
+  @override
+  String get packFieldStop => '符合的站名';
+
+  @override
+  String get packFieldRoute => '路線名稱';
+
+  @override
+  String get packFieldDetails => '補充資訊';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

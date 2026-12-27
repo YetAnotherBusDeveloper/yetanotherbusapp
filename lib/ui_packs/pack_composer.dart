@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
+import 'pack_draft.dart';
 import 'pack_flow_editor.dart';
 import 'pack_widgets.dart';
 
@@ -29,10 +30,21 @@ class PackComposer extends StatefulWidget {
 
 class _PackComposerState extends State<PackComposer> {
   int _page = 0;
+  int _revision = 0;
+  final _history = PackDraftHistory();
   _Json get _draft => widget.draft;
-  void _change(VoidCallback edit) {
+  void _change(VoidCallback edit, {String? field}) {
+    _history.beforeEdit(_draft, _page, field: field);
     edit();
     widget.onEdit();
+  }
+
+  void _restore({required bool redo}) {
+    FocusScope.of(context).unfocus();
+    _page = _history.restore(_draft, _page, redo: redo);
+    _revision++;
+    widget.onEdit();
+    widget.onPage(_pages[_page]['id'] as String);
   }
 
   void _selectPage(int index) {
@@ -133,21 +145,45 @@ class _PackComposerState extends State<PackComposer> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 36),
       children: [
-        Text(l10n.packEditorHint),
-        const SizedBox(height: 16),
-        TextFormField(
-          key: const ValueKey('pack-editor-name'),
-          initialValue: _local(_draft['name']),
-          decoration: InputDecoration(labelText: l10n.packName),
-          onChanged: (value) =>
-              _change(() => _writeLocal(_draft, 'name', value)),
-          maxLength: 48,
+        Row(
+          children: [
+            Expanded(child: Text(l10n.packEditorHint)),
+            IconButton(
+              key: const ValueKey('pack-undo'),
+              tooltip: l10n.commonUndo,
+              onPressed: _history.canUndo ? () => _restore(redo: false) : null,
+              icon: const Icon(Icons.undo_rounded),
+            ),
+            IconButton(
+              key: const ValueKey('pack-redo'),
+              tooltip: l10n.packRedo,
+              onPressed: _history.canRedo ? () => _restore(redo: true) : null,
+              icon: const Icon(Icons.redo_rounded),
+            ),
+          ],
         ),
-        TextFormField(
-          initialValue: _draft['author'] as String,
-          decoration: InputDecoration(labelText: l10n.packAuthor),
-          onChanged: (value) => _change(() => _draft['author'] = value),
-          maxLength: 40,
+        const SizedBox(height: 16),
+        Column(
+          key: ValueKey(_revision),
+          children: [
+            TextFormField(
+              key: const ValueKey('pack-editor-name'),
+              initialValue: _local(_draft['name']),
+              decoration: InputDecoration(labelText: l10n.packName),
+              onChanged: (value) => _change(
+                () => _writeLocal(_draft, 'name', value),
+                field: 'name',
+              ),
+              maxLength: 48,
+            ),
+            TextFormField(
+              initialValue: _draft['author'] as String,
+              decoration: InputDecoration(labelText: l10n.packAuthor),
+              onChanged: (value) =>
+                  _change(() => _draft['author'] = value, field: 'author'),
+              maxLength: 40,
+            ),
+          ],
         ),
         Text(
           '${_draft['id']} · v${_draft['version']}',
@@ -222,12 +258,12 @@ class _PackComposerState extends State<PackComposer> {
             onSelect: (value) => _selectPage(int.parse(value)),
           ),
         const SizedBox(height: 8),
-        for (final (index, item) in _blocks.indexed)
-          _row(l10n, index, item as _Json),
+        for (final index in Iterable<int>.generate(_blocks.length))
+          _row(l10n, _blocks, index),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey('pack-editor-add'),
-          onPressed: _blocks.length < UiPack.maxSiblings ? _add : null,
+          onPressed: _canAdd(_blocks) ? () => _add(_blocks) : null,
           icon: const Icon(Icons.add_rounded),
           label: Text(l10n.packAdd),
         ),
@@ -341,6 +377,18 @@ class _PackComposerState extends State<PackComposer> {
             selected: search['badge'] ?? 'leading',
             onSelect: (value) => _change(() => search['badge'] = value),
           ),
+          _Order(
+            title: l10n.packFieldOrder,
+            items:
+                (search['fields'] as List?)?.cast<String>() ??
+                PackResultField.values.map((field) => field.name).toList(),
+            labels: {
+              'stop': l10n.packFieldStop,
+              'route': l10n.packFieldRoute,
+              'details': l10n.packFieldDetails,
+            },
+            onChange: (value) => _change(() => search['fields'] = value),
+          ),
         ],
       ],
     );
@@ -361,49 +409,119 @@ class _PackComposerState extends State<PackComposer> {
         _ => l10n.packDivider,
       };
 
-  Widget _row(AppLocalizations l10n, int index, _Json block) {
-    void move(int offset) =>
-        _change(() => _blocks.insert(index + offset, _blocks.removeAt(index)));
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                key: ValueKey('pack-block-$index'),
-                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                onPressed: () => _configure(block, index: index),
-                child: Text(
-                  _describe(l10n, block),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+  Iterable<_Json> get _allBlocks =>
+      _pages.expand((page) => draftBlocks(page['blocks'] as List));
+
+  bool _canAdd(List blocks) =>
+      blocks.length < UiPack.maxSiblings &&
+      _allBlocks.length < UiPack.maxBlocks;
+
+  Future<void> _remove(List blocks, int index) async {
+    final linked = dependentConditions(_pages, [blocks[index]]);
+    if (linked.isNotEmpty) {
+      final l10n = AppLocalizations.of(context);
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(l10n.commonDelete),
+          content: Text(l10n.packUnlinkConditions),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n.commonCancel),
             ),
-            IconButton(
-              tooltip: l10n.packUp,
-              onPressed: index == 0 ? null : () => move(-1),
-              icon: const Icon(Icons.arrow_upward_rounded),
-            ),
-            IconButton(
-              tooltip: l10n.packDown,
-              onPressed: index == _blocks.length - 1 ? null : () => move(1),
-              icon: const Icon(Icons.arrow_downward_rounded),
-            ),
-            IconButton(
-              tooltip: l10n.commonDelete,
-              onPressed: () => _change(() => _blocks.removeAt(index)),
-              icon: const Icon(Icons.delete_outline_rounded),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.commonDelete),
             ),
           ],
         ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    _change(() {
+      for (final link in linked) {
+        link.remove('when');
+      }
+      blocks.removeAt(index);
+    });
+  }
+
+  Widget _row(AppLocalizations l10n, List blocks, int index, {int? parent}) {
+    final block = blocks[index] as _Json;
+    final path = parent == null ? '$index' : '$parent-$index';
+    void move(int offset) =>
+        _change(() => blocks.insert(index + offset, blocks.removeAt(index)));
+    final row = Row(
+      children: [
+        Expanded(
+          child: TextButton(
+            key: ValueKey('pack-block-$path'),
+            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+            onPressed: () => _configure(blocks, block, index: index),
+            child: Text(
+              _describe(l10n, block),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        IconButton(
+          key: ValueKey('pack-up-$path'),
+          tooltip: l10n.packUp,
+          onPressed: index == 0 ? null : () => move(-1),
+          icon: const Icon(Icons.arrow_upward_rounded),
+        ),
+        IconButton(
+          key: ValueKey('pack-down-$path'),
+          tooltip: l10n.packDown,
+          onPressed: index == blocks.length - 1 ? null : () => move(1),
+          icon: const Icon(Icons.arrow_downward_rounded),
+        ),
+        IconButton(
+          key: ValueKey('pack-delete-$path'),
+          tooltip: l10n.commonDelete,
+          onPressed: () => _remove(blocks, index),
+          icon: const Icon(Icons.delete_outline_rounded),
+        ),
+      ],
+    );
+    if (parent != null) return row;
+    final children = block['blocks'] as List?;
+    return Card(
+      key: ObjectKey(block),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: children == null
+            ? row
+            : Column(
+                children: [
+                  row,
+                  ExpansionTile(
+                    key: ValueKey('pack-panel-$path'),
+                    title: Text(l10n.packPanelContents),
+                    children: [
+                      for (var i = 0; i < children.length; i++)
+                        _row(l10n, children, i, parent: index),
+                      TextButton.icon(
+                        key: ValueKey('pack-panel-add-$path'),
+                        onPressed: _canAdd(children)
+                            ? () => _add(children, nested: true)
+                            : null,
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(l10n.packAdd),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
       ),
     );
   }
 
-  Future<void> _add() async {
+  Future<void> _add(List blocks, {bool nested = false}) async {
     final l10n = AppLocalizations.of(context);
     final options = <String, _Json>{
       l10n.packActions: {
@@ -411,21 +529,22 @@ class _PackComposerState extends State<PackComposer> {
         'items': ['search'],
       },
       l10n.packText: {'type': 'text', 'text': '', 'style': 'title'},
-      if (!_blocks.any((block) => block['type'] == 'departures'))
+      if (!nested && !blocks.any((block) => block['type'] == 'departures'))
         l10n.packDepartures: {'type': 'departures', 'limit': 4},
       l10n.packTime: {'type': 'text', 'bind': 'clock', 'style': 'headline'},
       l10n.packCount: {'type': 'text', 'bind': 'favorites.count'},
       l10n.packRegions: {'type': 'text', 'bind': 'regions.count'},
       l10n.packDivider: {'type': 'divider'},
       l10n.packSwitch: {'type': 'toggle', 'key': _nextFlag(), 'label': ''},
-      l10n.packPanel: {
-        'type': 'panel',
-        'tone': 'ink',
-        'blocks': [
-          {'type': 'text', 'style': 'title', 'text': ''},
-          {'type': 'text', 'bind': 'clock', 'style': 'headline'},
-        ],
-      },
+      if (!nested && _allBlocks.length + 3 <= UiPack.maxBlocks)
+        l10n.packPanel: {
+          'type': 'panel',
+          'tone': 'ink',
+          'blocks': [
+            {'type': 'text', 'style': 'title', 'text': ''},
+            {'type': 'text', 'bind': 'clock', 'style': 'headline'},
+          ],
+        },
     };
     final block = await showDialog<_Json>(
       context: context,
@@ -442,28 +561,17 @@ class _PackComposerState extends State<PackComposer> {
     );
     if (block == null || !mounted) return;
     if (block.containsKey('bind') || block['type'] == 'divider') {
-      _change(() => _blocks.add(block));
+      _change(() => blocks.add(block));
     } else {
-      await _configure(block);
+      await _configure(blocks, block);
     }
   }
 
-  Map<String, String> get _flags {
-    final flags = <String, String>{};
-    void visit(List blocks) {
-      for (final block in blocks) {
-        if (block['type'] == 'toggle') {
-          flags[block['key'] as String] = _local(block['label']);
-        }
-        if (block['type'] == 'panel') visit(block['blocks'] as List);
-      }
-    }
-
-    for (final page in _pages) {
-      visit(page['blocks'] as List);
-    }
-    return flags;
-  }
+  Map<String, String> get _flags => {
+    for (final block in _allBlocks)
+      if (block['type'] == 'toggle')
+        block['key'] as String: _local(block['label']),
+  };
 
   String _nextFlag() {
     final flags = _flags;
@@ -474,7 +582,7 @@ class _PackComposerState extends State<PackComposer> {
     return 'switch-$n';
   }
 
-  Future<void> _configure(_Json original, {int? index}) async {
+  Future<void> _configure(List blocks, _Json original, {int? index}) async {
     final edit = await showDialog<_Json>(
       context: context,
       builder: (_) => _BlockDialog(
@@ -490,9 +598,9 @@ class _PackComposerState extends State<PackComposer> {
     if (edit == null || !mounted) return;
     _change(() {
       if (index == null) {
-        _blocks.add(edit);
+        blocks.add(edit);
       } else {
-        _blocks[index] = edit;
+        blocks[index] = edit;
       }
     });
   }
@@ -520,4 +628,51 @@ class _Options extends StatelessWidget {
         ),
     ],
   );
+}
+
+class _Order extends StatelessWidget {
+  const _Order({
+    required this.title,
+    required this.items,
+    required this.labels,
+    required this.onChange,
+  });
+  final String title;
+  final List<String> items;
+  final Map<String, String> labels;
+  final ValueChanged<List<String>> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    void move(int index, int delta) {
+      final result = [...items];
+      result.insert(index + delta, result.removeAt(index));
+      onChange(result);
+    }
+
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: Text(title),
+      children: [
+        for (final (i, id) in items.indexed)
+          Row(
+            children: [
+              Expanded(child: Text('${i + 1} · ${labels[id] ?? id}')),
+              IconButton(
+                key: ValueKey('pack-order-up-$id'),
+                tooltip: l10n.packUp,
+                onPressed: i == 0 ? null : () => move(i, -1),
+                icon: const Icon(Icons.arrow_upward_rounded),
+              ),
+              IconButton(
+                tooltip: l10n.packDown,
+                onPressed: i == items.length - 1 ? null : () => move(i, 1),
+                icon: const Icon(Icons.arrow_downward_rounded),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 }

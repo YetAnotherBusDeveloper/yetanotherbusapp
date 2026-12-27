@@ -468,10 +468,19 @@ class _PackEditorScreenState extends State<PackEditorScreen> {
                 children: [
                   ValueListenableBuilder(
                     valueListenable: _undo,
-                    builder: (_, value, _) => IconButton(
-                      tooltip: l10n.commonUndo,
-                      onPressed: value.canUndo ? _undo.undo : null,
-                      icon: const Icon(Icons.undo_rounded),
+                    builder: (_, value, _) => Row(
+                      children: [
+                        IconButton(
+                          tooltip: l10n.commonUndo,
+                          onPressed: value.canUndo ? _undo.undo : null,
+                          icon: const Icon(Icons.undo_rounded),
+                        ),
+                        IconButton(
+                          tooltip: l10n.packRedo,
+                          onPressed: value.canRedo ? _undo.redo : null,
+                          icon: const Icon(Icons.redo_rounded),
+                        ),
+                      ],
                     ),
                   ),
                   for (final token in const [

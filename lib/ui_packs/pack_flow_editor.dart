@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
+import 'pack_draft.dart';
 import 'pack_messages.dart';
 import 'pack_widgets.dart';
 
@@ -49,7 +50,11 @@ class PackFlow {
 
   void remove(int index) {
     if (pages.length <= 1) return;
-    final deleted = pages.removeAt(index)['id'];
+    final removed = pages.removeAt(index);
+    final deleted = removed['id'];
+    for (final block in dependentConditions(pages, removed['blocks'] as List)) {
+      block.remove('when');
+    }
     void clean(List blocks) {
       blocks.removeWhere((block) {
         if (block['type'] == 'panel') {
@@ -234,12 +239,20 @@ class _PackFlowEditorState extends State<PackFlowEditor> {
 
   Future<void> _remove(int index) async {
     final l10n = AppLocalizations.of(context);
+    final linked = dependentConditions(
+      _flow.pages,
+      _flow.pages[index]['blocks'] as List,
+    );
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
         title: Text(_title(_flow.pages[index])),
-        content: Text(l10n.packRemovePage),
+        content: Text(
+          linked.isEmpty
+              ? l10n.packRemovePage
+              : '${l10n.packRemovePage}\n\n${l10n.packUnlinkConditions}',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),

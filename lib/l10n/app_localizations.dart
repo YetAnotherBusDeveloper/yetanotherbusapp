@@ -7616,6 +7616,54 @@ abstract class AppLocalizations {
   /// **'More'**
   String get packMoreModes;
 
+  /// No description provided for @packRedo.
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get packRedo;
+
+  /// No description provided for @packPanelContents.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit contents'**
+  String get packPanelContents;
+
+  /// No description provided for @packUnlinkConditions.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes a switch used elsewhere. Blocks controlled by that switch will become unconditional.'**
+  String get packUnlinkConditions;
+
+  /// No description provided for @packActionOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcut order'**
+  String get packActionOrder;
+
+  /// No description provided for @packFieldOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Search field order'**
+  String get packFieldOrder;
+
+  /// No description provided for @packFieldStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Matched stop'**
+  String get packFieldStop;
+
+  /// No description provided for @packFieldRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route name'**
+  String get packFieldRoute;
+
+  /// No description provided for @packFieldDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get packFieldDetails;
+
   /// No description provided for @packLinkCopied.
   ///
   /// In en, this message translates to:

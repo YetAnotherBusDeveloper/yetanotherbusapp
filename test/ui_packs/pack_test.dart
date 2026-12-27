@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_catalog.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_draft.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_flow_editor.dart';
 
 import 'fixtures.dart';
@@ -129,6 +130,60 @@ void main() {
     expect(flow.finish, issue(PackIssue.invalidValue));
     expect(draft['pages'], hasLength(1));
   });
+
+  test(
+    'bounded undo groups typing, restores pages, and branches on a new edit',
+    () {
+      final draft = example('platform').draft();
+      final original = jsonEncode(draft);
+      final history = PackDraftHistory();
+      for (final name in ['1', '12', '123']) {
+        history.beforeEdit(draft, 1, field: 'name');
+        draft['name'] = name;
+      }
+      expect(history.restore(draft, 0, redo: false), 1);
+      expect(jsonEncode(draft), original);
+      expect(history.canUndo, isFalse);
+      expect(history.restore(draft, 1, redo: true), 0);
+      expect(draft['name'], '123');
+      history.restore(draft, 0, redo: false);
+      for (var i = 0; i < PackDraftHistory.capacity + 4; i++) {
+        history.beforeEdit(draft, 0);
+        draft['name'] = '$i';
+      }
+      expect(history.canRedo, isFalse);
+      for (var i = 0; i < PackDraftHistory.capacity; i++) {
+        history.restore(draft, 0, redo: false);
+      }
+      expect(history.canUndo, isFalse);
+      expect(draft['name'], '3');
+    },
+  );
+
+  test(
+    'deleting a page repairs even inverted conditions on its nested flags',
+    () {
+      final draft = fixture().draft();
+      final flow = PackFlow(draft)..add('Options', PackPageIcon.page);
+      flow.pages.last['blocks'] = [
+        {
+          'type': 'panel',
+          'blocks': [
+            {'type': 'toggle', 'key': 'optional', 'label': 'Show extra'},
+          ],
+        },
+      ];
+      final blocks = flow.pages.first['blocks'] as List;
+      blocks.first['when'] = '!flag.optional';
+      expect(UiPack.decode(jsonEncode(flow.finish())).initialFlags, {
+        'optional': false,
+      });
+      flow.remove(1);
+      final pack = UiPack.decode(jsonEncode(flow.finish()));
+      expect(pack.initialFlags, isEmpty);
+      expect(pack.pages.single.blocks.single.when, isNull);
+    },
+  );
   void reject(Object? value, [PackIssue? why]) =>
       expect(() => UiPack.decode(jsonEncode(value)), issue(why));
 
