@@ -49,14 +49,15 @@ void main() {
             expect(find.byType(ErrorWidget), findsNothing);
           }
 
-          for (final page in pack.pages) {
+          Future<void> inspect(PackPage page, int? minute) async {
             final frames = <bool>[];
             await paint(
               Scaffold(
                 body: PackSample(
-                  key: ValueKey(page.id),
+                  key: ValueKey((page.id, minute)),
                   pack: pack,
                   pageId: page.id,
+                  previewMinute: minute,
                   empty: empty,
                   open: (_) => fail('Rendering cannot start an action'),
                   onFrame: frames.add,
@@ -86,6 +87,14 @@ void main() {
               expect(tester.takeException(), isNull);
             }
             expect(position.extentAfter, 0, reason: page.id);
+          }
+
+          for (final page in pack.pages) {
+            for (final minute in <int?>[
+              if (pack.timeChanges.isEmpty) null else ...pack.timeChanges,
+            ]) {
+              await inspect(page, minute);
+            }
           }
           if (pack.search != null) await paint(PackSearchPreview(pack: pack));
           if (pack.station != null) await paint(PackStationPreview(pack: pack));

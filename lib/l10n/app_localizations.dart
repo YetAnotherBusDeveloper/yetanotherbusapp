@@ -7664,6 +7664,60 @@ abstract class AppLocalizations {
   /// **'Details'**
   String get packFieldDetails;
 
+  /// No description provided for @packTimed.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes by time'**
+  String get packTimed;
+
+  /// No description provided for @packTimedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Some blocks appear only at certain local times. Try each time in the preview. This does not create alarms or background tasks.'**
+  String get packTimedHint;
+
+  /// No description provided for @packNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get packNow;
+
+  /// No description provided for @packTimeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Show from'**
+  String get packTimeStart;
+
+  /// No description provided for @packTimeEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Show until'**
+  String get packTimeEnd;
+
+  /// No description provided for @packHours.
+  ///
+  /// In en, this message translates to:
+  /// **'During'**
+  String get packHours;
+
+  /// No description provided for @packOutsideHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside this time'**
+  String get packOutsideHours;
+
+  /// No description provided for @packSetHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose time range'**
+  String get packSetHours;
+
+  /// No description provided for @packEmptyWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose two different times.'**
+  String get packEmptyWindow;
+
   /// No description provided for @packLinkCopied.
   ///
   /// In en, this message translates to:

@@ -28,6 +28,7 @@ class _PackPreview extends StatefulWidget {
 class _PackPreviewState extends State<_PackPreview> {
   late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
   bool _empty = false;
+  int? _minute;
   Brightness? _brightness;
   bool _busy = false;
   bool? _healthy;
@@ -128,6 +129,10 @@ class _PackPreviewState extends State<_PackPreview> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             Text(access),
+            if (pack.timeChanges.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packTimedHint),
+            ],
             if (widget.converted) ...[
               const SizedBox(height: 10),
               Text(l10n.packConversionNote),
@@ -311,6 +316,34 @@ class _PackPreviewState extends State<_PackPreview> {
     );
   }
 
+  /// Every possible time-dependent layout is reachable without changing the
+  /// device clock. Boundary times are derived, never author-supplied labels.
+  Widget _timeStrip(AppLocalizations l10n) {
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          spacing: 8,
+          children: [
+            Icon(Icons.schedule_rounded, semanticLabel: l10n.packTimed),
+            for (final minute in <int?>[null, ...pack.timeChanges])
+              ChoiceChip(
+                key: ValueKey('pack-time-${minute ?? 'now'}'),
+                selected: minute == _minute,
+                label: Text(
+                  minute == null ? l10n.packNow : PackTimeWindow.label(minute),
+                ),
+                onSelected: (_) => setState(() => _minute = minute),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -395,6 +428,7 @@ class _PackPreviewState extends State<_PackPreview> {
               ),
             ),
           ),
+          if (pack.timeChanges.isNotEmpty) _timeStrip(l10n),
           Expanded(
             child: TransitNavigation(
               pack: pack,
@@ -408,6 +442,7 @@ class _PackPreviewState extends State<_PackPreview> {
                 pack: pack,
                 empty: _empty,
                 brightness: _brightness,
+                previewMinute: _minute,
                 open: _sampleAction,
                 onFrame: (healthy) {
                   if (healthy != _healthy) setState(() => _healthy = healthy);

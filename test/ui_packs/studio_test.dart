@@ -808,6 +808,65 @@ void main() {
   });
 
   testWidgets(
+    'jump between shifts in preview without changing data or user choices',
+    (tester) async {
+      final pack = example('shifts');
+      await pump(tester, studio: true, release: pack.digest);
+      await tap(tester, key('pack-time-330'));
+      expect(find.textContaining('早安'), findsOneWidget);
+      await tap(tester, find.text('其他工具'));
+      final view = tester.state(find.byType(PackView));
+      await tap(tester, key('pack-time-600'));
+      expect(find.textContaining('在城市裡走走'), findsOneWidget);
+      expect(find.textContaining('回程與轉乘'), findsNothing);
+      expect(
+        tester.getCenter(find.text(l10n.homeNearbyTitle)).dy,
+        lessThan(tester.getCenter(find.byType(HomeDepartureRow).first).dy),
+      );
+      await tap(tester, key('pack-time-1020'));
+      expect(find.textContaining('回程與轉乘'), findsOneWidget);
+      expect(tester.state(find.byType(PackView)), same(view));
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isTrue,
+      );
+      await tap(tester, key('pack-primary'));
+      expect(find.text(l10n.packTimedHint), findsOneWidget);
+      await tap(tester, key('pack-install-only'));
+      expect(controller.uiPacks.installed.single.pack.source, pack.source);
+      expect(controller.uiPacks.active, isNull);
+      expect(repository.liveRequests, 0);
+      expect(location.requests + location.checks, 0);
+      expect(controller.favoritesReady, isFalse);
+    },
+  );
+
+  testWidgets('the visual time picker writes a negatable typed condition', (
+    tester,
+  ) async {
+    await pump(tester, studio: true);
+    await tap(tester, key('pack-create'));
+    await tap(tester, key('pack-block-0'));
+    await tap(tester, key('pack-visibility'));
+    await tap(tester, key('pack-pick-window'));
+    final ok = MaterialLocalizations.of(
+      tester.element(find.byType(TimePickerDialog)),
+    ).okButtonLabel;
+    expect(find.text(l10n.packTimeStart), findsOneWidget);
+    await tap(tester, find.text(ok));
+    expect(find.text(l10n.packTimeEnd), findsOneWidget);
+    await tap(tester, find.text(ok));
+    await tap(tester, key('pack-invert-window'));
+    await tap(tester, key('pack-block-save'));
+    await tap(tester, key('pack-editor-preview'));
+    final pack = tester.widget<PackSample>(find.byType(PackSample)).pack;
+    final condition = pack.pages.single.blocks.first.when!;
+    expect(condition.window!.wireName, 'time:07:00-10:00');
+    expect(condition.inverted, isTrue);
+    expect(pack.timeChanges, [420, 600]);
+  });
+
+  testWidgets(
     'edit a panel, reorder its children, undo and redo without JSON',
     (tester) async {
       await pump(tester, studio: true, size: const Size(960, 1050));

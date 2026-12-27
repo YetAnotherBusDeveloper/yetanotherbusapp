@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "id": "yabus.shifts",
+  "version": 1,
+  "name": {"zh": "通勤三幕", "en": "Three shifts"},
+  "author": "YABus",
+  "description": {
+    "zh": "早上先看常搭的車，白天從附近出發，傍晚多看轉乘。選預覽的時間就能試看。",
+    "en": "Saved rides for the morning, nearby stops by day, connections after work. Try each shift in preview."
+  },
+  "theme": {
+    "seed": "#006B68",
+    "shape": "soft",
+    "spacing": "compact",
+    "light": {"header": ["#073248", "#08655A"]},
+    "dark": {"header": ["#143B4C", "#224143"]}
+  },
+  "surfaces": {
+    "transit": {"mobile": "express"},
+    "search": {"input": "bottom", "badge": "trailing"},
+    "station": {"sides": "overview", "layout": "board"}
+  },
+  "pages": [
+    {
+      "id": "today",
+      "title": {"zh": "今天", "en": "Today"},
+      "blocks": [
+        {
+          "type": "panel",
+          "tone": "ink",
+          "blocks": [
+            {"type": "text", "when": "time:05:30-10:00", "style": "eyebrow", "text": {"zh": "01    /    早安，準備出門", "en": "01    /    GOOD MORNING"}},
+            {"type": "text", "when": "time:10:00-17:00", "style": "eyebrow", "text": {"zh": "02    /    在城市裡走走", "en": "02    /    AROUND TOWN"}},
+            {"type": "text", "when": "time:17:00-05:30", "style": "eyebrow", "text": {"zh": "03    /    回程與轉乘", "en": "03    /    HOMEWARD"}},
+            {"type": "text", "bind": "clock", "style": "headline"}
+          ]
+        },
+        {"type": "actions", "when": "time:10:00-17:00", "layout": "grid", "items": ["nearby", "map"]},
+        {"type": "departures", "layout": "board", "limit": 3, "when": "hasFavorites"},
+        {"type": "actions", "when": "!hasFavorites", "items": ["favorites"]},
+        {"type": "actions", "when": "time:17:00-05:30", "layout": "pills", "items": ["metro", "tra", "youbike"]},
+        {"type": "actions", "items": ["search"]},
+        {"type": "actions", "when": "!time:10:00-17:00", "layout": "pills", "items": ["nearby", "map"]},
+        {"type": "toggle", "key": "extra", "label": {"zh": "其他工具", "en": "More tools"}},
+        {"type": "actions", "when": "flag.extra", "items": ["thsr", "favorites"]}
+      ]
+    }
+  ]
+}

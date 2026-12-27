@@ -4288,6 +4288,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packFieldDetails => '補充資訊';
 
   @override
+  String get packTimed => '依時段變換';
+
+  @override
+  String get packTimedHint => '部分區塊只在指定的本地時段顯示。可在預覽逐一試看，不會設定鬧鐘或背景工作。';
+
+  @override
+  String get packNow => '現在';
+
+  @override
+  String get packTimeStart => '選擇開始時間';
+
+  @override
+  String get packTimeEnd => '選擇結束時間';
+
+  @override
+  String get packHours => '指定時段';
+
+  @override
+  String get packOutsideHours => '在此時段以外顯示';
+
+  @override
+  String get packSetHours => '選擇時段';
+
+  @override
+  String get packEmptyWindow => '開始和結束時間不可相同。';
+
+  @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
 
   @override
@@ -8579,6 +8606,33 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packFieldDetails => '補充資訊';
+
+  @override
+  String get packTimed => '依時段變換';
+
+  @override
+  String get packTimedHint => '部分區塊只在指定的本地時段顯示。可在預覽逐一試看，不會設定鬧鐘或背景工作。';
+
+  @override
+  String get packNow => '現在';
+
+  @override
+  String get packTimeStart => '選擇開始時間';
+
+  @override
+  String get packTimeEnd => '選擇結束時間';
+
+  @override
+  String get packHours => '指定時段';
+
+  @override
+  String get packOutsideHours => '在此時段以外顯示';
+
+  @override
+  String get packSetHours => '選擇時段';
+
+  @override
+  String get packEmptyWindow => '開始和結束時間不可相同。';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

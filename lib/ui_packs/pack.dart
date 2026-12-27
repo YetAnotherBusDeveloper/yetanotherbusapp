@@ -30,6 +30,7 @@ final class UiPack {
     required this.initialFlags,
     required this.usesFavorites,
     required this.hasDepartures,
+    required this.timeChanges,
   });
 
   factory UiPack.decode(String source) => _PackDecoder().decode(source);
@@ -40,6 +41,7 @@ final class UiPack {
   static const maxTargets = 48;
   static const maxSiblings = 16;
   static const maxPages = 5;
+  static const maxTimeChanges = 12;
   static const maxVersion = 999999;
   static const defaultModes = ['bus', 'metro', 'thsr', 'tra', 'youbike'];
 
@@ -61,6 +63,7 @@ final class UiPack {
   final Map<String, bool> initialFlags;
   final bool usesFavorites;
   final bool hasDepartures;
+  final List<int> timeChanges;
 
   /// Editing always starts on a detached copy and ends with another decode.
   Map<String, dynamic> draft() => jsonDecode(source) as Map<String, dynamic>;
@@ -150,9 +153,45 @@ typedef PackStation = ({
   DepartureTimeStyle times,
 });
 
-enum PackTest { dark, wide, hasFavorites, flag }
+enum PackTest { dark, wide, hasFavorites, flag, time }
 
-typedef PackCondition = ({PackTest test, String? flag, bool inverted});
+typedef PackCondition = ({
+  PackTest test,
+  String? flag,
+  PackTimeWindow? window,
+  bool inverted,
+});
+
+/// Recurring local time, not an alarm. Midnight belongs to the following
+/// clock day and intervals are half-open, so adjacent shifts never overlap.
+final class PackTimeWindow {
+  const PackTimeWindow(this.start, this.end);
+  final int start;
+  final int end;
+
+  bool contains(int minute) => start < end
+      ? minute >= start && minute < end
+      : minute >= start || minute < end;
+
+  static String label(int minute) =>
+      '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}';
+
+  String get wireName => 'time:${label(start)}-${label(end)}';
+
+  static final _pattern = RegExp(
+    r'^time:([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$',
+  );
+
+  static PackTimeWindow? tryParse(String name) {
+    final match = _pattern.firstMatch(name);
+    if (match == null) return null;
+    int read(int i) => int.parse(match[i]!) * 60 + int.parse(match[i + 1]!);
+    final start = read(1);
+    final end = read(3);
+    if (start == end) return null;
+    return PackTimeWindow(start, end);
+  }
+}
 
 sealed class PackBlock {
   const PackBlock(this.when);

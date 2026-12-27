@@ -45,7 +45,9 @@
 | `departures` | 原生收藏到站；一頁最多一個。可選 `limit`（1–8，預設 4），`layout`：`cards`（預設）/ `board` / `lines`；`times`：`filled`（預設）/ `ring` / `plain`。外框下方的短線是距離下次自動更新的比例，不是到站倒數。`limit` 控制可見列數，不分裂核心批次請求。 |
 | `divider` | 無其他參數。 |
 
-所有區塊可加 `when`，值為 `dark`、`wide`（可用寬度 ≥ 680dp）、`hasFavorites` 或 `flag.<key>`，可加單一 `!` 表示相反。載入中不推論「沒有收藏」。所有引用（含隱藏分支）都必須存在。目的地只有 `search`、`favorites`、`nearby`、`map`、`metro`、`thsr`、`tra`、`youbike`、`page:<id>`。沒有自訂 URI、資料插值或隱式動作。
+所有區塊可加 `when`，值為 `dark`、`wide`（可用寬度 ≥ 680dp）、`hasFavorites`、`flag.<key>` 或 `time:HH:mm-HH:mm`，可加單一 `!` 表示相反。載入中不推論「沒有收藏」。所有引用（含隱藏分支）都必須存在。目的地只有 `search`、`favorites`、`nearby`、`map`、`metro`、`thsr`、`tra`、`youbike`、`page:<id>`。沒有自訂 URI、資料插值或隱式動作。
+
+時段使用裝置本地 24 小時制，含起點、不含終點。`time:17:00-05:30` 從下午五點顯示至隔日清晨五點半之前。可用 `!time:17:00-05:30` 顯示相反時段。開始與結束不得相同；所有頁面合計最多 12 個不同的切換時間。預覽會列出所有切換點，作者應檢查每一段。只能改變可見性，不能要求推播、切頁或背景執行。
 
 上限：每份 16 KiB UTF-8，原始 JSON 深度 12，總計 48 個區塊（含 panel 及子項）及 48 個目的地、每個 `blocks` 最多 16 個。拒絕重複 JSON key、未知欄位、錯誤型別與 null。每台裝置最多 8 個安裝，每個保留一版可回退。不將自填作者當作可信憑證。
 

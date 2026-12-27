@@ -188,6 +188,53 @@ void main() {
       expect(() => UiPack.decode(jsonEncode(value)), issue(why));
 
   test(
+    'time gates are unambiguous across midnight and bounded per document',
+    () {
+      final shifts = example('shifts');
+      expect(shifts.timeChanges, [330, 600, 1020]);
+      expect(shifts.timeChanges.clear, throwsUnsupportedError);
+      final ranges = [
+        for (final block
+            in (shifts.pages.first.blocks.first as PackPanel).blocks)
+          if (block.when?.window case final window?) window,
+      ];
+      for (var m = 0; m < 1440; m++) {
+        expect(ranges.where((range) => range.contains(m)), hasLength(1));
+      }
+      expect(ranges.last.contains(0), isTrue);
+      expect(ranges.last.contains(330), isFalse);
+      expect(ranges.last.contains(1020), isTrue);
+      expect(ranges.last.wireName, 'time:17:00-05:30');
+      for (final when in [
+        'time',
+        'time:9:00-12:00',
+        'time:06:00-06:00',
+        'time:24:00-01:00',
+        'time:00:60-12:00',
+        '!!time:01:00-12:00',
+        'time:08:00-11:00Z',
+      ]) {
+        reject(
+          document(
+            blocks: [
+              {'type': 'divider', 'when': when},
+            ],
+          ),
+        );
+      }
+      reject(
+        document(
+          blocks: [
+            for (var i = 0; i < 7; i++)
+              {'type': 'divider', 'when': 'time:00:0$i-01:0$i'},
+          ],
+        ),
+        PackIssue.limit,
+      );
+    },
+  );
+
+  test(
     'all catalogue files and author examples use the production contract',
     () {
       final ids = <String>{};

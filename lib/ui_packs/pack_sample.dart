@@ -17,6 +17,7 @@ class PackSample extends StatelessWidget {
     required this.empty,
     this.brightness,
     this.pageId,
+    this.previewMinute,
     this.onFrame,
     super.key,
   });
@@ -25,6 +26,7 @@ class PackSample extends StatelessWidget {
   final bool empty;
   final Brightness? brightness;
   final String? pageId;
+  final int? previewMinute;
   final ValueChanged<PackAction> open;
   final ValueChanged<bool>? onFrame;
 
@@ -33,6 +35,7 @@ class PackSample extends StatelessWidget {
     final body = PackView(
       pack: pack,
       initialPage: pageId,
+      previewMinute: previewMinute,
       data: (favorites: empty ? 0 : 2, regions: 2),
       open: open,
       onFrame: onFrame,

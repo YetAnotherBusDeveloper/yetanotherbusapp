@@ -16,6 +16,7 @@ class _BlockDialog extends StatefulWidget {
 
 class _BlockDialogState extends State<_BlockDialog> {
   late final _Json _edit = jsonDecode(jsonEncode(widget.original)) as _Json;
+  bool _emptyWindow = false;
   String get _type => _edit['type'] as String;
   String get _language =>
       Localizations.localeOf(context).languageCode == 'zh' ? 'zh' : 'en';
@@ -54,7 +55,39 @@ class _BlockDialogState extends State<_BlockDialog> {
     onSelect: (value) => setState(() => _edit[key] = value),
   );
 
+  Future<void> _pickWindow(PackTimeWindow? previous, bool inverted) async {
+    final l10n = AppLocalizations.of(context);
+    TimeOfDay at(int minute) =>
+        TimeOfDay(hour: minute ~/ 60, minute: minute % 60);
+    final from = await showTimePicker(
+      context: context,
+      initialTime: at(previous?.start ?? 420),
+      helpText: l10n.packTimeStart,
+    );
+    if (!mounted || from == null) return;
+    final until = await showTimePicker(
+      context: context,
+      initialTime: at(previous?.end ?? 600),
+      helpText: l10n.packTimeEnd,
+    );
+    if (!mounted || until == null) return;
+    setState(() {
+      _emptyWindow = from == until;
+      if (_emptyWindow) return;
+      final window = PackTimeWindow(
+        from.hour * 60 + from.minute,
+        until.hour * 60 + until.minute,
+      );
+      _edit['when'] = '${inverted ? '!' : ''}${window.wireName}';
+    });
+  }
+
   Widget _visibility(AppLocalizations l10n) {
+    final current = _edit['when'] as String? ?? '';
+    final inverted = current.startsWith('!');
+    final window = PackTimeWindow.tryParse(
+      inverted ? current.substring(1) : current,
+    );
     final options = {
       '': l10n.packAlways,
       'hasFavorites': l10n.packIfSaved,
@@ -73,12 +106,17 @@ class _BlockDialogState extends State<_BlockDialog> {
       key: const ValueKey('pack-visibility'),
       tilePadding: EdgeInsets.zero,
       title: Text(l10n.packVisibility),
-      subtitle: Text(options[_edit['when'] ?? ''] ?? l10n.packReference),
+      subtitle: Text(
+        window == null
+            ? options[current] ?? l10n.packReference
+            : '${inverted ? l10n.packOutsideHours : l10n.packHours} · ${PackTimeWindow.label(window.start)} – ${PackTimeWindow.label(window.end)}',
+      ),
       children: [
         _Options(
           values: options,
-          selected: _edit['when'] ?? '',
+          selected: current,
           onSelect: (value) => setState(() {
+            _emptyWindow = false;
             if (value.isEmpty) {
               _edit.remove('when');
             } else {
@@ -86,6 +124,27 @@ class _BlockDialogState extends State<_BlockDialog> {
             }
           }),
         ),
+        TextButton.icon(
+          key: const ValueKey('pack-pick-window'),
+          onPressed: () => _pickWindow(window, window != null && inverted),
+          icon: const Icon(Icons.schedule_rounded),
+          label: Text(l10n.packSetHours),
+        ),
+        if (_emptyWindow)
+          Text(
+            l10n.packEmptyWindow,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        if (window != null)
+          SwitchListTile(
+            key: const ValueKey('pack-invert-window'),
+            contentPadding: EdgeInsets.zero,
+            value: inverted,
+            title: Text(l10n.packOutsideHours),
+            onChanged: (outside) => setState(() {
+              _edit['when'] = '${outside ? '!' : ''}${window.wireName}';
+            }),
+          ),
       ],
     );
   }

@@ -4731,6 +4731,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packFieldDetails => 'Details';
 
   @override
+  String get packTimed => 'Changes by time';
+
+  @override
+  String get packTimedHint =>
+      'Some blocks appear only at certain local times. Try each time in the preview. This does not create alarms or background tasks.';
+
+  @override
+  String get packNow => 'Now';
+
+  @override
+  String get packTimeStart => 'Show from';
+
+  @override
+  String get packTimeEnd => 'Show until';
+
+  @override
+  String get packHours => 'During';
+
+  @override
+  String get packOutsideHours => 'Outside this time';
+
+  @override
+  String get packSetHours => 'Choose time range';
+
+  @override
+  String get packEmptyWindow => 'Choose two different times.';
+
+  @override
   String get packLinkCopied =>
       'Link copied. It opens a preview in versions of YABus that include this release.';
 

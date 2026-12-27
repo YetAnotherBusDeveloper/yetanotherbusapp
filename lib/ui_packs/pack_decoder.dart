@@ -73,6 +73,7 @@ class _PackDecoder {
   );
 
   final _flags = <String, bool>{};
+  final _timeChanges = <int>{};
   final _flagRefs = <String, String>{};
   final _pageLinks = <String, Map<String, String>>{};
   late String _currentPage;
@@ -183,6 +184,7 @@ class _PackDecoder {
       initialFlags: Map.unmodifiable(_flags),
       usesFavorites: _readsFavorites || _departures,
       hasDepartures: _departures,
+      timeChanges: List.unmodifiable(_timeChanges.toList()..sort()),
     );
   }
 
@@ -512,12 +514,32 @@ class _PackDecoder {
     if (name.startsWith('flag.')) {
       final flag = _identifier(name.substring(5), path);
       _flagRefs[flag] = path;
-      return (test: PackTest.flag, flag: flag, inverted: inverted);
+      return (
+        test: PackTest.flag,
+        flag: flag,
+        window: null,
+        inverted: inverted,
+      );
+    }
+    if (name.startsWith('time:')) {
+      final window = PackTimeWindow.tryParse(name);
+      if (window == null) _invalid(path);
+      _timeChanges.addAll([window.start, window.end]);
+      if (_timeChanges.length > UiPack.maxTimeChanges) {
+        _invalid(path, PackIssue.limit);
+      }
+      return (
+        test: PackTest.time,
+        flag: null,
+        window: window,
+        inverted: inverted,
+      );
     }
     final test = PackTest.values.asNameMap()[name];
-    if (test == null || test == PackTest.flag) _invalid(path);
+    if (test == null || test == PackTest.flag || test == PackTest.time)
+      _invalid(path);
     if (test == PackTest.hasFavorites) _readsFavorites = true;
-    return (test: test, flag: null, inverted: inverted);
+    return (test: test, flag: null, window: null, inverted: inverted);
   }
 
   PackTarget _target(Object? item, String path) {

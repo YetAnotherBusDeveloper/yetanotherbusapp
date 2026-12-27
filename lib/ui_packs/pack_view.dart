@@ -25,6 +25,7 @@ class PackView extends StatefulWidget {
     this.midpoint,
     this.footer,
     this.initialPage,
+    this.previewMinute,
     this.onFrame,
     super.key,
   });
@@ -36,6 +37,9 @@ class PackView extends StatefulWidget {
   final Widget? midpoint;
   final Widget? footer;
   final String? initialPage;
+
+  /// Set by the trusted sample host only; never read from the document.
+  final int? previewMinute;
   final ValueChanged<bool>? onFrame;
 
   @override
@@ -81,8 +85,9 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       _start();
       _syncTheme();
       _syncClock();
-    } else if (oldWidget.data.favorites != widget.data.favorites) {
-      _checkFrame();
+    } else {
+      if (oldWidget.previewMinute != widget.previewMinute) _syncClock();
+      if (oldWidget.data.favorites != widget.data.favorites) _checkFrame();
     }
   }
 
@@ -108,19 +113,46 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _syncClock();
 
-  // All clock labels share a single minute boundary; no per-block polling.
+  int _minute(TimeOfDay time) => time.hour * 60 + time.minute;
+
+  void _updateTime(TimeOfDay next) {
+    final before = _minute(_time.value);
+    final after = _minute(next);
+    if (before == after) return;
+    _time.value = next;
+    // Only rebuild structural content when a boundary was crossed. Clock
+    // labels alone listen to every tick. Re-reading local time handles resume,
+    // clock corrections and daylight-saving changes without scheduling alarms.
+    if (pack.timeChanges.isEmpty) return;
+    int phase(int minute) {
+      final index = pack.timeChanges.indexWhere((time) => time > minute);
+      return index == -1 ? 0 : index;
+    }
+
+    if (phase(before) != phase(after)) {
+      setState(() {});
+      _checkFrame();
+    }
+  }
+
+  // All clock labels and conditions share one timer, only on a visible page.
   void _syncClock() {
     _timer?.cancel();
+    if (widget.previewMinute case final minute?) {
+      _updateTime(TimeOfDay(hour: minute ~/ 60, minute: minute % 60));
+      return;
+    }
     final state = WidgetsBinding.instance.lifecycleState;
     if (!_visible || (state != null && state != AppLifecycleState.resumed)) {
       return;
     }
     bool usesClock(PackBlock b) =>
+        b.when?.window != null ||
         (b is PackLabel && b.binding == PackBinding.clock) ||
         (b is PackPanel && b.blocks.any(usesClock));
     if (!_page.blocks.any(usesClock)) return;
     final now = DateTime.now();
-    _time.value = TimeOfDay.fromDateTime(now);
+    _updateTime(TimeOfDay.fromDateTime(now));
     _timer = Timer(
       Duration(seconds: 60 - now.second, milliseconds: -now.millisecond),
       _syncClock,
@@ -186,6 +218,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       PackTest.hasFavorites =>
         widget.data.favorites == null ? null : widget.data.favorites! > 0,
       PackTest.flag => _flags[condition.flag],
+      PackTest.time => condition.window!.contains(_minute(_time.value)),
     };
     return result != null && result != condition.inverted;
   }
