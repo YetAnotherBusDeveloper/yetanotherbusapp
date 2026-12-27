@@ -4231,6 +4231,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packBriefCopied => '已複製規格與範例。';
 
   @override
+  String get packCopyLink => '複製預覽連結';
+
+  @override
+  String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
+
+  @override
+  String get packReleaseMissing => '目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。';
+
+  @override
   String get packCopyError => '無法複製，請檢查剪貼簿權限。';
 }
 
@@ -8459,6 +8468,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packBriefCopied => '已複製規格與範例。';
+
+  @override
+  String get packCopyLink => '複製預覽連結';
+
+  @override
+  String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
+
+  @override
+  String get packReleaseMissing => '目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。';
 
   @override
   String get packCopyError => '無法複製，請檢查剪貼簿權限。';

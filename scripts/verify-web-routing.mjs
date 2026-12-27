@@ -35,6 +35,7 @@ try {
   for (const path of [
     '/', '/?utm_source=share', '/app', '/app/', '/app/?error=access_denied',
     '/route/tpe/123?routeId=TPE123', '/station/tpe/test', '/search', '/map',
+    '/ui-packs', `/ui-packs?release=${'a'.repeat(64)}`,
   ]) {
     const response = await fetch(`${base}${path}`, { redirect: 'manual' });
     if (response.status !== 200 || !(await response.text()).includes('id="yabus-app-bootstrap"')) {

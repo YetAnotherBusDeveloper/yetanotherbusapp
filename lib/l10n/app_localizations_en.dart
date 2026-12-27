@@ -4670,5 +4670,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packBriefCopied => 'Copied the brief and example.';
 
   @override
+  String get packCopyLink => 'Copy preview link';
+
+  @override
+  String get packLinkCopied =>
+      'Link copied. It opens a preview in versions of YABus that include this release.';
+
+  @override
+  String get packReleaseMissing =>
+      'This version of YABus does not include the shared release. No pack was applied.';
+
+  @override
   String get packCopyError => 'Could not copy. Check clipboard access.';
 }

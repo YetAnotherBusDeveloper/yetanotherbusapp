@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dynamic_color/test_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,6 +121,7 @@ void main() {
     Size size = const Size(390, 844),
     Locale locale = zh,
     bool studio = false,
+    String? release,
     bool includeLocal = false,
     String? selected,
     double scale = 1,
@@ -155,7 +157,9 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
           navigatorObservers: [appRouteObserver, pushes],
           routes: {AppRoutes.search: (_) => const SearchScreen()},
-          home: studio ? const PackStudioScreen() : const MainTransitShell(),
+          home: studio
+              ? PackStudioScreen(release: release)
+              : const MainTransitShell(),
         ),
       ),
     );
@@ -168,6 +172,85 @@ void main() {
     await tap(tester, key('open-pack-studio'));
     expect(find.byType(PackStudioScreen), findsOneWidget);
   }
+
+  testWidgets(
+    'a cold start opens the exact bundled preview, not a live screen',
+    (tester) async {
+      final release = example('night-lines').digest;
+      tester.platformDispatcher.defaultRouteNameTestValue = AppRoutes.packPath(
+        release,
+      );
+      addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+      DynamicColorTestingUtils.setMockDynamicColors();
+      controller = await createAdTestController(repository: repository);
+      addTearDown(controller.dispose);
+      await controller.initializeForFirstFrame();
+      await tester.pumpWidget(
+        BusApp(controller: controller, analytics: controller.analytics),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PackSample>(find.byType(PackSample)).pack.digest,
+        release,
+      );
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(controller.uiPacks.active, isNull);
+      expect(repository.liveRequests, 0);
+      expect(location.requests + location.checks, 0);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(PackStudioScreen), findsNothing);
+      expect(find.byType(MainTransitShell), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('missing and local releases cannot impersonate the catalog', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      studio: true,
+      includeLocal: true,
+      release: fixture().digest,
+    );
+    expect(find.text(l10n.packReleaseMissing), findsOneWidget);
+    expect(find.byType(PackSample), findsNothing);
+    expect(controller.uiPacks.active, isNull);
+    await tap(tester, key('pack-card-local-community.rider'));
+    await tap(tester, key('pack-tools'));
+    expect(find.text(l10n.packCopyLink), findsNothing);
+    expect(find.text(l10n.packCopy), findsOneWidget);
+    expect(controller.uiPacks.installed, hasLength(1));
+  });
+
+  testWidgets(
+    'sharing a catalog reference does not include a document or state',
+    (tester) async {
+      await pump(tester, studio: true);
+      final contents = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          contents.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tap(tester, key('pack-card-catalog-yabus.paper'));
+      final preview = pushes.last!.settings.name;
+      await tap(tester, key('pack-tools'));
+      await tap(tester, find.text(l10n.packCopyLink));
+      final link = Uri.parse(contents.single);
+      expect(link.scheme, 'https');
+      expect(link.host, AppRoutes.webHost);
+      expect(link.queryParameters, {'release': example('paper').digest});
+      expect(parseAppRoute(contents.single).location, preview);
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(repository.liveRequests, 0);
+    },
+  );
 
   testWidgets('the creator guide copies only the public, valid example', (
     tester,

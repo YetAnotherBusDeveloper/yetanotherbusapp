@@ -1,6 +1,6 @@
 part of 'pack_studio.dart';
 
-enum _Tool { copy, share, remix, edit, rollback, remove, report }
+enum _Tool { copy, link, share, remix, edit, rollback, remove, report }
 
 enum _Choice { install, use }
 
@@ -12,12 +12,14 @@ class _PackPreview extends StatefulWidget {
     required this.origin,
     required this.converted,
     this.rollback,
+    this.release,
   });
 
   final UiPack pack;
   final PackOrigin origin;
   final bool converted;
   final InstalledPack? rollback;
+  final String? release;
 
   @override
   State<_PackPreview> createState() => _PackPreviewState();
@@ -165,7 +167,7 @@ class _PackPreviewState extends State<_PackPreview> {
   void _finish({required bool home}) {
     Navigator.of(context).popUntil(
       (route) =>
-          route.isFirst || (!home && route.settings.name == _studioRoute),
+          route.isFirst || (!home && route.settings.name == AppRoutes.uiPacks),
     );
   }
 
@@ -219,6 +221,13 @@ class _PackPreviewState extends State<_PackPreview> {
         case _Tool.copy:
           await Clipboard.setData(ClipboardData(text: pack.source));
           if (mounted) packNotice(context, l10n.packCopied);
+        case _Tool.link:
+          final release = widget.release;
+          if (release == null || widget.origin != PackOrigin.catalog) return;
+          final link =
+              'https://${AppRoutes.webHost}${AppRoutes.packPath(release)}';
+          await Clipboard.setData(ClipboardData(text: link));
+          if (mounted) packNotice(context, l10n.packLinkCopied);
         case _Tool.share:
           final box = anchor.findRenderObject() as RenderBox?;
           await PackFiles.export(
@@ -252,7 +261,7 @@ class _PackPreviewState extends State<_PackPreview> {
       }
     } catch (error) {
       if (!mounted) return;
-      if (tool == _Tool.share || tool == _Tool.copy) {
+      if (tool == _Tool.share || tool == _Tool.copy || tool == _Tool.link) {
         packNotice(context, l10n.packShareError);
       } else {
         packFailure(context, error);
@@ -268,6 +277,7 @@ class _PackPreviewState extends State<_PackPreview> {
           pack.version < UiPack.maxVersion)
         _Tool.edit: l10n.packEdit,
       _Tool.remix: l10n.packFork,
+      if (widget.release != null) _Tool.link: l10n.packCopyLink,
       _Tool.copy: l10n.packCopy,
       _Tool.share: PackFiles.saveDialog ? l10n.packSaveFile : l10n.packShare,
       if (_same && _installed!.canRollBack) _Tool.rollback: l10n.packRollBack,

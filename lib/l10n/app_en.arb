@@ -1456,5 +1456,8 @@
   "packGuideAI": "Copy the brief for an AI assistant, describe a layout and import the returned JSON. Only public instructions and an example are copied, not your favorites, trips or account.",
   "packCopyBrief": "Copy AI brief",
   "packBriefCopied": "Copied the brief and example.",
+  "packCopyLink": "Copy preview link",
+  "packLinkCopied": "Link copied. It opens a preview in versions of YABus that include this release.",
+  "packReleaseMissing": "This version of YABus does not include the shared release. No pack was applied.",
   "packCopyError": "Could not copy. Check clipboard access."
 }

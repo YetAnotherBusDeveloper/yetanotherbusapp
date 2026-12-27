@@ -52,6 +52,14 @@ void main() {
     () {
       final pack = UiPack.decode(source);
       expect(pack.name.zh, '搭車 🚌');
+      expect(
+        pack.digest,
+        '86e69e15767987d88beeabcfc853f6b5f78715ee5f349220c24f5fb7331cf5f5',
+      );
+      expect(
+        UiPack.decode(source.replaceAll('\n', '\r\n')).digest,
+        pack.digest,
+      );
       expect(pack.theme.seed, 0xff123456);
       expect(pack.search!.fields, PackResultField.values);
       for (final invalid in [

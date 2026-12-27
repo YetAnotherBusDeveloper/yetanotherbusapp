@@ -20,6 +20,38 @@ void main() {
     expect(intent.location, AppRoutes.feedback);
   });
 
+  test('pack links accept only a single immutable release reference', () {
+    final release = 'ab23' * 16;
+    final path = AppRoutes.packPath(release);
+    const base = 'https://busapp.avianjay.sbs';
+    final native = AppLaunchAction.fromMap({
+      'target': 'internal_location',
+      'location': path,
+    });
+    for (final link in [path, '$base$path', '#$path', native.location]) {
+      final intent = parseAppRoute(link);
+      expect(intent.kind, AppRouteKind.uiPacks);
+      expect(intent.location, path);
+      expect(intent.packRelease, release);
+    }
+    for (final link in [
+      '/ui-packs',
+      '/ui-packs?release=unknown',
+      '/ui-packs?release=${'a' * 65}',
+      '/ui-packs?source=local',
+      '$path&apply=true',
+      '$path#install',
+      '$base$path&release=$release',
+      '$base$path&url=external',
+    ]) {
+      final intent = parseAppRoute(link);
+      expect(intent.kind, AppRouteKind.uiPacks);
+      expect(intent.packRelease, isNull);
+      expect(intent.location, AppRoutes.uiPacks);
+    }
+    expect(parseAppRoute('https://example.test$path').kind, AppRouteKind.home);
+  });
+
   test('normalize maps feedback aliases to the canonical route', () {
     expect(AppRoutes.normalize('feedback'), AppRoutes.feedback);
     expect(AppRoutes.normalize('feedbacks'), AppRoutes.feedback);

@@ -45,6 +45,7 @@ import '../screens/station_detail_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/terms_of_service_page.dart';
+import '../ui_packs/pack_studio.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/announcement_popup_dialog.dart';
@@ -444,6 +445,11 @@ Route<dynamic>? _buildAppRoute(
       return MaterialPageRoute<void>(
         settings: const RouteSettings(name: AppRoutes.settings),
         builder: (_) => const SettingsScreen(),
+      );
+    case AppRouteKind.uiPacks:
+      return MaterialPageRoute<void>(
+        settings: RouteSettings(name: intent.location),
+        builder: (_) => PackStudioScreen(release: intent.packRelease),
       );
     case AppRouteKind.account:
       return MaterialPageRoute<void>(

@@ -26,7 +26,7 @@ function mockEnv() {
 
 test('web root, installed entry paths and deep links are passed to the asset router', async () => {
   const { env, requests } = mockEnv();
-  for (const path of ['/', '/?utm_source=share', '/app', '/app/', '/route/tpe/123?routeId=TPE123']) {
+  for (const path of ['/', '/?utm_source=share', '/app', '/app/', '/route/tpe/123?routeId=TPE123', `/ui-packs?release=${'a'.repeat(64)}`]) {
     const request = new Request(`${origin}${path}`);
     const response = await worker.fetch(request, env);
     assert.equal(response.status, 200);
@@ -49,6 +49,7 @@ test('Apple association is returned before static routing', async () => {
   ]);
   assert.deepEqual(payload.webcredentials.apps, ['J4ZJ9YAM8U.tw.avianjay.taiwanbus.flutter']);
   assert.ok(payload.applinks.details[0].components.some((entry) => entry['/'] === '/route/*'));
+  assert.ok(payload.applinks.details[0].components.some((entry) => entry['/'] === '/ui-packs'));
   const clip = await worker.fetch(new Request(`${origin}/.well-known/appclip`), env);
   const clipPayload = await clip.json();
   assert.equal(clipPayload.invocationURL, `${origin}/route/`);

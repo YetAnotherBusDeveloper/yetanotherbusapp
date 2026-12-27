@@ -31,6 +31,9 @@ String? _internalLocationForUri(Uri uri) {
     if (!AppRoutes.isSupportedInternalHost(uri.host)) {
       return null;
     }
+    if (uri.path == AppRoutes.uiPacks) {
+      return parseAppRoute(uri.toString()).location;
+    }
     normalized = Uri(
       path: uri.path.isEmpty ? AppRoutes.home : uri.path,
       queryParameters: uri.queryParameters.isEmpty ? null : uri.queryParameters,
@@ -51,6 +54,7 @@ String? _internalLocationForUri(Uri uri) {
     case AppRouteKind.favorites:
     case AppRouteKind.nearby:
     case AppRouteKind.settings:
+    case AppRouteKind.uiPacks:
     case AppRouteKind.account:
     case AppRouteKind.feedback:
     case AppRouteKind.databaseSettings:

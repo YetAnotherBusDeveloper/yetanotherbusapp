@@ -318,6 +318,16 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(payload["stationId"] as? String, "TPE-STATION-1")
   }
 
+  func testPackLinkPreservesOnlyAnInternalLocationForTheFlutterRouter() throws {
+    let location = "/ui-packs?release=" + String(repeating: "a", count: 64)
+    let url = try XCTUnwrap(URL(string: "https://busapp.avianjay.sbs\(location)"))
+    let payload = try XCTUnwrap(AppLaunchBridge.shared.payloadForTesting(url: url))
+    XCTAssertEqual(payload["target"] as? String, "internal_location")
+    XCTAssertEqual(payload["location"] as? String, location)
+    let external = try XCTUnwrap(URL(string: "https://example.com\(location)"))
+    XCTAssertNil(AppLaunchBridge.shared.payloadForTesting(url: external))
+  }
+
   func testLiveActivityDeepLinkPreservesSourceFlag() throws {
     let url = try XCTUnwrap(
       URL(string: "yabus://route?provider=txg&routeKey=300&pathId=1&stopId=42&source=live_activity")

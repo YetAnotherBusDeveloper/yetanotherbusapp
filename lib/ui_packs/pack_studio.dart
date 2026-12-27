@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/bus_app.dart';
+import '../core/app_routes.dart';
 import '../l10n/app_localizations.dart';
 import '../screens/feedback_screen.dart';
 import 'pack.dart';
@@ -19,13 +20,11 @@ import 'pack_widgets.dart';
 
 part 'pack_preview.dart';
 
-const _studioRoute = '/ui-packs';
-
 enum _Filter { all, arrivals, search, multiPage, noFavorites }
 
 Future<void> openPackStudio(BuildContext context) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    settings: const RouteSettings(name: _studioRoute),
+    settings: const RouteSettings(name: AppRoutes.uiPacks),
     builder: (_) => const PackStudioScreen(),
   ),
 );
@@ -36,15 +35,19 @@ void _preview(
   PackOrigin origin, {
   InstalledPack? rollback,
   bool converted = false,
+  String? release,
 }) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '$_studioRoute/preview'),
+      settings: release == null
+          ? null
+          : RouteSettings(name: AppRoutes.packPath(release)),
       builder: (_) => _PackPreview(
         pack: pack,
         origin: origin,
         rollback: rollback,
         converted: converted,
+        release: release,
       ),
     ),
   );
@@ -59,7 +62,6 @@ void _edit(
 }) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '$_studioRoute/editor'),
       builder: (context) => PackEditorScreen(
         from: from,
         update: update,
@@ -96,7 +98,9 @@ Future<bool> _confirmRemoval(BuildContext context) async {
 }
 
 class PackStudioScreen extends StatefulWidget {
-  const PackStudioScreen({super.key});
+  const PackStudioScreen({super.key, this.release});
+
+  final String? release;
 
   @override
   State<PackStudioScreen> createState() => _PackStudioScreenState();
@@ -225,7 +229,31 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder<PackCatalog>(
+    future: _loading,
+    builder: (context, snapshot) {
+      if (widget.release case final release?) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        final pack = snapshot.data?.resolve(release);
+        if (pack != null) {
+          return _PackPreview(
+            pack: pack,
+            release: release,
+            origin: PackOrigin.catalog,
+            converted: false,
+          );
+        }
+      }
+      return _studio(context, snapshot);
+    },
+  );
+
+  Widget _studio(BuildContext context, AsyncSnapshot<PackCatalog> snapshot) {
     final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -260,12 +288,9 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 920),
-            child: FutureBuilder<PackCatalog>(
-              future: _loading,
-              builder: (context, snapshot) => ListenableBuilder(
-                listenable: _library,
-                builder: (context, _) => _shelf(context, snapshot),
-              ),
+            child: ListenableBuilder(
+              listenable: _library,
+              builder: (context, _) => _shelf(context, snapshot),
             ),
           ),
         ),
@@ -287,6 +312,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
         _PackCard(
           pack: pack,
           origin: PackOrigin.catalog,
+          release: pack.digest,
           badge: installed == null
               ? l10n.packPreview
               : l10n.packUpdateAvailable,
@@ -300,6 +326,10 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
       key: ValueKey(_filter),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
+        if (widget.release != null && snapshot.hasData) ...[
+          Text(l10n.packReleaseMissing, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 12),
+        ],
         if (_library.recovered) ...[
           Text(
             l10n.packRecoverNote,
@@ -396,6 +426,11 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
                 _PackCard(
                   pack: entry.pack,
                   origin: entry.origin,
+                  release:
+                      entry.origin == PackOrigin.catalog &&
+                          snapshot.data?.resolve(entry.pack.digest) != null
+                      ? entry.pack.digest
+                      : null,
                   badge: identical(entry, active)
                       ? l10n.packInUse
                       : l10n.packOnDevice,
@@ -490,11 +525,13 @@ class _PackCard extends StatelessWidget {
     required this.pack,
     required this.origin,
     required this.badge,
+    this.release,
   });
 
   final UiPack pack;
   final PackOrigin origin;
   final String badge;
+  final String? release;
 
   @override
   Widget build(BuildContext context) {
@@ -513,7 +550,7 @@ class _PackCard extends StatelessWidget {
         ),
         child: InkWell(
           key: ValueKey('pack-card-${origin.name}-${pack.id}'),
-          onTap: () => _preview(context, pack, origin),
+          onTap: () => _preview(context, pack, origin, release: release),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

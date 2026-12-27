@@ -8,6 +8,7 @@ final class AppLaunchBridge {
     "/",
     "/search",
     "/favorites",
+    "/ui-packs",
     "/nearby",
     "/settings",
     "/account",

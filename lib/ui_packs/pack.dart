@@ -43,6 +43,7 @@ final class UiPack {
 
   /// The sole export format. Never serialize widget state or resolved values.
   final String source;
+  late final String digest = sha256.convert(utf8.encode(source)).toString();
   final String id;
   final int version;
   final PackText name;

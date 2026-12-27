@@ -96,6 +96,7 @@
                 <data android:path="/search" />
                 <data android:path="/nearby" />
                 <data android:path="/favorites" />
+                <data android:path="/ui-packs" />
                 <data android:path="/announcement" />
                 <data android:pathPrefix="/announcement/" />
             </intent-filter>

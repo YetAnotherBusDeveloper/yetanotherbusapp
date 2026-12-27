@@ -7550,6 +7550,24 @@ abstract class AppLocalizations {
   /// **'Copied the brief and example.'**
   String get packBriefCopied;
 
+  /// No description provided for @packCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy preview link'**
+  String get packCopyLink;
+
+  /// No description provided for @packLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied. It opens a preview in versions of YABus that include this release.'**
+  String get packLinkCopied;
+
+  /// No description provided for @packReleaseMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This version of YABus does not include the shared release. No pack was applied.'**
+  String get packReleaseMissing;
+
   /// No description provided for @packCopyError.
   ///
   /// In en, this message translates to:

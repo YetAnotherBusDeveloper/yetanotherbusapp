@@ -10,6 +10,10 @@ class PackCatalog {
   final List<UiPack> packs;
   final bool incomplete;
 
+  /// Never resolve a public link against private or previously installed files.
+  UiPack? resolve(String release) =>
+      packs.where((pack) => pack.digest == release).firstOrNull;
+
   static Future<PackCatalog> load(AssetBundle bundle) async {
     final manifest = await AssetManifest.loadFromAssetBundle(bundle);
     final paths =

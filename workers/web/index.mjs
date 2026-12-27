@@ -60,6 +60,7 @@ function buildAppleAssociation(env) {
               { '/': '/search', comment: 'YABus search' },
               { '/': '/nearby', comment: 'YABus nearby' },
               { '/': '/favorites', comment: 'YABus favorites' },
+              { '/': '/ui-packs', comment: 'YABus UI Pack catalog and preview' },
               { '/': '/announcement/*', comment: 'YABus announcements' },
             ],
           },

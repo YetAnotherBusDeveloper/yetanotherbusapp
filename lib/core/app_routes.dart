@@ -9,6 +9,7 @@ class AppRoutes {
   static const favorites = '/favorites';
   static const nearby = '/nearby';
   static const settings = '/settings';
+  static const uiPacks = '/ui-packs';
   static const account = '/account';
   static const feedback = '/feedback';
   static const databaseSettings = '/database-settings';
@@ -17,7 +18,8 @@ class AppRoutes {
   static const announcements = '/announcement';
   static const busMap = '/map';
 
-  static const _supportedInternalHosts = <String>{'busapp.avianjay.sbs'};
+  static const webHost = 'busapp.avianjay.sbs';
+  static const _supportedInternalHosts = <String>{webHost};
   static const _legacyAliases = <String, String>{
     'search': search,
     'favorites': favorites,
@@ -59,6 +61,9 @@ class AppRoutes {
       final scheme = absoluteUri.scheme.trim().toLowerCase();
       if ((scheme == 'http' || scheme == 'https') &&
           isSupportedInternalHost(absoluteUri.host)) {
+        if (absoluteUri.path == uiPacks) {
+          return _packLocation(absoluteUri);
+        }
         normalized = Uri(
           path: absoluteUri.path.isEmpty ? home : absoluteUri.path,
           queryParameters: absoluteUri.queryParameters.isEmpty
@@ -121,6 +126,17 @@ class AppRoutes {
     ).toString();
   }
 
+  static final _releaseQuery = RegExp(r'^release=[0-9a-f]{64}$');
+
+  /// Only a content reference can cross this boundary. Do not forward
+  /// arbitrary parameters, an embedded document or a download destination.
+  static String _packLocation(Uri uri) =>
+      !uri.hasFragment && _releaseQuery.hasMatch(uri.query)
+      ? '$uiPacks?${uri.query}'
+      : uiPacks;
+
+  static String packPath(String release) => '$uiPacks?release=$release';
+
   static String announcementDetailPath(String announcementId) {
     return Uri(pathSegments: ['announcement', announcementId]).toString();
   }
@@ -141,6 +157,7 @@ enum AppRouteKind {
   favorites,
   nearby,
   settings,
+  uiPacks,
   account,
   feedback,
   databaseSettings,
@@ -167,6 +184,7 @@ class AppRouteIntent {
     this.destinationPathId,
     this.destinationStopId,
     this.announcementId,
+    this.packRelease,
     this.stopIdentifier,
     this.stationId,
   });
@@ -181,6 +199,7 @@ class AppRouteIntent {
   final int? destinationPathId;
   final int? destinationStopId;
   final String? announcementId;
+  final String? packRelease;
   final String? stopIdentifier;
   final String? stationId;
 }
@@ -225,6 +244,16 @@ AppRouteIntent parseAppRoute(String? rawLocation) {
     return const AppRouteIntent(
       kind: AppRouteKind.settings,
       location: AppRoutes.settings,
+    );
+  }
+  if (uri.path == AppRoutes.uiPacks) {
+    final path = AppRoutes._packLocation(uri);
+    return AppRouteIntent(
+      kind: AppRouteKind.uiPacks,
+      location: path,
+      packRelease: path == AppRoutes.uiPacks
+          ? null
+          : uri.queryParameters['release'],
     );
   }
   if (uri.path == AppRoutes.account) {
