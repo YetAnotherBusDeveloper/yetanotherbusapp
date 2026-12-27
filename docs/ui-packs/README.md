@@ -73,5 +73,5 @@ flutter analyze
 
 第一個 CLI 命令使用安裝時的嚴格檢查，可一次檢查多個檔案及重複 id。`--convert` 是可選的草稿整理或 #178 轉換，請換成實際檔名，輸出必須是**不存在**的 `.json`。編輯器可把 `assets/ui_packs/*.json` 關聯到 [JSON Schema](pack-v1.schema.json)；不要把 `$schema` 寫入文件。完整的大小、圖形引用及其他限制以 [Dart 驗證器](../../lib/ui_packs/pack_decoder.dart) 為準。
 
-* [v1 作者契約](spec.md) · [產品與工程決策、平台走讀及 roadmap](design.md) · [PR #178 決策](pr-178.md) · [Web 市集發行](marketplace.md)
+* [v1 作者契約](spec.md) · [產品與工程決策、平台走讀及 roadmap](design.md) · [PR #178 決策](pr-178.md) · [Web 市集發行](marketplace.md) · [驗收紀錄及實機檢查清單](verification.md)
 * 導讀：`lib/ui_packs/pack.dart` 是不可變型別入口，`pack_library.dart` 負責本機安裝與啟用確認，`pack_view.dart` 是共用 renderer，`pack_home.dart` 是原生動作邊界。`pack_studio.dart`、`pack_editor.dart` 與 `pack_composer.dart` 負責探索、預覽與編輯。

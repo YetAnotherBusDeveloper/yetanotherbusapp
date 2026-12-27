@@ -29,12 +29,15 @@ jobs:
   verify:
     name: Verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up patched Node.js
         uses: actions/setup-node@v5
@@ -83,6 +86,8 @@ jobs:
           test/favorite_groups_sync_test.dart
           test/onboarding_screen_test.dart
           test/settings_navigation_test.dart
+          test/ui_packs/studio_test.dart
+          test/ui_packs/pack_library_test.dart
 
       - name: Test iOS signing checks without credentials
         run: python3 -m unittest discover -s ios/scripts
