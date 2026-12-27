@@ -1,0 +1,390 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:taiwanbus_flutter/app/bus_app.dart';
+import 'package:taiwanbus_flutter/core/app_controller.dart';
+import 'package:taiwanbus_flutter/core/app_route_observer.dart';
+import 'package:taiwanbus_flutter/core/app_routes.dart';
+import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/home_favorites_view.dart';
+import 'package:taiwanbus_flutter/screens/main_transit_shell.dart';
+import 'package:taiwanbus_flutter/screens/route_detail_screen.dart';
+import 'package:taiwanbus_flutter/screens/search_screen.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_editor.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_home.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
+
+import '../support/ad_test_controller.dart';
+import '../support/fake_location.dart';
+import '../support/memory_bus_repository.dart';
+import 'fixtures.dart';
+
+class _NoLocation extends FakeLocation {
+  int checks = 0;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async {
+    checks++;
+    return false;
+  }
+}
+
+class _Pushes extends NavigatorObserver {
+  Route<dynamic>? last;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    last = route;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final originalPlatform = GeolocatorPlatform.instance;
+  const zh = Locale('zh', 'TW');
+  final l10n = lookupAppLocalizations(zh);
+  late _NoLocation location;
+  late MemoryBusRepository repository;
+  late AppController controller;
+  late _Pushes pushes;
+  const native = MethodChannel(
+    'tw.avianjay.taiwanbus.flutter/home_integration',
+  );
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final prefs = {
+    'app_settings': jsonEncode({
+      'hasCompletedOnboarding': true,
+      'homeLayout': 'classic',
+      'enableSmartRecommendations': false,
+      'showWeatherInAppBar': false,
+      'desktopDiscordPresenceEnabled': false,
+      'enableAds': false,
+    }),
+    'favorite_groups': jsonEncode({
+      '通勤': [
+        for (final (key, name) in [(1, '204'), (2, '678')])
+          {
+            'type': 'boarding',
+            'provider': 'tpe',
+            'routeKey': key,
+            'pathId': 0,
+            'stopId': 1,
+            'routeId': 'TPE$key',
+            'routeName': name,
+            'stopName': '測試上車站',
+            'destinationPathId': 0,
+            'destinationStopId': 15,
+          },
+      ],
+    }),
+  };
+
+  setUp(() {
+    // Cached string futures belong to the previous FakeAsync test zone.
+    rootBundle.clear();
+    pushes = _Pushes();
+    SharedPreferences.setMockInitialValues(prefs);
+    GeolocatorPlatform.instance = location = _NoLocation();
+    messenger.setMockMethodCallHandler(native, (_) async => null);
+    repository = MemoryBusRepository()
+      ..addRoute(1, '204', '西站', '測試上車站', sec: 185)
+      ..addRoute(2, '678', '東站', '測試上車站', sec: 375);
+  });
+
+  tearDown(() {
+    GeolocatorPlatform.instance = originalPlatform;
+    messenger.setMockMethodCallHandler(native, null);
+  });
+
+  Finder key(String value) => find.byKey(ValueKey(value));
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    Locale locale = zh,
+    bool studio = false,
+    bool includeLocal = false,
+    String? selected,
+    double scale = 1,
+  }) async {
+    // Keep the controller and its serialized futures in the widget test zone.
+    controller = await createAdTestController(repository: repository);
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    if (includeLocal) {
+      await controller.uiPacks.install(fixture(), PackOrigin.local);
+    }
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+    if (selected != null) {
+      final library = controller.uiPacks;
+      final entry = await library.install(
+        example(selected),
+        PackOrigin.catalog,
+      );
+      await library.activate(entry);
+    }
+    await tester.pumpWidget(
+      AppControllerScope(
+        controller: controller,
+        child: MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          navigatorObservers: [appRouteObserver, pushes],
+          routes: {AppRoutes.search: (_) => const SearchScreen()},
+          home: studio ? const PackStudioScreen() : const MainTransitShell(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openStudio(WidgetTester tester) async {
+    await tap(tester, find.byTooltip(l10n.commonSettings));
+    await tap(tester, find.text(l10n.appearanceSectionTitle));
+    await tap(tester, key('open-pack-studio'));
+    expect(find.byType(PackStudioScreen), findsOneWidget);
+  }
+
+  testWidgets(
+    'Appearance → offline preview → opt in → live groups → restart → original',
+    (tester) async {
+      await pump(tester);
+      expect(find.text(l10n.homeFavoritesTitle), findsOneWidget);
+      await openStudio(tester);
+      await tap(tester, key('pack-card-catalog-yabus.platform'));
+      expect(find.text(l10n.packSample), findsWidgets);
+      expect(find.textContaining('測試上車站', findRichText: true), findsNothing);
+      expect(find.byType(HomeFavoritesView), findsNothing);
+      expect(controller.favoritesReady, isFalse);
+      expect(repository.liveRequests, 0);
+      expect(location.requests + location.checks, 0);
+      await tap(tester, find.text(l10n.homeNearbyTitle));
+      expect(location.requests + location.checks, 0);
+      expect(controller.uiPacks.active, isNull);
+      await tap(tester, key('pack-primary'));
+      expect(find.text(l10n.packAccessLive), findsOneWidget);
+      expect(controller.uiPacks.installed, isEmpty);
+      await tap(tester, key('pack-confirm'));
+      expect(find.byType(PackStudioScreen), findsNothing);
+      expect(find.byType(PackHome), findsOneWidget);
+      expect(find.text('3分'), findsOneWidget);
+      expect(find.text('6分'), findsOneWidget);
+      expect(repository.liveRouteIds, [
+        ['TPE1', 'TPE2'],
+      ]);
+      expect(location.requests + location.checks, 0);
+      expect(controller.uiPacks.active!.pack.id, 'yabus.platform');
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('app_settings'), prefs['app_settings']);
+      expect(
+        preferences.getString('favorite_groups'),
+        prefs['favorite_groups'],
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester);
+      expect(find.byType(PackHome), findsOneWidget);
+      await tap(tester, key('pack-restore'));
+      expect(find.byType(PackHome), findsNothing);
+      expect(find.text(l10n.homeFavoritesTitle), findsOneWidget);
+      expect(controller.settings.homeLayout, HomeLayout.classic);
+      expect(controller.uiPacks.installed, hasLength(1));
+      final before = repository.liveRequests;
+      await tester.pump(const Duration(seconds: 30));
+      expect(repository.liveRequests, before);
+    },
+  );
+
+  testWidgets(
+    'visible rows are limited without a second live service; saved destination survives',
+    (tester) async {
+      await pump(tester, selected: 'focus');
+      expect(repository.liveRouteIds, [
+        ['TPE1', 'TPE2'],
+      ]);
+      expect(find.text('3分'), findsOneWidget);
+      expect(find.text('6分'), findsNothing);
+      await tester.tap(find.text('3分'));
+      // Inspect the real route without starting the platform trip monitor.
+      final detail =
+          (pushes.last! as MaterialPageRoute<void>).builder(
+                tester.element(find.byType(HomeFavoritesView)),
+              )
+              as RouteDetailScreen;
+      expect(detail.routeKey, 1);
+      expect(detail.initialPathId, 0);
+      expect(detail.initialStopId, 1);
+      expect(detail.initialDestinationStopId, 15);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'visibility and tab changes stop polling; native search remains native',
+    (tester) async {
+      await pump(tester, selected: 'platform');
+      expect(repository.liveRequests, 1);
+      await tap(tester, find.text('轉乘'));
+      expect(find.byType(HomeFavoritesView), findsNothing);
+      await tester.pump(const Duration(seconds: 70));
+      expect(repository.liveRequests, 1);
+      await tap(tester, find.text('到站看板'));
+      expect(repository.liveRequests, 2);
+      await tap(tester, find.text(l10n.homeSearchTitle));
+      expect(find.byType(SearchScreen), findsOneWidget);
+      await tester.pump(const Duration(seconds: 70));
+      expect(repository.liveRequests, 2);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(repository.liveRequests, 3);
+    },
+  );
+
+  for (final size in const [Size(390, 844), Size(1420, 900)]) {
+    testWidgets(
+      'pack navigation reorders modes without removing them at $size',
+      (tester) async {
+        await pump(tester, size: size, selected: 'ramble');
+        final mobile = size.width < 1100;
+        final bar = find.byType(mobile ? NavigationBar : NavigationRail);
+        Finder mode(String name) =>
+            find.descendant(of: bar, matching: find.text(name));
+        final bike = tester.getCenter(mode(l10n.transitYouBike).first);
+        final metro = tester.getCenter(mode(l10n.transitMetro).first);
+        expect(mobile ? bike.dx < metro.dx : bike.dy < metro.dy, isTrue);
+        await tap(tester, find.text('搭火車或捷運'));
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(PackView),
+            matching: find.text(l10n.transitMetro),
+          ),
+        );
+        expect(find.byType(PackView), findsNothing);
+        expect(
+          mobile
+              ? tester.widget<NavigationBar>(bar).selectedIndex
+              : tester.widget<NavigationRail>(bar).selectedIndex,
+          2,
+        );
+        await tap(tester, mode(l10n.transitBus).first);
+        expect(find.text('沿著軌道走'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('今天想去哪？'), findsOneWidget);
+        await tap(tester, key('pack-restore'));
+        expect(find.byType(PackView), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'invalid import stays in editor; a valid local copy can be installed without activation and uninstalled',
+    (tester) async {
+      await pump(tester, studio: true);
+      await tap(tester, key('pack-import'));
+      await tester.enterText(key('pack-json'), '{"schema":1,"onLoad":"no"}');
+      await tap(tester, key('pack-editor-preview'));
+      expect(find.textContaining(l10n.packUnknownField), findsOneWidget);
+      expect(controller.uiPacks.installed, isEmpty);
+      await tester.enterText(key('pack-json'), example('focus').source);
+      await tap(tester, key('pack-editor-preview'));
+      await tap(tester, key('pack-primary'));
+      expect(find.text(l10n.packUnverified), findsOneWidget);
+      await tap(tester, key('pack-install-only'));
+      expect(controller.uiPacks.active, isNull);
+      expect(controller.uiPacks.installed.single.origin, PackOrigin.local);
+      expect(find.byType(PackEditorScreen), findsNothing);
+      await tap(tester, key('pack-card-local-yabus.focus'));
+      await tap(tester, key('pack-tools'));
+      await tap(tester, find.text(l10n.packRemove));
+      await tap(tester, find.widgetWithText(FilledButton, l10n.packRemove));
+      expect(controller.uiPacks.installed, isEmpty);
+      expect(key('pack-card-catalog-yabus.focus'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'visual reorder and actions round trip to JSON, preview and install',
+    (tester) async {
+      await pump(tester, studio: true);
+      await tap(tester, key('pack-create'));
+      await tester.enterText(key('pack-editor-name'), '新介面');
+      await tap(tester, find.byTooltip('#A93F20'));
+      await tap(tester, find.byTooltip(l10n.packDown).first);
+      await tap(tester, key('pack-block-0'));
+      await tap(tester, find.text(l10n.packRows));
+      await tap(tester, find.text(l10n.transitThsr));
+      await tap(tester, find.text(l10n.commonDone));
+      await tap(tester, key('pack-editor-add'));
+      await tap(tester, find.text(l10n.packCount));
+      await tap(tester, key('pack-editor-switch'));
+      final raw = tester.widget<TextField>(key('pack-json')).controller!.text;
+      final changed = UiPack.decode(raw);
+      expect(changed.name.zh, '新介面');
+      expect(changed.theme.seed, 0xffa93f20);
+      final actions = changed.pages.first.blocks.first as PackActions;
+      expect(actions.layout, PackLayout.rows);
+      expect(actions.items.last.action, PackAction.thsr);
+      expect(
+        (changed.pages.first.blocks.last as PackLabel).binding,
+        PackBinding.favorites,
+      );
+      await tap(tester, key('pack-editor-switch'));
+      await tap(tester, key('pack-editor-preview'));
+      expect(find.text(l10n.transitThsr), findsOneWidget);
+      await tap(tester, key('pack-primary'));
+      await tap(tester, key('pack-install-only'));
+      expect(controller.uiPacks.installed.single.pack.source, changed.source);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('local edit, explicit update and previous version preview', (
+    tester,
+  ) async {
+    await pump(tester, studio: true, includeLocal: true);
+    final library = controller.uiPacks;
+    const card = 'pack-card-local-community.rider';
+    await tap(tester, key(card));
+    await tap(tester, key('pack-tools'));
+    await tap(tester, find.text(l10n.packEdit));
+    await tester.enterText(key('pack-editor-name'), '本機新版');
+    await tap(tester, key('pack-editor-preview'));
+    await tap(tester, key('pack-primary'));
+    expect(find.textContaining('v1 → v2'), findsOneWidget);
+    await tap(tester, key('pack-install-only'));
+    expect(library.installed.single.pack.version, 2);
+    await tap(tester, key(card));
+    await tap(tester, key('pack-tools'));
+    await tap(tester, find.text(l10n.packRollBack));
+    expect(find.text('🚌 Rider'), findsOneWidget);
+    await tap(tester, key('pack-primary'));
+    await tap(tester, key('pack-confirm'));
+    expect(library.installed.single.pack.source, fixture().source);
+    expect(library.active, isNull);
+    expect(tester.takeException(), isNull);
+  });
+}

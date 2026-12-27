@@ -14,9 +14,14 @@ import '../widgets/background_image_wrapper.dart';
 import '../widgets/app_dropdown.dart';
 
 class FeedbackScreen extends StatefulWidget {
-  const FeedbackScreen({super.key, this.feedbackService});
+  const FeedbackScreen({
+    super.key,
+    this.feedbackService,
+    this.initialTitle = '',
+  });
 
   final FeedbackService? feedbackService;
+  final String initialTitle;
 
   @override
   State<FeedbackScreen> createState() => _FeedbackScreenState();
@@ -24,7 +29,9 @@ class FeedbackScreen extends StatefulWidget {
 
 class _FeedbackScreenState extends State<FeedbackScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
+  late final _titleController = TextEditingController(
+    text: widget.initialTitle,
+  );
   final _contentController = TextEditingController();
   final _routeContextController = TextEditingController();
   final _contactController = TextEditingController();

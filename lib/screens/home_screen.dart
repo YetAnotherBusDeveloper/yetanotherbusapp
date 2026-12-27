@@ -14,10 +14,13 @@ import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../ui_packs/pack_home.dart';
+import '../ui_packs/pack_library.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/startup_transition.dart';
+import '../widgets/transit_drawer.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
 import 'adaptive_settings_presenter.dart';
@@ -32,7 +35,16 @@ import 'weather_screen.dart';
 import '../widgets/ad_banner_widget.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key}) : entry = null, selectMode = null;
+
+  const HomeScreen.withPack({
+    required InstalledPack this.entry,
+    required ValueChanged<TransitMode> this.selectMode,
+    super.key,
+  });
+
+  final InstalledPack? entry;
+  final ValueChanged<TransitMode>? selectMode;
 
   static const _desktopSidebarBreakpoint = 1100.0;
   static const _desktopSidebarWidth = 450.0;
@@ -378,6 +390,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
+          final entry = widget.entry;
+          if (entry != null) {
+            return PackHome(
+              key: ObjectKey(entry),
+              entry: entry,
+              selectMode: widget.selectMode!,
+            );
+          }
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
           return StartupPanel(

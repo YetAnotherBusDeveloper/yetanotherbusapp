@@ -7,6 +7,7 @@ import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../l10n/app_localizations.dart';
+import '../ui_packs/pack_library.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/christmas_decorations.dart';
 import '../widgets/startup_transition.dart';
@@ -109,7 +110,25 @@ class _MainTransitShellState extends State<MainTransitShell>
 
   @override
   Widget build(BuildContext context) {
+    final library = AppControllerScope.read(context).uiPacks;
+    return ListenableBuilder(
+      listenable: library,
+      builder: (context, _) => _buildShell(context, library.active),
+    );
+  }
+
+  Widget _buildShell(BuildContext context, InstalledPack? entry) {
     final l10n = AppLocalizations.of(context);
+    final order = entry?.pack.modes;
+    // All modes stay reachable. The stack remains keyed by mode, never by
+    // index in a user-specified order, preserving loaded maps and rail state.
+    final destinations = order == null
+        ? kTransitModeDestinations
+        : ([...kTransitModeDestinations]..sort(
+            (a, b) => order
+                .indexOf(a.mode.name)
+                .compareTo(order.indexOf(b.mode.name)),
+          ));
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isMobile = screenWidth < kDesktopNavigationRailBreakpoint;
     final screens = kTransitModeDestinations
@@ -117,7 +136,11 @@ class _MainTransitShellState extends State<MainTransitShell>
         .map(
           (destination) => (
             mode: destination.mode,
-            child: _buildScreenForMode(destination.mode, isMobile: isMobile),
+            child: _buildScreenForMode(
+              destination.mode,
+              isMobile: isMobile,
+              entry: entry,
+            ),
           ),
         )
         .toList();
@@ -147,7 +170,7 @@ class _MainTransitShellState extends State<MainTransitShell>
       return Column(
         children: [
           Expanded(child: mobileModeStack),
-          StartupEntrance.bottomBar(child: _buildModeNavigation()),
+          StartupEntrance.bottomBar(child: _buildModeNavigation(destinations)),
         ],
       );
     }
@@ -176,17 +199,17 @@ class _MainTransitShellState extends State<MainTransitShell>
               ),
             ),
           ),
-          selectedIndex: kTransitModeDestinations.indexWhere(
+          selectedIndex: destinations.indexWhere(
             (destination) => destination.mode == _currentMode,
           ),
           onDestinationSelected: (index) {
-            if (index >= 0 && index < kTransitModeDestinations.length) {
-              _setMode(kTransitModeDestinations[index].mode);
+            if (index >= 0 && index < destinations.length) {
+              _setMode(destinations[index].mode);
             }
           },
           labelType: isExtendedRail ? null : NavigationRailLabelType.all,
           destinations: [
-            for (final destination in kTransitModeDestinations)
+            for (final destination in destinations)
               NavigationRailDestination(
                 icon: Icon(destination.icon),
                 selectedIcon: Icon(destination.icon),
@@ -204,7 +227,7 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
   }
 
-  Widget _buildModeNavigation() {
+  Widget _buildModeNavigation(List<TransitModeDestination> destinations) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     // NavigationBar has its own SafeArea. The status-bar inset belongs to
@@ -226,16 +249,16 @@ class _MainTransitShellState extends State<MainTransitShell>
             elevation: 0,
             surfaceTintColor: Colors.transparent,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            selectedIndex: kTransitModeDestinations.indexWhere(
+            selectedIndex: destinations.indexWhere(
               (destination) => destination.mode == _currentMode,
             ),
             onDestinationSelected: (index) {
-              if (index >= 0 && index < kTransitModeDestinations.length) {
-                _setMode(kTransitModeDestinations[index].mode);
+              if (index >= 0 && index < destinations.length) {
+                _setMode(destinations[index].mode);
               }
             },
             destinations: [
-              for (final destination in kTransitModeDestinations)
+              for (final destination in destinations)
                 NavigationDestination(
                   icon: Icon(destination.icon),
                   selectedIcon: Icon(destination.icon),
@@ -248,9 +271,16 @@ class _MainTransitShellState extends State<MainTransitShell>
     );
   }
 
-  Widget _buildScreenForMode(TransitMode mode, {required bool isMobile}) {
+  Widget _buildScreenForMode(
+    TransitMode mode, {
+    required bool isMobile,
+    required InstalledPack? entry,
+  }) {
     return switch (mode) {
-      TransitMode.bus => const HomeScreen(),
+      TransitMode.bus =>
+        entry == null
+            ? const HomeScreen()
+            : HomeScreen.withPack(entry: entry, selectMode: _setMode),
       TransitMode.metro => MetroScreen(
         isActive: mode == _currentMode,
         adMinimumDensity: isMobile ? 4 : 1,

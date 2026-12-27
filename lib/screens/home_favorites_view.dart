@@ -36,7 +36,19 @@ import 'search_screen.dart';
 /// is there the moment the app opens. Search, nearby stops and the bus map stay
 /// one tap away around them.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key});
+  const HomeFavoritesView({super.key}) : limit = null, board = false;
+
+  /// A native, non-scrolling island for an alternate home layout. Deliberately
+  /// excludes the layout notice, suggestions and automatic nearby lookup.
+  const HomeFavoritesView.departures({
+    required int limit,
+    required this.board,
+    super.key,
+  }) : assert(limit > 0 && limit <= 8),
+       limit = limit;
+
+  final int? limit;
+  final bool board;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -46,8 +58,12 @@ class HomeFavoritesView extends StatefulWidget {
 typedef _UsualBus = ({FavoriteResolvedItem item, RouteDetailData detail});
 
 class _HomeFavoritesViewState extends State<HomeFavoritesView>
-    with WidgetsBindingObserver, RouteAware {
+    with WidgetsBindingObserver, RouteAware, AutomaticKeepAliveClientMixin {
   final _backoff = RefreshBackoff();
+
+  // Scrolling the island in and out of view must not restart the network load.
+  @override
+  bool get wantKeepAlive => widget.limit != null;
 
   // Keep the choice on screen for this visit even after recording that the
   // notice was seen. Live arrival updates mustn't make it disappear.
@@ -191,6 +207,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 
   void _syncUsualBus(AppController controller) {
+    if (widget.limit != null) return;
     final settings = controller.settings;
     final key = (
       settings.enableSmartRecommendations,
@@ -487,8 +504,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       case FavoriteStop():
         final resolved = _resolvedStop(favorite);
         final destination = favorite.destinationStopName?.trim() ?? '';
-        return _FavoriteRow(
+        return HomeDepartureRow(
           key: key,
+          board: widget.board,
           leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
           name:
               resolved?.route.transitName.displayForLocale(locale) ??
@@ -513,8 +531,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       case FavoriteStation():
         final arrival = _live.stations[favorite.stableKey]?.nextArrival;
         final route = arrival?.result.route;
-        return _FavoriteRow(
+        return HomeDepartureRow(
           key: key,
+          board: widget.board,
           leading: _buildBadge(
             arrival?.result.matchedStop,
             alwaysShowSeconds: showSeconds,
@@ -536,8 +555,9 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           onTap: () => _openStation(favorite.provider, favorite.stationId),
         );
       case FavoriteRoute():
-        return _FavoriteRow(
+        return HomeDepartureRow(
           key: key,
+          board: widget.board,
           leading: RouteNameBadge(
             name: favorite.routeName,
             size: _badgeSize(context),
@@ -578,7 +598,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           isUsual: true,
           saved: savedUsual != null,
         ),
-      for (final favorite in favorites)
+      for (final favorite in favorites.take(widget.limit ?? favorites.length))
         if (usual == null || !favorite.sameAs(usual))
           _buildRow(controller, favorite, isUsual: false, saved: true),
     ];
@@ -591,6 +611,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
             groups: _groupsWithFavorites(controller),
             selected: group,
             onSelected: _selectGroup,
+            onRefresh: widget.limit == null ? null : _manualRefresh,
             onManage: () => _push(
               AppRoutes.favorites,
               FavoritesScreen(initialGroupName: group),
@@ -605,13 +626,13 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, row) in rows.indexed) ...[
-              if (index > 0) const SizedBox(height: 8),
+              if (index > 0) SizedBox(height: widget.board ? 2 : 8),
               StartupEntrance.block(2 + index, child: row),
             ],
           ],
         ),
       ),
-      if (group == null) ...[
+      if (group == null && widget.limit == null) ...[
         if (rows.isNotEmpty) const SizedBox(height: 16),
         StartupEntrance.block(
           2,
@@ -716,11 +737,33 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     );
   }
 
+  Future<void> _manualRefresh() {
+    if (_refreshing) return Future.value();
+    _resolveStops = true;
+    return _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final controller = AppControllerScope.of(context);
     final l10n = AppLocalizations.of(context);
     final error = _preparationError;
+    if (widget.limit != null) {
+      if (error != null) return _buildPreparationError(error);
+      if (!_ready) return const LinearProgressIndicator();
+      if (_groupName == null) {
+        return OutlinedButton.icon(
+          onPressed: () => _push(AppRoutes.favorites, const FavoritesScreen()),
+          icon: const Icon(Icons.favorite_outline_rounded),
+          label: Text(l10n.homeSaveStopsTitle),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [..._buildFavorites(controller), _buildUpdateSwitch()],
+      );
+    }
     // Side by side while both labels fit.
     final wideShortcuts = MediaQuery.textScalerOf(context).scale(10) <= 14;
     final shortcuts = [
@@ -934,12 +977,14 @@ class _GroupBar extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     required this.onManage,
+    this.onRefresh,
   });
 
   final List<String> groups;
   final String? selected;
   final ValueChanged<String> onSelected;
   final VoidCallback onManage;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -994,6 +1039,12 @@ class _GroupBar extends StatelessWidget {
                   ),
                 ),
         ),
+        if (onRefresh != null)
+          IconButton(
+            tooltip: l10n.commonRefresh,
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
         IconButton(
           tooltip: l10n.homeManageFavorites,
           onPressed: onManage,
@@ -1004,14 +1055,16 @@ class _GroupBar extends StatelessWidget {
   }
 }
 
-class _FavoriteRow extends StatelessWidget {
-  const _FavoriteRow({
+/// Also used in the offline preview with clearly labelled sample data.
+class HomeDepartureRow extends StatelessWidget {
+  const HomeDepartureRow({
     required this.leading,
     required this.name,
     required this.details,
     required this.onTap,
     this.suffix,
     this.isUsual = false,
+    this.board = false,
     super.key,
   });
 
@@ -1022,6 +1075,7 @@ class _FavoriteRow extends StatelessWidget {
   final String? suffix;
   final String details;
   final bool isUsual;
+  final bool board;
   final VoidCallback onTap;
 
   @override
@@ -1032,7 +1086,7 @@ class _FavoriteRow extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(board ? 8 : 24),
         side: BorderSide(
           color: isUsual ? colors.primary : colors.outlineVariant,
         ),
@@ -1043,11 +1097,12 @@ class _FavoriteRow extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+              padding: board
+                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
+                  : const EdgeInsets.fromLTRB(14, 14, 10, 14),
               child: Row(
                 children: [
-                  leading,
-                  const SizedBox(width: 14),
+                  if (!board) ...[leading, const SizedBox(width: 14)],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1103,11 +1158,16 @@ class _FavoriteRow extends StatelessWidget {
                       ),
                     ),
                   ],
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: colors.onSurfaceVariant,
-                  ),
+                  if (board) ...[
+                    const SizedBox(width: 12),
+                    leading,
+                  ] else ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ],
                 ],
               ),
             ),

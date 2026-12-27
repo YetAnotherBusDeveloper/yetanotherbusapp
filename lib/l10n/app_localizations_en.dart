@@ -4147,4 +4147,333 @@ class AppLocalizationsEn extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return 'Buses this way usually come about $minutes min later than shown.';
   }
+
+  @override
+  String get packStudio => 'UI Studio';
+
+  @override
+  String get packStudioHint =>
+      'Preview, make or import a bus home screen. Your original layout is kept.';
+
+  @override
+  String get packOriginal => 'Original YABus';
+
+  @override
+  String get packRestore => 'Use original';
+
+  @override
+  String get packRecoverNote =>
+      'The last pack could not open. The original layout is back. Your favorites and settings are intact.';
+
+  @override
+  String get packClassicHint =>
+      'This choice takes effect when you return to the original layout.';
+
+  @override
+  String get packInUse => 'In use';
+
+  @override
+  String get packOnDevice => 'Installed';
+
+  @override
+  String get packShelf => 'My packs';
+
+  @override
+  String get packCatalog => 'Included collection';
+
+  @override
+  String get packCatalogHint =>
+      'Explore offline. Different home screens, the same transit data.';
+
+  @override
+  String get packBundled => 'Included with YABus';
+
+  @override
+  String get packLocal => 'Local import';
+
+  @override
+  String get packAuthor => 'Author';
+
+  @override
+  String get packDetails => 'Pack details';
+
+  @override
+  String packPages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pages',
+      one: '1 page',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String packFavorites(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favorites',
+      one: '1 favorite',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get packNew => 'Create';
+
+  @override
+  String get packImport => 'Import JSON';
+
+  @override
+  String get packPreview => 'Preview';
+
+  @override
+  String get packSample => 'Preview · sample data';
+
+  @override
+  String packPreviewOnly(String label) {
+    return 'Apply the pack to open $label. Services stay off in preview.';
+  }
+
+  @override
+  String get packSampleEmpty => 'Toggle empty favorites';
+
+  @override
+  String get packSampleStop => 'Central Park';
+
+  @override
+  String get packSampleStopTwo => 'City Library';
+
+  @override
+  String get packInstall => 'Install only';
+
+  @override
+  String get packInstallUse => 'Install & use';
+
+  @override
+  String get packApply => 'Use this pack';
+
+  @override
+  String get packUpdate => 'Update pack';
+
+  @override
+  String get packUpdateAvailable => 'Update available';
+
+  @override
+  String get packReview => 'Review this pack';
+
+  @override
+  String get packAccessNone => 'Does not use favorites data.';
+
+  @override
+  String get packAccessCount =>
+      'May display a local favorite count or adapt to saved items.';
+
+  @override
+  String get packAccessLive =>
+      'YABus shows favorites and requests their live arrivals on the home screen.';
+
+  @override
+  String get packPrivacy =>
+      'Packs cannot run code or send your data. Return to the original layout at any time.';
+
+  @override
+  String get packUnverified =>
+      'The author is self-declared. Check the content and source before installing.';
+
+  @override
+  String get packConflict =>
+      'This version or a newer one is installed. Increase the version or make a copy.';
+
+  @override
+  String get packSaved => 'Installed. Find it in My packs.';
+
+  @override
+  String get packRollBack => 'Roll back';
+
+  @override
+  String packRollbackHint(int version) {
+    return 'Restore v$version and remove the current version.';
+  }
+
+  @override
+  String get packRemove => 'Uninstall';
+
+  @override
+  String get packRemoveHint =>
+      'All versions on this device will be removed. If in use, the original layout will return.';
+
+  @override
+  String get packDamaged => 'Unreadable pack';
+
+  @override
+  String get packCapacity =>
+      'Up to 8 packs can be installed. Remove one to continue.';
+
+  @override
+  String get packStorageError =>
+      'Could not save this change. Check your storage and try again.';
+
+  @override
+  String get packLoadError =>
+      'Some packs could not be loaded. Other packs are still available.';
+
+  @override
+  String get packStale => 'This version has changed. Reopen the pack.';
+
+  @override
+  String get packEmpty => 'No blocks are visible right now.';
+
+  @override
+  String get packShortcuts => 'All bus tools';
+
+  @override
+  String get packShare => 'Share pack';
+
+  @override
+  String get packCopy => 'Copy JSON';
+
+  @override
+  String get packCopied => 'Copied the layout JSON without your transit data.';
+
+  @override
+  String get packShareError => 'Could not share. Try copying the JSON instead.';
+
+  @override
+  String get packReport => 'Report a problem';
+
+  @override
+  String get packEdit => 'Edit layout';
+
+  @override
+  String get packFork => 'Remix a copy';
+
+  @override
+  String get packSource => 'Edit JSON';
+
+  @override
+  String get packInput => 'Paste pack JSON here';
+
+  @override
+  String get packInputHint =>
+      'Use v1 JSON up to 16 KiB. Validation and preview run locally.';
+
+  @override
+  String get packSyntax => 'Invalid JSON. Check brackets, commas and quotes.';
+
+  @override
+  String get packSchema => 'Unsupported format. Use schema 1.';
+
+  @override
+  String get packUnknownField => 'Contains an unsupported field.';
+
+  @override
+  String get packInvalid => 'Missing field, incorrect type or invalid value.';
+
+  @override
+  String get packLimit => 'Size, count or nesting limit exceeded.';
+
+  @override
+  String get packDuplicate => 'Duplicate key or destination.';
+
+  @override
+  String get packReference => 'Page or switch reference not found.';
+
+  @override
+  String get packUnreachable => 'A page cannot be reached from the first page.';
+
+  @override
+  String get packName => 'Pack name';
+
+  @override
+  String get packNewName => 'My commute';
+
+  @override
+  String get packAppearance => 'Layout style';
+
+  @override
+  String get packSpacing => 'Spacing';
+
+  @override
+  String get packCompact => 'Compact';
+
+  @override
+  String get packRegular => 'Regular';
+
+  @override
+  String get packAiry => 'Airy';
+
+  @override
+  String get packMotion => 'Fade between pages';
+
+  @override
+  String get packBlocks => 'Page blocks';
+
+  @override
+  String get packAdd => 'Add a block';
+
+  @override
+  String get packUp => 'Move up';
+
+  @override
+  String get packDown => 'Move down';
+
+  @override
+  String get packActions => 'Shortcuts';
+
+  @override
+  String get packText => 'Text';
+
+  @override
+  String get packTime => 'Clock';
+
+  @override
+  String get packCount => 'Favorite count';
+
+  @override
+  String get packRegions => 'Regions';
+
+  @override
+  String get packDepartures => 'Saved departures';
+
+  @override
+  String get packPanel => 'Panel';
+
+  @override
+  String get packSwitch => 'Switch';
+
+  @override
+  String get packDivider => 'Divider';
+
+  @override
+  String get packRows => 'List';
+
+  @override
+  String get packGrid => 'Grid';
+
+  @override
+  String get packPills => 'Buttons';
+
+  @override
+  String get packBoard => 'Board';
+
+  @override
+  String get packCards => 'Cards';
+
+  @override
+  String get packLimitLabel => 'Items to show';
+
+  @override
+  String get packDefaultColor => 'Match app';
+
+  @override
+  String get packDiscard => 'Discard this edit?';
+
+  @override
+  String get packDiscardAction => 'Discard';
+
+  @override
+  String get packEditorHint =>
+      'Preview before installing. For advanced changes, edit the JSON.';
 }

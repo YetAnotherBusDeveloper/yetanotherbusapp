@@ -1,0 +1,368 @@
+part of 'pack_studio.dart';
+
+enum _Tool { copy, share, remix, edit, rollback, remove, report }
+
+enum _Choice { install, use }
+
+/// No live services are mounted inside a preview. Both the action delegate and
+/// the data island are replaced, not just hidden behind IgnorePointer.
+class _PackPreview extends StatefulWidget {
+  const _PackPreview({required this.pack, required this.origin, this.rollback});
+
+  final UiPack pack;
+  final PackOrigin origin;
+  final InstalledPack? rollback;
+
+  @override
+  State<_PackPreview> createState() => _PackPreviewState();
+}
+
+class _PackPreviewState extends State<_PackPreview> {
+  late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
+  bool _empty = false;
+  bool _busy = false;
+  bool? _healthy;
+
+  UiPack get pack => widget.pack;
+  InstalledPack? get _installed => _library.find(widget.origin, pack.id);
+  bool get _same => _installed?.pack.source == pack.source;
+  bool get _active => _same && identical(_library.active, _installed);
+  bool get _update =>
+      _installed != null && _installed!.pack.version < pack.version;
+  bool get _conflict =>
+      widget.rollback == null && _installed != null && !_same && !_update;
+
+  void _sampleAction(PackAction action) {
+    final l10n = AppLocalizations.of(context);
+    packNotice(context, l10n.packPreviewOnly(action.label(l10n)));
+  }
+
+  Widget _sampleDepartures(PackDepartures block) {
+    final l10n = AppLocalizations.of(context);
+    if (_empty) {
+      return OutlinedButton.icon(
+        onPressed: () => _sampleAction(PackAction.favorites),
+        icon: const Icon(Icons.favorite_outline_rounded),
+        label: Text(l10n.homeSaveStopsTitle),
+      );
+    }
+    final board = block.layout == DepartureLayout.board;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: board ? 2 : 8,
+      children: [
+        Text(
+          l10n.favoritesTitle,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        for (final (name, stop, seconds) in [
+          ('307', l10n.packSampleStop, 120),
+          ('21', l10n.packSampleStopTwo, 360),
+        ].take(block.limit))
+          HomeDepartureRow(
+            name: name,
+            suffix: stop,
+            board: board,
+            details: l10n.packSample,
+            leading: GenericEtaBadge(seconds: seconds, size: 50),
+            onTap: () => _sampleAction(PackAction.favorites),
+          ),
+      ],
+    );
+  }
+
+  String _primary(AppLocalizations l10n) {
+    if (widget.rollback != null) return l10n.packRollBack;
+    if (_conflict) return l10n.packFork;
+    if (_active) return l10n.packRestore;
+    if (_same) return l10n.packApply;
+    if (_update) return l10n.packUpdate;
+    return l10n.packInstallUse;
+  }
+
+  Future<_Choice?> _review({bool info = false}) {
+    final l10n = AppLocalizations.of(context);
+    final language = Localizations.localeOf(context).languageCode;
+    final old = _installed;
+    final replacing = _update && identical(old, _library.active);
+    final canInstallOnly = !_same && !replacing && widget.rollback == null;
+    final version = old != null && !_same
+        ? 'v${old.pack.version} → v${pack.version}'
+        : 'v${pack.version}';
+    final access = pack.hasDepartures
+        ? l10n.packAccessLive
+        : pack.usesFavorites
+        ? l10n.packAccessCount
+        : l10n.packAccessNone;
+    return showDialog<_Choice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(info ? l10n.packDetails : l10n.packReview),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              pack.name.inLanguage(language),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Text('${pack.id} · $version'),
+            Text('${l10n.packAuthor}: ${pack.author}'),
+            if (pack.description case final value?) ...[
+              const SizedBox(height: 8),
+              Text(value.inLanguage(language)),
+            ],
+            const Divider(height: 28),
+            Text(
+              widget.origin == PackOrigin.catalog
+                  ? l10n.packBundled
+                  : l10n.packUnverified,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Text(access),
+            const SizedBox(height: 10),
+            Text(l10n.packPrivacy),
+            if (widget.rollback != null) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packRollbackHint(pack.version)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(info ? l10n.commonClose : l10n.commonCancel),
+          ),
+          if (!info && canInstallOnly)
+            TextButton(
+              key: const ValueKey('pack-install-only'),
+              onPressed: () => Navigator.pop(context, _Choice.install),
+              child: Text(l10n.packInstall),
+            ),
+          if (!info)
+            FilledButton(
+              key: const ValueKey('pack-confirm'),
+              onPressed: () => Navigator.pop(context, _Choice.use),
+              child: Text(
+                _update && !replacing ? l10n.packInstallUse : _primary(l10n),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _finish({required bool home}) {
+    Navigator.of(context).popUntil(
+      (route) =>
+          route.isFirst || (!home && route.settings.name == _studioRoute),
+    );
+  }
+
+  Future<void> _apply() async {
+    if (_busy || _healthy != true) return;
+    if (_conflict) {
+      _edit(context, from: pack);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      if (_active) {
+        await _library.useOriginal();
+        if (mounted) _finish(home: true);
+        return;
+      }
+      final current = _installed;
+      final choice = await _review();
+      if (!mounted || choice == null) return;
+      if (!identical(current, _installed)) throw PackLibraryError.stale;
+      if (widget.rollback case final entry?) {
+        final active = identical(_library.active, entry);
+        await _library.rollBack(entry);
+        if (mounted) _finish(home: active);
+        return;
+      }
+      final entry = _same
+          ? current!
+          : await _library.install(pack, widget.origin);
+      if (choice == _Choice.use) await _library.activate(entry);
+      if (!mounted) return;
+      if (choice == _Choice.install) {
+        packNotice(context, AppLocalizations.of(context).packSaved);
+      }
+      _finish(home: choice == _Choice.use);
+    } catch (error) {
+      if (mounted) packFailure(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _tool(_Tool tool, BuildContext anchor) async {
+    final l10n = AppLocalizations.of(context);
+    final installed = _installed;
+    try {
+      switch (tool) {
+        case _Tool.edit:
+        case _Tool.remix:
+          _edit(context, from: pack, update: tool == _Tool.edit);
+        case _Tool.copy:
+          await Clipboard.setData(ClipboardData(text: pack.source));
+          if (mounted) packNotice(context, l10n.packCopied);
+        case _Tool.share:
+          final box = anchor.findRenderObject() as RenderBox?;
+          await SharePlus.instance.share(
+            ShareParams(
+              text: pack.source,
+              subject: pack.name.inLanguage(
+                Localizations.localeOf(context).languageCode,
+              ),
+              sharePositionOrigin: box == null
+                  ? null
+                  : box.localToGlobal(Offset.zero) & box.size,
+            ),
+          );
+        case _Tool.rollback:
+          if (installed == null) return;
+          _preview(
+            context,
+            installed.previous(),
+            widget.origin,
+            rollback: installed,
+          );
+        case _Tool.remove:
+          if (installed == null ||
+              !await _confirmRemoval(context) ||
+              !mounted) {
+            return;
+          }
+          await _library.remove(installed);
+          if (mounted) _finish(home: false);
+        case _Tool.report:
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => FeedbackScreen(
+                initialTitle: 'UI Pack: ${pack.id} v${pack.version}',
+              ),
+            ),
+          );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      if (tool == _Tool.share || tool == _Tool.copy) {
+        packNotice(context, l10n.packShareError);
+      } else {
+        packFailure(context, error);
+      }
+    }
+  }
+
+  Widget _tools(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final items = {
+      if (_same &&
+          widget.origin == PackOrigin.local &&
+          pack.version < UiPack.maxVersion)
+        _Tool.edit: l10n.packEdit,
+      _Tool.remix: l10n.packFork,
+      _Tool.copy: l10n.packCopy,
+      _Tool.share: l10n.packShare,
+      if (_same && _installed!.canRollBack) _Tool.rollback: l10n.packRollBack,
+      if (_same) _Tool.remove: l10n.packRemove,
+      _Tool.report: l10n.packReport,
+    };
+    return PopupMenuButton<_Tool>(
+      key: const ValueKey('pack-tools'),
+      enabled: !_busy,
+      onSelected: (tool) => _tool(tool, context),
+      itemBuilder: (_) => [
+        for (final entry in items.entries)
+          PopupMenuItem(value: entry.key, child: Text(entry.value)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          pack.name.inLanguage(Localizations.localeOf(context).languageCode),
+        ),
+        actions: [
+          IconButton(
+            tooltip: l10n.packDetails,
+            onPressed: () => _review(info: true),
+            icon: const Icon(Icons.info_outline_rounded),
+          ),
+          Builder(builder: _tools),
+        ],
+      ),
+      body: Column(
+        children: [
+          ColoredBox(
+            color: colors.secondaryContainer,
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              minimum: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        l10n.packSample,
+                        style: TextStyle(color: colors.onSecondaryContainer),
+                      ),
+                    ),
+                  ),
+                  if (pack.usesFavorites)
+                    IconButton(
+                      tooltip: l10n.packSampleEmpty,
+                      color: colors.onSecondaryContainer,
+                      icon: Icon(
+                        _empty ? Icons.favorite_border : Icons.favorite,
+                      ),
+                      onPressed: () => setState(() => _empty = !_empty),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: PackView(
+              pack: pack,
+              data: (favorites: _empty ? 0 : 2, regions: 2),
+              departures: _sampleDepartures,
+              open: _sampleAction,
+              onFrame: (healthy) {
+                if (healthy != _healthy) setState(() => _healthy = healthy);
+              },
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_conflict) Text(l10n.packConflict),
+            if (_healthy == false) Text(l10n.packLoadError),
+            FilledButton(
+              key: const ValueKey('pack-primary'),
+              onPressed: _busy || _healthy != true ? null : _apply,
+              child: Text(_primary(l10n)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

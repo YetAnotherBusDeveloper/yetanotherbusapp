@@ -1,0 +1,363 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../core/app_motion.dart';
+import '../l10n/app_localizations.dart';
+import '../widgets/app_content_transition.dart';
+import 'pack.dart';
+import 'pack_widgets.dart';
+
+/// The entire data surface available to declarative blocks. null means that
+/// favorites are not hydrated, not that a rider has none.
+typedef PackData = ({int? favorites, int regions});
+
+/// The same renderer runs in the preview and on the real bus home screen.
+/// Only the host supplies native views and actions; there is no dynamic lookup
+/// of methods, routes, storage keys, bindings or Flutter classes.
+class PackView extends StatefulWidget {
+  const PackView({
+    required this.pack,
+    required this.data,
+    required this.open,
+    required this.departures,
+    this.midpoint,
+    this.footer,
+    this.onFrame,
+    super.key,
+  });
+
+  final UiPack pack;
+  final PackData data;
+  final ValueChanged<PackAction> open;
+  final Widget Function(PackDepartures block) departures;
+  final Widget? midpoint;
+  final Widget? footer;
+  final ValueChanged<bool>? onFrame;
+
+  @override
+  State<PackView> createState() => _PackViewState();
+}
+
+class _PackViewState extends State<PackView> with WidgetsBindingObserver {
+  late List<String> _history;
+  late Map<String, bool> _flags;
+  final _time = ValueNotifier(TimeOfDay.now());
+  Timer? _timer;
+  ThemeData? _base;
+  late ThemeData _theme;
+  bool _checkScheduled = false;
+  bool _visible = false;
+
+  UiPack get pack => widget.pack;
+  PackPage get _page => pack.pages.firstWhere((p) => p.id == _history.last);
+  bool get _canReturn => _history.length > 1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
+  }
+
+  void _start() {
+    _flags = {...pack.initialFlags};
+    _history = [pack.pages.first.id];
+    _base = null;
+    _checkFrame();
+  }
+
+  @override
+  void didUpdateWidget(PackView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (pack != oldWidget.pack) {
+      _start();
+      _syncTheme();
+      _syncClock();
+    } else if (oldWidget.data.favorites != widget.data.favorites) {
+      _checkFrame();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible =
+        ModalRoute.isCurrentOf(context) != false &&
+        TickerMode.valuesOf(context).enabled;
+    _syncTheme();
+    _syncClock();
+  }
+
+  void _syncTheme() {
+    final base = Theme.of(context);
+    if (identical(base, _base)) return;
+    _base = base;
+    final colors = pack.theme.colors(base);
+    _theme = base.copyWith(
+      colorScheme: colors,
+      cardTheme: base.cardTheme.copyWith(color: colors.surface),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _syncClock();
+
+  // All clock labels share a single minute boundary; no per-block polling.
+  void _syncClock() {
+    _timer?.cancel();
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_visible || (state != null && state != AppLifecycleState.resumed)) {
+      return;
+    }
+    bool usesClock(PackBlock b) =>
+        (b is PackLabel && b.binding == PackBinding.clock) ||
+        (b is PackPanel && b.blocks.any(usesClock));
+    if (!_page.blocks.any(usesClock)) return;
+    final now = DateTime.now();
+    _time.value = TimeOfDay.fromDateTime(now);
+    _timer = Timer(
+      Duration(seconds: 60 - now.second, milliseconds: -now.millisecond),
+      _syncClock,
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _time.dispose();
+    super.dispose();
+  }
+
+  /// A synchronous try/catch cannot catch child build failures in Flutter.
+  /// Inspect only this bounded subtree after mount or a structural change, not
+  /// on ETA ticks. Never replace the app's global error handling hooks.
+  void _checkFrame() {
+    if (_checkScheduled || widget.onFrame == null) return;
+    _checkScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkScheduled = false;
+      if (!mounted) return;
+      var healthy = true;
+      void visit(Element child) {
+        if (!healthy) return;
+        if (child.widget is ErrorWidget) {
+          healthy = false;
+        } else {
+          child.visitChildElements(visit);
+        }
+      }
+
+      context.visitChildElements(visit);
+      widget.onFrame?.call(healthy);
+    });
+  }
+
+  void _showPage(String id) {
+    if (_history.last == id) return;
+    setState(() {
+      if (pack.navigation == PackNavigation.tabs) {
+        _history = [id];
+      } else if (_history.contains(id)) {
+        _history.length = _history.indexOf(id) + 1;
+      } else {
+        _history.add(id);
+      }
+    });
+    _syncClock();
+    _checkFrame();
+  }
+
+  void _back() {
+    if (_canReturn) _showPage(_history[_history.length - 2]);
+  }
+
+  bool _matches(PackCondition? condition, double width) {
+    if (condition == null) return true;
+    final result = switch (condition.test) {
+      PackTest.dark => _theme.brightness == Brightness.dark,
+      PackTest.wide => width >= 680,
+      PackTest.hasFavorites =>
+        widget.data.favorites == null ? null : widget.data.favorites! > 0,
+      PackTest.flag => _flags[condition.flag],
+    };
+    return result != null && result != condition.inverted;
+  }
+
+  String _localized(PackText value) =>
+      value.inLanguage(Localizations.localeOf(context).languageCode);
+
+  Widget _navigation() {
+    if (pack.navigation == PackNavigation.stack) {
+      return Row(
+        children: [
+          if (_canReturn) BackButton(onPressed: _back),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                _localized(_page.title),
+                style: _theme.textTheme.titleMedium,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final page in pack.pages)
+          ChoiceChip(
+            selected: _history.last == page.id,
+            showCheckmark: false,
+            label: Text(_localized(page.title)),
+            onSelected: (_) => _showPage(page.id),
+          ),
+      ],
+    );
+  }
+
+  Widget _label(BuildContext context, PackLabel label) {
+    final l10n = AppLocalizations.of(context);
+    final style = switch (label.style) {
+      PackTextStyle.eyebrow => _theme.textTheme.labelMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.2,
+      ),
+      PackTextStyle.headline => _theme.textTheme.headlineLarge?.copyWith(
+        fontWeight: FontWeight.w800,
+        height: 1.12,
+        fontSize: label.binding == PackBinding.clock ? 46 : null,
+      ),
+      PackTextStyle.title => _theme.textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      PackTextStyle.body => _theme.textTheme.bodyLarge,
+    };
+    Widget text(String value) => Semantics(
+      header:
+          label.style == PackTextStyle.headline ||
+          label.style == PackTextStyle.title,
+      child: Text(
+        value,
+        style: style?.copyWith(color: DefaultTextStyle.of(context).style.color),
+      ),
+    );
+    return switch (label.binding) {
+      null => text(_localized(label.text!)),
+      PackBinding.favorites => text(
+        widget.data.favorites == null
+            ? '…'
+            : l10n.packFavorites(widget.data.favorites!),
+      ),
+      PackBinding.regions => text(
+        l10n.homeSelectedRegions(widget.data.regions),
+      ),
+      PackBinding.clock => ValueListenableBuilder(
+        valueListenable: _time,
+        builder: (context, time, _) => text(time.format(context)),
+      ),
+    };
+  }
+
+  Widget _block(PackBlock block, double width) {
+    final child = switch (block) {
+      PackLabel() => Builder(builder: (context) => _label(context, block)),
+      PackPanel() => PackPanelView(
+        tone: block.tone,
+        style: pack.theme,
+        children: [
+          for (final nested in block.blocks)
+            if (_matches(nested.when, width)) _block(nested, width),
+        ],
+      ),
+      PackActions() => PackActionList(
+        block: block,
+        style: pack.theme,
+        title: (item) => item.page == null
+            ? item.action.label(AppLocalizations.of(context))
+            : _localized(
+                pack.pages.firstWhere((page) => page.id == item.page).title,
+              ),
+        onOpen: (item) => item.page == null
+            ? widget.open(item.action)
+            : _showPage(item.page!),
+      ),
+      PackToggle() => Builder(
+        builder: (context) => SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+          title: Text(
+            _localized(block.label),
+            style: TextStyle(color: DefaultTextStyle.of(context).style.color),
+          ),
+          value: _flags[block.key]!,
+          onChanged: (value) {
+            setState(() => _flags[block.key] = value);
+            _checkFrame();
+          },
+        ),
+      ),
+      PackDepartures() => widget.departures(block),
+      PackDivider() => const Divider(height: 1),
+    };
+    return KeyedSubtree(key: ObjectKey(block), child: child);
+  }
+
+  Widget _layout(BuildContext context, BoxConstraints constraints) {
+    final width = constraints.maxWidth;
+    final blocks = _page.blocks.where((b) => _matches(b.when, width)).toList();
+    final gap = pack.theme.gap;
+    final content = <Widget>[
+      if (pack.pages.length > 1) _navigation(),
+      if (blocks.isEmpty) Text(AppLocalizations.of(context).packEmpty),
+      for (final (i, block) in blocks.indexed) ...[
+        if (i == blocks.length ~/ 2) ?widget.midpoint,
+        _block(block, width),
+      ],
+      ?widget.footer,
+    ];
+    final list = ListView(
+      key: ValueKey(_page.id),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        for (final child in content)
+          Padding(
+            key: child.key,
+            padding: EdgeInsets.only(bottom: gap),
+            child: child,
+          ),
+      ],
+    );
+    return pack.theme.motion == PackMotion.none || AppMotion.isReduced(context)
+        ? list
+        : AppContentTransition(state: _history.last, child: list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope<Object?>(
+      canPop: !_canReturn || !_visible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _visible) _back();
+      },
+      child: Theme(
+        data: _theme,
+        child: Material(
+          color: _theme.colorScheme.surface,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 880),
+                child: LayoutBuilder(builder: _layout),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -2,12 +2,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack.dart';
+import 'package:taiwanbus_flutter/ui_packs/pack_catalog.dart';
 
 import 'fixtures.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Flutter bundles the approved catalogue for offline use', () async {
+    final catalog = await PackCatalog.load(rootBundle);
+    expect(catalog.incomplete, isFalse);
+    expect(
+      catalog.packs.map((pack) => pack.id),
+      containsAll(['yabus.focus', 'yabus.ramble', 'yabus.platform']),
+    );
+  });
+
   Matcher issue([PackIssue? issue]) => throwsA(
     isA<PackFormatException>().having(
       (e) => e.issue,

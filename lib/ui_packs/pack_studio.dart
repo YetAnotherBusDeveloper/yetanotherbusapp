@@ -1,0 +1,437 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../app/bus_app.dart';
+import '../l10n/app_localizations.dart';
+import '../screens/feedback_screen.dart';
+import '../screens/home_favorites_view.dart';
+import '../widgets/eta_badge.dart';
+import 'pack.dart';
+import 'pack_catalog.dart';
+import 'pack_editor.dart';
+import 'pack_library.dart';
+import 'pack_messages.dart';
+import 'pack_view.dart';
+import 'pack_widgets.dart';
+
+part 'pack_preview.dart';
+
+const _studioRoute = '/ui-packs';
+
+Future<void> openPackStudio(BuildContext context) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    settings: const RouteSettings(name: _studioRoute),
+    builder: (_) => const PackStudioScreen(),
+  ),
+);
+
+void _preview(
+  BuildContext context,
+  UiPack pack,
+  PackOrigin origin, {
+  InstalledPack? rollback,
+}) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '$_studioRoute/preview'),
+      builder: (_) =>
+          _PackPreview(pack: pack, origin: origin, rollback: rollback),
+    ),
+  );
+}
+
+void _edit(
+  BuildContext context, {
+  UiPack? from,
+  bool update = false,
+  bool importJson = false,
+}) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '$_studioRoute/editor'),
+      builder: (context) => PackEditorScreen(
+        from: from,
+        update: update,
+        startWithJson: importJson,
+        onPreview: (pack) => _preview(context, pack, PackOrigin.local),
+      ),
+    ),
+  );
+}
+
+Future<bool> _confirmRemoval(BuildContext context) async {
+  final l10n = AppLocalizations.of(context);
+  return await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(l10n.packRemove),
+          content: Text(l10n.packRemoveHint),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(l10n.commonCancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.packRemove),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
+class PackStudioScreen extends StatefulWidget {
+  const PackStudioScreen({super.key});
+
+  @override
+  State<PackStudioScreen> createState() => _PackStudioScreenState();
+}
+
+class _PackStudioScreenState extends State<PackStudioScreen> {
+  late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
+  Future<PackCatalog>? _loading;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loading ??= _load(DefaultAssetBundle.of(context));
+  }
+
+  Future<PackCatalog> _load(AssetBundle bundle) async {
+    await _library.load();
+    return PackCatalog.load(bundle);
+  }
+
+  Future<void> _change(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) packFailure(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.packStudio)),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 920),
+            child: FutureBuilder<PackCatalog>(
+              future: _loading,
+              builder: (context, snapshot) => ListenableBuilder(
+                listenable: _library,
+                builder: (context, _) => _shelf(context, snapshot),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _shelf(BuildContext context, AsyncSnapshot<PackCatalog> snapshot) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final active = _library.active;
+    final available = <_PackCard>[];
+    for (final pack in snapshot.data?.packs ?? const <UiPack>[]) {
+      final installed = _library.find(PackOrigin.catalog, pack.id);
+      if (installed != null && installed.pack.version >= pack.version) continue;
+      available.add(
+        _PackCard(
+          pack: pack,
+          origin: PackOrigin.catalog,
+          badge: installed == null
+              ? l10n.packPreview
+              : l10n.packUpdateAvailable,
+        ),
+      );
+    }
+    final installed = _library.installed;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: [
+        if (_library.recovered) ...[
+          Text(
+            l10n.packRecoverNote,
+            style: theme.textTheme.bodyMedium?.copyWith(color: colors.error),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Material(
+          color: colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_rounded,
+                      color: colors.primary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(l10n.packInUse, style: theme.textTheme.labelLarge),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  active?.pack.name.inLanguage(
+                        Localizations.localeOf(context).languageCode,
+                      ) ??
+                      l10n.packOriginal,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (active != null)
+                  TextButton.icon(
+                    onPressed: () => _change(_library.useOriginal),
+                    icon: const Icon(Icons.settings_backup_restore_rounded),
+                    label: Text(l10n.packRestore),
+                  )
+                else ...[
+                  const SizedBox(height: 6),
+                  Text(l10n.packStudioHint, style: theme.textTheme.bodyMedium),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      key: const ValueKey('pack-create'),
+                      onPressed: () => _edit(context),
+                      icon: const Icon(Icons.add_rounded),
+                      label: Text(l10n.packNew),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('pack-import'),
+                      onPressed: () => _edit(context, importJson: true),
+                      icon: const Icon(Icons.data_object_rounded),
+                      label: Text(l10n.packImport),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (installed.isNotEmpty || _library.damaged.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _Heading(l10n.packShelf),
+          if (installed.isNotEmpty)
+            _Cards([
+              for (final entry in installed)
+                _PackCard(
+                  pack: entry.pack,
+                  origin: entry.origin,
+                  badge: identical(entry, active)
+                      ? l10n.packInUse
+                      : l10n.packOnDevice,
+                ),
+            ]),
+          for (final slot in _library.damaged)
+            ListTile(
+              leading: const Icon(Icons.warning_amber_rounded),
+              title: Text(l10n.packDamaged),
+              trailing: IconButton(
+                tooltip: l10n.packRemove,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () async {
+                  if (await _confirmRemoval(context) && mounted) {
+                    await _change(() => _library.removeDamaged(slot));
+                  }
+                },
+              ),
+            ),
+        ],
+        if (available.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          _Heading(l10n.packCatalog),
+          Text(l10n.packCatalogHint, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          _Cards(available),
+        ],
+        if (snapshot.connectionState == ConnectionState.waiting)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: LinearProgressIndicator(),
+          ),
+        if (snapshot.hasError || snapshot.data?.incomplete == true) ...[
+          const SizedBox(height: 20),
+          Text(l10n.packLoadError),
+          TextButton(
+            onPressed: () => setState(
+              () => _loading = _load(DefaultAssetBundle.of(context)),
+            ),
+            child: Text(l10n.commonRetry),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: Theme.of(
+          context,
+        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    ),
+  );
+}
+
+class _Cards extends StatelessWidget {
+  const _Cards(this.cards);
+  final List<_PackCard> cards;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      return Wrap(
+        spacing: 14,
+        runSpacing: 14,
+        children: [
+          for (final card in cards)
+            SizedBox(
+              width: width >= 680 ? (width - 14) / 2 : width,
+              child: card,
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _PackCard extends StatelessWidget {
+  const _PackCard({
+    required this.pack,
+    required this.origin,
+    required this.badge,
+  });
+
+  final UiPack pack;
+  final PackOrigin origin;
+  final String badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final language = Localizations.localeOf(context).languageCode;
+    final theme = Theme.of(context);
+    final scheme = pack.theme.colors(theme);
+    final l10n = AppLocalizations.of(context);
+    return Semantics(
+      button: true,
+      child: Material(
+        color: scheme.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+        child: InkWell(
+          key: ValueKey('pack-card-${origin.name}-${pack.id}'),
+          onTap: () => _preview(context, pack, origin),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Ink(
+                color: scheme.primary,
+                child: CustomPaint(
+                  painter: TrackPattern(scheme.onPrimary.withValues(alpha: .2)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 16,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${origin == PackOrigin.catalog ? l10n.packBundled : l10n.packLocal}  /  v${pack.version}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          pack.name.inLanguage(language),
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (pack.description case final description?) ...[
+                      Text(
+                        description.inLanguage(language),
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${l10n.packPages(pack.pages.length)} · ${pack.author}',
+                            style: theme.textTheme.labelMedium,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            badge,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: scheme.primary),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
