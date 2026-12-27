@@ -246,6 +246,20 @@ AppRouteIntent parseAppRoute(String? rawLocation) {
       location: AppRoutes.settings,
     );
   }
+  // The PWA shell serves offline navigations, including the lightweight
+  // marketplace page. Fall back to the same collection bundled in the app.
+  if (const {
+    '/marketplace',
+    '/marketplace/',
+    '/marketplace/en',
+    '/marketplace/en.html',
+    '/marketplace/index.html',
+  }.contains(uri.path)) {
+    return const AppRouteIntent(
+      kind: AppRouteKind.uiPacks,
+      location: AppRoutes.uiPacks,
+    );
+  }
   if (uri.path == AppRoutes.uiPacks) {
     final path = AppRoutes._packLocation(uri);
     return AppRouteIntent(

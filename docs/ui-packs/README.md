@@ -41,7 +41,11 @@
 
 ## Marketplace 的實際發行方式
 
-**目前是 Git 審核、隨版發行的離線目錄，加上本機作品交換。** 不是一次下載任意程式碼的服務。`assets/ui_packs/` 由 Flutter AssetManifest 發現，無須在 Dart 加一個包名。新的 App 目錄若含較高版號，工坊會標示更新；未更新前仍用原來版本。
+**目前是 Git 審核、隨版發行的離線目錄，加上可獨立瀏覽的中英文 Web 市集及本機作品交換。** `assets/ui_packs/` 由 Flutter AssetManifest 發現，無須在 Dart 加一個包名。新的 App 目錄若含較高版號，工坊會標示更新；未更新前仍用原來版本。
+
+<img width="88%" src="images/marketplace.png" alt="Web 介面市集、篩選器與作品下載">
+
+Web 發行物的 `/marketplace/` 不必先下載 Flutter 就能篩選與取得檔案。點「互動預覽」才進入工坊。開發者可讀取 `/marketplace/index.json` 取得本期公開文件和能力摘要；這不是授權、簽章或個人化推薦。詳見[發行與驗證](marketplace.md)。
 
 目前目錄中的版本可複製預覽連結。Web 入口為 `/ui-packs`，帶 `?release=<文件摘要>` 只比對當前隨附目錄。沒有相符版本時會說明原因，不改開同名或較新版。網址不含文件、本機 id 或使用者資料；公開網址與原生關聯需要對應的 Web 與 App 版本發行後才生效。離線分享跨版作品請用 JSON。
 
@@ -69,5 +73,5 @@ flutter analyze
 
 第一個 CLI 命令使用安裝時的嚴格檢查，可一次檢查多個檔案及重複 id。`--convert` 是可選的草稿整理或 #178 轉換，請換成實際檔名，輸出必須是**不存在**的 `.json`。編輯器可把 `assets/ui_packs/*.json` 關聯到 [JSON Schema](pack-v1.schema.json)；不要把 `$schema` 寫入文件。完整的大小、圖形引用及其他限制以 [Dart 驗證器](../../lib/ui_packs/pack_decoder.dart) 為準。
 
-* [v1 作者契約](spec.md) · [產品與工程決策、平台走讀及 roadmap](design.md) · [PR #178 決策](pr-178.md)
+* [v1 作者契約](spec.md) · [產品與工程決策、平台走讀及 roadmap](design.md) · [PR #178 決策](pr-178.md) · [Web 市集發行](marketplace.md)
 * 導讀：`lib/ui_packs/pack.dart` 是不可變型別入口，`pack_library.dart` 負責本機安裝與啟用確認，`pack_view.dart` 是共用 renderer，`pack_home.dart` 是原生動作邊界。`pack_studio.dart`、`pack_editor.dart` 與 `pack_composer.dart` 負責探索、預覽與編輯。

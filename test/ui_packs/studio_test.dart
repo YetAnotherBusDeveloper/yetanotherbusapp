@@ -342,6 +342,46 @@ void main() {
   });
 
   testWidgets(
+    'landscape preview keeps controls and sample usable with large text',
+    (tester) async {
+      await pump(
+        tester,
+        studio: true,
+        release: example('shifts').digest,
+        size: const Size(640, 320),
+        locale: const Locale('en'),
+        scale: 2,
+      );
+      expect(
+        tester.getSize(find.byType(PackSample)).height,
+        greaterThanOrEqualTo(84),
+      );
+      expect(key('pack-primary').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a retired catalog version stays removable but has no preview link',
+    (tester) async {
+      await pump(tester, studio: true);
+      final retired = await controller.uiPacks.install(
+        fixture(),
+        PackOrigin.catalog,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(l10n.packPreviouslyBundled), findsOneWidget);
+      await tap(tester, key('pack-card-catalog-community.rider'));
+      await tap(tester, key('pack-tools'));
+      expect(find.text(l10n.packCopyLink), findsNothing);
+      await tap(tester, find.text(l10n.packRemove));
+      await tap(tester, find.widgetWithText(FilledButton, l10n.packRemove));
+      expect(controller.uiPacks.installed, isNot(contains(retired)));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Appearance → offline preview → opt in → live groups → restart → original',
     (tester) async {
       await pump(tester);
@@ -1021,4 +1061,37 @@ void main() {
     expect(library.active, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'review highlights a renamed author and new conditional capabilities',
+    (tester) async {
+      await pump(tester, studio: true, includeLocal: true);
+      final next = document(
+        version: 2,
+        blocks: [
+          {'type': 'text', 'bind': 'regions.count'},
+          {
+            'type': 'actions',
+            'items': ['search', 'nearby'],
+            'when': 'wide',
+          },
+          {'type': 'departures', 'when': 'dark'},
+        ],
+      )..['author'] = 'B';
+      await tap(tester, key('pack-import'));
+      await tester.enterText(key('pack-json'), jsonEncode(next));
+      await tap(tester, key('pack-editor-preview'));
+      await tap(tester, key('pack-primary'));
+      expect(find.text(l10n.packAuthorChanged('A')), findsOneWidget);
+      expect(find.text(l10n.packNewAccess), findsOneWidget);
+      expect(find.text(l10n.packNewShortcuts), findsOneWidget);
+      expect(find.text(l10n.packRegionAccess), findsOneWidget);
+      expect(find.text(l10n.packLocationBoundary), findsOneWidget);
+      await tap(tester, find.text(l10n.commonCancel));
+      expect(controller.uiPacks.installed.single.pack.version, 1);
+      expect(controller.uiPacks.active, isNull);
+      expect(location.requests + location.checks, 0);
+      expect(repository.liveRequests, 0);
+    },
+  );
 }

@@ -65,6 +65,29 @@ final class UiPack {
   final bool hasDepartures;
   final List<int> timeChanges;
 
+  /// Reviewed capabilities include hidden branches and secondary pages.
+  /// These are static declarations, not the current rider's resolved data.
+  Iterable<PackBlock> get allBlocks sync* {
+    for (final page in pages) {
+      for (final block in page.blocks) {
+        yield block;
+        if (block is PackPanel) yield* block.blocks;
+      }
+    }
+  }
+
+  Set<PackAction> get nativeShortcuts => {
+    for (final block in allBlocks.whereType<PackActions>())
+      for (final target in block.items)
+        if (target.action != PackAction.page) target.action,
+  };
+
+  Set<PackBinding> get bindings => {
+    for (final label in allBlocks.whereType<PackLabel>()) ?label.binding,
+  };
+
+  bool get hasSplit => pages.any((page) => page.splitAfter != null);
+
   /// Editing always starts on a detached copy and ends with another decode.
   Map<String, dynamic> draft() => jsonDecode(source) as Map<String, dynamic>;
 }

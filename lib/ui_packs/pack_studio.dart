@@ -113,6 +113,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   late final PackLibrary _library = AppControllerScope.read(context).uiPacks;
   Future<PackCatalog>? _loading;
   List<String> _priorThemes = const [];
+  bool _priorUnavailable = false;
   _Filter _filter = _Filter.all;
 
   String _filterName(AppLocalizations l10n, _Filter filter) => switch (filter) {
@@ -188,7 +189,14 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   Future<PackCatalog> _load(AssetBundle bundle) async {
     final storage = AppControllerScope.read(context).storage;
     await _library.load();
-    _priorThemes = await storage.loadPriorThemeSources();
+    try {
+      _priorThemes = await storage.loadPriorThemeSources();
+      _priorUnavailable = false;
+    } catch (_) {
+      // An optional archive must never block access to current releases.
+      _priorThemes = const [];
+      _priorUnavailable = true;
+    }
     return PackCatalog.load(bundle);
   }
 
@@ -470,7 +478,9 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
             padding: EdgeInsets.all(24),
             child: LinearProgressIndicator(),
           ),
-        if (snapshot.hasError || snapshot.data?.incomplete == true) ...[
+        if (_priorUnavailable ||
+            snapshot.hasError ||
+            snapshot.data?.incomplete == true) ...[
           const SizedBox(height: 20),
           Text(l10n.packLoadError),
           TextButton(
@@ -546,6 +556,11 @@ class _PackCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = pack.theme.colors(theme);
     final l10n = AppLocalizations.of(context);
+    final source = origin == PackOrigin.local
+        ? l10n.packLocal
+        : release == null
+        ? l10n.packPreviouslyBundled
+        : l10n.packBundled;
     return Semantics(
       button: true,
       child: Material(
@@ -574,7 +589,7 @@ class _PackCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${origin == PackOrigin.catalog ? l10n.packBundled : l10n.packLocal}  /  v${pack.version}',
+                          '$source  /  v${pack.version}',
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: scheme.onPrimary,
                           ),

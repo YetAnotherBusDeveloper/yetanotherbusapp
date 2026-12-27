@@ -287,6 +287,9 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=web-release
+      - name: Build reviewed UI Pack Marketplace
+        run: dart run tool/build_ui_pack_marketplace.dart
+
       - name: Stamp web build (sw.js cache version + version.json)
         shell: bash
         env:

@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light dark;
+  --ground: #f4f5ef;
+  --paper: #fff;
+  --text: #132e29;
+  --edge: #cdd8d1;
+  --muted: #4a615a;
+  --brand: #075452;
+  --action: #dffa83;
+  font-family: system-ui, sans-serif;
+  color: var(--text);
+  background: var(--ground);
+}
+* { box-sizing: border-box }
+body { width: min(1140px, 92%); margin: auto; overflow-wrap: anywhere }
+header, nav, footer, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.25rem }
+header, footer { justify-content: space-between; padding: 1.25rem 0 }
+header strong { font-size: 1.35rem; letter-spacing: -.04em }
+header span, footer { color: var(--muted) }
+a { color: inherit; text-underline-offset: .23em; font-weight: 600 }
+nav a { text-decoration: none; padding-block: .6rem }
+a:hover { text-decoration: underline }
+a:focus-visible, input:focus-visible + label { outline: 3px solid #0097ce; outline-offset: 4px }
+h1, h2, p, ul { margin: 0 }
+p { line-height: 1.65 }
+h1 { margin-block: .35em; letter-spacing: -.04em; line-height: 1.15; font-size: clamp(2rem, 5vw, 4rem) }
+h2 { font-size: 1.52rem; line-height: 1.25; margin-block: .55rem }
+.code { font: 600 .81rem ui-monospace, monospace; letter-spacing: .03em }
+.hero { position: relative; isolation: isolate; overflow: hidden; background: #073e3c; border-radius: 1.6rem; padding: clamp(1.6rem, 4vw, 3.5rem); color: #fff }
+.hero p { max-width: 34rem; color: #d5ece5 }
+.hero .code { color: var(--action) }
+.rail { position: absolute; z-index: -1; right: 4%; top: -33px; width: 24%; height: 170%; transform: rotate(23deg) }
+.rail i { position: absolute; inset: 0 auto 0 0; width: 12px; background: #96e3c5 }
+.rail i::after { content: ""; position: absolute; top: 28%; left: -10px; width: 16px; height: 16px; border: 8px solid #96e3c5; background: #073e3c; border-radius: 50% }
+.rail i:nth-child(2) { left: 29%; background: #f5b483 }
+.rail i:nth-child(2)::after { top: 44%; border-color: #f5b483 }
+.rail i:last-child { left: 58%; background: var(--action) }
+.rail i:last-child::after { top: 20%; border-color: var(--action) }
+.catalog { padding: 1.6rem 0 2.6rem }
+input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+label { display: inline-block; padding: .68rem 1rem; margin: 0 .14rem .6rem 0; cursor: pointer; border: 1px solid var(--edge); border-radius: 2rem }
+input:checked + label, .button { color: var(--paper); background: var(--brand); border-color: var(--brand) }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1.2rem; margin-top: 1rem }
+#live:checked ~ .grid article:not(.live),
+#independent:checked ~ .grid article:not(.independent),
+#split:checked ~ .grid article:not(.split),
+#timed:checked ~ .grid article:not(.timed),
+.none { display: none }
+#live:checked ~ .grid:not(:has(.live)) + .none,
+#independent:checked ~ .grid:not(:has(.independent)) + .none,
+#split:checked ~ .grid:not(:has(.split)) + .none,
+#timed:checked ~ .grid:not(:has(.timed)) + .none { display: block }
+article { display: flex; flex-direction: column; overflow: hidden; background: var(--paper); border-radius: 1.2rem; border: 1px solid var(--edge) }
+.ticket, .body { padding: 1.3rem }
+.ticket { background: color-mix(in srgb, var(--line) 10%, var(--paper)); border-top: 6px solid var(--line); border-bottom: 1px dashed var(--edge) }
+.ticket span { font-size: .86rem }
+.body { display: flex; flex-direction: column; flex: 1; gap: 1.1rem }
+.body p, .guide p { color: var(--muted); margin-bottom: .3rem }
+ul { padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; list-style: none }
+li { background: var(--ground); border-radius: .45rem; padding: .32rem .54rem; font-size: .82rem }
+.button { display: inline-block; border-radius: .72rem; text-decoration: none; padding: .73rem 1.3rem }
+.guide { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; padding-block: 1.5rem 2rem; border-block: 1px solid var(--edge) }
+@media (max-width: 56rem) {
+  .rail { display: none }
+  header, nav { gap: .7rem; font-size: .92rem }
+}
+@media (max-width: 38rem) {
+  .guide { grid-template-columns: 1fr; gap: 1rem }
+  header { padding-block: 1rem; gap: .35rem }
+  header strong { font-size: 1.18rem }
+  label { font-size: .94rem; padding-inline: .75rem }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #101b1b; --paper: #1d2b2a; --text: #e8f7ef; --edge: #435651; --muted: #bbcdc8; --brand: #a4e9c9 }
+}

@@ -269,9 +269,10 @@ Web
 
 ```bash
 flutter build web
+dart run tool/build_ui_pack_marketplace.dart
 ```
 
-本機預覽 Flutter Web、PWA 入口與深層連結。請先執行上方的 Web 建置，再執行：
+本機預覽 Flutter Web、PWA 入口、`/marketplace/` 靜態介面市集及 `/ui-packs` 互動工坊。請先執行上方的 Web 建置，再執行：
 
 ```bash
 npm ci

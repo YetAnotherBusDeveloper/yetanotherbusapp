@@ -6623,7 +6623,7 @@ abstract class AppLocalizations {
   /// No description provided for @packStudioHint.
   ///
   /// In en, this message translates to:
-  /// **'Preview, make or import a bus home screen. Your original layout is kept.'**
+  /// **'Customize home, search, station boards and navigation. Keep your saved stops and original layout.'**
   String get packStudioHint;
 
   /// No description provided for @packOriginal.
@@ -6685,6 +6685,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Included with YABus'**
   String get packBundled;
+
+  /// No description provided for @packPreviouslyBundled.
+  ///
+  /// In en, this message translates to:
+  /// **'From an earlier collection'**
+  String get packPreviouslyBundled;
 
   /// No description provided for @packLocal.
   ///
@@ -7735,6 +7741,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Second column starts here'**
   String get packSecondLane;
+
+  /// No description provided for @packRegionAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the number of selected regions, not their names or your coordinates.'**
+  String get packRegionAccess;
+
+  /// No description provided for @packNewShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'New shortcuts in this version'**
+  String get packNewShortcuts;
+
+  /// No description provided for @packLocationBoundary.
+  ///
+  /// In en, this message translates to:
+  /// **'Nearby and map shortcuts open native screens only when tapped. The pack cannot access your location.'**
+  String get packLocationBoundary;
 
   /// No description provided for @packLinkCopied.
   ///

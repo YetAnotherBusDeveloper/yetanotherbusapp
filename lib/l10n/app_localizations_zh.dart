@@ -3749,7 +3749,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packStudio => '介面工坊';
 
   @override
-  String get packStudioHint => '預覽、製作或匯入公車首頁。原本的版面會保留。';
+  String get packStudioHint => '自訂首頁、搜尋、整站看板與運具導覽。原本的收藏和版面都保留。';
 
   @override
   String get packOriginal => 'YABus 原版';
@@ -3780,6 +3780,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packBundled => '隨 App 提供';
+
+  @override
+  String get packPreviouslyBundled => '先前收錄的版本';
 
   @override
   String get packLocal => '本機匯入';
@@ -4322,6 +4325,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packSecondLane => '右欄從這裡開始';
+
+  @override
+  String get packRegionAccess => '可顯示已選地區的數量，不能取得地區名稱或你的座標。';
+
+  @override
+  String get packNewShortcuts => '這一版新增的捷徑';
+
+  @override
+  String get packLocationBoundary => '附近與地圖捷徑只在點擊後開啟原生頁面，介面包無法取得定位。';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
@@ -8078,7 +8090,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get packStudio => '介面工坊';
 
   @override
-  String get packStudioHint => '預覽、製作或匯入公車首頁。原本的版面會保留。';
+  String get packStudioHint => '自訂首頁、搜尋、整站看板與運具導覽。原本的收藏和版面都保留。';
 
   @override
   String get packOriginal => 'YABus 原版';
@@ -8109,6 +8121,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packBundled => '隨 App 提供';
+
+  @override
+  String get packPreviouslyBundled => '先前收錄的版本';
 
   @override
   String get packLocal => '本機匯入';
@@ -8651,6 +8666,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packSecondLane => '右欄從這裡開始';
+
+  @override
+  String get packRegionAccess => '可顯示已選地區的數量，不能取得地區名稱或你的座標。';
+
+  @override
+  String get packNewShortcuts => '這一版新增的捷徑';
+
+  @override
+  String get packLocationBoundary => '附近與地圖捷徑只在點擊後開啟原生頁面，介面包無法取得定位。';
 
   @override
   String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';

@@ -76,6 +76,12 @@ class _PackPreviewState extends State<_PackPreview> {
     final l10n = AppLocalizations.of(context);
     final language = Localizations.localeOf(context).languageCode;
     final old = _installed;
+    final shortcuts = pack.nativeShortcuts;
+    final added = old == null
+        ? const <PackAction>{}
+        : shortcuts.difference(old.pack.nativeShortcuts);
+    String labels(Set<PackAction> actions) =>
+        actions.map((action) => action.label(l10n)).join(' · ');
     final replacing = _update && identical(old, _library.active);
     final newAccess =
         old != null &&
@@ -117,9 +123,11 @@ class _PackPreviewState extends State<_PackPreview> {
             ],
             const Divider(height: 28),
             Text(
-              widget.origin == PackOrigin.catalog
-                  ? l10n.packBundled
-                  : l10n.packUnverified,
+              widget.origin == PackOrigin.local
+                  ? l10n.packUnverified
+                  : widget.release == null
+                  ? l10n.packPreviouslyBundled
+                  : l10n.packBundled,
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
@@ -129,6 +137,23 @@ class _PackPreviewState extends State<_PackPreview> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             Text(access),
+            if (pack.bindings.contains(PackBinding.regions)) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packRegionAccess),
+            ],
+            if (added.isNotEmpty || (info && shortcuts.isNotEmpty)) ...[
+              const SizedBox(height: 10),
+              Text(
+                added.isNotEmpty ? l10n.packNewShortcuts : l10n.packActions,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(labels(added.isNotEmpty ? added : shortcuts)),
+            ],
+            if (shortcuts.contains(PackAction.nearby) ||
+                shortcuts.contains(PackAction.map)) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packLocationBoundary),
+            ],
             if (pack.timeChanges.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(l10n.packTimedHint),
@@ -348,14 +373,76 @@ class _PackPreviewState extends State<_PackPreview> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
+    final size = MediaQuery.sizeOf(context);
+    // A short landscape viewport cannot afford five rows of fixed chrome.
+    // Keep the sample label trusted and combine controls with the app bar.
+    final compact = size.height < 460 && size.width >= 480;
     final dark =
         (_brightness ?? Theme.of(context).brightness) == Brightness.dark;
+    final controls = <Widget>[
+      IconButton(
+        key: const ValueKey('pack-preview-brightness'),
+        tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
+        color: colors.onSecondaryContainer,
+        icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+        onPressed: () => setState(
+          () => _brightness = dark ? Brightness.light : Brightness.dark,
+        ),
+      ),
+      if (pack.search != null)
+        IconButton(
+          tooltip: l10n.packPreviewSearch,
+          color: colors.onSecondaryContainer,
+          icon: const Icon(Icons.search_rounded),
+          onPressed: () => _sampleAction(PackAction.search),
+        ),
+      if (pack.station != null)
+        IconButton(
+          tooltip: l10n.packPreviewStation,
+          color: colors.onSecondaryContainer,
+          icon: const Icon(Icons.view_timeline_outlined),
+          onPressed: () => _showSurface(PackStationPreview(pack: pack)),
+        ),
+      if (pack.usesFavorites)
+        IconButton(
+          tooltip: l10n.packSampleEmpty,
+          color: colors.onSecondaryContainer,
+          icon: Icon(_empty ? Icons.favorite_border : Icons.favorite),
+          onPressed: () => setState(() => _empty = !_empty),
+        ),
+    ];
+    final approval = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_conflict) Text(l10n.packConflict),
+        if (_healthy == false) Text(l10n.packLoadError),
+        FilledButton(
+          key: const ValueKey('pack-primary'),
+          onPressed: _busy || _healthy != true ? null : _apply,
+          child: Text(_primary(l10n)),
+        ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          pack.name.inLanguage(Localizations.localeOf(context).languageCode),
-        ),
+        backgroundColor: compact ? colors.secondaryContainer : null,
+        foregroundColor: compact ? colors.onSecondaryContainer : null,
+        title: compact
+            ? Text(
+                l10n.packSample,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: colors.onSecondaryContainer,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              )
+            : Text(
+                pack.name.inLanguage(
+                  Localizations.localeOf(context).languageCode,
+                ),
+              ),
         actions: [
+          if (compact) ...controls,
           IconButton(
             tooltip: l10n.packDetails,
             onPressed: () => _review(info: true),
@@ -366,69 +453,33 @@ class _PackPreviewState extends State<_PackPreview> {
       ),
       body: Column(
         children: [
-          ColoredBox(
-            color: colors.secondaryContainer,
-            child: SafeArea(
-              top: false,
-              bottom: false,
-              minimum: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text(
-                        l10n.packSample,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: colors.onSecondaryContainer),
+          if (!compact) ...[
+            ColoredBox(
+              color: colors.secondaryContainer,
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                minimum: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          l10n.packSample,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.onSecondaryContainer),
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('pack-preview-brightness'),
-                    tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
-                    color: colors.onSecondaryContainer,
-                    icon: Icon(
-                      dark
-                          ? Icons.light_mode_outlined
-                          : Icons.dark_mode_outlined,
-                    ),
-                    onPressed: () => setState(
-                      () => _brightness = dark
-                          ? Brightness.light
-                          : Brightness.dark,
-                    ),
-                  ),
-                  if (pack.search != null)
-                    IconButton(
-                      tooltip: l10n.packPreviewSearch,
-                      color: colors.onSecondaryContainer,
-                      icon: const Icon(Icons.search_rounded),
-                      onPressed: () => _sampleAction(PackAction.search),
-                    ),
-                  if (pack.station != null)
-                    IconButton(
-                      tooltip: l10n.packPreviewStation,
-                      color: colors.onSecondaryContainer,
-                      icon: const Icon(Icons.view_timeline_outlined),
-                      onPressed: () =>
-                          _showSurface(PackStationPreview(pack: pack)),
-                    ),
-                  if (pack.usesFavorites)
-                    IconButton(
-                      tooltip: l10n.packSampleEmpty,
-                      color: colors.onSecondaryContainer,
-                      icon: Icon(
-                        _empty ? Icons.favorite_border : Icons.favorite,
-                      ),
-                      onPressed: () => setState(() => _empty = !_empty),
-                    ),
-                ],
+                    ...controls,
+                  ],
+                ),
               ),
             ),
-          ),
-          if (pack.timeChanges.isNotEmpty) _timeStrip(l10n),
+            if (pack.timeChanges.isNotEmpty) _timeStrip(l10n),
+          ],
           Expanded(
             child: TransitNavigation(
               pack: pack,
@@ -455,18 +506,15 @@ class _PackPreviewState extends State<_PackPreview> {
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_conflict) Text(l10n.packConflict),
-            if (_healthy == false) Text(l10n.packLoadError),
-            FilledButton(
-              key: const ValueKey('pack-primary'),
-              onPressed: _busy || _healthy != true ? null : _apply,
-              child: Text(_primary(l10n)),
-            ),
-          ],
-        ),
+        child: compact && pack.timeChanges.isNotEmpty
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(child: _timeStrip(l10n)),
+                  Flexible(child: approval),
+                ],
+              )
+            : approval,
       ),
     );
   }

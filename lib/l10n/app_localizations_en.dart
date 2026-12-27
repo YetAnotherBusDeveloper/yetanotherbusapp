@@ -4153,7 +4153,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packStudioHint =>
-      'Preview, make or import a bus home screen. Your original layout is kept.';
+      'Customize home, search, station boards and navigation. Keep your saved stops and original layout.';
 
   @override
   String get packOriginal => 'Original YABus';
@@ -4187,6 +4187,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packBundled => 'Included with YABus';
+
+  @override
+  String get packPreviouslyBundled => 'From an earlier collection';
 
   @override
   String get packLocal => 'Local import';
@@ -4767,6 +4770,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packSecondLane => 'Second column starts here';
+
+  @override
+  String get packRegionAccess =>
+      'Shows the number of selected regions, not their names or your coordinates.';
+
+  @override
+  String get packNewShortcuts => 'New shortcuts in this version';
+
+  @override
+  String get packLocationBoundary =>
+      'Nearby and map shortcuts open native screens only when tapped. The pack cannot access your location.';
 
   @override
   String get packLinkCopied =>

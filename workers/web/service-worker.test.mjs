@@ -32,7 +32,10 @@ function testWorker(oldEntries, { serverShell = appShell, missingAsset } = {}) {
     requests.push(path);
     if (path === '/') return new Response(serverShell);
     if (path === '/app-shell.json') {
-      return Response.json(['/index.html', '/landing.css', '/flutter_bootstrap.js', '/main.dart.js']);
+      return Response.json([
+        '/index.html', '/landing.css', '/flutter_bootstrap.js', '/main.dart.js',
+        '/assets/assets/ui_packs/platform.json', '/assets/docs/ui-packs/author-brief.md',
+      ]);
     }
     if (path === missingAsset) return new Response(null, { status: 404 });
     return new Response(path);
@@ -131,6 +134,19 @@ for (const [startUrl, oldEntries] of [
     }
   });
 }
+
+test('offline marketplace links fall back to the app with its own catalog and author brief', async () => {
+  const sw = testWorker({});
+  await sw.lifecycle('install');
+  await sw.lifecycle('activate');
+  sw.goOffline();
+  const cache = sw.stored.get(newCache);
+  assert.ok(cache.has('/assets/assets/ui_packs/platform.json'));
+  assert.ok(cache.has('/assets/docs/ui-packs/author-brief.md'));
+  for (const path of ['/marketplace/', '/marketplace/en', '/ui-packs', `/ui-packs?release=${'a'.repeat(64)}`]) {
+    assert.equal(await (await sw.navigate(path)).text(), appShell);
+  }
+});
 
 test('a stale root or a missing build asset leaves the previous install intact', async () => {
   for (const options of [{ serverShell: oldHome }, { missingAsset: '/main.dart.js' }]) {
