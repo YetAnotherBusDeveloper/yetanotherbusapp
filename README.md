@@ -82,6 +82,12 @@ YetAnotherBusApp（YABus）是一個以 Flutter 開發的跨平台公車動態�
 - 深色模式支援
 - 響應式設計
 
+### 介面工坊 · YABus UI Packs
+
+從「設定 → 外觀 → 介面工坊」試用不同的首頁、轉乘流程、搜尋與整站看板。原版仍是預設；可以只安裝不套用，也可以隨時一鍵還原。工坊提供視覺編輯、範例資料預覽、JSON 匯入與分享。精選目錄透過原創作品 PR 審查，隨 App 發行，不需要登入。
+
+[乘客與作者指南](docs/ui-packs/README.md) · [JSON 規格](docs/ui-packs/spec.md) · [架構與路線圖](docs/ui-packs/design.md)
+
 ### 跨平台支援
 
 一次開發，多平台運行。

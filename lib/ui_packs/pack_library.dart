@@ -148,6 +148,10 @@ class PackLibrary extends ChangeNotifier {
   /// Default startup reads one cached preference, no catalog or other slots.
   /// A pending marker is left in place until the host confirms a healthy frame.
   Future<void> restore() => _bootstrap ??= _serial(() async {
+    // A catalog deep link can be opened before onboarding finishes. If the
+    // rider has opted in during this process, the pending marker is ours, not
+    // evidence of an interrupted launch. Keep waiting for the real home frame.
+    if (_active != null) return;
     try {
       final selected = await _store.read(_selection);
       if (selected == null) return;

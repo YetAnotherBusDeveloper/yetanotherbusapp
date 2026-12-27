@@ -51,6 +51,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
   late ThemeData _theme;
   bool _checkScheduled = false;
   bool _visible = false;
+  bool? _wide;
 
   UiPack get pack => widget.pack;
   PackPage get _page => pack.pages.firstWhere((p) => p.id == _history.last);
@@ -91,7 +92,9 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     _visible =
         ModalRoute.isCurrentOf(context) != false &&
         TickerMode.valuesOf(context).enabled;
+    final oldBrightness = _base?.brightness;
     _syncTheme();
+    if (oldBrightness != _theme.brightness) _checkFrame();
     _syncClock();
   }
 
@@ -175,11 +178,11 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     if (_canReturn) _showPage(_history[_history.length - 2]);
   }
 
-  bool _matches(PackCondition? condition, double width) {
+  bool _matches(PackCondition? condition) {
     if (condition == null) return true;
     final result = switch (condition.test) {
       PackTest.dark => _theme.brightness == Brightness.dark,
-      PackTest.wide => width >= 680,
+      PackTest.wide => _wide,
       PackTest.hasFavorites =>
         widget.data.favorites == null ? null : widget.data.favorites! > 0,
       PackTest.flag => _flags[condition.flag],
@@ -265,7 +268,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     };
   }
 
-  Widget _block(PackBlock block, double width) {
+  Widget _block(PackBlock block) {
     final child = switch (block) {
       PackLabel() => Builder(builder: (context) => _label(context, block)),
       PackPanel() => PackPanelView(
@@ -273,7 +276,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
         style: pack.theme,
         children: [
           for (final nested in block.blocks)
-            if (_matches(nested.when, width)) _block(nested, width),
+            if (_matches(nested.when)) _block(nested),
         ],
       ),
       PackActions() => PackActionList(
@@ -305,8 +308,12 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
   }
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
-    final width = constraints.maxWidth;
-    final blocks = _page.blocks.where((b) => _matches(b.when, width)).toList();
+    final wide = constraints.maxWidth >= 680;
+    if (_wide != wide) {
+      _wide = wide;
+      _checkFrame();
+    }
+    final blocks = _page.blocks.where((b) => _matches(b.when)).toList();
     final gap = pack.theme.gap;
     final content = <Widget>[
       if (pack.pages.length > 1 &&
@@ -315,7 +322,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       if (blocks.isEmpty) Text(AppLocalizations.of(context).packEmpty),
       for (final (i, block) in blocks.indexed) ...[
         if (i == blocks.length ~/ 2) ?widget.midpoint,
-        _block(block, width),
+        _block(block),
       ],
       ?widget.footer,
     ];

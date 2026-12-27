@@ -121,6 +121,24 @@ void main() {
   });
 
   test(
+    'a selection before onboarding survives the deferred first restore',
+    () async {
+      final library = PackLibrary(store: store);
+      addTearDown(library.dispose);
+      final entry = await library.install(
+        example('platform'),
+        PackOrigin.catalog,
+      );
+      await library.activate(entry);
+      await library.restore();
+      expect(library.active, same(entry));
+      expect(library.recovered, isFalse);
+      await library.acknowledge(entry);
+      expect((await start()).active!.pack.digest, entry.pack.digest);
+    },
+  );
+
+  test(
     'updates are isolated by origin, opt-in and rollback keep one previous version',
     () async {
       final library = await start();

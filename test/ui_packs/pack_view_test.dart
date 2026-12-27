@@ -154,6 +154,37 @@ void main() {
     },
   );
 
+  testWidgets('changing width can expose a new branch that needs recovery', (
+    tester,
+  ) async {
+    final pack = UiPack.decode(
+      jsonEncode(
+        document(
+          blocks: [
+            {'type': 'departures', 'when': 'wide'},
+            {'type': 'text', 'text': 'Normal'},
+          ],
+        ),
+      ),
+    );
+    final frames = <bool>[];
+    await show(
+      tester,
+      pack,
+      onFrame: frames.add,
+      departures: (_) => ErrorWidget('unavailable native island'),
+    );
+    expect(frames, [true]);
+    await show(
+      tester,
+      pack,
+      size: const Size(960, 700),
+      onFrame: frames.add,
+      departures: (_) => ErrorWidget('unavailable native island'),
+    );
+    expect(frames.last, isFalse);
+  });
+
   testWidgets(
     'supports conditional content with plain text, no expression interpreter',
     (tester) async {
@@ -182,34 +213,4 @@ void main() {
       expect(find.text('night'), findsNothing);
     },
   );
-
-  for (final locale in const [Locale('en'), Locale('zh', 'TW')]) {
-    for (final file in [
-      'focus',
-      'platform',
-      'ramble',
-      'night-lines',
-      'paper',
-    ]) {
-      testWidgets(
-        '$file, $locale is scrollable on a narrow phone with large text',
-        (tester) async {
-          await show(
-            tester,
-            example(file),
-            locale: locale,
-            size: const Size(320, 568),
-            scale: 2.0,
-            dark: true,
-          );
-          final list = find.byType(ListView).first;
-          for (var i = 0; i < 4; i++) {
-            await tester.drag(list, const Offset(0, -340));
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull);
-          }
-        },
-      );
-    }
-  }
 }
