@@ -2277,12 +2277,6 @@ abstract class AppLocalizations {
   /// **'Auto-update on mobile data only'**
   String get databaseAutoUpdateCellular;
 
-  /// No description provided for @onboardingWelcome.
-  ///
-  /// In en, this message translates to:
-  /// **'Welcome to YABus'**
-  String get onboardingWelcome;
-
   /// No description provided for @onboardingLegalPrefix.
   ///
   /// In en, this message translates to:
@@ -2316,7 +2310,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingTagline.
   ///
   /// In en, this message translates to:
-  /// **'See when your next bus comes. Just open the app.'**
+  /// **'Check arrivals and save your stops.'**
   String get onboardingTagline;
 
   /// No description provided for @onboardingProgress.
@@ -2324,24 +2318,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Step {step} of {total}'**
   String onboardingProgress(int step, int total);
-
-  /// No description provided for @onboardingStopWelcome.
-  ///
-  /// In en, this message translates to:
-  /// **'Welcome'**
-  String get onboardingStopWelcome;
-
-  /// No description provided for @onboardingStopCity.
-  ///
-  /// In en, this message translates to:
-  /// **'Your city'**
-  String get onboardingStopCity;
-
-  /// No description provided for @onboardingStopFavorite.
-  ///
-  /// In en, this message translates to:
-  /// **'Your stop'**
-  String get onboardingStopFavorite;
 
   /// No description provided for @onboardingCityTitle.
   ///
@@ -2352,19 +2328,13 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingCityDescription.
   ///
   /// In en, this message translates to:
-  /// **'Your location picks the city and finds the stops around you.'**
+  /// **'Use your location to select your city.'**
   String get onboardingCityDescription;
-
-  /// No description provided for @onboardingCityWithoutLocation.
-  ///
-  /// In en, this message translates to:
-  /// **'It works without your location too. Just choose your city.'**
-  String get onboardingCityWithoutLocation;
 
   /// No description provided for @onboardingLocationUse.
   ///
   /// In en, this message translates to:
-  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.'**
+  /// **'YABus uses your location for nearby stops and weather. Until offline data is ready, YABus sends your location to its server.'**
   String get onboardingLocationUse;
 
   /// No description provided for @onboardingLocating.
@@ -2382,7 +2352,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingChooseCity.
   ///
   /// In en, this message translates to:
-  /// **'Choose the city myself'**
+  /// **'Choose manually'**
   String get onboardingChooseCity;
 
   /// No description provided for @onboardingCitySheetTitle.
@@ -2394,43 +2364,43 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingCitySheetDescription.
   ///
   /// In en, this message translates to:
-  /// **'You can pick more than one, and change them later in Settings.'**
+  /// **'Select one or more. You can change this in Settings.'**
   String get onboardingCitySheetDescription;
 
   /// No description provided for @onboardingStopTitle.
   ///
   /// In en, this message translates to:
-  /// **'Which stop do you use?'**
+  /// **'Save your stops'**
   String get onboardingStopTitle;
 
   /// No description provided for @onboardingStopDescription.
   ///
   /// In en, this message translates to:
-  /// **'Tap a heart to save it. It will be there whenever you open the app.'**
+  /// **'Tap a heart to see arrivals on your home screen.'**
   String get onboardingStopDescription;
 
   /// No description provided for @onboardingStopWithoutLocation.
   ///
   /// In en, this message translates to:
-  /// **'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.'**
+  /// **'Search for a stop and save it to see arrivals on your home screen.'**
   String get onboardingStopWithoutLocation;
 
   /// No description provided for @onboardingSignIn.
   ///
   /// In en, this message translates to:
-  /// **'Have an account? Sign in to restore your favorites'**
+  /// **'Sign in to restore favorites'**
   String get onboardingSignIn;
 
   /// No description provided for @onboardingLookAround.
   ///
   /// In en, this message translates to:
-  /// **'Look around first'**
+  /// **'Skip for now'**
   String get onboardingLookAround;
 
   /// No description provided for @onboardingDownloading.
   ///
   /// In en, this message translates to:
-  /// **'Offline data is downloading ({percent}%). You can go ahead.'**
+  /// **'Downloading offline data ({percent}%)'**
   String onboardingDownloading(int percent);
 
   /// No description provided for @onboardingDownloaded.

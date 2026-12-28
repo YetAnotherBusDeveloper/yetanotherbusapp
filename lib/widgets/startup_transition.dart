@@ -44,7 +44,6 @@ abstract final class _Cue {
   static const letters = (start: .51, length: .22);
   static const actions = (start: .57, length: .20);
   static const homeSettled = .95;
-  static const firstLaunchSettled = 2.1;
 }
 
 double _progress(double time, double start, double length, [Curve? curve]) =>
@@ -97,14 +96,6 @@ class StartupTransition extends StatefulWidget {
   static Animation<double>? timeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_Arrival>()?.time;
 
-  /// The flying logo's box on the screen, for whoever moves along with it.
-  /// Ask while painting, when the layout is done.
-  static Rect? flyingLogoOf(BuildContext context) {
-    final state = context.getInheritedWidgetOfExactType<_Arrival>()?.state;
-    final box = state?.context.findRenderObject() as RenderBox?;
-    return box == null ? null : state!._logoAt(box.size)?.rect;
-  }
-
   @override
   State<StartupTransition> createState() => _StartupTransitionState();
 }
@@ -127,13 +118,7 @@ class _StartupTransitionState extends State<StartupTransition>
     // The first tick then starts the clock, however long the first frame took.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _play(
-        to: _reduced
-            ? _Cue.hold + _Cue.backdrop
-            : widget.isFirstLaunch
-            ? _Cue.firstLaunchSettled
-            : _Cue.homeSettled,
-      );
+      _play(to: _reduced ? _Cue.hold + _Cue.backdrop : _Cue.homeSettled);
     });
   }
 
@@ -181,9 +166,7 @@ class _StartupTransitionState extends State<StartupTransition>
     );
     return (
       rect: Rect.lerp(origin.rect, target, flown)!,
-      color: place.widget.reveal == null
-          ? Color.lerp(origin.color, place.widget.color, flown)!
-          : origin.color,
+      color: Color.lerp(origin.color, place.widget.color, flown)!,
     );
   }
 
@@ -280,14 +263,6 @@ class _FlyingLogoPainter extends CustomPainter {
     final logo = state._logoAt(size, brightness);
     if (logo == null) return;
     YabusLogo.paint(canvas, logo.rect, logo.color);
-    final place = state._place!.widget;
-    final reveal = place.reveal;
-    if (reveal == null) return;
-    canvas
-      ..save()
-      ..clipPath(reveal(size));
-    YabusLogo.paint(canvas, logo.rect, place.color);
-    canvas.restore();
   }
 
   @override
@@ -301,7 +276,6 @@ class StartupLogoPlace extends StatefulWidget {
     required this.logoRect,
     required this.color,
     required this.child,
-    this.reveal,
     super.key,
   });
 
@@ -310,10 +284,6 @@ class StartupLogoPlace extends StatefulWidget {
   final Rect? Function(Size size) logoRect;
   final Color color;
 
-  /// The part of a full screen that [child] already shows. The logo has its
-  /// [color] in there and that of the launch screen around it. Without this it
-  /// changes from one to the other on its way.
-  final Path Function(Size size)? reveal;
   final Widget child;
 
   @override
@@ -353,7 +323,7 @@ class _StartupLogoPlaceState extends State<StartupLogoPlace> {
 }
 
 /// Lets a part of the first screen fade in from [offset] on a fresh start, and
-/// does nothing at any other time. With [clock] it runs on that instead.
+/// does nothing at any other time.
 class StartupEntrance extends StatelessWidget {
   const StartupEntrance({
     required this.start,
@@ -361,7 +331,6 @@ class StartupEntrance extends StatelessWidget {
     required this.child,
     this.offset = Offset.zero,
     this.fades = true,
-    this.clock,
     super.key,
   });
 
@@ -370,15 +339,13 @@ class StartupEntrance extends StatelessWidget {
     : start = _Cue.blocks.start + .045 * math.min(order, 5),
       length = _Cue.blocks.length,
       offset = const Offset(0, 46),
-      fades = true,
-      clock = null;
+      fades = true;
 
   StartupEntrance.bottomBar({required this.child, super.key})
     : start = _Cue.bottomBar.start,
       length = _Cue.bottomBar.length,
       offset = const Offset(0, 120),
-      fades = false,
-      clock = null;
+      fades = false;
 
   /// The buttons of a title bar.
   static List<Widget> actions(List<Widget> actions) => [
@@ -395,16 +362,15 @@ class StartupEntrance extends StatelessWidget {
   final double length;
   final Offset offset;
   final bool fades;
-  final Animation<double>? clock;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final arrival = context.dependOnInheritedWidgetOfExactType<_Arrival>();
-    if (arrival == null && clock == null) return child;
+    if (arrival == null) return child;
     // The same widgets stay in place afterwards, so [child] keeps its state.
     final progress =
-        (clock ?? arrival!.time)?.drive(
+        arrival.time?.drive(
           Animatable<double>.fromCallback(
             (time) => _progress(time, start, length, Curves.easeOutCubic),
           ),
