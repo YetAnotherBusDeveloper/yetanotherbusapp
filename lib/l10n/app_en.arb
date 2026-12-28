@@ -149,8 +149,7 @@
   "@homeLastUpdated": {"placeholders": {"time": {"type": "String"}}},
   "homeBusMapShortcut": "Bus map",
   "homeManageFavorites": "Manage favorites",
-  "homeSaveStopsTitle": "Keep your usual stops here",
-  "homeSaveStopsDescription": "Tap a heart, and the next bus is there whenever you open YABus.",
+  "homeSaveStopsDescription": "Tap the heart beside a stop to see its next bus here.",
   "homeFindNearby": "Find nearby stops",
   "homeOverviewTitle": "Overview",
   "homeSelectedRegions": "{count, plural, =1 {1 region selected} other {{count} regions selected}}",
@@ -1289,8 +1288,8 @@
   "etaAccuracyLegendTypical": "Typical",
   "etaAccuracyFootnote": "Based on {arrivals} arrivals over the past {days} days. Actual arrivals may differ.",
   "@etaAccuracyFootnote": {"placeholders": {"days": {"type": "int"}, "arrivals": {"type": "int"}}},
-  "etaAccuracyNoticeEarly": "Buses this way sometimes come {minutes} min earlier than shown. Leave a little early.",
+  "etaAccuracyNoticeEarly": "Buses may arrive {minutes} min early.",
   "@etaAccuracyNoticeEarly": {"placeholders": {"minutes": {"type": "int"}}},
-  "etaAccuracyNoticeLate": "Buses this way usually come about {minutes} min later than shown.",
+  "etaAccuracyNoticeLate": "Buses usually arrive about {minutes} min late.",
   "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}}
 }

@@ -7,6 +7,9 @@ import 'package:geolocator/geolocator.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
+import '../core/app_routes.dart';
+import '../core/user_location.dart';
+import '../widgets/nearby_station_picker.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/app_controller.dart';
 import '../core/haptic_feedback_service.dart';
@@ -25,7 +28,9 @@ import '../widgets/transit_station_name.dart';
 import 'route_detail_navigation.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.showNearbyStops = false});
+
+  final bool showNearbyStops;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -58,7 +63,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _isRouteKeypadVisible = _supportsRouteKeypad;
+    _isRouteKeypadVisible = _supportsRouteKeypad && !widget.showNearbyStops;
     if (kIsWeb) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_resolveWebPreferredProvider());
@@ -1463,31 +1468,38 @@ class _SearchScreenState extends State<SearchScreen> {
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                             children: [
                               if (resultState == 'history' &&
+                                  widget.showNearbyStops) ...[
+                                const _NearbyStarter(),
+                                const SizedBox(height: 16),
+                              ],
+                              if (resultState == 'history' &&
                                   !busController.routeHistoryReady)
                                 const Center(child: CircularProgressIndicator())
-                              else if (resultState == 'history')
-                                _HistorySection(
-                                  history: busController.history,
-                                  onClear: busController.clearHistory,
-                                  onSelect: (entry) {
-                                    unawaited(
-                                      _openRoute(
-                                        provider: entry.provider,
-                                        routeKey: entry.routeKey,
-                                        routeName: entry.routeName,
-                                        routeIdHint: entry.routeId,
-                                        initialPathId: entry.pathId,
-                                        initialStopId: entry.boardingStopId,
-                                        initialDestinationPathId:
-                                            entry.destinationPathId,
-                                        initialDestinationStopId:
-                                            entry.destinationStopId,
-                                        source: 'search_history',
-                                      ),
-                                    );
-                                  },
-                                )
-                              else if (_isLoading)
+                              else if (resultState == 'history') ...[
+                                if (!widget.showNearbyStops ||
+                                    busController.history.isNotEmpty)
+                                  _HistorySection(
+                                    history: busController.history,
+                                    onClear: busController.clearHistory,
+                                    onSelect: (entry) {
+                                      unawaited(
+                                        _openRoute(
+                                          provider: entry.provider,
+                                          routeKey: entry.routeKey,
+                                          routeName: entry.routeName,
+                                          routeIdHint: entry.routeId,
+                                          initialPathId: entry.pathId,
+                                          initialStopId: entry.boardingStopId,
+                                          initialDestinationPathId:
+                                              entry.destinationPathId,
+                                          initialDestinationStopId:
+                                              entry.destinationStopId,
+                                          source: 'search_history',
+                                        ),
+                                      );
+                                    },
+                                  ),
+                              ] else if (_isLoading)
                                 const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 40),
                                   child: Center(
@@ -1676,6 +1688,98 @@ class _HistorySection extends StatelessWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _NearbyStarter extends StatefulWidget {
+  const _NearbyStarter();
+
+  @override
+  State<_NearbyStarter> createState() => _NearbyStarterState();
+}
+
+class _NearbyStarterState extends State<_NearbyStarter> {
+  Position? _position;
+  bool _locating = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_lookQuietly());
+  }
+
+  Future<void> _lookQuietly() async {
+    final position = await knownUserPosition();
+    if (!mounted) return;
+    setState(() {
+      _position = position;
+      _locating = false;
+    });
+  }
+
+  Future<void> _locate() async {
+    setState(() {
+      _locating = true;
+      _error = null;
+    });
+    try {
+      final position = await resolveUserPosition();
+      if (mounted) setState(() => _position = position);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    final position = _position;
+    final error = _error;
+    final blocked = error is LocationFailure && error.deniedForever && !kIsWeb;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (position != null) ...[
+          Text(l10n.homeNearbyTitle, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          NearbyStationPicker(
+            position: position,
+            onOpen: (station) {
+              unawaited(AppHaptics.selectionClick());
+              Navigator.of(context).pushNamed(
+                AppRoutes.stationDetailPath(
+                  provider: station.provider,
+                  stationId: station.stationId,
+                ),
+              );
+            },
+          ),
+        ] else ...[
+          if (error != null) ...[
+            Text(
+              localizedFriendlyError(l10n, error),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+            const SizedBox(height: 8),
+          ],
+          FilledButton.icon(
+            onPressed: _locating
+                ? null
+                : blocked
+                ? () => unawaited(Geolocator.openAppSettings())
+                : _locate,
+            icon: const Icon(Icons.near_me_rounded),
+            label: Text(
+              blocked ? l10n.nearbyPermissionSettings : l10n.homeFindNearby,
+            ),
+          ),
+        ],
       ],
     );
   }

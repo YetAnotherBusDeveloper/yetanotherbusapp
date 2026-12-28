@@ -453,10 +453,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
-
-  @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveStopsDescription => '點愛心收藏站牌，就能在這裡看下一班車。';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -3737,12 +3734,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+    return '這個方向有時會提早 $minutes 分到站';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return '這個方向的車通常比預估晚約 $minutes 分到';
+    return '這個方向通常晚約 $minutes 分到站';
   }
 }
 
@@ -4195,10 +4192,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
-
-  @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveStopsDescription => '點愛心收藏站牌，就能在這裡看下一班車。';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -7479,11 +7473,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+    return '這個方向有時會提早 $minutes 分到站';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return '這個方向的車通常比預估晚約 $minutes 分到';
+    return '這個方向通常晚約 $minutes 分到站';
   }
 }

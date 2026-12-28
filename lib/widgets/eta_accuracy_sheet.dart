@@ -427,62 +427,79 @@ class _RangeStripPainter extends CustomPainter {
       oldDelegate.ring != ring;
 }
 
-/// The route page's one-line notice for a direction whose buses tend to come
+/// The route page's notice for a direction whose buses tend to come
 /// early or late. Tapping it opens the direction's [EtaAccuracySheet].
 class EtaAccuracyNoticeCard extends StatelessWidget {
   const EtaAccuracyNoticeCard({
     required this.notice,
     required this.onTap,
+    this.onDismiss,
     super.key,
   });
 
   final EtaAccuracyNotice notice;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
     final early = notice.kind == EtaAccuracyNoticeKind.early;
     return Material(
-      color: cs.tertiaryContainer,
+      color: const Color(0xFF242426),
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          child: Row(
-            children: [
-              Icon(
-                early
-                    ? Icons.directions_run_rounded
-                    : Icons.hourglass_bottom_rounded,
-                size: 20,
-                color: cs.onTertiaryContainer,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  early
-                      ? l10n.etaAccuracyNoticeEarly(notice.minutes)
-                      : l10n.etaAccuracyNoticeLate(notice.minutes),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: cs.onTertiaryContainer,
-                    fontWeight: FontWeight.w600,
-                    height: 1.3,
-                  ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 0, 14),
+                child: Row(
+                  children: [
+                    Icon(
+                      early
+                          ? Icons.directions_run_rounded
+                          : Icons.hourglass_bottom_rounded,
+                      size: 20,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        early
+                            ? l10n.etaAccuracyNoticeEarly(notice.minutes)
+                            : l10n.etaAccuracyNoticeLate(notice.minutes),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: Colors.white70,
+                    ),
+                  ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: cs.onTertiaryContainer,
-              ),
-            ],
+            ),
           ),
-        ),
+          if (onDismiss != null)
+            IconButton(
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              onPressed: onDismiss,
+              icon: const Icon(
+                Icons.close_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
+            ),
+        ],
       ),
     );
   }

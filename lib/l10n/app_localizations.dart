@@ -933,16 +933,10 @@ abstract class AppLocalizations {
   /// **'Manage favorites'**
   String get homeManageFavorites;
 
-  /// No description provided for @homeSaveStopsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep your usual stops here'**
-  String get homeSaveStopsTitle;
-
   /// No description provided for @homeSaveStopsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
+  /// **'Tap the heart beside a stop to see its next bus here.'**
   String get homeSaveStopsDescription;
 
   /// No description provided for @homeFindNearby.
@@ -6605,13 +6599,13 @@ abstract class AppLocalizations {
   /// No description provided for @etaAccuracyNoticeEarly.
   ///
   /// In en, this message translates to:
-  /// **'Buses this way sometimes come {minutes} min earlier than shown. Leave a little early.'**
+  /// **'Buses may arrive {minutes} min early.'**
   String etaAccuracyNoticeEarly(int minutes);
 
   /// No description provided for @etaAccuracyNoticeLate.
   ///
   /// In en, this message translates to:
-  /// **'Buses this way usually come about {minutes} min later than shown.'**
+  /// **'Buses usually arrive about {minutes} min late.'**
   String etaAccuracyNoticeLate(int minutes);
 }
 

@@ -370,6 +370,7 @@ void _screenTest(
   Future<void> Function(WidgetTester, _Repository) body, {
   Locale locale = const Locale('zh', 'TW'),
   int initialFrameCount = 5,
+  TargetPlatform platform = TargetPlatform.windows,
   RouteDetailData? Function()? recentDetail,
   RouteDetailData? Function()? initialTopology,
   int? initialStopId,
@@ -385,6 +386,7 @@ void _screenTest(
     repository.recentDetail = recentDetail?.call();
     repository.etaAccuracy = etaAccuracy?.call();
     final controller = await _controller(repository);
+    debugDefaultTargetPlatformOverride = platform;
     try {
       await tester.pumpWidget(
         AppControllerScope(
@@ -1392,6 +1394,35 @@ void main() {
   );
 
   _screenTest(
+    'iOS keeps the direction notice in view while scrolling until dismissed',
+    (tester, repository) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      repository.topologyRequests.single.complete(_detail(eta: 400));
+      repository.primaryRequests.single.complete(_detail(eta: 400));
+      await _frames(tester, 10);
+      final notice = find.byKey(const ValueKey('eta-accuracy-notice-1'));
+      final first = find.byKey(const ValueKey('route-detail-stop-1-1'));
+      final y = tester.getCenter(notice).dy;
+      expect(y, greaterThan(tester.getBottomLeft(first).dy));
+      await tester.tap(first);
+      await _frames(tester);
+      expect(find.widgetWithText(SimpleDialogOption, '收藏此站牌'), findsOneWidget);
+      expect(find.widgetWithText(SimpleDialogOption, '收藏整站'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await _frames(tester);
+      await tester.drag(first, const Offset(0, -500));
+      await _frames(tester);
+      expect(tester.getCenter(notice).dy, y);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await _frames(tester);
+      expect(notice, findsNothing);
+    },
+    platform: TargetPlatform.iOS,
+    etaAccuracy: () => _accuracy(earlyOnPath1: true),
+  );
+
+  _screenTest(
     'offers ETA accuracy on a stop and warns where buses come early',
     (tester, repository) async {
       repository.topologyRequests.single.complete(_detail(eta: 400));
@@ -1403,7 +1434,7 @@ void main() {
       expect(repository.etaAccuracyRequests, ['TPE500', 'TPE500']);
       final notice = find.byKey(const ValueKey('eta-accuracy-notice-1'));
       expect(notice, findsOneWidget);
-      expect(find.text('這個方向的車有時比預估早 2 分到，建議提早到站'), findsOneWidget);
+      expect(find.text('這個方向有時會提早 2 分到站'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('route-detail-stop-1-1')));
       await _frames(tester);

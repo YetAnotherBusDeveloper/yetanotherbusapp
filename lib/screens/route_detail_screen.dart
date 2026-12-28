@@ -966,8 +966,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  final _dismissedAccuracyPaths = <int>{};
+
   /// The notice for [pathId] when its buses tend to come early or late.
   Widget? _buildEtaAccuracyNotice(RouteDetailData detail, int pathId) {
+    if (_dismissedAccuracyPaths.contains(pathId)) return null;
     final figures = _etaAccuracyFiguresFor(pathId);
     final notice = figures?.path.notice();
     if (figures == null || notice == null) {
@@ -976,6 +979,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return EtaAccuracyNoticeCard(
       key: ValueKey('eta-accuracy-notice-$pathId'),
       notice: notice,
+      onDismiss: () => setState(() => _dismissedAccuracyPaths.add(pathId)),
       onTap: () => unawaited(_openDirectionEtaAccuracy(detail, figures)),
     );
   }
@@ -4719,49 +4723,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  // ignore: unused_element
-  Future<void> _openStopActions(StopInfo stop) async {
-    final action = await showDialog<_StopAction>(
-      context: context,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context);
-        return SimpleDialog(
-          title: Text(
-            stop.transitName.stationDisplayForLocale(
-              Localizations.localeOf(context).toLanguageTag(),
-              separator: '\n',
-            ),
-          ),
-          children: [
-            SimpleDialogOption(
-              onPressed: () =>
-                  Navigator.of(context).pop(_StopAction.favoriteBoarding),
-              child: Text(l10n.routeDetailFavoriteStop),
-            ),
-            SimpleDialogOption(
-              onPressed: () =>
-                  Navigator.of(context).pop(_StopAction.favoriteStation),
-              child: Text(l10n.routeDetailFavoriteStation),
-            ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.commonCancel),
-            ),
-          ],
-        );
-      },
-    );
-    if (!mounted || action == null) {
-      return;
-    }
-
-    if (action == _StopAction.favoriteStation) {
-      await _handleStationFavorite(stop);
-    } else if (action == _StopAction.favoriteBoarding) {
-      await _handleFavorite(stop);
-    }
-  }
-
   Future<String?> _selectFavoriteGroup(FavoriteItemType itemType) async {
     final controller = AppControllerScope.read(context);
     await controller.ensureFavoritesReady();
@@ -5617,21 +5578,71 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         final l10n = AppLocalizations.of(context);
         final theme = Theme.of(context);
         return SimpleDialog(
+          backgroundColor: const Color(0xFF242426),
+          surfaceTintColor: Colors.transparent,
+          contentTextStyle: theme.textTheme.bodyMedium?.copyWith(
+            color: Colors.white,
+          ),
           title: TransitStationName(
             name: stop.transitName,
-            primaryStyle: theme.textTheme.titleLarge,
+            primaryStyle: theme.textTheme.titleLarge?.copyWith(
+              color: Colors.white,
+            ),
+            secondaryStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: Colors.white70,
+            ),
           ),
           children: [
-            SimpleDialogOption(
-              onPressed: () =>
-                  Navigator.of(context).pop(_StopAction.favoriteBoarding),
-              child: Text(l10n.routeDetailFavoriteStop),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Material(
+                color: const Color(0xFF343437),
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final station in [false, true])
+                      SimpleDialogOption(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 13,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(
+                          station
+                              ? _StopAction.favoriteStation
+                              : _StopAction.favoriteBoarding,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              station
+                                  ? Icons.layers_outlined
+                                  : Icons.favorite_rounded,
+                              color: station
+                                  ? Colors.white
+                                  : const Color(0xFFFF796F),
+                              size: 22,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                station
+                                    ? l10n.routeDetailFavoriteStation
+                                    : l10n.routeDetailFavoriteStop,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-            SimpleDialogOption(
-              onPressed: () =>
-                  Navigator.of(context).pop(_StopAction.favoriteStation),
-              child: Text(l10n.routeDetailFavoriteStation),
-            ),
+            const SizedBox(height: 8),
             if (showDestinationAction)
               SimpleDialogOption(
                 onPressed: () =>
@@ -7268,74 +7279,79 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                           ),
                         );
                       }
-                      return ListView.separated(
-                        controller: _scrollControllerForPath(path.pathId),
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                        itemCount: pathStops.length + 2,
-                        separatorBuilder: (_, index) =>
-                            index == 0 || index == pathStops.length
-                            ? const SizedBox.shrink()
-                            : const SizedBox(height: 18),
-                        itemBuilder: (context, index) {
-                          if (index == 0) {
-                            final notice = _buildEtaAccuracyNotice(
-                              detail,
-                              path.pathId,
-                            );
-                            final pinnedBanner = _buildPinnedBusBanner(
-                              context,
-                              theme,
-                              path.pathId,
-                              pathStops,
-                            );
-                            // The notice arrives after the list is on screen.
-                            // The banner keeps its place in the tree, so the
-                            // notice appearing does not load a second ad.
-                            return Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ?pinnedBanner,
-                                AnimatedSize(
-                                  duration: AppMotion.duration(context),
-                                  curve: AppMotion.curve,
-                                  alignment: Alignment.topCenter,
-                                  child: notice == null
-                                      ? const SizedBox(width: double.infinity)
-                                      : Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 8,
-                                          ),
-                                          child: notice,
-                                        ),
-                                ),
-                                const AdBannerWidget(isInline: true),
-                              ],
-                            );
-                          }
-                          if (index == pathStops.length + 1) {
-                            return const AdBannerWidget(isInline: true);
-                          }
-                          final stop = pathStops[index - 1];
-                          final stopKey = _keyForStop(path.pathId, stop.stopId);
-                          final key = _stopKeys.putIfAbsent(
-                            stopKey,
-                            GlobalKey.new,
-                          );
-                          return Container(
-                            key: key,
-                            child: _buildStopTile(
-                              context,
-                              theme,
-                              stop,
-                              alwaysShowSeconds:
-                                  controller.settings.alwaysShowSeconds,
-                              isHighlighted: _isInitialStop(stop),
-                              isNearest: _isNearestStop(stop),
-                              isDestination: _isDestinationStop(stop),
+                      final notice = _buildEtaAccuracyNotice(
+                        detail,
+                        path.pathId,
+                      );
+                      return Column(
+                        children: [
+                          Expanded(
+                            child: ListView.separated(
+                              controller: _scrollControllerForPath(path.pathId),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                20,
+                              ),
+                              itemCount: pathStops.length + 2,
+                              separatorBuilder: (_, index) =>
+                                  index == 0 || index == pathStops.length
+                                  ? const SizedBox.shrink()
+                                  : const SizedBox(height: 18),
+                              itemBuilder: (context, index) {
+                                if (index == 0) {
+                                  final pinnedBanner = _buildPinnedBusBanner(
+                                    context,
+                                    theme,
+                                    path.pathId,
+                                    pathStops,
+                                  );
+                                  return Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      ?pinnedBanner,
+                                      const AdBannerWidget(isInline: true),
+                                    ],
+                                  );
+                                }
+                                if (index == pathStops.length + 1) {
+                                  return const AdBannerWidget(isInline: true);
+                                }
+                                final stop = pathStops[index - 1];
+                                final stopKey = _keyForStop(
+                                  path.pathId,
+                                  stop.stopId,
+                                );
+                                final key = _stopKeys.putIfAbsent(
+                                  stopKey,
+                                  GlobalKey.new,
+                                );
+                                return Container(
+                                  key: key,
+                                  child: _buildStopTile(
+                                    context,
+                                    theme,
+                                    stop,
+                                    alwaysShowSeconds:
+                                        controller.settings.alwaysShowSeconds,
+                                    isHighlighted: _isInitialStop(stop),
+                                    isNearest: _isNearestStop(stop),
+                                    isDestination: _isDestinationStop(stop),
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
+                          ),
+                          // Keep direction-wide advice in view even after a jump to a stop.
+                          if (notice != null)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                              child: notice,
+                            ),
+                        ],
                       );
                     }).toList(),
                   ),

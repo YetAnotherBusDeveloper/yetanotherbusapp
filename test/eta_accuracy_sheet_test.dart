@@ -244,12 +244,12 @@ void main() {
     );
 
     await tester.pumpWidget(card(EtaAccuracyNoticeKind.early, 2));
-    expect(find.text('這個方向的車有時比預估早 2 分到，建議提早到站'), findsOneWidget);
+    expect(find.text('這個方向有時會提早 2 分到站'), findsOneWidget);
     await tester.tap(find.byType(EtaAccuracyNoticeCard));
     expect(taps, 1);
 
     await tester.pumpWidget(card(EtaAccuracyNoticeKind.late, 3));
-    expect(find.text('這個方向的車通常比預估晚約 3 分到'), findsOneWidget);
+    expect(find.text('這個方向通常晚約 3 分到站'), findsOneWidget);
     expect(find.textContaining('提早到站'), findsNothing);
   });
 }

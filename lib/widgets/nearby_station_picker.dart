@@ -16,8 +16,8 @@ import 'eta_badge.dart';
 import 'transit_station_name.dart';
 
 /// The bus stops around [position] with their next buses, each with a heart
-/// that saves the whole station. For people who have nothing saved yet, on the
-/// home screen and at the end of the first launch.
+/// that saves the whole station. For people who have nothing saved yet, in
+/// search and at the end of the first launch.
 class NearbyStationPicker extends StatefulWidget {
   const NearbyStationPicker({
     required this.position,

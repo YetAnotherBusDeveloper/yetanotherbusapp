@@ -508,11 +508,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeManageFavorites => 'Manage favorites';
 
   @override
-  String get homeSaveStopsTitle => 'Keep your usual stops here';
-
-  @override
   String get homeSaveStopsDescription =>
-      'Tap a heart, and the next bus is there whenever you open YABus.';
+      'Tap the heart beside a stop to see its next bus here.';
 
   @override
   String get homeFindNearby => 'Find nearby stops';
@@ -4140,11 +4137,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return 'Buses this way sometimes come $minutes min earlier than shown. Leave a little early.';
+    return 'Buses may arrive $minutes min early.';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return 'Buses this way usually come about $minutes min later than shown.';
+    return 'Buses usually arrive about $minutes min late.';
   }
 }

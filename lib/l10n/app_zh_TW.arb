@@ -153,8 +153,7 @@
   "@homeLastUpdated": {"placeholders": {"time": {"type": "String"}}},
   "homeBusMapShortcut": "公車地圖",
   "homeManageFavorites": "管理最愛",
-  "homeSaveStopsTitle": "把常搭的站牌放在這裡",
-  "homeSaveStopsDescription": "點愛心存起來，打開 YABus 就看得到下一班車。",
+  "homeSaveStopsDescription": "點愛心收藏站牌，就能在這裡看下一班車。",
   "homeFindNearby": "找附近的站牌",
   "homeOverviewTitle": "總覽",
   "homeSelectedRegions": "已選 {count} 個地區",
@@ -1242,8 +1241,8 @@
   "etaAccuracyLegendTypical": "通常",
   "etaAccuracyFootnote": "依過去 {days} 天、{arrivals} 次到站紀錄統計。實際仍以現場為準。",
   "@etaAccuracyFootnote": {"placeholders": {"days": {"type": "int"}, "arrivals": {"type": "int"}}},
-  "etaAccuracyNoticeEarly": "這個方向的車有時比預估早 {minutes} 分到，建議提早到站",
+  "etaAccuracyNoticeEarly": "這個方向有時會提早 {minutes} 分到站",
   "@etaAccuracyNoticeEarly": {"placeholders": {"minutes": {"type": "int"}}},
-  "etaAccuracyNoticeLate": "這個方向的車通常比預估晚約 {minutes} 分到",
+  "etaAccuracyNoticeLate": "這個方向通常晚約 {minutes} 分到站",
   "@etaAccuracyNoticeLate": {"placeholders": {"minutes": {"type": "int"}}}
 }

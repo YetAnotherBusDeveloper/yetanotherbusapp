@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
 import '../core/app_controller.dart';
@@ -23,7 +21,6 @@ import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/eta_badge.dart';
-import '../widgets/nearby_station_picker.dart';
 import '../widgets/route_name_badge.dart';
 import '../widgets/startup_transition.dart';
 import 'bus_map_screen.dart';
@@ -155,6 +152,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         _preparationError = null;
       });
       _syncFavorites(controller);
+      _syncUsualBus(controller);
     } catch (error) {
       if (mounted) setState(() => _preparationError = error);
     } finally {
@@ -191,6 +189,12 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 
   void _syncUsualBus(AppController controller) {
+    if (!_ready || _groupName == null) {
+      _usualRequest++;
+      _usualKey = null;
+      _usual = null;
+      return;
+    }
     final settings = controller.settings;
     final key = (
       settings.enableSmartRecommendations,
@@ -611,16 +615,20 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           ],
         ),
       ),
-      if (group == null) ...[
-        if (rows.isNotEmpty) const SizedBox(height: 16),
+      if (group == null)
         StartupEntrance.block(
           2,
-          child: _NearbyStarter(
-            onOpenStation: (station) =>
-                _openStation(station.provider, station.stationId),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              AppLocalizations.of(context).homeSaveStopsDescription,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
         ),
-      ],
     ];
   }
 
@@ -750,7 +758,10 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
             StartupEntrance.block(
               0,
               child: _SearchBar(
-                onTap: () => _push(AppRoutes.search, const SearchScreen()),
+                onTap: () => _push(
+                  AppRoutes.search,
+                  SearchScreen(showNearbyStops: _groupName == null),
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -1173,103 +1184,6 @@ class _Shortcut extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Fills the place of the list while nothing is saved: the stops around the
-/// rider with hearts. It asks for the location only when tapped.
-class _NearbyStarter extends StatefulWidget {
-  const _NearbyStarter({required this.onOpenStation});
-
-  final void Function(StationPassbyData station) onOpenStation;
-
-  @override
-  State<_NearbyStarter> createState() => _NearbyStarterState();
-}
-
-class _NearbyStarterState extends State<_NearbyStarter> {
-  Position? _position;
-  bool _locating = true;
-  Object? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_lookQuietly());
-  }
-
-  Future<void> _lookQuietly() async {
-    final position = await knownUserPosition();
-    if (!mounted) return;
-    setState(() {
-      _position = position;
-      _locating = false;
-    });
-  }
-
-  Future<void> _locate() async {
-    setState(() {
-      _locating = true;
-      _error = null;
-    });
-    try {
-      final position = await resolveUserPosition();
-      if (mounted) setState(() => _position = position);
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _locating = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final position = _position;
-    final error = _error;
-    final blocked = error is LocationFailure && error.deniedForever && !kIsWeb;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          l10n.homeSaveStopsTitle,
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          l10n.homeSaveStopsDescription,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (position != null)
-          NearbyStationPicker(position: position, onOpen: widget.onOpenStation)
-        else ...[
-          if (error != null) ...[
-            Text(
-              localizedFriendlyError(l10n, error),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-            const SizedBox(height: 8),
-          ],
-          FilledButton.icon(
-            onPressed: _locating
-                ? null
-                : blocked
-                ? () => unawaited(Geolocator.openAppSettings())
-                : _locate,
-            icon: const Icon(Icons.near_me_rounded),
-            label: Text(
-              blocked ? l10n.nearbyPermissionSettings : l10n.homeFindNearby,
-            ),
-          ),
-        ],
-      ],
     );
   }
 }
