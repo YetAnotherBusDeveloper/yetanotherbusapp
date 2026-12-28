@@ -36,6 +36,18 @@ class AppBuildInfo {
     defaultValue: false,
   );
 
+  /// Build submitted to the Apple App Store. App Review rejects apps that
+  /// offer updates from outside the store or request permissions out of
+  /// context, so these builds turn those behaviors off.
+  static const isAppStoreBuild = bool.fromEnvironment(
+    'APP_BUILD_APP_STORE',
+    defaultValue: false,
+  );
+
+  /// Any build whose updates are delivered by an app store, never by the
+  /// in-app GitHub update checker.
+  static const isStoreBuild = isAabBuild || isAppStoreBuild;
+
   static const _fallbackVersion = 'unknown';
   static const _fallbackBuildNumber = '0';
   static const _gitSha = String.fromEnvironment(

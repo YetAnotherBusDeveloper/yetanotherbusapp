@@ -320,7 +320,7 @@ void main() {
     );
   }
 
-  _settingsTest('manual Nightly check displays its result and failure reason', (
+  _updaterTest('manual Nightly check displays its result and failure reason', (
     tester,
   ) async {
     final updateService = _PendingAppUpdateService();
@@ -343,7 +343,7 @@ void main() {
     expect(find.text('立即檢查 App 更新'), findsOneWidget);
   });
 
-  _settingsTest('manual Nightly check shows the checked commit when current', (
+  _updaterTest('manual Nightly check shows the checked commit when current', (
     tester,
   ) async {
     final updateService = _PendingAppUpdateService();
@@ -476,7 +476,7 @@ void main() {
           expect(find.text('Wear OS'), visible ? findsOneWidget : findsNothing);
           expect(
             find.text('App 更新'),
-            AppBuildInfo.isAabBuild ? findsNothing : findsOneWidget,
+            AppBuildInfo.isStoreBuild ? findsNothing : findsOneWidget,
           );
           if (visible) {
             await _openCategory(tester, 'Wear OS');
@@ -548,7 +548,7 @@ void main() {
           for (final title in [
             l10n.appearanceSectionTitle,
             l10n.usageAndUpdatesTitle,
-            if (!AppBuildInfo.isAabBuild) l10n.appUpdatesTitle,
+            if (!AppBuildInfo.isStoreBuild) l10n.appUpdatesTitle,
             l10n.historyPrivacyTitle,
             l10n.onboardingSettingsTitle,
             l10n.aboutTitle,
@@ -648,8 +648,17 @@ Future<AppController> _pumpHost(
   return controller;
 }
 
-void _settingsTest(String description, WidgetTesterCallback test) {
-  testWidgets(description, (tester) async {
+/// Store builds have no in-app update checker, so these tests only run for
+/// GitHub-distributed builds.
+void _updaterTest(String description, WidgetTesterCallback test) =>
+    _settingsTest(description, test, skip: AppBuildInfo.isStoreBuild);
+
+void _settingsTest(
+  String description,
+  WidgetTesterCallback test, {
+  bool? skip,
+}) {
+  testWidgets(description, skip: skip, (tester) async {
     final previousPlatform = debugDefaultTargetPlatformOverride;
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     try {

@@ -114,4 +114,44 @@ void main() {
     );
     expect(text.style?.color, Colors.white);
   });
+
+  testWidgets(
+    'English Arriving label fits on a single line without mid-word wrap',
+    (tester) async {
+      const arrivingStop = StopInfo(
+        routeKey: 1,
+        pathId: 0,
+        stopId: 1,
+        stopName: 'Test Stop',
+        sequence: 1,
+        lon: 121.5,
+        lat: 25,
+        sec: 0,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EtaBadge(stop: arrivingStop, alwaysShowSeconds: false),
+                GenericEtaBadge(seconds: 0),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final texts = tester.widgetList<Text>(find.text('Arriving')).toList();
+      expect(texts, hasLength(2));
+      for (final text in texts) {
+        expect(text.softWrap, isFalse);
+        expect(text.maxLines, 1);
+      }
+      expect(find.byType(FittedBox), findsNWidgets(2));
+    },
+  );
 }

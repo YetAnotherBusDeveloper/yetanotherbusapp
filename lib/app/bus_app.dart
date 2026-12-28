@@ -11,7 +11,6 @@ import '../core/announcement_models.dart';
 import '../core/announcement_push_service.dart';
 import '../core/app_controller.dart';
 import '../core/app_motion.dart';
-import '../core/auth_service.dart';
 import '../core/app_analytics.dart';
 import '../core/app_routes.dart';
 import '../core/app_launch_service.dart';
@@ -19,6 +18,8 @@ import '../core/android_home_integration.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../core/desktop_discord_route_observer.dart';
 import '../core/app_route_observer.dart';
+import '../core/auth_token_store.dart';
+import '../core/christmas_theme.dart';
 import '../core/ios_widget_integration.dart';
 import '../core/interface_scale_text_scaler.dart';
 import '../core/models.dart';
@@ -42,12 +43,13 @@ import '../screens/privacy_policy_page.dart';
 import '../screens/route_detail_navigation.dart';
 import '../screens/station_detail_screen.dart';
 import '../screens/search_screen.dart';
-import '../screens/social_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/terms_of_service_page.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/auth_link_result_presenter.dart';
 import '../widgets/announcement_popup_dialog.dart';
 import '../widgets/database_update_dialog.dart';
+import '../widgets/startup_transition.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 
@@ -57,6 +59,7 @@ class BusApp extends StatelessWidget {
     required this.analytics,
     this.automaticSeedColor,
     this.automaticSeedPath,
+    this.startup,
     super.key,
   });
 
@@ -64,6 +67,9 @@ class BusApp extends StatelessWidget {
   final AppAnalytics analytics;
   final Color? automaticSeedColor;
   final String? automaticSeedPath;
+
+  /// Plays when the app opens on its home screen.
+  final StartupAnimation? startup;
 
   @override
   Widget build(BuildContext context) {
@@ -105,24 +111,8 @@ class BusApp extends StatelessWidget {
                     analytics.observer,
                   ],
                   builder: (context, child) {
-                    final theme = Theme.of(context);
-                    final isDark = theme.brightness == Brightness.dark;
                     final content = AnnotatedRegion<SystemUiOverlayStyle>(
-                      value: SystemUiOverlayStyle(
-                        statusBarColor: Colors.transparent,
-                        statusBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        statusBarBrightness: isDark
-                            ? Brightness.dark
-                            : Brightness.light,
-                        systemNavigationBarColor: theme.scaffoldBackgroundColor,
-                        systemNavigationBarDividerColor: Colors.transparent,
-                        systemNavigationBarIconBrightness: isDark
-                            ? Brightness.light
-                            : Brightness.dark,
-                        systemNavigationBarContrastEnforced: false,
-                      ),
+                      value: AppBarTheme.of(context).systemOverlayStyle!,
                       child: child ?? const SizedBox.shrink(),
                     );
                     final mediaQuery = MediaQuery.maybeOf(context);
@@ -142,7 +132,7 @@ class BusApp extends StatelessWidget {
                   onGenerateRoute: (settings) =>
                       _buildAppRoute(settings, controller),
                   onGenerateInitialRoutes: (initialRoute) =>
-                      _buildInitialRoutes(initialRoute, controller),
+                      _buildInitialRoutes(initialRoute, controller, startup),
                   onUnknownRoute: (_) => _buildHomeRoute(controller),
                 );
               },
@@ -167,7 +157,11 @@ class BusApp extends StatelessWidget {
       AppColorSource.automatic => automaticSeedColor,
       AppColorSource.system => null,
     };
-    var colorScheme = seedColor != null
+    // The Christmas theme only borrows the colours. What was chosen stays
+    // saved, and is back the moment the theme is switched off.
+    var colorScheme = ChristmasTheme.isActive(settings)
+        ? ChristmasTheme.colorScheme(brightness)
+        : seedColor != null
         ? ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness)
         : (dynamicColorScheme ??
               ColorScheme.fromSeed(
@@ -217,6 +211,10 @@ class BusApp extends StatelessWidget {
         ? colorScheme.surface.withValues(alpha: overlayAlpha)
         : (useAmoled ? const Color(0xFF0A0A0A) : colorScheme.surface);
 
+    final systemIcons = brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
+
     return ThemeData(
       useMaterial3: true,
       pageTransitionsTheme: AppMotion.pageTransitions,
@@ -229,6 +227,17 @@ class BusApp extends StatelessWidget {
             : Colors.transparent,
         foregroundColor: colorScheme.onSurface,
         elevation: 0,
+        // An app bar takes its transparent background for a dark one, and would
+        // make the clock white on light pages.
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: systemIcons,
+          statusBarBrightness: brightness,
+          systemNavigationBarColor: scaffoldBackground ?? colorScheme.surface,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarIconBrightness: systemIcons,
+          systemNavigationBarContrastEnforced: false,
+        ),
       ),
       cardTheme: CardThemeData(
         color: hasBackgroundImage && !useAmoled
@@ -400,10 +409,11 @@ class _AutomaticBackgroundColorState extends State<_AutomaticBackgroundColor> {
 Route<dynamic> _buildHomeRoute(
   AppController controller, {
   String location = AppRoutes.home,
+  StartupAnimation? startup,
 }) {
   return MaterialPageRoute<void>(
     settings: RouteSettings(name: location),
-    builder: (_) => _AppHome(controller: controller),
+    builder: (_) => _AppHome(controller: controller, startup: startup),
   );
 }
 
@@ -439,11 +449,6 @@ Route<dynamic>? _buildAppRoute(
       return MaterialPageRoute<void>(
         settings: const RouteSettings(name: AppRoutes.account),
         builder: (_) => const AccountScreen(),
-      );
-    case AppRouteKind.social:
-      return MaterialPageRoute<void>(
-        settings: const RouteSettings(name: AppRoutes.social),
-        builder: (_) => const SocialScreen(),
       );
     case AppRouteKind.feedback:
       return MaterialPageRoute<void>(
@@ -519,12 +524,16 @@ Route<dynamic>? _buildAppRoute(
 List<Route<dynamic>> _buildInitialRoutes(
   String initialRoute,
   AppController controller,
+  StartupAnimation? startup,
 ) {
   final intent = parseAppRoute(initialRoute);
   if (intent.kind == AppRouteKind.home) {
-    return [_buildHomeRoute(controller, location: intent.location)];
+    return [
+      _buildHomeRoute(controller, location: intent.location, startup: startup),
+    ];
   }
 
+  startup?.finish();
   final homeRoute = _buildHomeRoute(controller);
   final leafRoute = _buildAppRoute(
     RouteSettings(name: intent.location),
@@ -537,9 +546,10 @@ List<Route<dynamic>> _buildInitialRoutes(
 }
 
 class _AppHome extends StatefulWidget {
-  const _AppHome({required this.controller});
+  const _AppHome({required this.controller, this.startup});
 
   final AppController controller;
+  final StartupAnimation? startup;
 
   @override
   State<_AppHome> createState() => _AppHomeState();
@@ -558,16 +568,21 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   StreamSubscription<AppLaunchAction>? _launchSubscription;
   StreamSubscription<String>? _announcementOpenSubscription;
   StreamSubscription<web_update.WebUpdateCheckResult>? _webUpdateSubscription;
+  Timer? _winterRefresh;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_handleControllerChanged);
+    _scheduleWinterRefresh();
     unawaited(AndroidHomeIntegration.setApplicationInForeground(true));
     _pendingLaunchAction = AppLaunchService.instance.takePendingInitialAction();
     _pendingAnnouncementOpenId = AnnouncementPushService.instance
         .takePendingAnnouncementId();
+    if (_pendingLaunchAction != null || _pendingAnnouncementOpenId != null) {
+      widget.startup?.finish();
+    }
     _launchSubscription = AppLaunchService.instance.actions.listen((action) {
       _pendingLaunchAction = action;
       _maybeScheduleLaunchAction();
@@ -580,8 +595,19 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
           _maybeScheduleAnnouncementOpen();
         });
     _scheduleIOSWidgetSync();
-    _scheduleStartupPermissionPrompt();
+    if (!widget.controller.needsOnboarding) _scheduleStartupPermissionPrompt();
     _initWebUpdateChecker();
+  }
+
+  // A transit dashboard can stay open overnight without a resume event.
+  void _scheduleWinterRefresh() {
+    _winterRefresh?.cancel();
+    final now = seasonalClock();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _winterRefresh = Timer(midnight.difference(now), () {
+      widget.controller.refreshSeasonalTheme();
+      _scheduleWinterRefresh();
+    });
   }
 
   void _scheduleStartupPermissionPrompt() {
@@ -627,6 +653,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     unawaited(desktopDiscordPresenceService.dispose());
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_handleControllerChanged);
+    _winterRefresh?.cancel();
     _launchSubscription?.cancel();
     _announcementOpenSubscription?.cancel();
     _webUpdateSubscription?.cancel();
@@ -643,9 +670,12 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       AppLifecycleState.detached => false,
     };
     unawaited(AndroidHomeIntegration.setApplicationInForeground(isForeground));
+    if (!isForeground) _winterRefresh?.cancel();
     if (state == AppLifecycleState.resumed) {
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
+      widget.controller.refreshSeasonalTheme();
+      _scheduleWinterRefresh();
     }
   }
 
@@ -790,13 +820,20 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _maybeScheduleLaunchAction() {
-    if (_pendingLaunchAction == null || widget.controller.needsOnboarding) {
+    final action = _pendingLaunchAction;
+    // Signing in is part of the first launch. Everything else opens a page, so
+    // it waits.
+    if (action == null ||
+        (widget.controller.needsOnboarding &&
+            action.target != AppLaunchTarget.authCallback)) {
       return;
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _consumeLaunchAction();
     });
+    // Nothing may be moving on the screen that somebody comes back to.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _maybeScheduleAnnouncementOpen() {
@@ -808,6 +845,8 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_consumeAnnouncementOpen());
     });
+    // Native notification taps can arrive while Flutter is completely idle.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _maybeScheduleAnnouncementChecks() {
@@ -1007,26 +1046,17 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       if (!mounted) {
         return;
       }
-      switch (result.outcome) {
-        case AuthLinkOutcome.linked:
-          messenger?.showSnackBar(
-            SnackBar(
-              content: Text(
-                l10n.shellAccountLinked(_providerLabel(result.provider)),
-              ),
-            ),
-          );
-        case AuthLinkOutcome.alreadyLinked:
-          messenger?.showSnackBar(
-            SnackBar(
-              content: Text(
-                l10n.shellAccountAlreadyLinked(_providerLabel(result.provider)),
-              ),
-            ),
-          );
-        case AuthLinkOutcome.mergeRequired:
-          await _showAccountMergeDialog(result);
-      }
+      await presentAuthLinkResult(
+        context,
+        widget.controller,
+        result,
+        messenger: messenger,
+      );
+    } on AuthTokenExpiredException {
+      if (!mounted) return;
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.accountLinkSignInAgain)),
+      );
     } catch (error) {
       if (!mounted) {
         return;
@@ -1039,102 +1069,6 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
         ),
       );
     }
-  }
-
-  Future<void> _showAccountMergeDialog(AuthLinkCallbackResult result) async {
-    final preview = result.mergePreview;
-    if (!mounted || preview == null) {
-      return;
-    }
-    final controller = widget.controller;
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.shellMergeAccountsTitle),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.shellMergeAccountsDescription(
-                  _providerLabel(result.provider),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final identity in preview.sourceIdentities)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    child: Icon(Icons.link_rounded, size: 18),
-                  ),
-                  title: Text(
-                    identity.displayName.trim().isEmpty
-                        ? _providerLabel(identity.provider)
-                        : identity.displayName,
-                  ),
-                  subtitle: Text(
-                    identity.email.trim().isEmpty
-                        ? _providerLabel(identity.provider)
-                        : identity.email,
-                  ),
-                ),
-              if (preview.activeDeviceCount > 0) ...[
-                const SizedBox(height: 8),
-                Text(l10n.shellActiveDevices(preview.activeDeviceCount)),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.shellMergeAccountsAction),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || confirmed != true) {
-      return;
-    }
-    try {
-      await controller.confirmPendingAccountMerge(preview.mergeToken);
-      if (!mounted) {
-        return;
-      }
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            l10n.shellAccountsMerged(_providerLabel(result.provider)),
-          ),
-        ),
-      );
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            l10n.shellMergeFailed(localizedFriendlyError(l10n, error)),
-          ),
-        ),
-      );
-    }
-  }
-
-  static String _providerLabel(String provider) {
-    return switch (provider.trim().toLowerCase()) {
-      'discord' => 'Discord',
-      'google' => 'Google',
-      _ => provider.trim().isEmpty ? 'OAuth' : provider.trim(),
-    };
   }
 
   Future<void> _runStartupCheck() async {
@@ -1318,9 +1252,17 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final controller = AppControllerScope.of(context);
-    return controller.needsOnboarding
+    final home = controller.needsOnboarding
         ? const OnboardingScreen()
         : const MainTransitShell();
+    final startup = widget.startup;
+    return startup == null
+        ? home
+        : StartupTransition(
+            startup: startup,
+            isFirstLaunch: controller.needsOnboarding,
+            child: home,
+          );
   }
 }
 
