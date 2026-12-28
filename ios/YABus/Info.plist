@@ -40,6 +40,10 @@
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>GADApplicationIdentifier</key>
 		<string>ca-app-pub-4517104314307871~6988661316</string>
+		<key>GIDClientID</key>
+		<string>1011547280811-qsc8ih9vjpfmfm94e9pu1bq54tjpak1i.apps.googleusercontent.com</string>
+		<key>GIDServerClientID</key>
+		<string>1011547280811-0a0vj5f6r537ps0dfacp70cnectqo7cq.apps.googleusercontent.com</string>
 		<key>GMSApiKey</key>
 		<string>AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8</string>
 		<key>io.flutter.embedded_views_preview</key>

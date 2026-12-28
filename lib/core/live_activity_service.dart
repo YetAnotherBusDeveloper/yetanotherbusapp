@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+enum LiveActivityUpdate { updated, ended, superseded, unavailable }
 
 class LiveActivityDisplayState {
   const LiveActivityDisplayState({
@@ -18,6 +22,7 @@ class LiveActivityDisplayState {
     this.vehicleId,
     this.progressValue,
     this.progressTotal,
+    this.boardingPromptId,
     this.alertKind,
   });
 
@@ -36,6 +41,7 @@ class LiveActivityDisplayState {
   final String? vehicleId;
   final int? progressValue;
   final int? progressTotal;
+  final String? boardingPromptId;
   final String? alertKind;
 
   Map<String, Object?> toArguments() {
@@ -55,8 +61,103 @@ class LiveActivityDisplayState {
       'vehicleId': vehicleId,
       'progressValue': progressValue,
       'progressTotal': progressTotal,
+      'boardingPromptActive': boardingPromptId != null,
+      'boardingPromptId': boardingPromptId,
       'alertKind': alertKind,
     }..removeWhere((_, value) => value == null);
+  }
+}
+
+/// One instance per destination and activity owner. Building a display state
+/// is not delivery: starts, failed updates and superseded requests don't count.
+class LiveActivityDestinationAlerts {
+  static const _arriving = 'destination_arriving';
+  static const _imminent = 'destination_imminent';
+  final _issued = <String>{};
+  Timer? _alertHold;
+  ({String owner, VoidCallback end})? _pendingEnd;
+  bool _disposed = false;
+
+  String? next({
+    required bool foreground,
+    required int remainingStops,
+    required double? destinationDistanceMeters,
+  }) {
+    if (_disposed || foreground || _issued.contains(_arriving)) return null;
+    if (_pendingEnd != null ||
+        remainingStops <= 1 ||
+        (destinationDistanceMeters != null &&
+            destinationDistanceMeters <= 120)) {
+      return _arriving;
+    }
+    return remainingStops <= 2 && !_issued.contains(_imminent)
+        ? _imminent
+        : null;
+  }
+
+  /// Retain a qualified arrival, even if the rider walks to a different stop
+  /// or the location stream goes quiet before the alert hold expires.
+  void requestAutoClear({
+    required String? ownerActivityId,
+    required bool foreground,
+    required VoidCallback end,
+  }) {
+    if (_disposed ||
+        ownerActivityId == null ||
+        !LiveActivityService.ownsActivity(ownerActivityId)) {
+      return;
+    }
+    _pendingEnd ??= (owner: ownerActivityId, end: end);
+    if (foreground) onResume();
+    if (_alertHold?.isActive == false) _finish();
+  }
+
+  void onResume() {
+    if (!_issued.contains(_arriving)) _finish();
+  }
+
+  void cancelPendingEnd() {
+    _pendingEnd = null;
+  }
+
+  void _finish() {
+    final pending = _pendingEnd;
+    _pendingEnd = null;
+    if (!_disposed &&
+        pending != null &&
+        LiveActivityService.ownsActivity(pending.owner)) {
+      pending.end();
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _pendingEnd = null;
+    _alertHold?.cancel();
+  }
+
+  Future<LiveActivityUpdate> publish(
+    LiveActivityDisplayState state, {
+    required String? ownerActivityId,
+  }) async {
+    if (_disposed || ownerActivityId == null) {
+      return LiveActivityUpdate.superseded;
+    }
+    final kind = state.alertKind;
+    if (kind != null && (kind == _arriving || kind == _imminent)) {
+      _issued.add(kind);
+    }
+    final result = await LiveActivityService.updateLiveActivity(
+      state,
+      ownerActivityId: ownerActivityId,
+    );
+    if (_disposed) return LiveActivityUpdate.superseded;
+    if (result != LiveActivityUpdate.updated) {
+      _issued.remove(kind);
+    } else if (kind == _arriving) {
+      _alertHold = Timer(const Duration(seconds: 10), _finish);
+    }
+    return result;
   }
 }
 
@@ -71,15 +172,54 @@ class LiveActivityService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static String? _activeActivityId;
+  static int _nextStart = 0;
+  static int _lastCompletedStart = 0;
+  static void Function(bool boarded, String promptId)? _boardingActionHandler;
+  static bool _methodCallHandlerInstalled = false;
+
+  static void _dispatchBoardingAction(Object? args) {
+    if (args case {'boarded': bool boarded, 'promptId': String promptId}) {
+      if (promptId.isNotEmpty) _boardingActionHandler?.call(boarded, promptId);
+    }
+  }
+
+  static Future<void> setBoardingActionHandler(
+    void Function(bool boarded, String promptId)? handler,
+  ) async {
+    _boardingActionHandler = handler;
+    if (!_isIOS) return;
+
+    if (!_methodCallHandlerInstalled) {
+      _methodCallHandlerInstalled = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'onBoardingAction') {
+          _dispatchBoardingAction(call.arguments);
+        }
+      });
+    }
+
+    if (handler == null) return;
+    try {
+      await _channel.invokeMethod<void>('setBoardingActionListenerReady');
+      final pending = await _channel.invokeMethod<Object>(
+        'takePendingBoardingAction',
+      );
+      if (pending != null && identical(_boardingActionHandler, handler)) {
+        _dispatchBoardingAction(pending);
+      }
+    } on PlatformException {
+      // Ignore.
+    } on MissingPluginException {
+      // Ignore.
+    }
+  }
 
   static bool get isActive => _activeActivityId != null;
 
   /// The identifier of the most recently started Live Activity, if any.
   ///
-  /// Callers that start an activity should hold on to this value and pass it
-  /// back as `ownerActivityId` when updating or ending, so that a screen
-  /// whose activity has been replaced (e.g. by another route screen) cannot
-  /// overwrite the new activity with stale data for the wrong bus/route.
+  /// Use [startOwnedLiveActivity] to obtain the ID of a particular request.
+  /// This value can change between its completion and the caller resuming.
   static String? get activeActivityId => _activeActivityId;
 
   /// Whether [activityId] still identifies the currently active activity.
@@ -94,11 +234,30 @@ class LiveActivityService {
     required String provider,
     required int pathId,
     required LiveActivityDisplayState state,
-  }) async {
-    if (!_isIOS) {
-      return false;
-    }
+  }) async =>
+      await startOwnedLiveActivity(
+        routeName: routeName,
+        pathName: pathName,
+        routeKey: routeKey,
+        provider: provider,
+        pathId: pathId,
+        state: state,
+      ) !=
+      null;
 
+  /// Returns the ID created by this request, not a later route's activity.
+  static Future<String?> startOwnedLiveActivity({
+    required String routeName,
+    required String pathName,
+    required int routeKey,
+    required String provider,
+    required int pathId,
+    required LiveActivityDisplayState state,
+  }) async {
+    if (!_isIOS) return null;
+
+    final request = ++_nextStart;
+    String? id;
     try {
       final arguments = <String, Object?>{
         'routeName': routeName,
@@ -108,56 +267,64 @@ class LiveActivityService {
         'pathId': pathId,
         ...state.toArguments(),
       };
-      final result = await _channel.invokeMethod<String>(
-        'startLiveActivity',
-        arguments,
-      );
-      _activeActivityId = result;
-      return result != null;
+      id = await _channel.invokeMethod<String>('startLiveActivity', arguments);
     } on PlatformException {
-      _activeActivityId = null;
-      return false;
+      // Live Activities can be disabled or unavailable.
     } on MissingPluginException {
-      _activeActivityId = null;
-      return false;
+      // The bridge is not registered yet.
     }
+    // A late success or failure must not replace a newer owner. A global
+    // stop also invalidates all requests sent before it.
+    if (request < _lastCompletedStart) return null;
+    _lastCompletedStart = request;
+    _activeActivityId = id == null || id.isEmpty ? null : id;
+    return _activeActivityId;
   }
 
   /// Updates the active Live Activity.
   ///
   /// When [ownerActivityId] is provided, the update is skipped unless it
-  /// matches the currently active activity. Returns `true` when the native
-  /// side reports the activity is still alive and was updated.
-  static Future<bool> updateLiveActivity(
+  /// matches the currently active activity. Only [LiveActivityUpdate.ended]
+  /// should suppress recreation on the next poll.
+  static Future<LiveActivityUpdate> updateLiveActivity(
     LiveActivityDisplayState state, {
     String? ownerActivityId,
   }) async {
-    if (!_isIOS || _activeActivityId == null) {
-      return false;
+    final activityId = _activeActivityId;
+    final generation = _lastCompletedStart;
+    if (!_isIOS || activityId == null) {
+      return LiveActivityUpdate.superseded;
     }
-    if (ownerActivityId != null && ownerActivityId != _activeActivityId) {
+    if (ownerActivityId != null && ownerActivityId != activityId) {
       // Another caller owns the current activity; do not overwrite it with
       // data belonging to a different route/bus.
-      return false;
+      return LiveActivityUpdate.superseded;
     }
 
     try {
       final updated = await _channel.invokeMethod<bool>(
         'updateLiveActivity',
-        state.toArguments(),
+        state.toArguments()..['ownerActivityId'] = activityId,
       );
+      // A replacement can finish starting while this update waits in iOS's
+      // queue. Its failure belongs to the original activity, not the new one.
+      if (!ownsActivity(activityId) || generation != _nextStart) {
+        // A replacement ends the previous activity before requesting its
+        // own. A failed or pending start is not a dismissal of the old one.
+        return LiveActivityUpdate.superseded;
+      }
       if (updated == false) {
         // The native side no longer has this activity (dismissed/ended).
         _activeActivityId = null;
-        return false;
+        return LiveActivityUpdate.ended;
       }
-      return true;
+      return updated == true
+          ? LiveActivityUpdate.updated
+          : LiveActivityUpdate.unavailable;
     } on PlatformException {
-      // Ignore; activity may have been dismissed by the user.
-      return false;
+      return LiveActivityUpdate.unavailable;
     } on MissingPluginException {
-      // Ignore; plugin not registered yet.
-      return false;
+      return LiveActivityUpdate.unavailable;
     }
   }
 
@@ -174,9 +341,14 @@ class LiveActivityService {
       return;
     }
 
+    if (ownerActivityId == null) _lastCompletedStart = ++_nextStart;
     _activeActivityId = null;
     try {
-      await _channel.invokeMethod<void>('endLiveActivity');
+      // Only a global stop (turning off monitoring) may end all activities.
+      await _channel.invokeMethod<void>(
+        'endLiveActivity',
+        ownerActivityId == null ? null : {'ownerActivityId': ownerActivityId},
+      );
     } on PlatformException {
       // Ignore.
     } on MissingPluginException {

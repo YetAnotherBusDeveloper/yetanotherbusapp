@@ -26,6 +26,68 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test(
+    'store update policy does not replace a GitHub install’s preferences',
+    () async {
+      const buildInfo = AppBuildInfo(
+        version: '1.0.0',
+        buildNumber: '1',
+        gitSha: 'test',
+        defaultUpdateChannel: AppUpdateChannel.release,
+      );
+      final sync = _FakeAccountSyncService(
+        remotePreferences: const {
+          'updates': {
+            'appUpdateCheckMode': 'popup',
+            'appUpdateChannel': 'nightly',
+          },
+        },
+      );
+      final controller = AppController(
+        repository: BusRepository(),
+        storage: StorageService(),
+        analytics: await AppAnalytics.initialize(),
+        buildInfo: buildInfo,
+        appUpdateService: AppUpdateService(buildInfo: buildInfo),
+        appUpdateInstaller: createAppUpdateInstaller(),
+        authService: _FakeAuthService(),
+        accountSyncService: sync,
+      );
+      addTearDown(controller.dispose);
+      await controller.completeAuthCallback(
+        const AppLaunchAction(
+          target: AppLaunchTarget.authCallback,
+          authToken: 'test-token',
+          authAccountId: 'test-account',
+          authDeviceId: 'test-device',
+          authProvider: 'test',
+        ),
+      );
+      await controller.syncAccountNamespace(AccountSyncNamespace.preferences);
+      final fresh = sync.preferencePayload!['updates'] as Map;
+      expect(
+        fresh.containsKey('appUpdateCheckMode'),
+        !AppBuildInfo.isStoreBuild,
+      );
+      expect(fresh.containsKey('appUpdateChannel'), !AppBuildInfo.isStoreBuild);
+      expect(fresh.containsKey('busUpdateTime'), isTrue);
+
+      await controller.refreshAccountSyncStatus();
+      await controller.syncAccountNamespace(AccountSyncNamespace.preferences);
+      final merged = sync.preferencePayload!['updates'] as Map;
+      if (AppBuildInfo.isStoreBuild) {
+        expect(merged['appUpdateCheckMode'], 'popup');
+        expect(merged['appUpdateChannel'], 'nightly');
+        expect(controller.settings.appUpdateCheckMode, AppUpdateCheckMode.off);
+      } else {
+        expect(
+          merged['appUpdateCheckMode'],
+          controller.settings.appUpdateCheckMode.name,
+        );
+      }
+    },
+  );
+
   test('account sync preserves a newly created empty favorite group', () async {
     final buildInfo = AppBuildInfo(
       version: '1.0.0',

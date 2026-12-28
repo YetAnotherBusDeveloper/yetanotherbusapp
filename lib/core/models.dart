@@ -86,69 +86,6 @@ BusProvider busProviderFromString(String value) {
   );
 }
 
-BusProvider nearestBusProvider({
-  required double latitude,
-  required double longitude,
-}) {
-  final locationProviders = BusProvider.values
-      .where((provider) => provider != BusProvider.inter)
-      .toList();
-
-  // Phase 1: Check bounding-box containment.
-  final contained = <BusProvider>[];
-  for (final provider in locationProviders) {
-    final bounds = _providerBounds[provider];
-    if (bounds != null &&
-        latitude >= bounds.south &&
-        latitude <= bounds.north &&
-        longitude >= bounds.west &&
-        longitude <= bounds.east) {
-      contained.add(provider);
-    }
-  }
-  if (contained.length == 1) return contained.first;
-
-  // Phase 2: Ambiguous or no bounding-box match → nearest center.
-  final candidates = contained.isNotEmpty ? contained : locationProviders;
-  BusProvider best = candidates.first;
-  var bestDistance = double.infinity;
-  for (final provider in candidates) {
-    final distance = _distanceMeters(
-      latitude,
-      longitude,
-      provider.centerLatitude,
-      provider.centerLongitude,
-    );
-    if (distance < bestDistance) {
-      best = provider;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-class _LatLngBounds {
-  const _LatLngBounds(this.south, this.west, this.north, this.east);
-  final double south;
-  final double west;
-  final double north;
-  final double east;
-}
-
-/// Approximate administrative bounding boxes for cities whose shapes make
-/// simple center-point distance unreliable.
-const _providerBounds = <BusProvider, _LatLngBounds>{
-  BusProvider.kee: _LatLngBounds(25.0878, 121.6396, 25.1940, 121.8090),
-  BusProvider.tpe: _LatLngBounds(24.9607, 121.4570, 25.2101, 121.6659),
-  BusProvider.nwt: _LatLngBounds(24.6712, 121.2831, 25.2994, 121.9976),
-  BusProvider.tao: _LatLngBounds(24.7384, 121.0960, 25.1166, 121.3988),
-  BusProvider.hsz: _LatLngBounds(24.7473, 120.9148, 24.8434, 121.0316),
-  BusProvider.hsq: _LatLngBounds(24.3879, 120.9240, 24.8790, 121.3405),
-  BusProvider.txg: _LatLngBounds(24.0089, 120.4710, 24.4106, 121.0310),
-  BusProvider.tnn: _LatLngBounds(22.8563, 120.0390, 23.4390, 120.6530),
-  BusProvider.khh: _LatLngBounds(22.4705, 120.1800, 23.4710, 120.8595),
-};
-
 ThemeMode themeModeFromString(String value) {
   return ThemeMode.values.firstWhere(
     (mode) => mode.name == value,
@@ -235,6 +172,14 @@ AppUpdateChannel _defaultAppUpdateChannel() {
     const String.fromEnvironment('APP_UPDATE_CHANNEL', defaultValue: 'nightly'),
   );
 }
+
+/// Store builds (Google Play AAB, Apple App Store) are updated by the store,
+/// so the in-app update check defaults to off. Mirrors
+/// `AppBuildInfo.isStoreBuild` without importing it, because
+/// app_build_info.dart already imports this file.
+const _isStoreBuild =
+    bool.fromEnvironment('APP_BUILD_AAB') ||
+    bool.fromEnvironment('APP_BUILD_APP_STORE');
 
 AppUpdateChannel appUpdateChannelFromStringConst(String value) {
   return switch (value) {
@@ -352,6 +297,8 @@ class DatabaseStartupCheckResult {
   };
 }
 
+enum HomeLayout { favorites, classic }
+
 class AppSettings {
   static const minInterfaceScale = 0.8;
   static const maxInterfaceScale = 1.3;
@@ -377,6 +324,7 @@ class AppSettings {
     required this.alwaysShowSeconds,
     required this.enableHapticFeedback,
     required this.enableCompactMode,
+    this.homeLayout = HomeLayout.favorites,
     required this.showWeatherInAppBar,
     required this.enableSmartRecommendations,
     required this.enableAutoFavoriteFrequentStops,
@@ -389,6 +337,7 @@ class AppSettings {
     required this.busErrorUpdateTime,
     required this.maxHistory,
     required this.hasCompletedOnboarding,
+    this.repeatsOnboarding = false,
     required this.databaseAutoUpdateMode,
     required this.appUpdateChannel,
     required this.appUpdateCheckMode,
@@ -402,6 +351,9 @@ class AppSettings {
     required this.wearSmartSuggestionsEnabled,
     required this.enableAds,
     this.adDensity = 1,
+    this.christmasThemeOffYear = 0,
+    this.winterSnowOffYear = 0,
+    this.winterNoticeYear = 0,
   }) : interfaceScale = interfaceScale != interfaceScale
            ? defaultInterfaceScale
            : interfaceScale < minInterfaceScale
@@ -444,8 +396,7 @@ class AppSettings {
       hasCompletedOnboarding: false,
       databaseAutoUpdateMode: DatabaseAutoUpdateMode.wifiOnly,
       appUpdateChannel: _defaultAppUpdateChannel(),
-      appUpdateCheckMode:
-          const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
+      appUpdateCheckMode: _isStoreBuild
           ? AppUpdateCheckMode.off
           : (const String.fromEnvironment(
                       'APP_UPDATE_CHANNEL',
@@ -495,6 +446,18 @@ class AppSettings {
               .toList()
         : <BusProvider>[];
 
+    final hasCompletedOnboarding =
+        json['hasCompletedOnboarding'] as bool? ?? false;
+    final repeatsOnboarding = json['repeatsOnboarding'] as bool? ?? false;
+
+    // The old opt-in card controlled both effects. Honour a previous "no"
+    // for that winter, and don't notify anyone who already answered it.
+    final oldPromptYear = json['christmasPromptYear'];
+    final answeredYear = oldPromptYear is int ? oldPromptYear : 0;
+    final declinedYear = json['christmasThemeYear'] == answeredYear
+        ? 0
+        : answeredYear;
+
     return AppSettings(
       provider: provider,
       selectedProviders: selectedProviders,
@@ -538,6 +501,11 @@ class AppSettings {
       alwaysShowSeconds: json['alwaysShowSeconds'] as bool? ?? false,
       enableHapticFeedback: json['enableHapticFeedback'] as bool? ?? true,
       enableCompactMode: json['enableCompactMode'] as bool? ?? false,
+      homeLayout: switch (json['homeLayout']) {
+        'classic' => HomeLayout.classic,
+        null when hasCompletedOnboarding || repeatsOnboarding => null,
+        _ => HomeLayout.favorites,
+      },
       showWeatherInAppBar: json['showWeatherInAppBar'] as bool? ?? true,
       enableSmartRecommendations:
           json['enableSmartRecommendations'] as bool? ?? true,
@@ -556,7 +524,8 @@ class AppSettings {
       busUpdateTime: json['busUpdateTime'] as int? ?? 10,
       busErrorUpdateTime: json['busErrorUpdateTime'] as int? ?? 3,
       maxHistory: json['maxHistory'] as int? ?? 10,
-      hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
+      hasCompletedOnboarding: hasCompletedOnboarding,
+      repeatsOnboarding: repeatsOnboarding,
       databaseAutoUpdateMode: databaseAutoUpdateModeFromString(
         json['databaseAutoUpdateMode'] as String? ?? 'wifiOnly',
       ),
@@ -569,7 +538,7 @@ class AppSettings {
       ),
       appUpdateCheckMode: appUpdateCheckModeFromString(
         json['appUpdateCheckMode'] as String? ??
-            (const bool.fromEnvironment('APP_BUILD_AAB', defaultValue: false)
+            (_isStoreBuild
                 ? 'off'
                 : (const String.fromEnvironment(
                             'APP_UPDATE_CHANNEL',
@@ -603,6 +572,15 @@ class AppSettings {
       adDensity: json['adDensity'] is int
           ? (json['adDensity'] as int).clamp(1, 4)
           : 1,
+      christmasThemeOffYear: json['christmasThemeOffYear'] is int
+          ? json['christmasThemeOffYear'] as int
+          : declinedYear,
+      winterSnowOffYear: json['winterSnowOffYear'] is int
+          ? json['winterSnowOffYear'] as int
+          : declinedYear,
+      winterNoticeYear: json['winterNoticeYear'] is int
+          ? json['winterNoticeYear'] as int
+          : answeredYear,
     );
   }
 
@@ -624,6 +602,10 @@ class AppSettings {
   final bool alwaysShowSeconds;
   final bool enableHapticFeedback;
   final bool enableCompactMode;
+
+  /// Only an existing installation that hasn't seen the new phone home yet
+  /// has no choice recorded. New installations start on favorites.
+  final HomeLayout? homeLayout;
   final bool showWeatherInAppBar;
   final bool enableSmartRecommendations;
   final bool enableAutoFavoriteFrequentStops;
@@ -636,6 +618,10 @@ class AppSettings {
   final int busErrorUpdateTime;
   final int maxHistory;
   final bool hasCompletedOnboarding;
+
+  /// Whether the first launch was asked for again in the settings, so that the
+  /// selected cities are somebody's choice and not the default.
+  final bool repeatsOnboarding;
   final DatabaseAutoUpdateMode databaseAutoUpdateMode;
   final AppUpdateChannel appUpdateChannel;
   final AppUpdateCheckMode appUpdateCheckMode;
@@ -654,6 +640,12 @@ class AppSettings {
   final bool wearSmartSuggestionsEnabled;
   final bool enableAds;
   final int adDensity;
+
+  /// Device-local opt-outs and notice, keyed by the year winter started.
+  /// Zero means no opt-out / no notice yet.
+  final int christmasThemeOffYear;
+  final int winterSnowOffYear;
+  final int winterNoticeYear;
 
   AppSettings copyWith({
     BusProvider? provider,
@@ -675,6 +667,7 @@ class AppSettings {
     bool? alwaysShowSeconds,
     bool? enableHapticFeedback,
     bool? enableCompactMode,
+    HomeLayout? homeLayout,
     bool? showWeatherInAppBar,
     bool? enableSmartRecommendations,
     bool? enableAutoFavoriteFrequentStops,
@@ -687,6 +680,7 @@ class AppSettings {
     int? busErrorUpdateTime,
     int? maxHistory,
     bool? hasCompletedOnboarding,
+    bool? repeatsOnboarding,
     DatabaseAutoUpdateMode? databaseAutoUpdateMode,
     AppUpdateChannel? appUpdateChannel,
     AppUpdateCheckMode? appUpdateCheckMode,
@@ -700,6 +694,9 @@ class AppSettings {
     bool? wearSmartSuggestionsEnabled,
     bool? enableAds,
     int? adDensity,
+    int? christmasThemeOffYear,
+    int? winterSnowOffYear,
+    int? winterNoticeYear,
   }) {
     return AppSettings(
       provider: provider ?? this.provider,
@@ -726,6 +723,7 @@ class AppSettings {
       alwaysShowSeconds: alwaysShowSeconds ?? this.alwaysShowSeconds,
       enableHapticFeedback: enableHapticFeedback ?? this.enableHapticFeedback,
       enableCompactMode: enableCompactMode ?? this.enableCompactMode,
+      homeLayout: homeLayout ?? this.homeLayout,
       showWeatherInAppBar: showWeatherInAppBar ?? this.showWeatherInAppBar,
       enableSmartRecommendations:
           enableSmartRecommendations ?? this.enableSmartRecommendations,
@@ -749,6 +747,7 @@ class AppSettings {
       maxHistory: maxHistory ?? this.maxHistory,
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      repeatsOnboarding: repeatsOnboarding ?? this.repeatsOnboarding,
       databaseAutoUpdateMode:
           databaseAutoUpdateMode ?? this.databaseAutoUpdateMode,
       appUpdateChannel: appUpdateChannel ?? this.appUpdateChannel,
@@ -770,6 +769,10 @@ class AppSettings {
           wearSmartSuggestionsEnabled ?? this.wearSmartSuggestionsEnabled,
       enableAds: enableAds ?? this.enableAds,
       adDensity: (adDensity ?? this.adDensity).clamp(1, 4),
+      christmasThemeOffYear:
+          christmasThemeOffYear ?? this.christmasThemeOffYear,
+      winterSnowOffYear: winterSnowOffYear ?? this.winterSnowOffYear,
+      winterNoticeYear: winterNoticeYear ?? this.winterNoticeYear,
     );
   }
 
@@ -795,6 +798,7 @@ class AppSettings {
       'alwaysShowSeconds': alwaysShowSeconds,
       'enableHapticFeedback': enableHapticFeedback,
       'enableCompactMode': enableCompactMode,
+      'homeLayout': homeLayout?.name,
       'showWeatherInAppBar': showWeatherInAppBar,
       'enableSmartRecommendations': enableSmartRecommendations,
       'enableAutoFavoriteFrequentStops': enableAutoFavoriteFrequentStops,
@@ -808,6 +812,7 @@ class AppSettings {
       'busErrorUpdateTime': busErrorUpdateTime,
       'maxHistory': maxHistory,
       'hasCompletedOnboarding': hasCompletedOnboarding,
+      'repeatsOnboarding': repeatsOnboarding,
       'databaseAutoUpdateMode': databaseAutoUpdateMode.name,
       'appUpdateChannel': appUpdateChannel.name,
       'appUpdateCheckMode': appUpdateCheckMode.name,
@@ -821,6 +826,9 @@ class AppSettings {
       'wearSmartSuggestionsEnabled': wearSmartSuggestionsEnabled,
       'enableAds': enableAds,
       'adDensity': adDensity,
+      'christmasThemeOffYear': christmasThemeOffYear,
+      'winterSnowOffYear': winterSnowOffYear,
+      'winterNoticeYear': winterNoticeYear,
     };
   }
 }
@@ -2246,6 +2254,7 @@ class StopEta {
 class StopRouteObservation {
   const StopRouteObservation({
     required this.routeId,
+    this.memberStop,
     this.sec,
     this.msg,
     this.isArriving = false,
@@ -2254,6 +2263,7 @@ class StopRouteObservation {
   });
 
   final String routeId;
+  final StopInfo? memberStop;
   final int? sec;
   final String? msg;
 
@@ -2645,11 +2655,22 @@ bool hasSyntheticVehicleEta(StopInfo stop, String? vehicleId) {
 
 const maxRealtimeStopAge = Duration(seconds: 90);
 
-DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) {
+DateTime? realtimeSourceTime({
+  String? updatedAt,
+  String? etaReferenceAt,
+  DateTime? now,
+}) {
   final clock = now ?? DateTime.now();
-  return _parseStopRealtimeUpdatedAt(stop.t, clock) ??
-      _parseStopRealtimeUpdatedAt(stop.etaReferenceAt, clock);
+  return _parseStopRealtimeUpdatedAt(updatedAt, clock) ??
+      _parseStopRealtimeUpdatedAt(etaReferenceAt, clock);
 }
+
+DateTime? stopRealtimeUpdatedAt(StopInfo stop, {DateTime? now}) =>
+    realtimeSourceTime(
+      updatedAt: stop.t,
+      etaReferenceAt: stop.etaReferenceAt,
+      now: now,
+    );
 
 /// When the backend made the observation [stop]'s live data is from: the
 /// moment its estimates were worked out for, else the source's own timestamp.
@@ -2831,22 +2852,6 @@ String formatDistance(double meters) {
 
   return '${(meters / 1000).toStringAsFixed(1)}km';
 }
-
-double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
-  const earthRadiusKm = 6378.137;
-  final dLat = _degreesToRadians(lat2 - lat1);
-  final dLon = _degreesToRadians(lon2 - lon1);
-  final a =
-      math.sin(dLat / 2) * math.sin(dLat / 2) +
-      math.cos(_degreesToRadians(lat1)) *
-          math.cos(_degreesToRadians(lat2)) *
-          math.sin(dLon / 2) *
-          math.sin(dLon / 2);
-  final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-  return earthRadiusKm * c * 1000;
-}
-
-double _degreesToRadians(double degree) => degree * math.pi / 180;
 
 class RouteAlert {
   const RouteAlert({
