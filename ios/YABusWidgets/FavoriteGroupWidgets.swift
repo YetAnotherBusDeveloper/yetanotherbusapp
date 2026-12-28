@@ -28,7 +28,7 @@ enum FavoriteWidgetApiUserAgent {
 }
 
 enum FavoriteWidgetSharedStore {
-  static let fallbackAppGroupIdentifier = "group.tw.avianjay.taiwanbus.flutter"
+  static let fallbackAppGroupIdentifier = "group.tw.avianjay.taiwanbus.flutter.adhoc"
   static let favoriteGroupsKey = "favorite_groups_json"
   static let favoriteGroupsFileName = "favorite_groups.json"
 
@@ -293,8 +293,8 @@ private enum FavoriteWidgetAppGroupResolver {
   static func candidateAppGroupIdentifiers(fallback: String) -> [String] {
     var identifiers = [String]()
     appendUnique(provisioningProfileAppGroupIdentifiers(), to: &identifiers)
-    appendUnique(bundleDerivedAppGroupIdentifiers(), to: &identifiers)
     appendUnique([fallback], to: &identifiers)
+    appendUnique(bundleDerivedAppGroupIdentifiers(), to: &identifiers)
     return identifiers
   }
 

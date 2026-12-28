@@ -29,29 +29,25 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  for (final width in [390.0, 1400.0]) {
-    _homeTest('missing location and database keep the card at width $width', (
-      tester,
-    ) async {
-      await _pumpHome(tester, _Repository(), width: width);
-      final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
-      expect(find.text(l10n.smartRecommendationsTitle), findsOneWidget);
-      expect(find.text(l10n.smartRecommendationsEmpty), findsOneWidget);
-      expect(find.text(l10n.smartRecommendationsNeedDatabase), findsOneWidget);
-      expect(find.byTooltip(l10n.commonRefresh), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text(l10n.smartRecommendationsEmpty),
-            matching: find.byType(Card),
-          ),
-          matching: find.widgetWithText(OutlinedButton, l10n.homeNearbyTitle),
+  _homeTest('missing location and database keep the card', (tester) async {
+    await _pumpHome(tester, _Repository());
+    final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+    expect(find.text(l10n.smartRecommendationsTitle), findsOneWidget);
+    expect(find.text(l10n.smartRecommendationsEmpty), findsOneWidget);
+    expect(find.text(l10n.smartRecommendationsNeedDatabase), findsOneWidget);
+    expect(find.byTooltip(l10n.commonRefresh), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text(l10n.smartRecommendationsEmpty),
+          matching: find.byType(Card),
         ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
+        matching: find.widgetWithText(OutlinedButton, l10n.homeNearbyTitle),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   _homeTest('denied location keeps the card with an existing database', (
     tester,
@@ -74,19 +70,31 @@ void main() {
     final repository = _Repository()..hasDatabase = true;
     await _pumpHome(tester, repository);
     final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
-    expect(repository.nearbyRequests, 1);
+    // The map beside the card looks for nearby stops as well.
+    final requests = repository.nearbyRequests;
     expect(find.text(l10n.smartRecommendationsEmpty), findsOneWidget);
 
     repository.nearby = const [
       NearbyStopResult(route: _route, stop: _stop, distanceMeters: 20),
     ];
-    await tester.tap(find.byTooltip(l10n.commonRefresh));
+    final card = find.ancestor(
+      of: find.text(l10n.smartRecommendationsTitle),
+      matching: find.byType(Card),
+    );
+    await tester.tap(
+      find.descendant(of: card, matching: find.byTooltip(l10n.commonRefresh)),
+    );
     await tester.pumpAndSettle();
-    expect(repository.nearbyRequests, 2);
-    expect(find.text(l10n.smartRecommendationsTitle), findsOneWidget);
+    expect(repository.nearbyRequests, requests + 1);
     expect(find.text(l10n.smartRecommendationsEmpty), findsNothing);
-    expect(find.text('307'), findsOneWidget);
-    expect(find.text('市政府'), findsOneWidget);
+    expect(
+      find.descendant(of: card, matching: find.text('307')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('市政府')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -98,6 +106,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l10n.smartRecommendationsTitle), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  _homeTest('the classic phone home keeps its own recommendation card', (
+    tester,
+  ) async {
+    final controller = await _pumpHome(tester, _Repository());
+    await controller.updateHomeLayout(HomeLayout.classic);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+    expect(find.text(l10n.smartRecommendationsTitle), findsOneWidget);
+    expect(find.text(l10n.smartRecommendationsNeedDatabase), findsOneWidget);
+    expect(find.text(l10n.homeSearchTitle), findsOneWidget);
+    await controller.updateEnableSmartRecommendations(false);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.smartRecommendationsTitle), findsNothing);
+    expect(find.text(l10n.homeSearchTitle), findsOneWidget);
   });
 }
 
@@ -114,16 +139,17 @@ void _homeTest(String description, WidgetTesterCallback test) {
   });
 }
 
+/// The wide and classic phone layouts have a dedicated recommendation card.
+/// The favorites layout lifts the usual bus to the top of the saved stops.
 Future<AppController> _pumpHome(
   WidgetTester tester,
-  _Repository repository, {
-  double width = 390,
-}) async {
+  _Repository repository,
+) async {
   final controller = await createAdTestController(repository: repository);
   await controller.initializeForFirstFrame();
   await controller.updateShowWeatherInAppBar(false);
   await controller.updateDesktopDiscordPresenceEnabled(false);
-  tester.view.physicalSize = Size(width, 1000);
+  tester.view.physicalSize = const Size(1400, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());

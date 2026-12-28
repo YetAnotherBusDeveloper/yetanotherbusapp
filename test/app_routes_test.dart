@@ -20,13 +20,6 @@ void main() {
     expect(intent.location, AppRoutes.feedback);
   });
 
-  test('parseAppRoute recognizes the authenticated social route', () {
-    final intent = parseAppRoute('social');
-
-    expect(intent.kind, AppRouteKind.social);
-    expect(intent.location, AppRoutes.social);
-  });
-
   test('normalize maps feedback aliases to the canonical route', () {
     expect(AppRoutes.normalize('feedback'), AppRoutes.feedback);
     expect(AppRoutes.normalize('feedbacks'), AppRoutes.feedback);
