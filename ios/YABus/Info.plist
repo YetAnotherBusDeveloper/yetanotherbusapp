@@ -48,6 +48,8 @@
 		<string>AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8</string>
 		<key>io.flutter.embedded_views_preview</key>
 		<true/>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false/>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>NSCameraUsageDescription</key>
