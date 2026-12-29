@@ -25,10 +25,11 @@ Bot 整合與 Android Discord Rich Presence 是兩種不同功能。`/yabus link
 
 ## 實作與資料
 
+- **Apple 相依版本**：只在本專案以 `flutter.config.enable-swift-package-manager: false` 使用 CocoaPods。Flutter 3.44 可用的 Google Sign-In 9 需要 GTMSessionFetcher 3，與 Firebase Apple 13 的 SwiftPM 條件（4 以上）無交集。FlutterFire 的 CocoaPods 版固定在支援 FID 的 Firebase Apple 12.19.3。不要直接 `pod update` 或手改 Firebase 版本。待可共同升級 Flutter、Google Sign-In 10 及 macOS 部署下限，再重測 SwiftPM、登入與通知。參考 [Flutter 套件管理](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers)。
 - `FirebaseBootstrap` 保留 Android／Web 初始化，iOS 使用包內設定。新三平台使用 FlutterFire 17 `register()`、`onRegistered`、`unregister()`、`onUnregistered`，**不與舊 token API 混用**。Apple 要等 `getAPNSToken()` 可用。上傳的 APNs 比對資料只有小寫十六進位值的 SHA-256 及環境。新安裝在 BusAPI 成功註冊後，才把 FID、平台、語言及能力綁定目前登入；輪替和偏好依序寫入。裝置金鑰不是帳號權杖，不依裝置名稱推測身分。
 - `UNUserNotificationCenter` 保留 FlutterAppDelegate 與 swizzling，啟動時呼叫 FlutterFire 的 UIScene 設定。舊 APNs 公告不帶 `gcm.message_id`，只走原生相容分支。Scene 冷啟動、`getInitialMessage()` 及 `onMessageOpenedApp` 合併去重。`flutter_local_notifications` 一次登記乘車要求與本機上車確認類別；通知點擊不會假造「我已上車」。Watch／Wear OS 不直接收 FCM。
 - 到站提醒只導向路線。遠端乘車要求以裝置登入查證伺服器的要求、路線與上下車站，啟動前再確認。只在前景且使用者選擇後執行；已有另一行程時另外詢問。FCM 接受、點擊、實際開始是三個不同狀態。離線時可重試，不以通知內容自行啟動。系統清除程序可能遺失記憶體內尚未送出的回報；不可據此推定行程狀態。
-- App Store Connect 的 App Privacy 請核對 **Identifiers → Device ID**（App Functionality、帳號通知會連結使用者、不用於追蹤），並依整個 App 既有行為複核 User ID、使用者選擇的路線／站點、其他內容和 Location。App 的 `PrivacyInfo.xcprivacy` 不能取代商店問卷；同時核對 Play Data safety 的裝置識別、帳號功能和服務供應商處理。iOS 使用 `FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED` 並跳過 Dart analytics。推播文字可能含站名，請依需要隱藏鎖定畫面預覽。App 和網頁的隱私權政策由 BusAPI `PRIVACY.md` 提供。
+- App Store Connect 的 App Privacy 請核對 **Identifiers → Device ID、User ID** 和 **Usage Data → Product Interaction**（乘車要求回報；App Functionality、帳號通知會連結使用者、不用於追蹤），並依整個 App 既有行為複核使用者選擇的路線／站點、其他內容和 Location。App 的 `PrivacyInfo.xcprivacy` 不能取代商店問卷；同時核對 Play Data safety 的裝置識別、帳號功能和服務供應商處理。iOS 使用 `FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED` 並跳過 Dart analytics。推播文字可能含站名，請依需要隱藏鎖定畫面預覽。App 和網頁的隱私權政策由 BusAPI `PRIVACY.md` 提供。
 
 ## 驗收清單（測試帳號、測試後端及實機）
 

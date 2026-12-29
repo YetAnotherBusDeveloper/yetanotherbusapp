@@ -69,3 +69,14 @@ class FirebaseClientTests(unittest.TestCase):
         }.items():
             with self.assertRaises(SystemExit):
                 config.verify(self.root, info | {field: value})
+
+    def test_privacy_manifest_discloses_identifiers_and_status_not_tracking(self):
+        path = config.SOURCE.parents[1] / "YABus/PrivacyInfo.xcprivacy"
+        manifest = plistlib.loads(path.read_bytes())
+        entries = {e["NSPrivacyCollectedDataType"]: e for e in manifest["NSPrivacyCollectedDataTypes"]}
+        for field in ("UserID", "DeviceID", "ProductInteraction"):
+            entry = entries[f"NSPrivacyCollectedDataType{field}"]
+            self.assertTrue(entry["NSPrivacyCollectedDataTypeLinked"])
+            self.assertFalse(entry["NSPrivacyCollectedDataTypeTracking"])
+            self.assertEqual(entry["NSPrivacyCollectedDataTypePurposes"],
+                             ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])

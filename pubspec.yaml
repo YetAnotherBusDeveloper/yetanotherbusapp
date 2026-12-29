@@ -97,6 +97,12 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # Flutter 3.44 pins google_sign_in_ios 6.3 (GoogleSignIn 9, GTM 3).
+  # Firebase Apple 13's Swift package requires GTM >=4. Keep the compatible
+  # FlutterFire CocoaPods pins until GoogleSignIn 10 can be adopted together
+  # with a Flutter / macOS minimum-version migration.
+  config:
+    enable-swift-package-manager: false
 
   generate: true
 
