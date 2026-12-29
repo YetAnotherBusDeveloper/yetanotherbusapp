@@ -1,11 +1,12 @@
 buildscript {
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20")
+        // FlutterFire 17's Firebase BoM includes Kotlin 2.4 metadata.
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
     }
 }
 plugins {
     id("com.android.application") version "9.1.0" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.20" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
 }
 allprojects {
     repositories {
@@ -21,10 +22,8 @@ val newBuildDir: Directory =
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
-    // firebase_analytics 12.3 assumes AGP 9 always enables built-in Kotlin.
-    // Flutter 3.44 opts out, so explicitly apply KGP or its Kotlin plugin class
-    // is absent from the compile jar (flutterfire#18297). Keep this scoped to
-    // the affected dependency until its pinned version is upgraded.
+    // YABus opts out of AGP 9 built-in Kotlin. Keep the analytics plugin
+    // registered when compiling with Flutter 3.44 (flutterfire#18297).
     if (name == "firebase_analytics" &&
         providers.gradleProperty("android.builtInKotlin").orNull == "false") {
         pluginManager.withPlugin("com.android.library") {
