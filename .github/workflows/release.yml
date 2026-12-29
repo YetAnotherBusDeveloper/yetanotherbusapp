@@ -17,6 +17,13 @@ on:
         required: false
         type: boolean
         default: false
+      ios_signing_runner:
+        description: 'macOS runner for signing (use Intel if Arm runners are unavailable)'
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
       prerelease:
         description: 'Mark as pre-release'
         required: false
@@ -716,7 +723,7 @@ jobs:
        (!inputs.testflight_only && needs.create-release.result == 'success'))
     permissions:
       contents: read
-    runs-on: macos-26
+    runs-on: ${{ inputs.ios_signing_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60
     env:
       RELEASE_VERSION: ${{ inputs.version }}
