@@ -27,6 +27,20 @@ on:
         required: false
         type: string
         default: ''
+      google_play_track:
+        description: 'Google Play draft target (Android phone only; skip by default)'
+        required: false
+        type: choice
+        options:
+          - skip
+          - internal
+          - production
+        default: skip
+      google_play_notes:
+        description: 'Android/shared changes in zh-TW only (optional, max 500 characters; editable in Play Console)'
+        required: false
+        type: string
+        default: ''
 
 env:
   FLUTTER_VERSION: 3.44.0
@@ -699,6 +713,61 @@ jobs:
             release-assets/YABus-${{ inputs.version }}-linux-x86_64.AppImage
             release-assets/YABus-${{ inputs.version }}-macos.dmg
             release-assets/YABus-${{ inputs.version }}-web.zip
+
+  # ── Google Play (Android phone only; never auto-submit) ─────────
+  upload-google-play:
+    name: Create Google Play draft
+    needs: create-release
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.testflight_only &&
+      (inputs.google_play_track == 'internal' || inputs.google_play_track == 'production')
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: google-play-yabus
+      cancel-in-progress: false
+    steps:
+      - name: Prepare Android-only release notes
+        id: play-notes
+        shell: bash
+        env:
+          PLAY_NOTES: ${{ inputs.google_play_notes }}
+          PLAY_TRACK: ${{ inputs.google_play_track }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          if os.environ["PLAY_TRACK"] == "production" and os.environ["PRERELEASE"] == "true":
+              raise SystemExit("Prereleases may only target the internal testing track.")
+          notes = os.environ["PLAY_NOTES"].strip()
+          if len(notes) > 500:
+              raise SystemExit("Google Play release notes must have at most 500 Unicode characters.")
+          if notes:
+              directory = Path(os.environ["RUNNER_TEMP"]) / "google-play-whatsnew"
+              directory.mkdir()
+              (directory / "whatsnew-zh-TW").write_text(notes, encoding="utf-8")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write(f"directory={directory}\n")
+          PY
+      - name: Download signed Android AppBundle
+        uses: actions/download-artifact@v5
+        with:
+          name: android-aab-release
+          path: play-release
+      - name: Upload Android phone release as draft
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: tw.avianjay.taiwanbus.flutter
+          releaseFiles: play-release/YABus-${{ inputs.version }}.aab
+          tracks: ${{ inputs.google_play_track }}
+          status: draft
+          whatsNewDirectory: ${{ steps.play-notes.outputs.directory }}
 
   # Keep Apple credentials and the signed IPA off the sideload/release runner.
   upload-testflight:
