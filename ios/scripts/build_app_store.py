@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
+import configure_firebase
+
 TEAM = "J4ZJ9YAM8U"
 APP = "tw.avianjay.taiwanbus.flutter"
 WIDGET = APP + ".widgets"
@@ -316,6 +318,10 @@ def verify_ipa(work, ipa, profiles):
         check_entitlements(
             bundle, profile["ApplicationIdentifierPrefix"][0], plistlib.loads(signed)
         )
+        if bundle == APP:
+            configure_firebase.verify(app, info)
+        elif (path / configure_firebase.FILE).exists():
+            raise SystemExit("Firebase configuration must not be embedded in extensions or Watch")
         print(f"Verified {bundle} signature, profile, entitlements and version")
 
 

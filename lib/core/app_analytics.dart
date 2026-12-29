@@ -77,9 +77,7 @@ class AppAnalytics {
     required BusProvider provider,
     required int routeKey,
   }) {
-    return _logEvent('route_visit_recorded', {
-      'provider': provider.name,
-    });
+    return _logEvent('route_visit_recorded', {'provider': provider.name});
   }
 
   Future<void> logProviderChanged({
@@ -103,15 +101,11 @@ class AppAnalytics {
   }
 
   Future<void> logThemeModeChanged(ThemeMode themeMode) {
-    return _logEvent('theme_mode_changed', {
-      'theme_mode': themeMode.name,
-    });
+    return _logEvent('theme_mode_changed', {'theme_mode': themeMode.name});
   }
 
   Future<void> logAmoledPreferenceChanged(bool enabled) {
-    return _logEvent('amoled_theme_changed', {
-      'enabled': enabled,
-    });
+    return _logEvent('amoled_theme_changed', {'enabled': enabled});
   }
 
   Future<void> logChristmasThemeChanged(
@@ -141,9 +135,7 @@ class AppAnalytics {
   }
 
   Future<void> logBackgroundImagesApplied({required int pageCount}) {
-    return _logEvent('background_images_applied', {
-      'page_count': pageCount,
-    });
+    return _logEvent('background_images_applied', {'page_count': pageCount});
   }
 
   Future<void> logBackgroundImagesCleared() {
@@ -151,15 +143,11 @@ class AppAnalytics {
   }
 
   Future<void> logFavoriteGroupCreated({required int groupCount}) {
-    return _logEvent('favorite_group_created', {
-      'group_count': groupCount,
-    });
+    return _logEvent('favorite_group_created', {'group_count': groupCount});
   }
 
   Future<void> logFavoriteGroupDeleted({required int groupCount}) {
-    return _logEvent('favorite_group_deleted', {
-      'group_count': groupCount,
-    });
+    return _logEvent('favorite_group_deleted', {'group_count': groupCount});
   }
 
   Future<void> logFavoriteStopSaved({
@@ -283,9 +271,8 @@ class AppAnalytics {
   }
 
   static Future<FirebaseAnalytics?> _initializeFirebaseAnalytics() async {
-    if (kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.android &&
-            defaultTargetPlatform != TargetPlatform.iOS)) {
+    // Bundling Firebase for iOS push is not consent to enable Analytics.
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return null;
     }
 

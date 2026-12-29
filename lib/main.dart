@@ -76,9 +76,9 @@ Future<void> main(List<String> args) async {
           );
           if (isFirstLaunch) return;
           unawaited(
-            AnnouncementPushService.instance.initialize().catchError(
-              (Object _) {},
-            ),
+            AnnouncementPushService.instance
+                .initialize(locale: controller.settings.language)
+                .catchError((Object _) {}),
           );
         }),
       );

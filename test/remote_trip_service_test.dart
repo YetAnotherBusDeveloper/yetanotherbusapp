@@ -87,7 +87,35 @@ void main() {
     expect(RemoteTripRequest.fromJson({...json, 'status': 'expired'}), isNull);
   });
 
-  test('only Android can start tracking from a notification tap', () {
+  test('rejects expired, malformed and off-origin account push links', () {
+    const reminder = {'type': 'arrival_reminder', 'link': '/route/tpe/1'};
+    for (final raw in ['1', 'invalid', '-1']) {
+      expect(
+        RemotePushAction.fromData({...reminder, 'expires_at': raw}),
+        isNull,
+      );
+    }
+    for (final link in [
+      'https://evil.example/route/tpe/1',
+      '//evil.example/route/tpe/1',
+      'file:///route/tpe/1',
+      'https://busapp.avianjay.sbs:8080/route/tpe/1',
+    ]) {
+      expect(RemotePushAction.fromData({...reminder, 'link': link}), isNull);
+    }
+    expect(
+      pushExpired({
+        'expires_at': '3',
+      }, now: DateTime.fromMillisecondsSinceEpoch(3000)),
+      isTrue,
+    );
+    expect(
+      pushExpired({}, now: DateTime.fromMillisecondsSinceEpoch(3000)),
+      isFalse,
+    );
+  });
+
+  test('native phones can confirm tracking; browsers cannot', () {
     expect(
       RemoteTripService.tripTrackingCapability(
         isWeb: false,
@@ -100,7 +128,7 @@ void main() {
         isWeb: false,
         platform: TargetPlatform.iOS,
       ),
-      'none',
+      'confirm',
     );
     expect(
       RemoteTripService.tripTrackingCapability(
@@ -185,17 +213,60 @@ void main() {
       expect(requests.map((request) => request.method), ['PUT', 'GET']);
     });
 
-    test('registers the push token on the signed-in device', () async {
+    test('registers the FID on the signed-in device', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      expect(await RemoteTripService.instance.registerPush(' fcm-1 '), isTrue);
+      expect(
+        await RemoteTripService.instance.registerPush(
+          ' fcm-1 ',
+          installationKey: 'a' * 64,
+        ),
+        isTrue,
+      );
       final request = requests.single;
       expect(request.method, 'PUT');
       expect(request.url.path, '/api/v1/account/devices/current/push');
       expect(request.headers['Authorization'], 'Bearer device-token');
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      expect(body['token'], 'fcm-1');
+      expect(body['fid'], 'fcm-1');
+      expect(body.containsKey('token'), isFalse);
       expect(body['capabilities'], containsPair('notifications', true));
     });
+
+    test(
+      'device and Discord controls do not use a stale account or a submitted user id',
+      () async {
+        responseBody = {
+          'devices': [
+            {'device_id': '42', 'push_platform': 'ios'},
+          ],
+          'links': [
+            {'client_id': 'discord-bot', 'link_id': '95'},
+            {'client_id': 'other'},
+          ],
+        };
+        final service = RemoteTripService.instance;
+        final data = await service.integrationDevices();
+        expect(data.devices.single['push_platform'], 'ios');
+        expect(data.links.single['link_id'], '95');
+        AuthTokenStore.token = 'switched';
+        expect(
+          await service.unlinkDiscord(linkId: '95', login: 'device-token'),
+          isFalse,
+        );
+        expect(
+          await service.unlinkDiscord(linkId: '../logout', login: 'switched'),
+          isFalse,
+        );
+        expect(requests, hasLength(2));
+        expect(
+          await service.unlinkDiscord(linkId: '95', login: 'switched'),
+          isTrue,
+        );
+        expect(requests.last.method, 'DELETE');
+        expect(requests.last.url.path, '/api/v1/account/integrations/links/95');
+        expect(requests.last.body, isEmpty);
+      },
+    );
 
     test('does nothing while signed out', () async {
       AuthTokenStore.token = null;

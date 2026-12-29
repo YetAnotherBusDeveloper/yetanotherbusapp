@@ -19,7 +19,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 9.9.9+1
 
 environment:
-  sdk: ^3.11.4
+  sdk: ^3.12.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -57,9 +57,9 @@ dependencies:
   flutter_map: ^8.2.2
   latlong2: ^0.9.1
   flutter_native_splash: ^2.4.6
-  firebase_core: ^4.1.1
-  firebase_analytics: ^12.0.1
-  firebase_messaging: ^16.2.0
+  firebase_core: ^5.3.0
+  firebase_analytics: ^13.2.0
+  firebase_messaging: ^17.2.0
   image_picker: ^1.1.2
   palette_generator: ^0.3.3+6
   dynamic_color: ^1.8.1

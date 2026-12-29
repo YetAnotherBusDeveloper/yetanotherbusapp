@@ -1815,6 +1815,174 @@ abstract class AppLocalizations {
   /// **'Background trip alerts'**
   String get backgroundTripTitle;
 
+  /// No description provided for @pushAnnouncements.
+  ///
+  /// In en, this message translates to:
+  /// **'Announcement notifications'**
+  String get pushAnnouncements;
+
+  /// No description provided for @pushLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only on this device. Remote notifications do not control local boarding or arrival alerts.'**
+  String get pushLocalOnly;
+
+  /// No description provided for @pushAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Account notifications'**
+  String get pushAccount;
+
+  /// No description provided for @pushAccountDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'When signed in, receive arrival reminders and trip requests from linked services such as Discord. Turn on background trip alerts for requests. Tracking never starts silently.'**
+  String get pushAccountDetail;
+
+  /// No description provided for @pushAccountWeb.
+  ///
+  /// In en, this message translates to:
+  /// **'Receive arrival reminders for your signed-in account. Start trip tracking on Android or iOS.'**
+  String get pushAccountWeb;
+
+  /// No description provided for @pushRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Registered for remote notifications'**
+  String get pushRegistered;
+
+  /// No description provided for @pushNotRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up notifications on this device'**
+  String get pushNotRegistered;
+
+  /// No description provided for @pushDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote notifications are off'**
+  String get pushDisabled;
+
+  /// No description provided for @pushDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are blocked. Allow them in your device or browser settings, then try again.'**
+  String get pushDenied;
+
+  /// No description provided for @pushSystemSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open system settings'**
+  String get pushSystemSettings;
+
+  /// No description provided for @pushRetrying.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes have not synced. Reconnect and retry.'**
+  String get pushRetrying;
+
+  /// No description provided for @pushWaitingForApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for Apple to register this device…'**
+  String get pushWaitingForApple;
+
+  /// No description provided for @pushUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote notifications are unavailable. Local alerts are separate.'**
+  String get pushUnavailable;
+
+  /// No description provided for @pushReviewTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Review trip'**
+  String get pushReviewTrip;
+
+  /// No description provided for @pushBoarded.
+  ///
+  /// In en, this message translates to:
+  /// **'I’m on board'**
+  String get pushBoarded;
+
+  /// No description provided for @pushNotBoarded.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on board yet'**
+  String get pushNotBoarded;
+
+  /// No description provided for @pushDiscordDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord Bot and devices'**
+  String get pushDiscordDevices;
+
+  /// No description provided for @pushLinkGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Use /yabus link in Discord and approve the same Discord identity on the YABus account page. Use /track to choose a phone or /remind add to notify all eligible devices. Manage this device under Usage and updates.'**
+  String get pushLinkGuide;
+
+  /// No description provided for @pushNotLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord Bot is not linked'**
+  String get pushNotLinked;
+
+  /// No description provided for @pushLinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord Bot linked'**
+  String get pushLinked;
+
+  /// No description provided for @pushThisDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'This device'**
+  String get pushThisDevice;
+
+  /// No description provided for @pushArrival.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival reminders'**
+  String get pushArrival;
+
+  /// No description provided for @pushTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip requests'**
+  String get pushTrip;
+
+  /// No description provided for @pushForegroundOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip requests when opening YABus only'**
+  String get pushForegroundOnly;
+
+  /// No description provided for @pushNoDeviceAlerts.
+  ///
+  /// In en, this message translates to:
+  /// **'No account notifications'**
+  String get pushNoDeviceAlerts;
+
+  /// No description provided for @pushManageError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update the account. Check your connection and try again.'**
+  String get pushManageError;
+
+  /// No description provided for @pushUnlink.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink Discord Bot'**
+  String get pushUnlink;
+
+  /// No description provided for @pushUnlinkConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'This cancels pending Discord trip requests and stops Discord messages. It does not stop an active trip, app reminders or Discord sign-in.'**
+  String get pushUnlinkConfirm;
+
   /// No description provided for @foregroundTripPromptsTitle.
   ///
   /// In en, this message translates to:

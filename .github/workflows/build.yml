@@ -522,6 +522,10 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Re-resolve stale macOS Firebase pods on the disposable PR runner
+        if: github.event_name == 'pull_request'
+        run: mv macos/Podfile.lock "$RUNNER_TEMP/previous-macos-Podfile.lock"
+
       - name: Build macOS
         run: >
           flutter build macos --release
@@ -534,6 +538,14 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=macos-release
+
+      - name: Record resolved macOS dependencies for PR review
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-resolved-pods
+          path: macos/Podfile.lock
+          retention-days: 3
 
       - name: Package macOS DMG
         shell: bash
@@ -575,6 +587,16 @@ jobs:
       - name: Prepare iOS build
         run: flutter precache --ios
 
+      - name: Re-resolve stale iOS Firebase pods on the disposable PR runner
+        if: github.event_name == 'pull_request'
+        run: mv ios/Podfile.lock "$RUNNER_TEMP/previous-ios-Podfile.lock"
+
+      - name: Stage optional Firebase client configuration (trusted builds only)
+        if: github.event_name != 'pull_request'
+        env:
+          IOS_FIREBASE_PLIST_BASE64: ${{ secrets.IOS_FIREBASE_PLIST_BASE64 }}
+        run: python3 ios/scripts/configure_firebase.py prepare
+
       # Generate Flutter settings and install pods; let xcodebuild report build errors directly.
       - name: Configure iOS build without codesign
         env:
@@ -591,6 +613,14 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=ios-unsigned-ipa
+
+      - name: Record resolved iOS dependencies for PR review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-resolved-pods
+          path: ios/Podfile.lock
+          retention-days: 3
 
       - name: Archive YABus.app
         env:

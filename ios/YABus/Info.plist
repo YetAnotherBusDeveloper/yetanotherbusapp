@@ -85,9 +85,19 @@
 		</dict>
 		<key>NSSupportsLiveActivities</key>
 		<true/>
+		<key>YABusAPNsEnvironment</key>
+		<string>$(YABUS_APNS_ENVIRONMENT)</string>
+		<key>FirebaseMessagingAutoInitEnabled</key>
+		<false/>
+		<key>FirebaseMessagingInstallationIdEnabled</key>
+		<true/>
+		<key>FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED</key>
+		<true/>
 		<key>UIBackgroundModes</key>
 		<array>
 			<string>location</string>
+			<string>remote-notification</string>
+			<string>fetch</string>
 		</array>
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>

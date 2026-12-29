@@ -495,6 +495,10 @@ jobs:
           grep '^version:' pubspec.yaml
       - name: Prepare iOS build
         run: flutter precache --ios
+      - name: Stage optional iOS Firebase client configuration
+        env:
+          IOS_FIREBASE_PLIST_BASE64: ${{ secrets.IOS_FIREBASE_PLIST_BASE64 }}
+        run: python3 ios/scripts/configure_firebase.py prepare
       # Generate Flutter settings and install pods; let xcodebuild report build errors directly.
       - name: Configure iOS build without codesign
         run: >
@@ -726,6 +730,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Require Firebase client configuration for TestFlight and App Store
+        env:
+          IOS_FIREBASE_PLIST_BASE64: ${{ secrets.IOS_FIREBASE_PLIST_BASE64 }}
+        run: python3 ios/scripts/configure_firebase.py prepare --required
       - name: Configure App Store build and install pods
         shell: bash
         run: |
@@ -740,7 +748,6 @@ jobs:
             --flavor="$IOS_FLAVOR" \
             --build-name="$RELEASE_VERSION" --build-number="$IOS_BUILD_NUMBER" \
             --dart-define=APP_BUILD_APP_STORE=true \
-            --dart-define=YABUS_APNS_ENVIRONMENT=production \
             --dart-define=APP_GIT_SHA="$APP_GIT_SHA" \
             --dart-define=APP_UPDATE_CHANNEL="$APP_UPDATE_CHANNEL" \
             --dart-define=APP_REPO_OWNER="$APP_REPO_OWNER" \

@@ -1,4 +1,5 @@
 import Flutter
+import firebase_messaging
 import GoogleMaps
 import UIKit
 import UserNotifications
@@ -16,6 +17,9 @@ import flutter_local_notifications
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     }
+    // UIScene registers Flutter plugins later. Set this before launch returns.
+    // FlutterFire retains FlutterAppLifeCycleProvider as the shared delegate.
+    FLTFirebaseMessagingPlugin.configureNotificationCenterDelegate()
     GMSServices.provideAPIKey("AIzaSyBYliaV-a04zp5u7rhLr9UVaa0wDbfjwf8")
     WatchSyncBridge.shared.activate()
     if let registrar = registrar(forPlugin: "YABusHostBridges") {
@@ -34,7 +38,9 @@ import flutter_local_notifications
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
-    AnnouncementPushBridge.shared.registered(deviceToken)
+    // FlutterFire >=17.1 lets the Firebase SDK derive the token type from
+    // the provisioning profile. Never infer the APNs environment from DEBUG.
+    AnnouncementPushBridge.shared.apnsReady()
   }
 
   override func userNotificationCenter(
@@ -42,10 +48,12 @@ import flutter_local_notifications
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    if AnnouncementPushBridge.announcementID(notification) != nil {
+    if AnnouncementPushBridge.isLegacy(notification) {
       completionHandler([.banner, .list, .sound])
       return
     }
+    // FlutterFire 17 leaves forwarded local notifications to their owner.
+    // The local plugin's per-notification presentation options are preserved.
     super.userNotificationCenter(
       center, willPresent: notification, withCompletionHandler: completionHandler
     )
@@ -56,13 +64,15 @@ import flutter_local_notifications
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    if AnnouncementPushBridge.announcementID(response.notification) != nil {
+    if AnnouncementPushBridge.isLegacy(response.notification) {
       DispatchQueue.main.async {
         AnnouncementPushBridge.shared.open(response)
         completionHandler()
       }
       return
     }
+    // Response handling must still reach flutter_local_notifications,
+    // including its background action isolate, even when FCM is enabled.
     super.userNotificationCenter(
       center, didReceive: response, withCompletionHandler: completionHandler
     )
@@ -106,15 +116,17 @@ import flutter_local_notifications
   }
 }
 
-// Direct APNs messages don't carry Firebase message IDs. Keep their token and
-// notification callbacks separate from FCM and local trip notifications.
+// FlutterFire owns FCM. This bridge only conveys APNs readiness (not the
+// token), old TestFlight announcement taps and UIScene cold-launch responses.
 final class AnnouncementPushBridge {
   static let shared = AnnouncementPushBridge()
+  static var environment: String {
+    let configured = Bundle.main.object(forInfoDictionaryKey: "YABusAPNsEnvironment") as? String
+    return configured == "production" ? "production" : "sandbox"
+  }
   private var channel: FlutterMethodChannel?
   private var ready = false
-  private var authorized = false
-  private var earlyToken: Data?
-  private var pendingID: String?
+  private var pending: [String: String]?
   private var lastRequestID: String?
 
   func configure(messenger: FlutterBinaryMessenger) {
@@ -124,67 +136,60 @@ final class AnnouncementPushBridge {
       binaryMessenger: messenger
     )
     channel.setMethodCallHandler { [weak self] call, result in
-      guard let self, call.method == "start" else {
+      guard let self else { return result(FlutterMethodNotImplemented) }
+      switch call.method {
+      case "start":
+        self.ready = true
+        var initial = ["environment": Self.environment] as [String: Any]
+        if let pending = self.pending { initial["open"] = pending }
+        self.pending = nil
+        result(initial)
+      case "register":
+        UIApplication.shared.registerForRemoteNotifications()
+        result(nil)
+      default:
         result(FlutterMethodNotImplemented)
-        return
       }
-      self.ready = true
-      result(self.pendingID)
-      self.pendingID = nil
-      self.refreshRegistration()
     }
     self.channel = channel
   }
 
-  func refreshRegistration() {
-    guard ready else { return }
-    UNUserNotificationCenter.current().getNotificationSettings { settings in
-      DispatchQueue.main.async {
-        let allowed: [UNAuthorizationStatus] = [.authorized, .provisional, .ephemeral]
-        self.authorized = allowed.contains(settings.authorizationStatus)
-        guard self.authorized else {
-          self.earlyToken = nil
-          return
-        }
-        if let token = self.earlyToken {
-          self.earlyToken = nil
-          self.registered(token)
-        } else {
-          UIApplication.shared.registerForRemoteNotifications()
-        }
-      }
-    }
+  func apnsReady() {
+    if ready { channel?.invokeMethod("onApnsReady", arguments: nil) }
   }
 
-  func registered(_ token: Data) {
-    guard !token.isEmpty else { return }
-    // A plugin can initiate registration before the Flutter listener is ready.
-    guard ready, authorized else {
-      earlyToken = token
-      return
-    }
-    channel?.invokeMethod("onToken", arguments: token.map { String(format: "%02x", $0) }.joined())
+  static func isLegacy(_ notification: UNNotification) -> Bool {
+    let info = notification.request.content.userInfo
+    return notification.request.trigger is UNPushNotificationTrigger
+      && info["gcm.message_id"] == nil && info["announcement_id"] is String
   }
 
-  static func announcementID(_ notification: UNNotification) -> String? {
-    guard notification.request.trigger is UNPushNotificationTrigger,
-      let id = notification.request.content.userInfo["announcement_id"] as? String,
-      !id.isEmpty
+  static func openData(action: String, userInfo: [AnyHashable: Any]) -> [String: String]? {
+    guard action == UNNotificationDefaultActionIdentifier || action == "yabus_trip_review" else {
+      return nil
+    }
+    var data = [String: String]()
+    for key in ["type", "request_id", "reminder_id", "fired_at", "link", "expires_at", "announcement_id"] {
+      data[key] = userInfo[key] as? String
+    }
+    if data["announcement_id"] != nil { return data }
+    guard userInfo["gcm.message_id"] is String,
+      data["type"] == "trip_request" || data["type"] == "arrival_reminder"
     else { return nil }
-    return id
+    return data
   }
 
   func open(_ response: UNNotificationResponse) {
-    // A cold start may arrive from both the scene and the notification delegate.
-    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-      let id = Self.announcementID(response.notification),
-      lastRequestID != response.notification.request.identifier
+    let request = response.notification.request
+    guard request.trigger is UNPushNotificationTrigger,
+      let data = Self.openData(action: response.actionIdentifier, userInfo: request.content.userInfo),
+      lastRequestID != request.identifier
     else { return }
-    lastRequestID = response.notification.request.identifier
+    lastRequestID = request.identifier
     if ready {
-      channel?.invokeMethod("onOpen", arguments: id)
+      channel?.invokeMethod("onOpen", arguments: data)
     } else {
-      pendingID = id
+      pending = data
     }
   }
 }

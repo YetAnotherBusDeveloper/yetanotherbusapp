@@ -4,17 +4,15 @@ import 'dart:convert';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:http/http.dart' as http;
 
-import 'api_http.dart';
-import 'api_config.dart';
-import 'api_user_agent.dart';
 import 'app_routes.dart';
 import 'firebase_bootstrap.dart';
 import 'foreground_web_notification.dart';
 import 'remote_trip_service.dart';
-import 'startup_permission_service.dart';
+import 'push_registration.dart';
+import 'trip_monitor_notifications.dart';
 
 class AnnouncementPushService {
   AnnouncementPushService._();
@@ -35,11 +33,6 @@ class AnnouncementPushService {
   static const _apnsChannel = MethodChannel(
     'tw.avianjay.taiwanbus.flutter/announcement_push',
   );
-  static const _apnsEnvironment = String.fromEnvironment(
-    'YABUS_APNS_ENVIRONMENT',
-    defaultValue: kReleaseMode ? 'production' : 'sandbox',
-  );
-
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
   final StreamController<String> _announcementOpens =
@@ -47,13 +40,16 @@ class AnnouncementPushService {
   final StreamController<RemotePushAction> _remoteOpens =
       StreamController<RemotePushAction>.broadcast();
   RemotePushAction? _pendingInitialRemoteAction;
-  String? _lastToken;
+  final registration = PushRegistration();
   Future<void>? _initializationFuture;
 
   bool _localNotificationsReady = false;
   String? _pendingInitialAnnouncementId;
-  String? _webVapidKey;
-  String? _registeredApnsToken;
+  bool _listenersReady = false;
+  bool _initialized = false;
+  bool _launchRead = false;
+  final Map<String, DateTime> _recentOpens = {};
+  final Map<String, DateTime> _recentForeground = {};
 
   Stream<String> get announcementOpens => _announcementOpens.stream;
 
@@ -66,18 +62,9 @@ class AnnouncementPushService {
     return action;
   }
 
-  @visibleForTesting
-  set lastTokenForTesting(String? token) => _lastToken = token;
-
-  /// Binds the current FCM token to the signed-in account (call after
+  /// Binds the current FCM registration to the signed-in account (call after
   /// sign-in or when the stored session is restored).
-  Future<void> syncAccountPushRegistration() async {
-    final token = _lastToken;
-    if (token == null) {
-      return;
-    }
-    await RemoteTripService.instance.registerPush(token);
-  }
+  Future<void> syncAccountPushRegistration() => registration.syncAccount();
 
   String? takePendingAnnouncementId() {
     final id = _pendingInitialAnnouncementId;
@@ -85,100 +72,162 @@ class AnnouncementPushService {
     return id;
   }
 
-  Future<void> initialize() {
-    return _initializationFuture ??= _initializeInternal();
+  bool get _apple => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  Future<void> initialize({Locale? locale}) {
+    return _initializationFuture ??= _initializeInternal(locale)
+        .catchError((Object _) {
+          registration.unavailable();
+        })
+        .whenComplete(() {
+          if (!_initialized) _initializationFuture = null;
+        });
   }
 
-  Future<void> _initializeInternal() async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-      await _initializeApns();
-      return;
+  Future<void> retry({Locale? locale, bool ask = false}) async {
+    if (!_initialized) {
+      await initialize(locale: locale);
+    } else {
+      await registration.refresh(ask: ask);
     }
-    if (!kIsWeb && defaultTargetPlatform != TargetPlatform.android) {
-      return;
-    }
+  }
 
+  bool _started = false;
+  void activeChanged(bool active, {Locale? locale}) {
+    registration.setActive(active);
+    // Do not introduce an extra first-launch permission prompt.
+    if (active && _started) unawaited(retry(locale: locale));
+  }
+
+  Future<void> _initializeInternal(Locale? locale) async {
+    if (!kIsWeb && !RemoteTripService.supportsForegroundTrips) return;
+    _started = true;
+    String? environment;
+    if (_apple) {
+      // UIScene may have connected before the engine or Firebase existed.
+      // Only responses are replayed. A received alert never starts tracking.
+      _apnsChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onOpen') _openNative(call.arguments);
+        if (call.method == 'onApnsReady' && _initialized) {
+          unawaited(registration.refresh());
+        }
+      });
+      final initial = await _apnsChannel.invokeMethod<Object?>('start');
+      if (initial is Map) {
+        _openNative(initial['open']);
+        final value = initial['environment'];
+        if (value == 'sandbox' || value == 'production') {
+          environment = value as String;
+        }
+      } else {
+        _openNative(initial);
+      }
+      await TripMonitorNotifications.initializeIOS(locale: locale);
+    } else if (!kIsWeb) {
+      // Local Android notifications outlive the process and Firebase setup.
+      await _openLocalLaunchNotification();
+    }
+    await registration.loadPreferences();
     final bootstrap = await FirebaseBootstrap.initialize();
-    _webVapidKey = bootstrap.webVapidKey;
-    if (!bootstrap.firebaseReady || !bootstrap.messagingReady) {
-      // A local notification from an earlier process can still launch the
-      // Android app. Reading its intent needs neither FCM nor permission.
-      if (!kIsWeb) {
-        await _openLocalLaunchNotification();
-      }
+    if (!bootstrap.firebaseReady ||
+        !bootstrap.messagingReady ||
+        (kIsWeb && !await FirebaseMessaging.instance.isSupported())) {
+      registration.unavailable();
       return;
     }
-
-    if (kIsWeb) {
-      final supported = await FirebaseMessaging.instance.isSupported();
-      if (!supported) {
-        return;
+    final messaging = FirebaseMessaging.instance;
+    if (!_apple && !kIsWeb) {
+      try {
+        await _initializeLocalNotifications();
+      } catch (_) {
+        // Failure to create a local foreground channel must not block
+        // remote notification launches or permission synchronization.
       }
     }
-
-    await _initializeLocalNotifications();
-
-    FirebaseMessaging.onMessage.listen((message) {
-      unawaited(_handleForegroundMessage(message));
-    });
-    FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      final remote = RemotePushAction.fromData(message.data);
-      if (remote != null) {
-        _queueRemoteOpen(remote);
-        return;
-      }
-      _queueAnnouncementOpen(_announcementIdFromMessage(message));
-    });
-    FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-      unawaited(_registerToken(token));
-    });
-
-    // Before the token is registered, which the permission prompt or a poor
-    // network can hold up: a tapped trip request is not to wait for that.
-    await _openInitialMessage();
-    await _requestPermissionAndSyncToken();
+    if (!_listenersReady) {
+      _listenersReady = true;
+      FirebaseMessaging.onMessage.listen((message) {
+        if (!_apple) {
+          unawaited(
+            _handleForegroundMessage(message).catchError((Object _) {}),
+          );
+        }
+      });
+      FirebaseMessaging.onMessageOpenedApp.listen(
+        (message) => _openData(message.data),
+      );
+      messaging.onRegistered.listen(
+        registration.registered,
+        onError: (Object _) {
+          unawaited(registration.refresh());
+        },
+      );
+      messaging.onUnregistered.listen(
+        registration.unregistered,
+        onError: (Object _) {
+          unawaited(registration.refresh());
+        },
+      );
+    }
+    try {
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) _openData(initial.data);
+    } catch (_) {
+      // A failed initial read must not disable future opens.
+    }
+    if (_apple) {
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        sound: true,
+      );
+      await _apnsChannel.invokeMethod<void>('register');
+    }
+    _initialized = true;
+    await registration.connect(
+      environment: environment,
+      webVapidKey: bootstrap.webVapidKey,
+    );
   }
 
-  Future<void> _openInitialMessage() async {
-    RemoteMessage? initialMessage;
-    try {
-      initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-    } catch (_) {
-      // Opening what launched the app must not keep push from being set up.
+  void _openNative(Object? payload) {
+    if (payload is String) {
+      _openData({'announcement_id': payload});
+    } else if (payload is Map) {
+      _openData(Map<String, dynamic>.from(payload));
     }
-    if (initialMessage == null) {
-      return;
-    }
-    final remote = RemotePushAction.fromData(initialMessage.data);
+  }
+
+  // UIScene, the delegate and FlutterFire may describe the same interaction.
+  // Bound the suppression window so verification failures remain retryable.
+  bool _duplicate(Map<String, DateTime> seen, Map<String, dynamic> data) {
+    final now = DateTime.now();
+    seen.removeWhere(
+      (_, at) => now.difference(at) > const Duration(seconds: 8),
+    );
+    final key = jsonEncode([
+      data['announcement_id'],
+      data['request_id'],
+      data['reminder_id'],
+      data['fired_at'],
+      data['link'],
+    ]);
+    if (seen.containsKey(key)) return true;
+    if (seen.length >= 64) seen.remove(seen.keys.first);
+    seen[key] = now;
+    return false;
+  }
+
+  void _openData(Map<String, dynamic> data) {
+    if (pushExpired(data) || _duplicate(_recentOpens, data)) return;
+    final remote = RemotePushAction.fromData(data);
     if (remote != null) {
       _queueRemoteOpen(remote, storeAsPending: true);
-    } else {
+    } else if (data['announcement_id'] is String) {
       _queueAnnouncementOpen(
-        _announcementIdFromMessage(initialMessage),
+        data['announcement_id'] as String,
         storeAsPending: true,
       );
     }
-  }
-
-  Future<void> _initializeApns() async {
-    _apnsChannel.setMethodCallHandler((call) async {
-      final value = call.arguments;
-      if (value is! String || value.trim().isEmpty) return;
-      switch (call.method) {
-        case 'onOpen':
-          _queueAnnouncementOpen(value, storeAsPending: true);
-        case 'onToken':
-          // Retry after a failed upload on the next activation, but don't
-          // upload the same token every time the app returns to foreground.
-          if (_registeredApnsToken == value) return;
-          _registeredApnsToken = value;
-          final ok = await _registerToken(value, apns: true);
-          if (!ok && _registeredApnsToken == value) _registeredApnsToken = null;
-      }
-    });
-    await StartupPermissionService.instance.requestInitialPermissions();
-    final initialId = await _apnsChannel.invokeMethod<String>('start');
-    _queueAnnouncementOpen(initialId, storeAsPending: true);
   }
 
   Future<void> _initializeLocalNotifications() async {
@@ -222,6 +271,8 @@ class AnnouncementPushService {
   }
 
   Future<void> _openLocalLaunchNotification() async {
+    if (_launchRead) return;
+    _launchRead = true;
     // A tap on one of these notifications that launched the app is not
     // passed to the callback above: it is only told here. Shown while the
     // app was in front (a trip request, an arrival reminder, an
@@ -256,71 +307,11 @@ class AnnouncementPushService {
   Future<void> initializeLocalNotificationsForTesting() =>
       _initializeLocalNotifications();
 
-  Future<void> _requestPermissionAndSyncToken() async {
-    final settings = await FirebaseMessaging.instance.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-    if (settings.authorizationStatus == AuthorizationStatus.denied) {
-      return;
-    }
-    if (kIsWeb && (_webVapidKey == null || _webVapidKey!.trim().isEmpty)) {
-      return;
-    }
-
-    final token = await FirebaseMessaging.instance.getToken(
-      vapidKey: kIsWeb ? _webVapidKey : null,
-    );
-    if (token == null || token.trim().isEmpty) {
-      return;
-    }
-    await _registerToken(token);
-  }
-
-  Future<bool> _registerToken(String token, {bool apns = false}) async {
-    final normalizedToken = token.trim();
-    if (normalizedToken.isEmpty) {
-      return false;
-    }
-    if (!apns) {
-      // Known from here on, so that a sign-in finishing while the request
-      // below is out can bind it.
-      _lastToken = normalizedToken;
-    }
-
-    var registered = false;
-    try {
-      final endpoint = apns ? 'apns-token' : 'fcm-token';
-      final response = await http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/api/v1/push/$endpoint'),
-            headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
-            body: jsonEncode({
-              'token': normalizedToken,
-              if (apns)
-                'environment': _apnsEnvironment
-              else
-                'platform': kIsWeb ? 'web' : 'android',
-            }),
-          )
-          .timeout(apiRequestTimeout);
-      registered = response.statusCode >= 200 && response.statusCode < 300;
-    } catch (_) {
-      // Anonymous registration is best effort: an FCM token is still bound
-      // to the account below.
-    }
-    // BusAPI sends only announcements through APNs: that token must not be
-    // taken for the FCM one an account's trip requests are pushed to. Nor may
-    // one replaced meanwhile take its successor's place.
-    if (!apns && _lastToken == normalizedToken) {
-      await RemoteTripService.instance.registerPush(normalizedToken);
-    }
-    return registered;
-  }
-
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    if (pushExpired(message.data) ||
+        _duplicate(_recentForeground, message.data)) {
+      return;
+    }
     final remote = RemotePushAction.fromData(message.data);
     if (remote != null) {
       await _showRemoteForegroundNotification(message, remote);

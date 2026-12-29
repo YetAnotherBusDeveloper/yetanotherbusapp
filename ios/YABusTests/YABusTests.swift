@@ -1,14 +1,24 @@
 import Flutter
 import UIKit
+import UserNotifications
 import XCTest
 
 @testable import YABus
 
 class YABusTests: XCTestCase {
 
-  func testExample() {
-    // If you add code to the YABus application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  func testPushSceneColdStartOnlyForExplicitReviewOrDefaultTap() {
+    let trip = ["gcm.message_id": "1", "type": "trip_request", "request_id": "trip_1",
+                "link": "/route/tpe/1", "other": "not forwarded"]
+    let review = AnnouncementPushBridge.openData(action: "yabus_trip_review", userInfo: trip)
+    XCTAssertEqual(review?["request_id"], "trip_1")
+    XCTAssertNil(review?["other"])
+    XCTAssertNil(AnnouncementPushBridge.openData(action: UNNotificationDismissActionIdentifier, userInfo: trip))
+    XCTAssertNil(AnnouncementPushBridge.openData(action: "yabus_boarding_boarded", userInfo: trip))
+    XCTAssertNil(AnnouncementPushBridge.openData(action: "yabus_boarding_not_boarded", userInfo: trip))
+    XCTAssertEqual(AnnouncementPushBridge.openData(
+      action: UNNotificationDefaultActionIdentifier, userInfo: ["announcement_id": "legacy"]
+    )?["announcement_id"], "legacy")
   }
 
   func testBusArrivalAttributesEncoding() throws {

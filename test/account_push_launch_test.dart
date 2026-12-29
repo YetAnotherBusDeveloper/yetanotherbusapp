@@ -10,6 +10,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/core/announcement_push_service.dart';
 import 'package:taiwanbus_flutter/core/auth_token_store.dart';
 import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
@@ -17,14 +18,20 @@ import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('PR #136: a push that launched the app is opened, and its token bound '
-      'to the account, without waiting for the rest of push set-up', () async {
+  test('PR #136: open before permissions; serialize account binding with '
+      'rotation so an older registration cannot win', () async {
     const messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
     const local = MethodChannel('dexterous.com/flutter/local_notifications');
+    const launch = MethodChannel('tw.avianjay.taiwanbus.flutter/app_launch');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     setupFirebaseCoreMocks();
+    SharedPreferences.setMockInitialValues({});
+    messenger.setMockMethodCallHandler(
+      launch,
+      (call) async => '12345678-1234-1234-1234-123456789abc',
+    );
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
     messenger.setMockMethodCallHandler(
@@ -32,6 +39,7 @@ void main() {
       (call) async => call.method == 'initialize' ? true : null,
     );
     final permissionAnswered = Completer<void>();
+    var current = 'fcm-1';
     messenger.setMockMethodCallHandler(messaging, (call) async {
       switch (call.method) {
         case 'Messaging#getInitialMessage':
@@ -45,8 +53,19 @@ void main() {
         case 'Messaging#requestPermission':
           await permissionAnswered.future;
           return {'authorizationStatus': 1};
-        case 'Messaging#getToken':
-          return {'token': 'fcm-1'};
+        case 'Messaging#getNotificationSettings':
+          return {'authorizationStatus': 1};
+        case 'Messaging#setAutoInitEnabled':
+          return {'isAutoInitEnabled': true};
+        case 'Messaging#register':
+          await messenger.handlePlatformMessage(
+            messaging.name,
+            messaging.codec.encodeMethodCall(
+              MethodCall('Messaging#onRegistered', current),
+            ),
+            null,
+          );
+          return {};
       }
       return null;
     });
@@ -55,18 +74,19 @@ void main() {
     final bound = <Object?>[];
     RemoteTripService.instance.clientOverride = MockClient((request) async {
       expect(request.url.path, '/api/v1/account/devices/current/push');
-      bound.add((jsonDecode(request.body) as Map)['token']);
+      bound.add((jsonDecode(request.body) as Map)['fid']);
       return http.Response('{}', 200);
     });
     addTearDown(() {
       messenger.setMockMethodCallHandler(messaging, null);
       messenger.setMockMethodCallHandler(local, null);
+      messenger.setMockMethodCallHandler(launch, null);
       RemoteTripService.instance.clientOverride = null;
       AuthTokenStore.token = null;
       debugDefaultTargetPlatformOverride = null;
     });
 
-    // The registration of each token for announcements, by token.
+    // The registration of each FID for announcements.
     final registrations = <Object?, Completer<http.Response>>{};
     await http.runWithClient(
       () async {
@@ -80,35 +100,33 @@ void main() {
         permissionAnswered.complete();
         await pumpEventQueue();
         expect(registrations.keys, ['fcm-1']);
-        // A sign-in that finishes while the token is still being registered
-        // binds it already.
-        await push.syncAccountPushRegistration();
-        expect(bound, ['fcm-1']);
+        final login = push.syncAccountPushRegistration();
+        expect(bound, isEmpty);
 
+        current = 'fcm-2';
         await messenger.handlePlatformMessage(
           messaging.name,
           messaging.codec.encodeMethodCall(
-            const MethodCall('Messaging#onTokenRefresh', 'fcm-2'),
+            const MethodCall('Messaging#onRegistered', 'fcm-2'),
           ),
           null,
         );
         await pumpEventQueue();
-        expect(registrations.keys, ['fcm-1', 'fcm-2']);
-        // Announcements cannot reach the new token; the account's pushes can.
-        registrations['fcm-2']!.complete(http.Response('{}', 503));
-        await pumpEventQueue();
-        expect(bound, ['fcm-1', 'fcm-2']);
-        // The answer for the token it replaced comes last.
+        expect(registrations.keys, ['fcm-1']);
         registrations['fcm-1']!.complete(http.Response('{}', 200));
+        await pumpEventQueue();
+        expect(registrations.keys, ['fcm-1', 'fcm-2']);
+        // The old response cannot rebind an account after rotation.
+        expect(bound, isEmpty);
+        registrations['fcm-2']!.complete(http.Response('{}', 200));
         await ready;
-        expect(bound, ['fcm-1', 'fcm-2']);
-        await push.syncAccountPushRegistration();
-        expect(bound.last, 'fcm-2');
+        await login;
+        expect(bound, ['fcm-2']);
       },
       () => MockClient((request) {
         expect(request.url.path, '/api/v1/push/fcm-token');
         final answer = Completer<http.Response>();
-        registrations[(jsonDecode(request.body) as Map)['token']] = answer;
+        registrations[(jsonDecode(request.body) as Map)['fid']] = answer;
         return answer.future;
       }),
     );

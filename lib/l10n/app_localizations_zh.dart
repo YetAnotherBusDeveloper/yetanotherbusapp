@@ -948,6 +948,93 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundTripTitle => '背景乘車提醒';
 
   @override
+  String get pushAnnouncements => '公告推播';
+
+  @override
+  String get pushLocalOnly => '只套用到這台裝置。關閉遠端推播不影響本機上車確認或到站提醒。';
+
+  @override
+  String get pushAccount => '帳號推播';
+
+  @override
+  String get pushAccountDetail =>
+      '登入後，接收 Discord 等已連結服務的到站提醒和乘車要求。要接收乘車要求，請一併開啟背景乘車提醒。追蹤不會在背景自行開始。';
+
+  @override
+  String get pushAccountWeb => '接收登入帳號的到站提醒。乘車追蹤請使用 Android 或 iOS 手機。';
+
+  @override
+  String get pushRegistered => '已註冊遠端推播';
+
+  @override
+  String get pushNotRegistered => '設定這台裝置的通知';
+
+  @override
+  String get pushDisabled => '已關閉遠端推播';
+
+  @override
+  String get pushDenied => '通知未獲允許。請到系統或瀏覽器設定開啟通知後再試。';
+
+  @override
+  String get pushSystemSettings => '開啟系統設定';
+
+  @override
+  String get pushRetrying => '變更尚未同步，請連上網路後重試。';
+
+  @override
+  String get pushWaitingForApple => '正在等候 Apple 註冊這台裝置…';
+
+  @override
+  String get pushUnavailable => '暫時無法使用遠端推播，不影響本機提醒。';
+
+  @override
+  String get pushReviewTrip => '檢視乘車要求';
+
+  @override
+  String get pushBoarded => '我已上車';
+
+  @override
+  String get pushNotBoarded => '還沒上車';
+
+  @override
+  String get pushDiscordDevices => 'Discord Bot 與裝置';
+
+  @override
+  String get pushLinkGuide =>
+      '在 Discord 執行 /yabus link，於 YABus 帳戶網頁核准相同的 Discord 身分。使用 /track 選擇手機，或以 /remind add 通知所有可接收的裝置。這台裝置的推播可在「使用與更新」調整。';
+
+  @override
+  String get pushNotLinked => 'Discord Bot 尚未連結';
+
+  @override
+  String get pushLinked => '已連結 Discord Bot';
+
+  @override
+  String get pushThisDevice => '這台裝置';
+
+  @override
+  String get pushArrival => '到站提醒';
+
+  @override
+  String get pushTrip => '乘車要求';
+
+  @override
+  String get pushForegroundOnly => '僅在開啟 App 時詢問乘車要求';
+
+  @override
+  String get pushNoDeviceAlerts => '未啟用帳號通知';
+
+  @override
+  String get pushManageError => '無法更新帳號資訊，請檢查網路後再試。';
+
+  @override
+  String get pushUnlink => '取消連結 Discord Bot';
+
+  @override
+  String get pushUnlinkConfirm =>
+      '待處理的 Discord 乘車要求將取消，Bot 也不會再傳訊息。已開始的行程、App 到站提醒和 Discord 登入不受影響。';
+
+  @override
   String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';
 
   @override
@@ -4755,6 +4842,93 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get backgroundTripTitle => '背景乘車提醒';
+
+  @override
+  String get pushAnnouncements => '公告推播';
+
+  @override
+  String get pushLocalOnly => '只套用到這台裝置。關閉遠端推播不影響本機上車確認或到站提醒。';
+
+  @override
+  String get pushAccount => '帳號推播';
+
+  @override
+  String get pushAccountDetail =>
+      '登入後，接收 Discord 等已連結服務的到站提醒和乘車要求。要接收乘車要求，請一併開啟背景乘車提醒。追蹤不會在背景自行開始。';
+
+  @override
+  String get pushAccountWeb => '接收登入帳號的到站提醒。乘車追蹤請使用 Android 或 iOS 手機。';
+
+  @override
+  String get pushRegistered => '已註冊遠端推播';
+
+  @override
+  String get pushNotRegistered => '設定這台裝置的通知';
+
+  @override
+  String get pushDisabled => '已關閉遠端推播';
+
+  @override
+  String get pushDenied => '通知未獲允許。請到系統或瀏覽器設定開啟通知後再試。';
+
+  @override
+  String get pushSystemSettings => '開啟系統設定';
+
+  @override
+  String get pushRetrying => '變更尚未同步，請連上網路後重試。';
+
+  @override
+  String get pushWaitingForApple => '正在等候 Apple 註冊這台裝置…';
+
+  @override
+  String get pushUnavailable => '暫時無法使用遠端推播，不影響本機提醒。';
+
+  @override
+  String get pushReviewTrip => '檢視乘車要求';
+
+  @override
+  String get pushBoarded => '我已上車';
+
+  @override
+  String get pushNotBoarded => '還沒上車';
+
+  @override
+  String get pushDiscordDevices => 'Discord Bot 與裝置';
+
+  @override
+  String get pushLinkGuide =>
+      '在 Discord 執行 /yabus link，於 YABus 帳戶網頁核准相同的 Discord 身分。使用 /track 選擇手機，或以 /remind add 通知所有可接收的裝置。這台裝置的推播可在「使用與更新」調整。';
+
+  @override
+  String get pushNotLinked => 'Discord Bot 尚未連結';
+
+  @override
+  String get pushLinked => '已連結 Discord Bot';
+
+  @override
+  String get pushThisDevice => '這台裝置';
+
+  @override
+  String get pushArrival => '到站提醒';
+
+  @override
+  String get pushTrip => '乘車要求';
+
+  @override
+  String get pushForegroundOnly => '僅在開啟 App 時詢問乘車要求';
+
+  @override
+  String get pushNoDeviceAlerts => '未啟用帳號通知';
+
+  @override
+  String get pushManageError => '無法更新帳號資訊，請檢查網路後再試。';
+
+  @override
+  String get pushUnlink => '取消連結 Discord Bot';
+
+  @override
+  String get pushUnlinkConfirm =>
+      '待處理的 Discord 乘車要求將取消，Bot 也不會再傳訊息。已開始的行程、App 到站提醒和 Discord 登入不受影響。';
 
   @override
   String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';

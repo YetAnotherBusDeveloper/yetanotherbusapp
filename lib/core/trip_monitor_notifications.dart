@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../l10n/app_localizations.dart';
 import 'android_trip_monitor.dart';
 import 'boarding_action_port.dart';
 import 'platform_notification_service.dart';
@@ -82,21 +84,52 @@ class TripMonitorNotifications {
     dispatchBoardingAction(boarded, promptId);
   }
 
-  static Future<void> _initializeIOS() async {
+  static Future<void> initializeIOS({Locale? locale}) async {
     if (_initialized || _initializationAttempted) {
       return;
     }
     _initializationAttempted = true;
     ensureBoardingActionPortRegistered(dispatchBoardingAction);
 
+    final preferred =
+        locale ?? WidgetsBinding.instance.platformDispatcher.locale;
+    final l10n = lookupAppLocalizations(
+      AppLocalizations.delegate.isSupported(preferred)
+          ? preferred
+          : const Locale('en'),
+    );
     final settings = InitializationSettings(
       iOS: DarwinInitializationSettings(
+        // One owner for ALL iOS categories. Initializing the plugin again
+        // would replace both the category set and the boarding callbacks.
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
         notificationCategories: <DarwinNotificationCategory>[
           DarwinNotificationCategory(
             boardingCheckCategoryId,
             actions: <DarwinNotificationAction>[
-              DarwinNotificationAction.plain(boardingActionBoarded, '我已上車'),
-              DarwinNotificationAction.plain(boardingActionNotBoarded, '還沒上車'),
+              DarwinNotificationAction.plain(
+                boardingActionBoarded,
+                l10n.pushBoarded,
+              ),
+              DarwinNotificationAction.plain(
+                boardingActionNotBoarded,
+                l10n.pushNotBoarded,
+              ),
+            ],
+          ),
+          DarwinNotificationCategory(
+            'yabus_trip_request',
+            actions: [
+              DarwinNotificationAction.plain(
+                'yabus_trip_review',
+                l10n.pushReviewTrip,
+                options: {
+                  DarwinNotificationActionOption.foreground,
+                  DarwinNotificationActionOption.authenticationRequired,
+                },
+              ),
             ],
           ),
         ],
@@ -129,7 +162,7 @@ class TripMonitorNotifications {
         // notification callback installed by AnnouncementPushService.
         return AndroidTripMonitor.requestNotificationPermission();
       case TargetPlatform.iOS:
-        await _initializeIOS();
+        await initializeIOS();
         if (!_initialized) {
           return false;
         }
@@ -170,7 +203,7 @@ class TripMonitorNotifications {
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       if (promptId == null || promptId.isEmpty) return;
-      await _initializeIOS();
+      await initializeIOS();
       if (!_initialized) {
         return;
       }
@@ -228,7 +261,7 @@ class TripMonitorNotifications {
       return;
     }
 
-    await _initializeIOS();
+    await initializeIOS();
     if (!_initialized) {
       return;
     }

@@ -184,13 +184,13 @@ Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wra
 flutter run
 ```
 
-### iOS 公告推播
+### 推播、iOS 與 Discord Bot
 
-YABus 直接使用 APNs，不使用 FCM token 註冊 iOS 裝置。先部署支援 `POST /api/v1/push/apns-token` 的後端。Apple 的 .p8 金鑰只放在後端，不放進 Flutter、Xcode 或 App 專案。
+Android、iOS 和 Web 使用 Firebase Cloud Messaging。新版使用 FlutterFire 17 的 Firebase Installation ID（FID）；**必須先部署支援 `fid` 和 iOS 遷移的 BusAPI**。舊 TestFlight 仍可使用後端 APNs 相容層。請參閱 [推播部署、隱私與實機驗收](docs/push.md)。
 
-1. 在 Apple Developer 為 `tw.avianjay.taiwanbus.flutter` 啟用 Push Notifications，更新 provisioning profile。在 Xcode 確認 **YABus** 主程式的 Signing & Capabilities 包含 Push Notifications；Widget 不需要此權限。
-2. 註冊環境必須符合簽署後的 `aps-environment`：Debug／Profile 預設 `sandbox`（development），Release 預設 `production`（TestFlight／App Store）。若在本機用開發描述檔簽 Release，需同時設定兩處：在 Flutter 建置參數加 `--dart-define=YABUS_APNS_ENVIRONMENT=sandbox`，並在 YABus 主程式對應的 Xcode Release 設定將 `YABUS_APNS_ENVIRONMENT` 暫時覆寫為 `development`（或在 `xcodebuild` 命令傳入 `YABUS_APNS_ENVIRONMENT=development`）。只改 Dart 參數不會改簽章。請勿提交本機覆寫。
-3. 在實機允許通知後，使用測試後端建立一則目標為 `ios` 的推播公告，確認前景橫幅、背景點擊及完全關閉後點擊都能開啟正確公告。
+1. 為主程式 `tw.avianjay.taiwanbus.flutter` 啟用 Apple Push Notifications，在相同 Firebase 專案新增 iOS App、上傳涵蓋開發與正式環境的 APNs 驗證金鑰。只將 Firebase **用戶端** `GoogleService-Info.plist` 放入 `ios/Firebase/`（已忽略）。私鑰、服務帳號絕不能放入 App。
+2. 在「使用與更新」分開管理公告和帳號推播。要用 Discord 選取手機，請登入、開啟帳號推播及背景乘車提醒，再以 `/yabus link` 核准相同 Discord 身分。到「帳號 → Discord Bot 與裝置」檢查裝置或取消連結。
+3. `/track` 選手機，iOS 需開啟通知確認；`/remind add` 可傳到所有已啟用的 App 裝置或 Discord。沒有推播時，Android／iOS 可另行開啟前景詢問。既有上車確認、到站與即時動態不依賴 FCM。
 
 ### iOS 發布至 App Store Connect / TestFlight
 
@@ -220,6 +220,7 @@ Sign in with Apple（Default）和 Associated Domains。啟用後使用**同一�
 
 | Secret | 內容 |
 | --- | --- |
+| `IOS_FIREBASE_PLIST_BASE64` | 主程式 Firebase `GoogleService-Info.plist` 的 Base64。TestFlight／App Store 必填；只有用戶端設定，不能填入服務帳號或 `.p8`。 |
 | `IOS_PROVISION_PROFILE_BASE64` | 主程式 `tw.avianjay.taiwanbus.flutter` 的 `.mobileprovision`，Base64 |
 | `IOS_WIDGET_PROVISION_PROFILE_BASE64` | Widget `tw.avianjay.taiwanbus.flutter.widgets` 的 `.mobileprovision`，Base64 |
 | `IOS_WATCH_PROVISION_PROFILE_BASE64` | Apple Watch App `tw.avianjay.taiwanbus.flutter.watchkitapp` 的 `.mobileprovision`，Base64 |
