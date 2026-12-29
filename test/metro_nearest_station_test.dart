@@ -215,7 +215,9 @@ void main() {
 
     expect(locationCalls, 0);
     expect(selectedSystem(tester), 'Taipei Metro');
-    expect(tester.widget<FilledButton>(locateButton()).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(locateButton()).onPressed, isNotNull);
+    // Live times need no caption about their source.
+    expect(find.text('The ETA source is not identified.'), findsNothing);
 
     await tester.tap(locateButton());
     await tester.pumpAndSettle();
@@ -242,7 +244,7 @@ void main() {
 
       await tester.tap(locateButton());
       await tester.pump();
-      expect(tester.widget<FilledButton>(locateButton()).onPressed, isNull);
+      expect(tester.widget<IconButton>(locateButton()).onPressed, isNull);
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Kaohsiung Metro'));
       await tester.pumpAndSettle();
@@ -252,7 +254,7 @@ void main() {
       expect(selectedSystem(tester), 'Kaohsiung Metro');
       expect(repository.etaRequests.last, 'KRTC/R');
       expect(find.byType(TransitStationMap), findsNothing);
-      expect(tester.widget<FilledButton>(locateButton()).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(locateButton()).onPressed, isNotNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -321,7 +323,7 @@ void main() {
         find.text('Could not load metro stations. Please try again.'),
         findsOneWidget,
       );
-      expect(tester.widget<FilledButton>(locateButton()).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(locateButton()).onPressed, isNotNull);
 
       repository.failedSystems.clear();
       await tester.tap(locateButton());
@@ -381,7 +383,7 @@ void main() {
       expect(find.text(failure.message), findsOneWidget);
       expect(selectedSystem(tester), 'Taipei Metro');
       expect(repository.stationRequests.length, initialRequests);
-      expect(tester.widget<FilledButton>(locateButton()).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(locateButton()).onPressed, isNotNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }

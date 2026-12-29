@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -495,6 +496,9 @@ void _remoteTripTest(
         : TargetPlatform.android;
     final fake = _RemoteTripScreen();
     const live = MethodChannel('tw.avianjay.taiwanbus.flutter/live_activity');
+    const notifications = MethodChannel(
+      'dexterous.com/flutter/local_notifications',
+    );
     if (ios) {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(live, (
         call,
@@ -507,6 +511,13 @@ void _remoteTripTest(
         if (call.method == 'updateLiveActivity') return true;
         return null;
       });
+      // Starting an activity takes down a boarding question left from before.
+      FlutterLocalNotificationsPlatform.instance =
+          IOSFlutterLocalNotificationsPlugin();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        notifications,
+        (call) async => call.method == 'initialize' ? true : null,
+      );
     }
     const channel = MethodChannel('tw.avianjay.taiwanbus.flutter/trip_monitor');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -630,10 +641,12 @@ void _remoteTripTest(
         null,
       );
       if (ios) {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          live,
-          null,
-        );
+        for (final mocked in [live, notifications]) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            mocked,
+            null,
+          );
+        }
       }
       AuthTokenStore.token = null;
       RemoteTripService.instance.clientOverride = null;

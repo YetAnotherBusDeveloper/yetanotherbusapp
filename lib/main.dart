@@ -20,6 +20,8 @@ import 'core/database_factory.dart';
 import 'core/friendly_error.dart';
 import 'core/storage_service.dart';
 import 'core/ad_service.dart';
+import 'core/startup_permission_service.dart';
+import 'widgets/startup_transition.dart';
 
 Future<void> main(List<String> args) async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
@@ -50,12 +52,18 @@ Future<void> main(List<String> args) async {
       automaticSeedPath,
     );
     AdService.instance.deferUntil(widgetsBinding.waitUntilFirstFrameRasterized);
+    final startup = StartupAnimation.forThisDevice();
+    StartupPermissionService.instance.deferUntil(startup?.settled);
+    // The first launch asks for the location and nothing else. Notifications
+    // have their turn the next time the app starts.
+    final isFirstLaunch = controller.needsOnboarding;
     runApp(
       BusApp(
         controller: controller,
         analytics: analytics,
         automaticSeedPath: automaticSeedPath,
         automaticSeedColor: cachedSeed == null ? null : Color(cachedSeed),
+        startup: startup,
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -63,7 +71,10 @@ Future<void> main(List<String> args) async {
       unawaited(
         widgetsBinding.waitUntilFirstFrameRasterized.then((_) async {
           await Future<void>.delayed(Duration.zero);
-          unawaited(analytics.start());
+          unawaited(
+            Future.value(startup?.settled).then((_) => analytics.start()),
+          );
+          if (isFirstLaunch) return;
           unawaited(
             AnnouncementPushService.instance.initialize().catchError(
               (Object _) {},

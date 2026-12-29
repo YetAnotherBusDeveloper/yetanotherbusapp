@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Short, non-overshooting transitions. No decorative translation or bobbing.
+/// Short, non-overshooting transitions. No decorative translation or bobbing,
+/// except on the way in: the start of the app on iOS and the first launch.
 abstract final class AppMotion {
   static const quick = Duration(milliseconds: 160);
   static const standard = Duration(milliseconds: 220);
@@ -8,6 +9,12 @@ abstract final class AppMotion {
 
   static Duration duration(BuildContext context, [Duration value = standard]) =>
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : value;
+
+  /// Whether to leave out movement. iOS reports its Reduce Motion setting
+  /// apart from [MediaQueryData.disableAnimations], which covers fades too.
+  static bool isReduced(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context) ||
+      View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
 
   static const pageTransitions = PageTransitionsTheme(
     builders: {

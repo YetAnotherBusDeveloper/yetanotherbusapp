@@ -5,7 +5,7 @@ import WidgetKit
 final class WidgetDataBridge {
   static let shared = WidgetDataBridge()
 
-  private static let fallbackAppGroupIdentifier = "group.tw.avianjay.taiwanbus.flutter"
+  private static let fallbackAppGroupIdentifier = "group.tw.avianjay.taiwanbus.flutter.adhoc"
   private static let favoriteGroupsKey = "favorite_groups_json"
   private static let favoriteGroupsFileName = "favorite_groups.json"
   private let channelName = "tw.avianjay.taiwanbus.flutter/ios_widgets"
@@ -36,6 +36,11 @@ final class WidgetDataBridge {
           )
           return
         }
+        // Independent of the App Group below, which unsigned installs lack.
+        WatchSyncBridge.shared.sync(
+          favoriteGroupsJSON: json,
+          order: arguments["order"] as? [String] ?? []
+        )
         self.syncFavoriteGroupsJSON(json, result: result)
       default:
         result(FlutterMethodNotImplemented)
@@ -175,8 +180,8 @@ private enum WidgetAppGroupResolver {
   static func candidateAppGroupIdentifiers(fallback: String) -> [String] {
     var identifiers = [String]()
     appendUnique(provisioningProfileAppGroupIdentifiers(), to: &identifiers)
-    appendUnique(bundleDerivedAppGroupIdentifiers(), to: &identifiers)
     appendUnique([fallback], to: &identifiers)
+    appendUnique(bundleDerivedAppGroupIdentifiers(), to: &identifiers)
     return identifiers
   }
 

@@ -105,10 +105,70 @@ abstract class AppLocalizations {
   /// **'YetAnotherBusApp'**
   String get appTitle;
 
+  /// No description provided for @christmasThemeEnabledMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Merry Christmas! The Christmas theme turned on automatically.'**
+  String get christmasThemeEnabledMessage;
+
+  /// No description provided for @winterSnowEnabledMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Winter snow turned on automatically.'**
+  String get winterSnowEnabledMessage;
+
+  /// No description provided for @winterEffectsTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get winterEffectsTurnOff;
+
+  /// No description provided for @christmasThemeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Christmas theme'**
+  String get christmasThemeTitle;
+
+  /// No description provided for @christmasThemeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Use pine green and berry red from December 1 to 25.'**
+  String get christmasThemeDescription;
+
+  /// No description provided for @christmasThemeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Festive colors, Dec 1–25'**
+  String get christmasThemeDescriptionCompact;
+
+  /// No description provided for @winterSnowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Winter snow'**
+  String get winterSnowTitle;
+
+  /// No description provided for @winterSnowDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Show falling snow on the home screen from December 1 to January 31.'**
+  String get winterSnowDescription;
+
+  /// No description provided for @winterSnowDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Dec 1–Jan 31'**
+  String get winterSnowDescriptionCompact;
+
+  /// No description provided for @personalizationColorChristmasOverride.
+  ///
+  /// In en, this message translates to:
+  /// **'Your chosen colors return when the Christmas theme is off.'**
+  String get personalizationColorChristmasOverride;
+
   /// No description provided for @settingsAppearanceDescription.
   ///
   /// In en, this message translates to:
-  /// **'Language, theme, interface size and personalization'**
+  /// **'Language, theme, interface size, home layout and personalization'**
   String get settingsAppearanceDescription;
 
   /// No description provided for @settingsUsageDescription.
@@ -543,6 +603,24 @@ abstract class AppLocalizations {
   /// **'Turn off for full descriptions. Desktop Home stays compact.'**
   String get compactModeDescription;
 
+  /// No description provided for @classicHomeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the classic bus home screen'**
+  String get classicHomeTitle;
+
+  /// No description provided for @classicHomeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'On small screens, show the four shortcut cards. Turn off to see live arrivals for your favorite stops instead.'**
+  String get classicHomeDescription;
+
+  /// No description provided for @classicHomeDescriptionCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Show four shortcuts instead of live arrivals on small screens.'**
+  String get classicHomeDescriptionCompact;
+
   /// No description provided for @showWeatherTitle.
   ///
   /// In en, this message translates to:
@@ -741,6 +819,30 @@ abstract class AppLocalizations {
   /// **'Bus home'**
   String get transitBusHomePresence;
 
+  /// No description provided for @homeLayoutNoticeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A new bus home screen'**
+  String get homeLayoutNoticeTitle;
+
+  /// No description provided for @homeLayoutNoticeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'See live arrivals for your favorite stops here. Prefer the four shortcuts? Switch anytime in Settings → Appearance.'**
+  String get homeLayoutNoticeBody;
+
+  /// No description provided for @homeLayoutUseClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to classic'**
+  String get homeLayoutUseClassic;
+
+  /// No description provided for @homeLayoutKeepNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep new layout'**
+  String get homeLayoutKeepNew;
+
   /// No description provided for @homeSearchTitle.
   ///
   /// In en, this message translates to:
@@ -788,6 +890,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'See buses across the region and open a vehicle to view its route and stops.'**
   String get homeBusMapDescription;
+
+  /// No description provided for @homeUsualTag.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual'**
+  String get homeUsualTag;
+
+  /// No description provided for @homeNextBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Next: {route}'**
+  String homeNextBus(String route);
+
+  /// No description provided for @homeAutoUpdating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates automatically'**
+  String get homeAutoUpdating;
+
+  /// No description provided for @homeAutoUpdateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-update is off'**
+  String get homeAutoUpdateOff;
+
+  /// No description provided for @homeLastUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Last updated {time}. Pull down to update.'**
+  String homeLastUpdated(String time);
+
+  /// No description provided for @homeBusMapShortcut.
+  ///
+  /// In en, this message translates to:
+  /// **'Bus map'**
+  String get homeBusMapShortcut;
+
+  /// No description provided for @homeManageFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage favorites'**
+  String get homeManageFavorites;
+
+  /// No description provided for @homeSaveStopsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your usual stops here'**
+  String get homeSaveStopsTitle;
+
+  /// No description provided for @homeSaveStopsDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart, and the next bus is there whenever you open YABus.'**
+  String get homeSaveStopsDescription;
+
+  /// No description provided for @homeFindNearby.
+  ///
+  /// In en, this message translates to:
+  /// **'Find nearby stops'**
+  String get homeFindNearby;
 
   /// No description provided for @homeOverviewTitle.
   ///
@@ -2133,65 +2295,11 @@ abstract class AppLocalizations {
   /// **'Auto-update on mobile data only'**
   String get databaseAutoUpdateCellular;
 
-  /// No description provided for @onboardingLocationServiceDisabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Location services are off. You can still select databases manually.'**
-  String get onboardingLocationServiceDisabled;
-
-  /// No description provided for @onboardingLocationPermissionDenied.
-  ///
-  /// In en, this message translates to:
-  /// **'Location permission was not granted. Select databases manually instead.'**
-  String get onboardingLocationPermissionDenied;
-
-  /// No description provided for @onboardingLocationUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Location permission was granted, but your location is temporarily unavailable. Select databases manually instead.'**
-  String get onboardingLocationUnavailable;
-
-  /// No description provided for @onboardingProviderSelected.
-  ///
-  /// In en, this message translates to:
-  /// **'Nearest database selected automatically: {provider}.'**
-  String onboardingProviderSelected(String provider);
-
-  /// No description provided for @onboardingLocationFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Location setup failed ({error}). Select databases manually instead.'**
-  String onboardingLocationFailed(String error);
-
   /// No description provided for @onboardingWelcome.
   ///
   /// In en, this message translates to:
   /// **'Welcome to YABus'**
   String get onboardingWelcome;
-
-  /// No description provided for @onboardingSearchDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a bus name or number to open live stop information.'**
-  String get onboardingSearchDescription;
-
-  /// No description provided for @onboardingFavoritesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Save stops'**
-  String get onboardingFavoritesTitle;
-
-  /// No description provided for @onboardingFavoritesDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Organize regular stops into groups and return with one tap.'**
-  String get onboardingFavoritesDescription;
-
-  /// No description provided for @onboardingNearbyDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Use location access to quickly find nearby stops.'**
-  String get onboardingNearbyDescription;
 
   /// No description provided for @onboardingLegalPrefix.
   ///
@@ -2214,98 +2322,146 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingStart.
   ///
   /// In en, this message translates to:
-  /// **'Start setup'**
+  /// **'Get started'**
   String get onboardingStart;
 
-  /// No description provided for @onboardingLocationTitle.
+  /// No description provided for @onboardingContinue.
   ///
   /// In en, this message translates to:
-  /// **'Location access'**
-  String get onboardingLocationTitle;
+  /// **'Continue'**
+  String get onboardingContinue;
 
-  /// No description provided for @onboardingLocationDescription.
+  /// No description provided for @onboardingTagline.
   ///
   /// In en, this message translates to:
-  /// **'Location access helps us find the nearest bus stops.'**
-  String get onboardingLocationDescription;
+  /// **'See when your next bus comes. Just open the app.'**
+  String get onboardingTagline;
 
-  /// No description provided for @onboardingLocationConsent.
+  /// No description provided for @onboardingProgress.
   ///
   /// In en, this message translates to:
-  /// **'Allowing access means you agree to let the app process your location to find nearby stops.'**
-  String get onboardingLocationConsent;
+  /// **'Step {step} of {total}'**
+  String onboardingProgress(int step, int total);
 
-  /// No description provided for @onboardingLocationServerUse.
+  /// No description provided for @onboardingStopWelcome.
   ///
   /// In en, this message translates to:
-  /// **'Your location is sent to the server only when no local database is available.'**
-  String get onboardingLocationServerUse;
+  /// **'Welcome'**
+  String get onboardingStopWelcome;
 
-  /// No description provided for @onboardingProcessing.
+  /// No description provided for @onboardingStopCity.
   ///
   /// In en, this message translates to:
-  /// **'Working...'**
-  String get onboardingProcessing;
+  /// **'Your city'**
+  String get onboardingStopCity;
 
-  /// No description provided for @onboardingAllowContinue.
+  /// No description provided for @onboardingStopFavorite.
   ///
   /// In en, this message translates to:
-  /// **'Allow and continue'**
-  String get onboardingAllowContinue;
+  /// **'Your stop'**
+  String get onboardingStopFavorite;
 
-  /// No description provided for @onboardingChooseManually.
+  /// No description provided for @onboardingCityTitle.
   ///
   /// In en, this message translates to:
-  /// **'Select databases manually'**
-  String get onboardingChooseManually;
+  /// **'Where do you take the bus?'**
+  String get onboardingCityTitle;
 
-  /// No description provided for @onboardingDownloadTitle.
+  /// No description provided for @onboardingCityDescription.
   ///
   /// In en, this message translates to:
-  /// **'Download databases'**
-  String get onboardingDownloadTitle;
+  /// **'Your location picks the city and finds the stops around you.'**
+  String get onboardingCityDescription;
 
-  /// No description provided for @onboardingDownloadDescription.
+  /// No description provided for @onboardingCityWithoutLocation.
   ///
   /// In en, this message translates to:
-  /// **'Select one or more regional databases to use on this device.'**
-  String get onboardingDownloadDescription;
+  /// **'It works without your location too. Just choose your city.'**
+  String get onboardingCityWithoutLocation;
 
-  /// No description provided for @onboardingRegionList.
+  /// No description provided for @onboardingLocationUse.
   ///
   /// In en, this message translates to:
-  /// **'Regions'**
-  String get onboardingRegionList;
+  /// **'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.'**
+  String get onboardingLocationUse;
 
-  /// No description provided for @onboardingNearestSuggestion.
+  /// No description provided for @onboardingLocating.
   ///
   /// In en, this message translates to:
-  /// **'Nearest suggestion: {provider}'**
-  String onboardingNearestSuggestion(String provider);
+  /// **'Finding your location…'**
+  String get onboardingLocating;
 
-  /// No description provided for @onboardingDefaultSource.
+  /// No description provided for @onboardingContinueIn.
   ///
   /// In en, this message translates to:
-  /// **'Default data source: {provider}'**
-  String onboardingDefaultSource(String provider);
+  /// **'Continue in {city}'**
+  String onboardingContinueIn(String city);
 
-  /// No description provided for @onboardingSelectedDatabases.
+  /// No description provided for @onboardingChooseCity.
   ///
   /// In en, this message translates to:
-  /// **'Selected databases: {providers}'**
-  String onboardingSelectedDatabases(String providers);
+  /// **'Choose the city myself'**
+  String get onboardingChooseCity;
 
-  /// No description provided for @onboardingDatabaseProgress.
+  /// No description provided for @onboardingCitySheetTitle.
   ///
   /// In en, this message translates to:
-  /// **'Downloaded {downloaded} of {total} databases'**
-  String onboardingDatabaseProgress(int downloaded, int total);
+  /// **'Choose your cities'**
+  String get onboardingCitySheetTitle;
 
-  /// No description provided for @onboardingDownloadFailed.
+  /// No description provided for @onboardingCitySheetDescription.
   ///
   /// In en, this message translates to:
-  /// **'Download failed: {error}'**
-  String onboardingDownloadFailed(String error);
+  /// **'You can pick more than one, and change them later in Settings.'**
+  String get onboardingCitySheetDescription;
+
+  /// No description provided for @onboardingStopTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Which stop do you use?'**
+  String get onboardingStopTitle;
+
+  /// No description provided for @onboardingStopDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a heart to save it. It will be there whenever you open the app.'**
+  String get onboardingStopDescription;
+
+  /// No description provided for @onboardingStopWithoutLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.'**
+  String get onboardingStopWithoutLocation;
+
+  /// No description provided for @onboardingSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Have an account? Sign in to restore your favorites'**
+  String get onboardingSignIn;
+
+  /// No description provided for @onboardingLookAround.
+  ///
+  /// In en, this message translates to:
+  /// **'Look around first'**
+  String get onboardingLookAround;
+
+  /// No description provided for @onboardingDownloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline data is downloading ({percent}%). You can go ahead.'**
+  String onboardingDownloading(int percent);
+
+  /// No description provided for @onboardingDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline data is ready'**
+  String get onboardingDownloaded;
+
+  /// No description provided for @onboardingDownloadProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'The offline data was not fully downloaded'**
+  String get onboardingDownloadProblem;
 
   /// No description provided for @shellWebUpdateAvailable.
   ///
@@ -5464,6 +5620,78 @@ abstract class AppLocalizations {
   /// **'Google'**
   String get accountProviderGoogle;
 
+  /// No description provided for @accountProviderApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple'**
+  String get accountProviderApple;
+
+  /// No description provided for @accountSignInWithApple.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with Apple'**
+  String get accountSignInWithApple;
+
+  /// No description provided for @accountDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get accountDeleteTitle;
+
+  /// No description provided for @accountDeleteDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanently delete this account and the data stored with it in the cloud.'**
+  String get accountDeleteDescription;
+
+  /// No description provided for @accountDeleteConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete your account?'**
+  String get accountDeleteConfirmTitle;
+
+  /// No description provided for @accountDeleteConfirmMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your synced favorites and preferences, feedback, announcement reactions, AI favorites access and every signed-in device will be permanently deleted. This cannot be undone.\n\nData stored on this device is kept.'**
+  String get accountDeleteConfirmMessage;
+
+  /// No description provided for @accountDeleteConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get accountDeleteConfirmAction;
+
+  /// No description provided for @accountDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account has been deleted.'**
+  String get accountDeleted;
+
+  /// No description provided for @accountDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete the account: {error}'**
+  String accountDeleteFailed(String error);
+
+  /// No description provided for @accountDeleteSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your sign-in has expired. Sign in again to delete the account.'**
+  String get accountDeleteSignInAgain;
+
+  /// No description provided for @accountLinkSignInAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session has expired. Sign in again to link the account.'**
+  String get accountLinkSignInAgain;
+
+  /// No description provided for @accountGoogleSignInIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.'**
+  String get accountGoogleSignInIncomplete;
+
   /// No description provided for @accountProviderOAuth.
   ///
   /// In en, this message translates to:
@@ -5710,23 +5938,17 @@ abstract class AppLocalizations {
   /// **'Standard {general} · 2.0E {electric} · Docks {returns}'**
   String youBikeAvailability(int general, int electric, int returns);
 
-  /// No description provided for @metroSystem.
+  /// No description provided for @metroChooseSystem.
   ///
   /// In en, this message translates to:
-  /// **'Metro system'**
-  String get metroSystem;
+  /// **'Choose a city, then a line.'**
+  String get metroChooseSystem;
 
-  /// No description provided for @metroNoLineSelected.
+  /// No description provided for @metroMapHint.
   ///
   /// In en, this message translates to:
-  /// **'No line selected'**
-  String get metroNoLineSelected;
-
-  /// No description provided for @metroUpdateEta.
-  ///
-  /// In en, this message translates to:
-  /// **'Update ETA'**
-  String get metroUpdateEta;
+  /// **'Tap a station for its next trains. Drag the map to follow the line.'**
+  String get metroMapHint;
 
   /// No description provided for @metroNoLines.
   ///
@@ -5782,29 +6004,11 @@ abstract class AppLocalizations {
   /// **'No station sequence is currently available for this line.'**
   String get metroNoStationSequence;
 
-  /// No description provided for @metroRouteMap.
-  ///
-  /// In en, this message translates to:
-  /// **'Line map'**
-  String get metroRouteMap;
-
-  /// No description provided for @metroViewEta.
-  ///
-  /// In en, this message translates to:
-  /// **'View ETA'**
-  String get metroViewEta;
-
   /// No description provided for @metroNoCoordinates.
   ///
   /// In en, this message translates to:
   /// **'No station coordinates are currently available for this metro line.'**
   String get metroNoCoordinates;
-
-  /// No description provided for @metroTravelDirection.
-  ///
-  /// In en, this message translates to:
-  /// **'Direction of travel'**
-  String get metroTravelDirection;
 
   /// No description provided for @metroDirectionHeading.
   ///
@@ -6050,12 +6254,6 @@ abstract class AppLocalizations {
   /// **'{origin} → {destination}'**
   String railStationRange(String origin, String destination);
 
-  /// No description provided for @railTimeRange.
-  ///
-  /// In en, this message translates to:
-  /// **'{departure} → {arrival}'**
-  String railTimeRange(String departure, String arrival);
-
   /// No description provided for @traServices.
   ///
   /// In en, this message translates to:
@@ -6115,12 +6313,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View tomorrow\'s trains'**
   String get traViewTomorrow;
-
-  /// No description provided for @traViewServices.
-  ///
-  /// In en, this message translates to:
-  /// **'View trains'**
-  String get traViewServices;
 
   /// No description provided for @traMapHint.
   ///
@@ -6194,12 +6386,6 @@ abstract class AppLocalizations {
   /// **'Data updated {time}'**
   String traDataUpdated(String time);
 
-  /// No description provided for @thsrSeatOverview.
-  ///
-  /// In en, this message translates to:
-  /// **'Live seat overview'**
-  String get thsrSeatOverview;
-
   /// No description provided for @thsrObservedStation.
   ///
   /// In en, this message translates to:
@@ -6212,29 +6398,11 @@ abstract class AppLocalizations {
   /// **'Choose station'**
   String get thsrChooseStation;
 
-  /// No description provided for @thsrSelectStationForSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a station to view seat availability for upcoming HSR trains.'**
-  String get thsrSelectStationForSeats;
-
-  /// No description provided for @thsrNoStationSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'No live seat information is available for {station} right now.'**
-  String thsrNoStationSeats(String station);
-
   /// No description provided for @thsrSearchServices.
   ///
   /// In en, this message translates to:
   /// **'Search trains'**
   String get thsrSearchServices;
-
-  /// No description provided for @thsrNotSearched.
-  ///
-  /// In en, this message translates to:
-  /// **'No train search yet'**
-  String get thsrNotSearched;
 
   /// No description provided for @thsrServicesSummary.
   ///
@@ -6254,18 +6422,6 @@ abstract class AppLocalizations {
   /// **'All trains for this day have departed.'**
   String get thsrDayDeparted;
 
-  /// No description provided for @thsrSeatTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Non-reserved and business class seats'**
-  String get thsrSeatTitle;
-
-  /// No description provided for @thsrQueryStation.
-  ///
-  /// In en, this message translates to:
-  /// **'Station'**
-  String get thsrQueryStation;
-
   /// No description provided for @thsrSelectStationSeats.
   ///
   /// In en, this message translates to:
@@ -6283,12 +6439,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Station map'**
   String get thsrMapTitle;
-
-  /// No description provided for @thsrViewSeats.
-  ///
-  /// In en, this message translates to:
-  /// **'View seats'**
-  String get thsrViewSeats;
 
   /// No description provided for @thsrMapNoCoordinates.
   ///
@@ -6338,17 +6488,29 @@ abstract class AppLocalizations {
   /// **'Not provided'**
   String get thsrNotProvided;
 
+  /// No description provided for @thsrSeatAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get thsrSeatAvailable;
+
+  /// No description provided for @thsrSeatLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Few left'**
+  String get thsrSeatLimited;
+
+  /// No description provided for @thsrSeatSoldOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sold out'**
+  String get thsrSeatSoldOut;
+
   /// No description provided for @thsrStationNoSeats.
   ///
   /// In en, this message translates to:
   /// **'No seat information is available for this station right now.'**
   String get thsrStationNoSeats;
-
-  /// No description provided for @thsrDepartureTime.
-  ///
-  /// In en, this message translates to:
-  /// **'Departs {time}'**
-  String thsrDepartureTime(String time);
 
   /// No description provided for @stopActionEtaAccuracy.
   ///

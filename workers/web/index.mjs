@@ -1,4 +1,5 @@
-const DEFAULT_APPLE_TEAM_ID = '2V25DVST23';
+const DEFAULT_APPLE_TEAM_ID = 'J4ZJ9YAM8U';
+const LEGACY_APPLE_TEAM_ID = '2V25DVST23';
 const DEFAULT_IOS_BUNDLE_ID = 'tw.avianjay.taiwanbus.flutter';
 const DEFAULT_APP_CLIP_BUNDLE_ID = `${DEFAULT_IOS_BUNDLE_ID}.Clip`;
 
@@ -38,6 +39,12 @@ function buildAppleAssociation(env) {
     DEFAULT_APP_CLIP_BUNDLE_ID;
   const appId = `${appleTeamId}.${iosBundleId}`;
   const clipId = `${appleTeamId}.${appClipBundleId}`;
+  // Keep existing installations working, even when the deployed Worker
+  // still has the legacy team override. Do not expand credential sharing.
+  const appIDs = iosBundleId === DEFAULT_IOS_BUNDLE_ID &&
+    [DEFAULT_APPLE_TEAM_ID, LEGACY_APPLE_TEAM_ID].includes(appleTeamId)
+    ? [DEFAULT_APPLE_TEAM_ID, LEGACY_APPLE_TEAM_ID].map((team) => `${team}.${iosBundleId}`)
+    : [appId];
 
   return {
     appId,
@@ -47,7 +54,7 @@ function buildAppleAssociation(env) {
       applinks: {
         details: [
           {
-            appIDs: [appId],
+            appIDs,
             components: [
               { '/': '/route/*', comment: 'YABus route detail links' },
               { '/': '/search', comment: 'YABus search' },

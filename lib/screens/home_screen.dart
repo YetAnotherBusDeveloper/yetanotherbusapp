@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../app/bus_app.dart';
@@ -18,12 +17,14 @@ import '../l10n/localized_labels.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
+import '../widgets/startup_transition.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
 import 'adaptive_settings_presenter.dart';
 import 'bus_map_screen.dart';
 import 'database_settings_screen.dart';
 import 'favorites_screen.dart';
+import 'home_favorites_view.dart';
 import 'nearby_screen.dart';
 import 'route_detail_navigation.dart';
 import 'search_screen.dart';
@@ -74,58 +75,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFeatureList(
+  Widget _buildClassicHome(
     BuildContext context,
-    AppController controller, {
-    required bool compactMode,
-  }) {
-    return MediaQuery.removePadding(
-      context: context,
-      removeBottom: true,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final minContentHeight = constraints.hasBoundedHeight
-              ? (constraints.maxHeight - 16)
-                    .clamp(0.0, double.infinity)
-                    .toDouble()
-              : 0.0;
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: minContentHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const AdBannerWidget(minimumDensity: 2, isInline: true),
-                  if (controller.settings.enableSmartRecommendations) ...[
-                    _SmartRecommendationCard(
-                      controller: controller,
-                      compactMode: compactMode,
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  _buildSearchFeatureCard(context, compactMode: compactMode),
-                  const SizedBox(height: 8),
-                  _buildFavoritesFeatureCard(context, compactMode: compactMode),
-                  const SizedBox(height: 8),
-                  _buildNearbyFeatureCard(context, compactMode: compactMode),
-                  const SizedBox(height: 8),
-                  _buildBusMapFeatureCard(context, compactMode: compactMode),
-                  const AdBannerWidget(isInline: true),
-                ],
-              ),
+    AppController controller,
+    BoxConstraints constraints,
+  ) {
+    const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 8);
+    final cards = _buildFeatureCards(
+      context,
+      desktop: false,
+      compact: _useCompactHomeMode(controller.settings, constraints.maxWidth),
+    );
+    return StartupEntrance.block(
+      0,
+      child: MediaQuery.removePadding(
+        context: context,
+        removeBottom: true,
+        child: SingleChildScrollView(
+          padding: padding,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: constraints.hasBoundedHeight
+                  ? constraints.deflate(padding).maxHeight
+                  : 0,
             ),
-          );
-        },
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const AdBannerWidget(minimumDensity: 2, isInline: true),
+                if (controller.settings.enableSmartRecommendations) ...[
+                  _SmartRecommendationCard(controller: controller),
+                  const SizedBox(height: 8),
+                ],
+                for (final (index, card) in cards.indexed) ...[
+                  if (index > 0) const SizedBox(height: 8),
+                  card,
+                ],
+                const AdBannerWidget(isInline: true),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildDesktopMainPanel(
     BuildContext context,
-    AppController controller, {
-    required bool compactMode,
-  }) {
+    AppController controller,
+  ) {
+    final cards = _buildFeatureCards(context, desktop: true);
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 32, 12, 32),
       children: [
@@ -135,143 +134,77 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _buildSearchFeatureCard(
-                  context,
-                  bigIcon: true,
-                  compactMode: compactMode,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildFavoritesFeatureCard(
-                  context,
-                  bigIcon: true,
-                  compactMode: compactMode,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildNearbyFeatureCard(
-                  context,
-                  bigIcon: true,
-                  compactMode: compactMode,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildBusMapFeatureCard(
-                  context,
-                  bigIcon: true,
-                  compactMode: compactMode,
-                ),
-              ),
+              for (final (index, card) in cards.indexed) ...[
+                if (index > 0) const SizedBox(width: 16),
+                Expanded(child: card),
+              ],
             ],
           ),
         ),
         if (controller.settings.enableSmartRecommendations) ...[
           const SizedBox(height: 16),
-          _SmartRecommendationCard(
-            controller: controller,
-            compactMode: compactMode,
-            maxSuggestions: 3,
-          ),
+          _SmartRecommendationCard(controller: controller, maxSuggestions: 3),
         ],
         const AdBannerWidget(isInline: true),
       ],
     );
   }
 
-  Widget _buildSearchFeatureCard(
+  List<Widget> _buildFeatureCards(
     BuildContext context, {
-    bool bigIcon = false,
-    bool compactMode = false,
+    required bool desktop,
+    bool compact = false,
   }) {
     final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.search_rounded,
-      title: l10n.homeSearchTitle,
-      subtitle: l10n.homeSearchDescription,
-      bigIcon: bigIcon,
-      compact: compactMode,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.search),
-            builder: (_) => const SearchScreen(),
-          ),
-        );
-      },
+    Widget feature({
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required String route,
+      required Widget page,
+    }) => _FeatureCard(
+      desktop: desktop,
+      icon: icon,
+      title: title,
+      subtitle: compact ? '' : subtitle,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          settings: RouteSettings(name: route),
+          builder: (_) => page,
+        ),
+      ),
     );
-  }
 
-  Widget _buildFavoritesFeatureCard(
-    BuildContext context, {
-    bool bigIcon = false,
-    bool compactMode = false,
-  }) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.favorite_outline_rounded,
-      title: l10n.homeFavoritesTitle,
-      subtitle: l10n.homeFavoritesDescription,
-      bigIcon: bigIcon,
-      compact: compactMode,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.favorites),
-            builder: (_) => const FavoritesScreen(),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildNearbyFeatureCard(
-    BuildContext context, {
-    bool bigIcon = false,
-    bool compactMode = false,
-  }) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.near_me_outlined,
-      title: l10n.homeNearbyTitle,
-      subtitle: l10n.homeNearbyDescription,
-      bigIcon: bigIcon,
-      compact: compactMode,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: AppRoutes.nearby),
-            builder: (_) => const NearbyScreen(),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildBusMapFeatureCard(
-    BuildContext context, {
-    bool bigIcon = false,
-    bool compactMode = false,
-  }) {
-    final l10n = AppLocalizations.of(context);
-    return _FeatureCard(
-      icon: Icons.map_outlined,
-      title: l10n.homeBusMapTitle,
-      subtitle: l10n.homeBusMapDescription,
-      bigIcon: bigIcon,
-      compact: compactMode,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            settings: const RouteSettings(name: 'bus_map'),
-            builder: (_) => const BusMapScreen(),
-          ),
-        );
-      },
-    );
+    return [
+      feature(
+        icon: Icons.search_rounded,
+        title: l10n.homeSearchTitle,
+        subtitle: l10n.homeSearchDescription,
+        route: AppRoutes.search,
+        page: const SearchScreen(),
+      ),
+      feature(
+        icon: Icons.favorite_outline_rounded,
+        title: l10n.homeFavoritesTitle,
+        subtitle: l10n.homeFavoritesDescription,
+        route: AppRoutes.favorites,
+        page: const FavoritesScreen(),
+      ),
+      feature(
+        icon: Icons.near_me_outlined,
+        title: l10n.homeNearbyTitle,
+        subtitle: l10n.homeNearbyDescription,
+        route: AppRoutes.nearby,
+        page: const NearbyScreen(),
+      ),
+      feature(
+        icon: Icons.map_outlined,
+        title: l10n.homeBusMapTitle,
+        subtitle: l10n.homeBusMapDescription,
+        route: 'bus_map',
+        page: const BusMapScreen(),
+      ),
+    ];
   }
 
   Widget _buildDesktopSidebar(BuildContext context, AppController controller) {
@@ -378,15 +311,8 @@ class _HomeScreenState extends State<HomeScreen> {
           titleWidth: isDesktop ? 144 : 96,
           titleWidget: Transform.translate(
             offset: Offset(0, isDesktop ? -2 : 0),
-            child: SvgPicture.asset(
-              'assets/branding/YABus-black.svg',
-              width: isDesktop ? 144 : 96,
-              height: isDesktop ? 32 : 21,
-              semanticsLabel: 'YABus',
-              colorFilter: ColorFilter.mode(
-                colorScheme.onSurface,
-                BlendMode.srcIn,
-              ),
+            child: StartupWordmark(
+              size: isDesktop ? const Size(144, 32) : const Size(96, 21),
             ),
           ),
           // The chip already has a fix; pass it on so the page loads at once.
@@ -406,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> {
         titleSpacing: 24,
         automaticallyImplyLeading: false,
         actionsPadding: const EdgeInsets.only(right: 16),
-        actions: [
+        actions: StartupEntrance.actions([
           if (kIsWeb) const _WebPwaInstallButton(),
           if (!kIsWeb && (isDesktop || !_hideDatabaseForWeatherOverflow))
             IconButton(
@@ -448,46 +374,37 @@ class _HomeScreenState extends State<HomeScreen> {
             onPressed: () => openAdaptiveSettingsScreen(context),
             icon: const Icon(Icons.settings_outlined),
           ),
-        ],
+        ]),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
-          final compactMode = _useCompactHomeMode(
-            controller.settings,
-            constraints.maxWidth,
-          );
-          return Container(
-            decoration: BoxDecoration(
-              color: _shouldShowHomeBackground(controller)
-                  ? colorScheme.primaryContainer.withValues(
-                      alpha: controller.settings.homeBackgroundOpacity,
-                    )
-                  : null,
-            ),
-            child: isWideLayout
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _buildDesktopMainPanel(
-                          context,
-                          controller,
-                          compactMode: compactMode,
-                        ),
-                      ),
-                      SizedBox(
-                        width: HomeScreen._desktopSidebarWidth,
-                        child: _buildDesktopSidebar(context, controller),
-                      ),
-                    ],
+          return StartupPanel(
+            color: _shouldShowHomeBackground(controller)
+                ? colorScheme.primaryContainer.withValues(
+                    alpha: controller.settings.homeBackgroundOpacity,
                   )
-                : _buildFeatureList(
-                    context,
-                    controller,
-                    compactMode: compactMode,
-                  ),
+                : null,
+            child: isWideLayout
+                ? StartupEntrance.block(
+                    0,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _buildDesktopMainPanel(context, controller),
+                        ),
+                        SizedBox(
+                          width: HomeScreen._desktopSidebarWidth,
+                          child: _buildDesktopSidebar(context, controller),
+                        ),
+                      ],
+                    ),
+                  )
+                : controller.settings.homeLayout == HomeLayout.classic
+                ? _buildClassicHome(context, controller, constraints)
+                : const HomeFavoritesView(),
           );
         },
       ),
@@ -595,12 +512,10 @@ class _WebPwaInstallButton extends StatelessWidget {
 class _SmartRecommendationCard extends StatefulWidget {
   const _SmartRecommendationCard({
     required this.controller,
-    required this.compactMode,
     this.maxSuggestions = 1,
   });
 
   final AppController controller;
-  final bool compactMode;
   final int maxSuggestions;
 
   @override
@@ -1854,135 +1769,127 @@ class _SmartRecommendationShell extends StatelessWidget {
 
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
+    required this.desktop,
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
-    required this.bigIcon,
-    required this.compact,
   });
 
+  final bool desktop;
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
-  final bool bigIcon;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-    final iconTile = Container(
-      width: 58,
-      height: 58,
-      decoration: BoxDecoration(
-        color: colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Icon(icon, color: colorScheme.onPrimaryContainer),
-    );
-    final titleText = Text(
-      title,
-      style: theme.textTheme.titleMedium,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-    final showSubtitle = !compact && subtitle.trim().isNotEmpty;
-    final showBigIconSubtitle = subtitle.trim().isNotEmpty;
-
     return Card(
       margin: EdgeInsets.zero,
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            18,
-            bigIcon ? 16 : 18,
-            18,
-            bigIcon ? 16 : 18,
+        child: desktop ? _buildDesktop(context) : _buildClassic(context),
+      ),
+    );
+  }
+
+  Widget _buildClassic(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final showSubtitle = subtitle.trim().isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        crossAxisAlignment: showSubtitle
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(icon, color: colors.onPrimaryContainer),
           ),
-          child: bigIcon
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        icon,
-                        size: 26,
-                        color: colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (showBigIconSubtitle) ...[
-                      const SizedBox(height: 6),
-                      Expanded(
-                        child: Text(
-                          subtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ] else
-                      const Spacer(),
-                    Row(
-                      children: [
-                        const Spacer(),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: showSubtitle
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.center,
-                  children: [
-                    iconTile,
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: showSubtitle
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                titleText,
-                                const SizedBox(height: 4),
-                                Text(
-                                  subtitle,
-                                  style: theme.textTheme.bodyMedium,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            )
-                          : titleText,
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title, style: theme.textTheme.titleMedium),
+                if (showSubtitle) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: theme.textTheme.bodyMedium,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktop(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              color: colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 26, color: colorScheme.onPrimaryContainer),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (subtitle.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Expanded(
+              child: Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
                 ),
-        ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ] else
+            const Spacer(),
+          Row(
+            children: [
+              const Spacer(),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

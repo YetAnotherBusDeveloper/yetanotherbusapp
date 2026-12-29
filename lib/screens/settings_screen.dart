@@ -433,7 +433,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         description: l10n.settingsUsageDescription,
         onTap: () => _openCategory(_SettingsCategory.usage),
       ),
-      if (!kIsWeb && !AppBuildInfo.isAabBuild)
+      if (!kIsWeb && !AppBuildInfo.isStoreBuild)
         _buildCategoryTile(
           icon: Icons.system_update_alt_rounded,
           title: l10n.appUpdatesTitle,
@@ -691,6 +691,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: _buildSettingSubtitle(l10n.compactModeDescription),
               value: controller.settings.enableCompactMode,
               onChanged: controller.updateEnableCompactMode,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.classicHomeTitle),
+              subtitle: _buildSettingSubtitle(
+                l10n.classicHomeDescription,
+                compactDescription: l10n.classicHomeDescriptionCompact,
+              ),
+              value: controller.settings.homeLayout == HomeLayout.classic,
+              onChanged: (classic) => controller.updateHomeLayout(
+                classic ? HomeLayout.classic : HomeLayout.favorites,
+              ),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

@@ -12,8 +12,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
+  String get christmasThemeEnabledMessage =>
+      'Merry Christmas! The Christmas theme turned on automatically.';
+
+  @override
+  String get winterSnowEnabledMessage => 'Winter snow turned on automatically.';
+
+  @override
+  String get winterEffectsTurnOff => 'Turn off';
+
+  @override
+  String get christmasThemeTitle => 'Christmas theme';
+
+  @override
+  String get christmasThemeDescription =>
+      'Use pine green and berry red from December 1 to 25.';
+
+  @override
+  String get christmasThemeDescriptionCompact => 'Festive colors, Dec 1–25';
+
+  @override
+  String get winterSnowTitle => 'Winter snow';
+
+  @override
+  String get winterSnowDescription =>
+      'Show falling snow on the home screen from December 1 to January 31.';
+
+  @override
+  String get winterSnowDescriptionCompact => 'Dec 1–Jan 31';
+
+  @override
+  String get personalizationColorChristmasOverride =>
+      'Your chosen colors return when the Christmas theme is off.';
+
+  @override
   String get settingsAppearanceDescription =>
-      'Language, theme, interface size and personalization';
+      'Language, theme, interface size, home layout and personalization';
 
   @override
   String get settingsUsageDescription =>
@@ -292,6 +326,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Turn off for full descriptions. Desktop Home stays compact.';
 
   @override
+  String get classicHomeTitle => 'Use the classic bus home screen';
+
+  @override
+  String get classicHomeDescription =>
+      'On small screens, show the four shortcut cards. Turn off to see live arrivals for your favorite stops instead.';
+
+  @override
+  String get classicHomeDescriptionCompact =>
+      'Show four shortcuts instead of live arrivals on small screens.';
+
+  @override
   String get showWeatherTitle => 'Show weather';
 
   @override
@@ -397,6 +442,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get transitBusHomePresence => 'Bus home';
 
   @override
+  String get homeLayoutNoticeTitle => 'A new bus home screen';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      'See live arrivals for your favorite stops here. Prefer the four shortcuts? Switch anytime in Settings → Appearance.';
+
+  @override
+  String get homeLayoutUseClassic => 'Switch to classic';
+
+  @override
+  String get homeLayoutKeepNew => 'Keep new layout';
+
+  @override
   String get homeSearchTitle => 'Search routes';
 
   @override
@@ -423,6 +481,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get homeBusMapDescription =>
       'See buses across the region and open a vehicle to view its route and stops.';
+
+  @override
+  String get homeUsualTag => 'Usual';
+
+  @override
+  String homeNextBus(String route) {
+    return 'Next: $route';
+  }
+
+  @override
+  String get homeAutoUpdating => 'Updates automatically';
+
+  @override
+  String get homeAutoUpdateOff => 'Auto-update is off';
+
+  @override
+  String homeLastUpdated(String time) {
+    return 'Last updated $time. Pull down to update.';
+  }
+
+  @override
+  String get homeBusMapShortcut => 'Bus map';
+
+  @override
+  String get homeManageFavorites => 'Manage favorites';
+
+  @override
+  String get homeSaveStopsTitle => 'Keep your usual stops here';
+
+  @override
+  String get homeSaveStopsDescription =>
+      'Tap a heart, and the next bus is there whenever you open YABus.';
+
+  @override
+  String get homeFindNearby => 'Find nearby stops';
 
   @override
   String get homeOverviewTitle => 'Overview';
@@ -1285,44 +1378,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get databaseAutoUpdateCellular => 'Auto-update on mobile data only';
 
   @override
-  String get onboardingLocationServiceDisabled =>
-      'Location services are off. You can still select databases manually.';
-
-  @override
-  String get onboardingLocationPermissionDenied =>
-      'Location permission was not granted. Select databases manually instead.';
-
-  @override
-  String get onboardingLocationUnavailable =>
-      'Location permission was granted, but your location is temporarily unavailable. Select databases manually instead.';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return 'Nearest database selected automatically: $provider.';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return 'Location setup failed ($error). Select databases manually instead.';
-  }
-
-  @override
   String get onboardingWelcome => 'Welcome to YABus';
-
-  @override
-  String get onboardingSearchDescription =>
-      'Enter a bus name or number to open live stop information.';
-
-  @override
-  String get onboardingFavoritesTitle => 'Save stops';
-
-  @override
-  String get onboardingFavoritesDescription =>
-      'Organize regular stops into groups and return with one tap.';
-
-  @override
-  String get onboardingNearbyDescription =>
-      'Use location access to quickly find nearby stops.';
 
   @override
   String get onboardingLegalPrefix => 'By continuing, you agree to our ';
@@ -1334,66 +1390,91 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingLegalSuffix => '.';
 
   @override
-  String get onboardingStart => 'Start setup';
+  String get onboardingStart => 'Get started';
 
   @override
-  String get onboardingLocationTitle => 'Location access';
+  String get onboardingContinue => 'Continue';
 
   @override
-  String get onboardingLocationDescription =>
-      'Location access helps us find the nearest bus stops.';
+  String get onboardingTagline =>
+      'See when your next bus comes. Just open the app.';
 
   @override
-  String get onboardingLocationConsent =>
-      'Allowing access means you agree to let the app process your location to find nearby stops.';
-
-  @override
-  String get onboardingLocationServerUse =>
-      'Your location is sent to the server only when no local database is available.';
-
-  @override
-  String get onboardingProcessing => 'Working...';
-
-  @override
-  String get onboardingAllowContinue => 'Allow and continue';
-
-  @override
-  String get onboardingChooseManually => 'Select databases manually';
-
-  @override
-  String get onboardingDownloadTitle => 'Download databases';
-
-  @override
-  String get onboardingDownloadDescription =>
-      'Select one or more regional databases to use on this device.';
-
-  @override
-  String get onboardingRegionList => 'Regions';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return 'Nearest suggestion: $provider';
+  String onboardingProgress(int step, int total) {
+    return 'Step $step of $total';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return 'Default data source: $provider';
+  String get onboardingStopWelcome => 'Welcome';
+
+  @override
+  String get onboardingStopCity => 'Your city';
+
+  @override
+  String get onboardingStopFavorite => 'Your stop';
+
+  @override
+  String get onboardingCityTitle => 'Where do you take the bus?';
+
+  @override
+  String get onboardingCityDescription =>
+      'Your location picks the city and finds the stops around you.';
+
+  @override
+  String get onboardingCityWithoutLocation =>
+      'It works without your location too. Just choose your city.';
+
+  @override
+  String get onboardingLocationUse =>
+      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.';
+
+  @override
+  String get onboardingLocating => 'Finding your location…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return 'Continue in $city';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return 'Selected databases: $providers';
+  String get onboardingChooseCity => 'Choose the city myself';
+
+  @override
+  String get onboardingCitySheetTitle => 'Choose your cities';
+
+  @override
+  String get onboardingCitySheetDescription =>
+      'You can pick more than one, and change them later in Settings.';
+
+  @override
+  String get onboardingStopTitle => 'Which stop do you use?';
+
+  @override
+  String get onboardingStopDescription =>
+      'Tap a heart to save it. It will be there whenever you open the app.';
+
+  @override
+  String get onboardingStopWithoutLocation =>
+      'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.';
+
+  @override
+  String get onboardingSignIn =>
+      'Have an account? Sign in to restore your favorites';
+
+  @override
+  String get onboardingLookAround => 'Look around first';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return 'Offline data is downloading ($percent%). You can go ahead.';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return 'Downloaded $downloaded of $total databases';
-  }
+  String get onboardingDownloaded => 'Offline data is ready';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return 'Download failed: $error';
-  }
+  String get onboardingDownloadProblem =>
+      'The offline data was not fully downloaded';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {
@@ -3363,6 +3444,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountProviderGoogle => 'Google';
 
   @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => 'Sign in with Apple';
+
+  @override
+  String get accountDeleteTitle => 'Delete account';
+
+  @override
+  String get accountDeleteDescription =>
+      'Permanently delete this account and the data stored with it in the cloud.';
+
+  @override
+  String get accountDeleteConfirmTitle => 'Delete your account?';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      'Your synced favorites and preferences, feedback, announcement reactions, AI favorites access and every signed-in device will be permanently deleted. This cannot be undone.\n\nData stored on this device is kept.';
+
+  @override
+  String get accountDeleteConfirmAction => 'Delete permanently';
+
+  @override
+  String get accountDeleted => 'Your account has been deleted.';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return 'Could not delete the account: $error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain =>
+      'Your sign-in has expired. Sign in again to delete the account.';
+
+  @override
+  String get accountLinkSignInAgain =>
+      'Your session has expired. Sign in again to link the account.';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google sign-in didn’t finish. If you didn’t cancel, try again or use another sign-in method.';
+
+  @override
   String get accountProviderOAuth => 'OAuth';
 
   @override
@@ -3522,13 +3646,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get metroSystem => 'Metro system';
+  String get metroChooseSystem => 'Choose a city, then a line.';
 
   @override
-  String get metroNoLineSelected => 'No line selected';
-
-  @override
-  String get metroUpdateEta => 'Update ETA';
+  String get metroMapHint =>
+      'Tap a station for its next trains. Drag the map to follow the line.';
 
   @override
   String get metroNoLines =>
@@ -3564,17 +3686,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'No station sequence is currently available for this line.';
 
   @override
-  String get metroRouteMap => 'Line map';
-
-  @override
-  String get metroViewEta => 'View ETA';
-
-  @override
   String get metroNoCoordinates =>
       'No station coordinates are currently available for this metro line.';
-
-  @override
-  String get metroTravelDirection => 'Direction of travel';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -3785,11 +3898,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => 'Trains';
 
   @override
@@ -3831,9 +3939,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get traViewTomorrow => 'View tomorrow\'s trains';
-
-  @override
-  String get traViewServices => 'View trains';
 
   @override
   String get traMapHint =>
@@ -3888,28 +3993,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get thsrSeatOverview => 'Live seat overview';
-
-  @override
   String get thsrObservedStation => 'Station to watch';
 
   @override
   String get thsrChooseStation => 'Choose station';
 
   @override
-  String get thsrSelectStationForSeats =>
-      'Choose a station to view seat availability for upcoming HSR trains.';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return 'No live seat information is available for $station right now.';
-  }
-
-  @override
   String get thsrSearchServices => 'Search trains';
-
-  @override
-  String get thsrNotSearched => 'No train search yet';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -3936,12 +4026,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thsrDayDeparted => 'All trains for this day have departed.';
 
   @override
-  String get thsrSeatTitle => 'Non-reserved and business class seats';
-
-  @override
-  String get thsrQueryStation => 'Station';
-
-  @override
   String get thsrSelectStationSeats =>
       'Choose a station to view seat availability by train.';
 
@@ -3950,9 +4034,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get thsrMapTitle => 'Station map';
-
-  @override
-  String get thsrViewSeats => 'View seats';
 
   @override
   String get thsrMapNoCoordinates =>
@@ -3982,13 +4063,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get thsrNotProvided => 'Not provided';
 
   @override
-  String get thsrStationNoSeats =>
-      'No seat information is available for this station right now.';
+  String get thsrSeatAvailable => 'Available';
 
   @override
-  String thsrDepartureTime(String time) {
-    return 'Departs $time';
-  }
+  String get thsrSeatLimited => 'Few left';
+
+  @override
+  String get thsrSeatSoldOut => 'Sold out';
+
+  @override
+  String get thsrStationNoSeats =>
+      'No seat information is available for this station right now.';
 
   @override
   String get stopActionEtaAccuracy => 'ETA accuracy';

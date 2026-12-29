@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 
@@ -13,6 +14,7 @@ import 'app_routes.dart';
 import 'firebase_bootstrap.dart';
 import 'foreground_web_notification.dart';
 import 'remote_trip_service.dart';
+import 'startup_permission_service.dart';
 
 class AnnouncementPushService {
   AnnouncementPushService._();
@@ -30,6 +32,13 @@ class AnnouncementPushService {
   static const _remoteChannelDescription =
       'Remote trip tracking requests and arrival reminders';
   static const _remotePayloadPrefix = 'remote:';
+  static const _apnsChannel = MethodChannel(
+    'tw.avianjay.taiwanbus.flutter/announcement_push',
+  );
+  static const _apnsEnvironment = String.fromEnvironment(
+    'YABUS_APNS_ENVIRONMENT',
+    defaultValue: kReleaseMode ? 'production' : 'sandbox',
+  );
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -44,6 +53,7 @@ class AnnouncementPushService {
   bool _localNotificationsReady = false;
   String? _pendingInitialAnnouncementId;
   String? _webVapidKey;
+  String? _registeredApnsToken;
 
   Stream<String> get announcementOpens => _announcementOpens.stream;
 
@@ -80,6 +90,10 @@ class AnnouncementPushService {
   }
 
   Future<void> _initializeInternal() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      await _initializeApns();
+      return;
+    }
     if (!kIsWeb && defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
@@ -132,6 +146,27 @@ class AnnouncementPushService {
         );
       }
     }
+  }
+
+  Future<void> _initializeApns() async {
+    _apnsChannel.setMethodCallHandler((call) async {
+      final value = call.arguments;
+      if (value is! String || value.trim().isEmpty) return;
+      switch (call.method) {
+        case 'onOpen':
+          _queueAnnouncementOpen(value, storeAsPending: true);
+        case 'onToken':
+          // Retry after a failed upload on the next activation, but don't
+          // upload the same token every time the app returns to foreground.
+          if (_registeredApnsToken == value) return;
+          _registeredApnsToken = value;
+          final ok = await _registerToken(value, apns: true);
+          if (!ok && _registeredApnsToken == value) _registeredApnsToken = null;
+      }
+    });
+    await StartupPermissionService.instance.requestInitialPermissions();
+    final initialId = await _apnsChannel.invokeMethod<String>('start');
+    _queueAnnouncementOpen(initialId, storeAsPending: true);
   }
 
   Future<void> _initializeLocalNotifications() async {
@@ -232,29 +267,41 @@ class AnnouncementPushService {
     await _registerToken(token);
   }
 
-  Future<void> _registerToken(String token) async {
+  Future<bool> _registerToken(String token, {bool apns = false}) async {
     final normalizedToken = token.trim();
     if (normalizedToken.isEmpty) {
-      return;
+      return false;
     }
 
+    var registered = false;
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/v1/push/fcm-token'),
-        headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
-        body: jsonEncode({
-          'token': normalizedToken,
-          'platform': kIsWeb ? 'web' : 'android',
-        }),
-      );
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        // Still try the account binding below.
-      }
+      final endpoint = apns ? 'apns-token' : 'fcm-token';
+      final response = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/push/$endpoint'),
+            headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
+            body: jsonEncode({
+              'token': normalizedToken,
+              if (apns)
+                'environment': _apnsEnvironment
+              else
+                'platform': kIsWeb ? 'web' : 'android',
+            }),
+          )
+          .timeout(apiRequestTimeout);
+      registered = response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
-      // Anonymous registration is best effort.
+      // Anonymous registration is best effort: an FCM token is still bound
+      // to the account below.
+    }
+    if (apns) {
+      // BusAPI sends only announcements through APNs. The token must not be
+      // taken for the FCM one an account's trip requests are pushed to.
+      return registered;
     }
     _lastToken = normalizedToken;
     await RemoteTripService.instance.registerPush(normalizedToken);
+    return registered;
   }
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {

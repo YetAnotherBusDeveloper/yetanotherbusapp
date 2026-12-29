@@ -384,7 +384,9 @@ class RemoteTripService {
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android);
 
-  Future<void> _foregroundWrites = Future<void>.value();
+  /// The latest change being sent, which the next one waits for; null when
+  /// none is.
+  Future<void>? _foregroundWrite;
 
   /// A foreground trip prompt is not a push registration or consent to
   /// start a trip. Serialize changes so an older enable can't undo opt-out.
@@ -396,9 +398,12 @@ class RemoteTripService {
     final platform = defaultTargetPlatform == TargetPlatform.iOS
         ? 'ios'
         : 'android';
-    return _foregroundWrites = _foregroundWrites.then((_) async {
-      if (AuthTokenStore.token != token) return;
+    final previous = _foregroundWrite;
+    late final Future<void> write;
+    write = () async {
+      await previous;
       try {
+        if (AuthTokenStore.token != token) return;
         await apiPut(
           _client,
           _uri('/api/v1/account/devices/current/foreground-trip'),
@@ -407,8 +412,11 @@ class RemoteTripService {
         );
       } catch (_) {
         // Older servers and transient failures must not block pending pulls.
+      } finally {
+        if (identical(_foregroundWrite, write)) _foregroundWrite = null;
       }
-    });
+    }();
+    return _foregroundWrite = write;
   }
 
   /// Whether this platform can start background trip tracking from a

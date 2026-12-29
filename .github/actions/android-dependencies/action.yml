@@ -1,0 +1,50 @@
+name: Cache Android dependencies
+description: Reuse public Maven and Gradle downloads without sharing build outputs
+
+runs:
+  using: composite
+  steps:
+    # Android and Wear run in parallel and fetch different libraries. Give each
+    # an immutable key, then prefer its previous cache over the other job's.
+    # Include unpacked wrappers and completion markers, not locks or partial
+    # downloads. Robolectric fetches its instrumented SDKs outside Gradle.
+    - name: Select dependency cache
+      id: cache
+      shell: bash
+      env:
+        PREFIX: yabus-maven-v1-${{ runner.os }}-${{ runner.arch }}-
+        TARGET: ${{ github.job }}
+        DEPS: ${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
+      run: |
+        cat >> "$GITHUB_OUTPUT" <<EOF
+        key=$PREFIX$TARGET-$DEPS
+        restore-keys<<END
+        $PREFIX$TARGET-
+        $PREFIX
+        END
+        paths<<END
+        ~/.gradle/wrapper/dists/gradle-*/*/gradle-*/*
+        ~/.gradle/wrapper/dists/gradle-*/*/*.zip.ok
+        ~/.gradle/caches/modules-2/files-2.1
+        ~/.gradle/caches/modules-2/metadata-*
+        ~/.m2/repository/org/robolectric/android-all-instrumented
+        END
+        EOF
+
+    # Forks can read the base cache. Never cache signing files, settings,
+    # transforms (including Discord's local AAR), or the entire Gradle home.
+    - name: Restore dependencies for pull requests and manual builds
+      if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore-keys }}
+
+    - name: Restore and save dependencies on successful main builds
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore-keys }}
