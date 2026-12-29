@@ -153,7 +153,7 @@
   "@homeLastUpdated": {"placeholders": {"time": {"type": "String"}}},
   "homeBusMapShortcut": "公車地圖",
   "homeManageFavorites": "管理最愛",
-  "homeSaveStopsDescription": "點愛心收藏站牌，就能在這裡看下一班車。",
+  "homeSaveStopsDescription": "加入你的第一台公車！",
   "homeFindNearby": "找附近的站牌",
   "homeOverviewTitle": "總覽",
   "homeSelectedRegions": "已選 {count} 個地區",

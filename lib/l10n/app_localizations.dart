@@ -936,7 +936,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSaveStopsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Tap the heart beside a stop to see its next bus here.'**
+  /// **'Add your first bus!'**
   String get homeSaveStopsDescription;
 
   /// No description provided for @homeFindNearby.

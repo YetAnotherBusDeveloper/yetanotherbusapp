@@ -453,7 +453,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsDescription => '點愛心收藏站牌，就能在這裡看下一班車。';
+  String get homeSaveStopsDescription => '加入你的第一台公車！';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -4177,7 +4177,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsDescription => '點愛心收藏站牌，就能在這裡看下一班車。';
+  String get homeSaveStopsDescription => '加入你的第一台公車！';
 
   @override
   String get homeFindNearby => '找附近的站牌';

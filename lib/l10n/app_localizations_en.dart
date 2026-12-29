@@ -508,8 +508,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeManageFavorites => 'Manage favorites';
 
   @override
-  String get homeSaveStopsDescription =>
-      'Tap the heart beside a stop to see its next bus here.';
+  String get homeSaveStopsDescription => 'Add your first bus!';
 
   @override
   String get homeFindNearby => 'Find nearby stops';

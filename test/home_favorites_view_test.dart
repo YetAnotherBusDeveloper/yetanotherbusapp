@@ -360,10 +360,17 @@ void main() {
     await close(tester);
   });
 
-  Future<void> openSearch(WidgetTester tester) async {
+  const firstBus = '加入你的第一台公車！';
+
+  Future<void> openSearch(WidgetTester tester, {bool fromHint = false}) async {
+    expect(find.text(firstBus), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text(firstBus)).dy,
+      greaterThan(tester.getBottomLeft(find.text('搜尋路線或站牌')).dy),
+    );
     expect(find.text('臺北車站'), findsNothing);
     expect(find.text('找附近的站牌'), findsNothing);
-    await tester.tap(find.text('搜尋路線或站牌'));
+    await tester.tap(find.text(fromHint ? firstBus : '搜尋路線或站牌'));
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 80));
     }
@@ -383,7 +390,7 @@ void main() {
         usage: _usual307(),
       );
       expect(find.text('307'), findsNothing);
-      await openSearch(tester);
+      await openSearch(tester, fromHint: true);
 
       expect(find.text('臺北車站'), findsOneWidget);
       expect(find.text('捷運西門站'), findsOneWidget);
@@ -415,6 +422,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('臺北車站'), findsNothing);
+      expect(find.text(firstBus), findsNothing);
       await close(tester);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),

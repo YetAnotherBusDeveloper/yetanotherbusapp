@@ -380,6 +380,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     unawaited(AppControllerScope.read(context).updateHomeLayout(layout));
   }
 
+  void _openSearch() => _push(
+    AppRoutes.search,
+    SearchScreen(showNearbyStops: _groupName == null),
+  );
+
   void _push(String name, Widget page) {
     unawaited(
       Navigator.of(context).push(
@@ -615,20 +620,6 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           ],
         ),
       ),
-      if (group == null)
-        StartupEntrance.block(
-          2,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              AppLocalizations.of(context).homeSaveStopsDescription,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
     ];
   }
 
@@ -755,15 +746,12 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           children: [
-            StartupEntrance.block(
-              0,
-              child: _SearchBar(
-                onTap: () => _push(
-                  AppRoutes.search,
-                  SearchScreen(showNearbyStops: _groupName == null),
-                ),
+            StartupEntrance.block(0, child: _SearchBar(onTap: _openSearch)),
+            if (_ready && error == null && _groupName == null)
+              StartupEntrance.block(
+                1,
+                child: _FirstBusHint(onTap: _openSearch),
               ),
-            ),
             const SizedBox(height: 12),
             if (_showLayoutNotice) ...[
               StartupEntrance.block(
@@ -892,6 +880,75 @@ class _HomeLayoutNotice extends StatelessWidget {
       ),
     );
   }
+}
+
+class _FirstBusHint extends StatelessWidget {
+  const _FirstBusHint({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return TextButton(
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.fromLTRB(24, 4, 12, 0),
+        alignment: Alignment.centerLeft,
+        textStyle: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CustomPaint(
+            size: const Size(54, 44),
+            painter: _CurlyArrow(theme.colorScheme.primary),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(
+                AppLocalizations.of(context).homeSaveStopsDescription,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CurlyArrow extends CustomPainter {
+  const _CurlyArrow(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(52, 27)
+      ..cubicTo(37, 41, 17, 35, 23, 22)
+      ..cubicTo(29, 10, 41, 29, 22, 29)
+      ..cubicTo(10, 29, 5, 17, 8, 3)
+      ..moveTo(2, 11)
+      ..lineTo(8, 3)
+      ..lineTo(14, 11);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CurlyArrow oldDelegate) => oldDelegate.color != color;
 }
 
 class _SearchBar extends StatelessWidget {

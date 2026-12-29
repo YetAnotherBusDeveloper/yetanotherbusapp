@@ -149,7 +149,7 @@
   "@homeLastUpdated": {"placeholders": {"time": {"type": "String"}}},
   "homeBusMapShortcut": "Bus map",
   "homeManageFavorites": "Manage favorites",
-  "homeSaveStopsDescription": "Tap the heart beside a stop to see its next bus here.",
+  "homeSaveStopsDescription": "Add your first bus!",
   "homeFindNearby": "Find nearby stops",
   "homeOverviewTitle": "Overview",
   "homeSelectedRegions": "{count, plural, =1 {1 region selected} other {{count} regions selected}}",
