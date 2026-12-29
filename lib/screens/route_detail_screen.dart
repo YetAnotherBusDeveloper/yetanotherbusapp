@@ -309,10 +309,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   /// route screen.
   bool _riderSetUpTripHere = false;
 
-  /// This screen sent the trip monitor a trip of its own (or resumed one it
-  /// paused). Only then may a screen opened for a remote request stop the
-  /// monitor as it closes: until it did, the trip tracked is another one.
-  bool _startedTripMonitorHere = false;
+  /// The settings-up this screen sent the trip monitor, whatever became of
+  /// them; see [TripMonitorSession.tripSessionId]. A screen opened for a
+  /// remote request may stop only these as it closes: the trip tracked can be
+  /// another one, kept or set up elsewhere since.
+  final Set<String> _tripSessionsSent = <String>{};
 
   /// The monitor already owned the requested trip before this screen opened.
   /// A reminder or duplicate request must not take it over on refresh or Back.
@@ -416,14 +417,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _ => false,
       };
 
-  /// Whether closing this screen stops the trip monitor. A screen opened for
-  /// a remote request stops only a trip it sent the monitor itself: the rider
-  /// choosing a stop while the request was still being started did not, and
-  /// the trip tracked then is one to keep.
-  bool get _stopsTripMonitorOnClose =>
-      _mayDriveTripMonitor &&
-      ((widget.remoteTrip == null && !widget.fromArrivalReminder) ||
-          _startedTripMonitorHere);
+  /// Stops the trip monitor as this screen closes. One opened for a remote
+  /// request lets go only of trips it set up itself — by what it sent, not by
+  /// what it shows now, which can be a direction without stops — and one
+  /// opened for a reminder stops it only if the rider set a trip up there.
+  void _releaseTripMonitor() {
+    if (widget.remoteTrip != null) {
+      unawaited(AndroidTripMonitor.release(_tripSessionsSent));
+    } else if (_mayDriveTripMonitor &&
+        (!widget.fromArrivalReminder || _tripSessionsSent.isNotEmpty)) {
+      unawaited(AndroidTripMonitor.stop());
+    }
+  }
+
+  void _noteTripSent(TripMonitorSession session) {
+    final tripSessionId = session.tripSessionId;
+    if (tripSessionId != null) _tripSessionsSent.add(tripSessionId);
+  }
 
   @override
   void didChangeDependencies() {
@@ -515,15 +525,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _locationTrackingGeneration += 1;
     _locationTrackingInFlight = null;
     _positionSubscription?.cancel();
-    if (_stopsTripMonitorOnClose) {
-      if (_isAndroid && widget.remoteTrip != null) {
-        unawaited(
-          AndroidTripMonitor.stopIfTracking(_buildTripMonitorSession()),
-        );
-      } else {
-        unawaited(AndroidTripMonitor.stop());
-      }
-    }
+    _releaseTripMonitor();
     _tabController?.dispose();
     for (final controller in _scrollControllers.values) {
       controller.dispose();
@@ -564,7 +566,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _pauseForegroundRefreshLoop(invalidateRequest: true);
       if (!_locationTrackingConfiguredForBackground ||
           (_isIOS &&
-              (!_backgroundTripMonitorReady || _backgroundTripMonitorPaused))) {
+              (!_backgroundTripMonitorReady ||
+                  _backgroundTripMonitorPaused ||
+                  !_mayDriveTripMonitor))) {
         _pauseForegroundLocationTracking();
       } else if (_isIOS && _liveActivityActive) {
         _startIOSBackgroundRefreshTimer();
@@ -608,6 +612,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _detail != null) {
       unawaited(_refresh());
       unawaited(_ensureLocationTracking(requestPermissionIfNeeded: false));
+    }
+    if (state == AppLifecycleState.resumed &&
+        _remoteTripPhase == _RemoteTripPhase.ready) {
+      unawaited(_runRemoteTripStart());
     }
   }
 
@@ -2719,7 +2727,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     if (_isAndroid) {
-      _startedTripMonitorHere = true;
       await AndroidTripMonitor.resume();
     }
     if (!mounted) {
@@ -2992,7 +2999,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
-    _startedTripMonitorHere = true;
+    _noteTripSent(session);
     await AndroidTripMonitor.startOrUpdate(session);
     await _syncBackgroundTripMonitorPausedState(session: session);
   }
@@ -3015,12 +3022,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             phase != _RemoteTripPhase.waitingForPermission)) {
       return;
     }
-    if (!_isRouteVisible) {
-      // A dialog or page is over the screen; started when it is back on top.
+    if (!_remoteTripCanStartNow) {
       _remoteTripPhase = _RemoteTripPhase.ready;
       return;
     }
     _remoteTripPhase = _RemoteTripPhase.starting;
+    _remoteTripRetrySnackBar?.close();
     if (!AppControllerScope.read(
       context,
     ).settings.enableRouteBackgroundMonitor) {
@@ -3053,7 +3060,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
     if (!_backgroundTripMonitorReady) {
-      if (!_isRouteVisible) {
+      if (!_remoteTripCanStartNow) {
         // Covered before permissions could be checked: not a refusal.
         _remoteTripPhase = _RemoteTripPhase.ready;
         return;
@@ -3095,6 +3102,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final active = await currentActiveTrip();
     if (!mounted) {
       _remoteTripLeft();
+      return;
+    }
+    if (!_remoteTripCanStartNow) {
+      // Covered, or put away, while BusAPI was asked.
+      _remoteTripPhase = _RemoteTripPhase.ready;
       return;
     }
     // The screen stayed usable while BusAPI was asked: what it would start
@@ -3153,6 +3165,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
+  /// Whether the request's trip can be started this moment. Neither platform
+  /// lets an app in the background start tracking, and under a dialog or
+  /// another page the rider does not see it start; it waits for the screen to
+  /// be back in front.
+  bool get _remoteTripCanStartNow => _isRouteVisible && _appIsForeground;
+
   Future<RemoteTripReport> _startRemoteTripAndroid(
     RemoteTripLaunch launch,
     TripMonitorSession requested,
@@ -3161,6 +3179,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     var sent = requested;
     var replaceKey = launch.replaceTripKey;
     while (true) {
+      _noteTripSent(sent);
       final outcome = await AndroidTripMonitor.startChecked(
         sent,
         replaceTripKey: replaceKey,
@@ -3169,7 +3188,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         outcome,
         tripSessionId: sent.tripSessionId,
       );
-      if (!report.isStarted) return report;
+      if (!report.isStarted) {
+        // Reported as not started, so none of it may run: a start that was
+        // not heard back from can still be taken up.
+        unawaited(AndroidTripMonitor.release(_tripSessionsSent));
+        return report;
+      }
 
       // The service acknowledged what was sent, not necessarily what the
       // rider has on screen now. Clearing a stop can keep the same session ID.
@@ -3188,7 +3212,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           current.pathId == sent.pathId &&
           current.boardingStopId == sent.boardingStopId &&
           current.destinationStopId == sent.destinationStopId) {
-        _startedTripMonitorHere = true;
         return identical(sent, requested) ? report : declined;
       }
 
@@ -3229,7 +3252,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
     // Lets the screen drive its Live Activity for the start.
     _remoteTripPhase = _RemoteTripPhase.started;
-    await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+    try {
+      await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+    } catch (_) {
+      // Judged below by whether the activity is there.
+    }
     // Starting the activity can outlive a stop change on this same route.
     // The activity for a rider's new selection is not this request's trip.
     final current = mounted ? _buildTripMonitorSession() : null;
@@ -3240,6 +3267,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         acceptedTripSessionId: _remoteTripSessionId,
       );
       if (changed != null) {
+        if (!_riderSetUpTripHere) {
+          // The rider turned to the other direction or cleared a stop. That
+          // sets up no trip to take this activity's place, and the screen no
+          // longer updates it.
+          await _stopLiveActivity();
+        }
         return changed;
       }
     }
@@ -3374,8 +3407,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       )?.showSnackBar(SnackBar(content: Text(message)));
     }
     final route = ModalRoute.of(context);
-    if (route != null && route.isActive) {
-      Navigator.of(context).removeRoute(route);
+    if (route == null || !route.isActive) {
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      // Popped, with whatever drawer is open on it: the screen underneath is
+      // not told that it is back on top when this one is only removed, and
+      // would stay as it was, no longer refreshing.
+      navigator.popUntil((candidate) => !identical(candidate, route));
+    } else {
+      navigator.removeRoute(route);
     }
   }
 

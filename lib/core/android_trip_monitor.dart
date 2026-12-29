@@ -448,12 +448,16 @@ class AndroidTripMonitor {
     await _invokeMethod<void>('stopTripMonitorIfCurrent', {'tripKey': tripKey});
   }
 
-  static Future<void> stopIfTracking(TripMonitorSession? session) async {
-    if (session == null || session.tripSessionId == null) return;
-    final active = await activeTrip();
-    if (active != null && _tracksSetup(active, session)) {
-      await stopIfCurrent(active.key);
+  /// Stops the trip being tracked if it was set up as one of
+  /// [tripSessionIds] ([TripMonitorSession.tripSessionId]); any other is left
+  /// alone. Taken in turn with the starts sent before it, so one of those
+  /// still on its way is stopped as well.
+  static Future<void> release(Iterable<String> tripSessionIds) async {
+    final ids = tripSessionIds.toList();
+    if (!_isAndroid || ids.isEmpty) {
+      return;
     }
+    await _invokeMethod<void>('releaseTripMonitor', {'tripSessionIds': ids});
   }
 
   static Future<AndroidDeviceInfo?> getAndroidDeviceInfo() async {

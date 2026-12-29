@@ -651,8 +651,13 @@ class RemoteTripStatusReporter {
       if (pending.inFlight) {
         continue;
       }
-      pending.timer?.cancel();
-      pending.timer = null;
+      if (pending.timer != null) {
+        // The wait cut short is not used up. Coming back to the app several
+        // times without a network would otherwise run through all of them.
+        pending.timer!.cancel();
+        pending.timer = null;
+        pending.attempts--;
+      }
       unawaited(_attempt(entry.key, pending));
     }
   }

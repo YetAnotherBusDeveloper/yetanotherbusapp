@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:taiwanbus_flutter/core/announcement_push_service.dart';
+import 'package:taiwanbus_flutter/core/auth_token_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +20,8 @@ void main() {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      // Signed in: an account's trip requests are pushed through FCM only.
+      AuthTokenStore.token = 'account-token';
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.method, 'start');
         return 'cold-start';
@@ -26,6 +29,7 @@ void main() {
       addTearDown(() {
         messenger.setMockMethodCallHandler(channel, null);
         channel.setMethodCallHandler(null);
+        AuthTokenStore.token = null;
         debugDefaultTargetPlatformOverride = null;
       });
       Future<void> fromIos(String method, String value) async {
@@ -55,6 +59,7 @@ void main() {
           await fromIos('onToken', 'ab' * 32); // retries on activation
           await fromIos('onToken', 'ab' * 32); // already registered
           await fromIos('onToken', 'cd' * 40); // rotated
+          await push.syncAccountPushRegistration(); // nothing to bind
         },
         () => MockClient((request) async {
           uploads.add(request);

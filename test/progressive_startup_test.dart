@@ -5,6 +5,7 @@ import 'package:dynamic_color/test_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -98,6 +99,66 @@ void main() {
       find.byType(AnnouncementDetailPage, skipOffstage: false),
     );
     expect(detail.announcementId, 'test-id');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a trip request tap schedules a frame on an idle screen', (
+    tester,
+  ) async {
+    const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'initialize' ? true : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
+    await AnnouncementPushService.instance
+        .initializeLocalNotificationsForTesting();
+    AuthTokenStore.token = 'account-token';
+    final asked = <String>[];
+    RemoteTripService.instance.clientOverride = MockClient((request) async {
+      asked.add(request.url.path);
+      return http.Response('{}', 409);
+    });
+    addTearDown(() {
+      AuthTokenStore.token = null;
+      RemoteTripService.instance.clientOverride = null;
+    });
+    final controller = _controller(_ControlledStorage());
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    // Suppress loading animations so no unrelated ticker drives the callback.
+    await tester.pumpWidget(
+      TickerMode(
+        enabled: false,
+        child: BusApp(controller: controller, analytics: controller.analytics),
+      ),
+    );
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 3),
+    );
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        MethodCall('didReceiveNotificationResponse', {
+          'notificationId': 17,
+          'notificationResponseType': 0,
+          'payload':
+              'remote:${jsonEncode({'type': remoteTripRequestPushType, 'link': '/route/tpe/500?routeId=TPE500&pathId=1&stopId=3', 'request_id': 'tr_1'})}',
+        }),
+      ),
+      (_) {},
+    );
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(asked, isEmpty);
+    await tester.pump();
+    await tester.pump();
+    expect(asked, ['/api/v1/account/trip-requests/tr_1/status']);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

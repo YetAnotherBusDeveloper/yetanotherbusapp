@@ -499,6 +499,44 @@ void main() {
     );
 
     test(
+      'coming back to the app does not use up the retries still to come',
+      () async {
+        var sent = 0;
+        final scheduled = <Duration>[];
+        void Function()? due;
+        final reporter = RemoteTripStatusReporter(
+          send: (_, _, {reason}) async {
+            sent++;
+            return RemoteTripReportResult.failed;
+          },
+          retryDelays: const [Duration(seconds: 5), Duration(seconds: 15)],
+          schedule: (delay, callback) {
+            scheduled.add(delay);
+            due = callback;
+            return Timer(const Duration(days: 1), () {})..cancel();
+          },
+        );
+
+        await reporter.report('tr_1', 'started');
+        for (var i = 0; i < 4; i++) {
+          reporter.retryNow();
+          await pumpEventQueue();
+        }
+        expect(sent, 5);
+        expect(scheduled, List.filled(5, const Duration(seconds: 5)));
+
+        due!();
+        await pumpEventQueue();
+        expect(scheduled.last, const Duration(seconds: 15));
+        expect(reporter.isPending('tr_1'), isTrue);
+        due!();
+        await pumpEventQueue();
+        expect(sent, 7);
+        expect(reporter.isPending('tr_1'), isFalse, reason: 'it still ends');
+      },
+    );
+
+    test(
       'a closed request is not reported again, and gives up in time',
       () async {
         var calls = 0;

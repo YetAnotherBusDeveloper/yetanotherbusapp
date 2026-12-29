@@ -249,6 +249,13 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "releaseTripMonitor" -> {
+                    call.argument<List<String>>("tripSessionIds")
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { RouteTripMonitorService.release(this, it) }
+                    result.success(null)
+                }
+
                 "stopTripMonitorIfCurrent" -> {
                     call.argument<String>("tripKey")?.let { RouteTripMonitorService.stopIfCurrent(it) }
                     result.success(null)

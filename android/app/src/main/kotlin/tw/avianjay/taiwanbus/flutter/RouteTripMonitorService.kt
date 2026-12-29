@@ -266,6 +266,29 @@ class RouteTripMonitorService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_RELEASE -> {
+                // Only a trip that screen set up is its to end: not one set up
+                // elsewhere since, nor a ride paused on board to ask where to
+                // get off.
+                val setUpAs = intent.getStringArrayExtra(EXTRA_TRIP_SESSION_IDS).orEmpty()
+                val paused = AppRuntimeStateStore.loadPausedTripMonitor(this)
+                if (paused?.tripSessionId in setUpAs &&
+                    paused?.awaitsADestinationOnBoard(System.currentTimeMillis()) == false
+                ) {
+                    // Paused by the rider, or over: done with, like the trip.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                }
+                if (session == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (session?.tripSessionId !in setUpAs) {
+                    return START_STICKY
+                }
+                stopTracking()
+                return START_NOT_STICKY
+            }
+
             ACTION_PAUSE -> {
                 // The app sends a reason or an explicit session. A notification
                 // speaks only for its own trip; an old, unscoped button speaks
@@ -430,8 +453,9 @@ class RouteTripMonitorService : Service() {
                         )
                         if (session == null) {
                             // Only promoted for this start; the ride paused on
-                            // board stays paused, and nothing runs meanwhile.
-                            stopTracking()
+                            // board stays paused, still asking the rider where
+                            // to get off, and nothing runs meanwhile.
+                            stopTracking(cancelAlertNotification = false)
                             return START_NOT_STICKY
                         }
                         return START_STICKY
@@ -3274,6 +3298,8 @@ class RouteTripMonitorService : Service() {
             "tw.avianjay.taiwanbus.flutter.action.RESUME_TRIP_MONITOR"
         private const val ACTION_STOP =
             "tw.avianjay.taiwanbus.flutter.action.STOP_TRIP_MONITOR"
+        private const val ACTION_RELEASE =
+            "tw.avianjay.taiwanbus.flutter.action.RELEASE_TRIP_MONITOR"
         private const val ACTION_POLL =
             "tw.avianjay.taiwanbus.flutter.action.POLL_TRIP_MONITOR"
 
@@ -3285,6 +3311,7 @@ class RouteTripMonitorService : Service() {
         private const val EXTRA_START_TOKEN = "start_token"
         private const val EXTRA_GUARD_ACTIVE_TRIP = "guard_active_trip"
         private const val EXTRA_REPLACE_TRIP_KEY = "replace_trip_key"
+        private const val EXTRA_TRIP_SESSION_IDS = "trip_session_ids"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
@@ -3510,6 +3537,25 @@ class RouteTripMonitorService : Service() {
             val service = runningInstance?.get() ?: return
             if (service.session != null && service.currentActiveTrip()?.key == tripKey) {
                 service.stopTracking()
+            }
+        }
+
+        /**
+         * Stops the trip being tracked if it was set up as one of
+         * [tripSessionIds], or forgets that it was paused, for a screen that
+         * has no more use for them.
+         *
+         * A command like the starts, so it is taken in turn with them: a start
+         * the screen sent just before is stopped too, not missed for being
+         * still on its way.
+         */
+        fun release(context: Context, tripSessionIds: Collection<String>) {
+            val intent = Intent(context, RouteTripMonitorService::class.java).apply {
+                action = ACTION_RELEASE
+                putExtra(EXTRA_TRIP_SESSION_IDS, tripSessionIds.toTypedArray())
+            }
+            runCatching {
+                context.startService(intent)
             }
         }
 

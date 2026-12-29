@@ -117,7 +117,6 @@ class AnnouncementPushService {
     }
 
     await _initializeLocalNotifications();
-    await _requestPermissionAndSyncToken();
 
     FirebaseMessaging.onMessage.listen((message) {
       unawaited(_handleForegroundMessage(message));
@@ -134,17 +133,30 @@ class AnnouncementPushService {
       unawaited(_registerToken(token));
     });
 
-    final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-    if (initialMessage != null) {
-      final remote = RemotePushAction.fromData(initialMessage.data);
-      if (remote != null) {
-        _queueRemoteOpen(remote, storeAsPending: true);
-      } else {
-        _queueAnnouncementOpen(
-          _announcementIdFromMessage(initialMessage),
-          storeAsPending: true,
-        );
-      }
+    // Before the token is registered, which the permission prompt or a poor
+    // network can hold up: a tapped trip request is not to wait for that.
+    await _openInitialMessage();
+    await _requestPermissionAndSyncToken();
+  }
+
+  Future<void> _openInitialMessage() async {
+    RemoteMessage? initialMessage;
+    try {
+      initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+    } catch (_) {
+      // Opening what launched the app must not keep push from being set up.
+    }
+    if (initialMessage == null) {
+      return;
+    }
+    final remote = RemotePushAction.fromData(initialMessage.data);
+    if (remote != null) {
+      _queueRemoteOpen(remote, storeAsPending: true);
+    } else {
+      _queueAnnouncementOpen(
+        _announcementIdFromMessage(initialMessage),
+        storeAsPending: true,
+      );
     }
   }
 
@@ -272,6 +284,11 @@ class AnnouncementPushService {
     if (normalizedToken.isEmpty) {
       return false;
     }
+    if (!apns) {
+      // Known from here on, so that a sign-in finishing while the request
+      // below is out can bind it.
+      _lastToken = normalizedToken;
+    }
 
     var registered = false;
     try {
@@ -294,13 +311,12 @@ class AnnouncementPushService {
       // Anonymous registration is best effort: an FCM token is still bound
       // to the account below.
     }
-    if (apns) {
-      // BusAPI sends only announcements through APNs. The token must not be
-      // taken for the FCM one an account's trip requests are pushed to.
-      return registered;
+    // BusAPI sends only announcements through APNs: that token must not be
+    // taken for the FCM one an account's trip requests are pushed to. Nor may
+    // one replaced meanwhile take its successor's place.
+    if (!apns && _lastToken == normalizedToken) {
+      await RemoteTripService.instance.registerPush(normalizedToken);
     }
-    _lastToken = normalizedToken;
-    await RemoteTripService.instance.registerPush(normalizedToken);
     return registered;
   }
 
@@ -386,7 +402,9 @@ class AnnouncementPushService {
 
   RemotePushAction? _remoteActionFromPayload(String payload) {
     try {
-      final decoded = jsonDecode(payload.substring(_remotePayloadPrefix.length));
+      final decoded = jsonDecode(
+        payload.substring(_remotePayloadPrefix.length),
+      );
       if (decoded is! Map) {
         return null;
       }
@@ -396,7 +414,10 @@ class AnnouncementPushService {
     }
   }
 
-  void _queueRemoteOpen(RemotePushAction action, {bool storeAsPending = false}) {
+  void _queueRemoteOpen(
+    RemotePushAction action, {
+    bool storeAsPending = false,
+  }) {
     if (storeAsPending) {
       _pendingInitialRemoteAction = action;
       if (!_remoteOpens.hasListener) {
