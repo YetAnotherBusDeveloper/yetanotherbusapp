@@ -522,10 +522,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Re-resolve stale macOS Firebase pods on the disposable PR runner
-        if: github.event_name == 'pull_request'
-        run: mv macos/Podfile.lock "$RUNNER_TEMP/previous-macos-Podfile.lock"
-
       - name: Build macOS
         run: >
           flutter build macos --release
@@ -538,14 +534,6 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=macos-release
-
-      - name: Record resolved macOS dependencies for PR review
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v6
-        with:
-          name: macos-resolved-pods
-          path: macos/Podfile.lock
-          retention-days: 3
 
       - name: Package macOS DMG
         shell: bash
@@ -587,10 +575,6 @@ jobs:
       - name: Prepare iOS build
         run: flutter precache --ios
 
-      - name: Re-resolve stale iOS Firebase pods on the disposable PR runner
-        if: github.event_name == 'pull_request'
-        run: mv ios/Podfile.lock "$RUNNER_TEMP/previous-ios-Podfile.lock"
-
       - name: Stage optional Firebase client configuration (trusted builds only)
         if: github.event_name != 'pull_request'
         env:
@@ -613,14 +597,6 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=ios-unsigned-ipa
-
-      - name: Record resolved iOS dependencies for PR review
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v6
-        with:
-          name: ios-resolved-pods
-          path: ios/Podfile.lock
-          retention-days: 3
 
       - name: Archive YABus.app
         env:
@@ -654,6 +630,26 @@ jobs:
         with:
           name: ios-unsigned-ipa
           path: build/ipa/Generated_IPA.ipa
+
+      - name: Exercise notification routing, Live Activities and shared Watch logic in XCTest
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in sorted(devices, reverse=True)
+                     if ".iOS-" in runtime for d in devices[runtime]
+                     if d["name"].startswith("iPhone") and d["isAvailable"]))
+          ')
+          flutter build ios --debug --simulator --config-only --flavor="$IOS_FLAVOR" \
+            --dart-define=YABUS_API_BASE_URL=https://offline.invalid
+          xcodebuild -hideShellScriptEnvironment -quiet \
+            -workspace ios/YABus.xcworkspace -scheme "$IOS_FLAVOR" \
+            -configuration "Debug-$IOS_FLAVOR" -destination "platform=iOS Simulator,id=$simulator" \
+            -parallel-testing-enabled NO -only-testing:YABusTests test
 
   publish-nightly:
     name: Publish Nightly
