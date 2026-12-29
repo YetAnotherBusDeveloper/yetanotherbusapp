@@ -204,6 +204,14 @@ void main() {
           uploads.last['installation_key'],
         );
         expect(bound.single.containsKey('apns_token'), isFalse);
+        final priorUploads = uploads.length;
+        await receive(messaging, 'Messaging#onRegistered', fcm);
+        expect(uploads, hasLength(priorUploads + 1));
+        expect(
+          bound,
+          hasLength(2),
+          reason: 'Repair a stale server registration',
+        );
         fcm = 'second-fcm';
         await receive(messaging, 'Messaging#onRegistered', fcm);
         expect(uploads.last['fid'], fcm);

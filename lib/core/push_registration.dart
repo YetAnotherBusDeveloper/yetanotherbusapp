@@ -153,7 +153,10 @@ class PushRegistration extends ChangeNotifier {
       waiting.complete(fid);
       return;
     }
-    if (fid == _lastFid || !_wantsPush) return;
+    // A routine SDK sync can report the same FID after the backend removed
+    // an inactive registration. Coalesce only a callback already being
+    // handled, not a later refresh of the same installation.
+    if (!_wantsPush || (_writes != null && fid == _lastFid)) return;
     _nextFid = fid;
     if (_connected) unawaited(refresh());
   }
