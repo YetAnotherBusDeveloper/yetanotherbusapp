@@ -81,6 +81,24 @@ Future<void> until(bool Function() ready) async {
   expect(ready(), isTrue, reason: 'Expected asynchronous work did not start');
 }
 
+class _RouteKeyRepository extends BusRepository {
+  _RouteKeyRepository(http.Client client) : super(client: client);
+
+  final lookups = <(BusProvider, int)>[];
+  final pending = <Completer<Map<int, String>>>[];
+
+  @override
+  Future<Map<int, String>> routeIdsForRouteKeys(
+    BusProvider provider,
+    Set<int> routeKeys,
+  ) {
+    lookups.add((provider, routeKeys.single));
+    final request = Completer<Map<int, String>>();
+    pending.add(request);
+    return request.future;
+  }
+}
+
 void main() {
   late Directory directory;
   setUpAll(() {
@@ -93,6 +111,77 @@ void main() {
   });
   tearDown(() async {
     await directory.delete(recursive: true);
+  });
+
+  test('a key-only route shares one lookup for stops and ETA', () async {
+    final calls = <String>[];
+    final live = Completer<http.Response>();
+    final repository = _RouteKeyRepository(
+      MockClient((request) async {
+        calls.add(request.url.path);
+        if (request.url.path.endsWith('/realtime')) return live.future;
+        return jsonResponse(stopsPayload('TXG500'));
+      }),
+    );
+    final key = repository.routeKeyForRouteId('TXG500');
+    final detail = repository.getCompleteBusInfo(
+      key,
+      provider: BusProvider.txg,
+    );
+    final topology = repository.getRouteTopology(
+      key,
+      provider: BusProvider.txg,
+    );
+    expect(repository.lookups, [(BusProvider.txg, key)]);
+    repository.pending.single.complete({key: 'TXG500'});
+    expect((await topology).hasLiveData, isFalse);
+    expect(
+      calls,
+      unorderedEquals([
+        '/api/v1/routes/TXG500/stops',
+        '/api/v1/routes/TXG500/realtime',
+      ]),
+    );
+    live.complete(jsonResponse(livePayload('TXG500', 120)));
+    expect((await detail).stopsByPath[0]!.single.sec, 120);
+  });
+
+  test('key lookups isolate providers, retries and invalidated work', () async {
+    final repository = _RouteKeyRepository(
+      MockClient(
+        (request) async => throw StateError('Unexpected HTTP request'),
+      ),
+    );
+    Future<void> missing(BusProvider provider, int key) => expectLater(
+      repository.getRouteTopology(key, provider: provider),
+      throwsA(isA<DatabaseNotReadyException>()),
+    );
+    void fail(int index) => repository.pending[index].completeError(
+      DatabaseNotReadyException('unavailable'),
+    );
+
+    final old = missing(BusProvider.txg, 1);
+    final otherCity = missing(BusProvider.tpe, 1);
+    final otherRoute = missing(BusProvider.txg, 2);
+    repository.invalidateRouteData();
+    final current = missing(BusProvider.txg, 1);
+    fail(0);
+    await old;
+    final joined = missing(BusProvider.txg, 1);
+    expect(repository.lookups, [
+      (BusProvider.txg, 1),
+      (BusProvider.tpe, 1),
+      (BusProvider.txg, 2),
+      (BusProvider.txg, 1),
+    ]);
+    for (final i in [1, 2, 3]) {
+      fail(i);
+    }
+    await Future.wait([otherCity, otherRoute, current, joined]);
+    final next = missing(BusProvider.txg, 1);
+    expect(repository.lookups, hasLength(5));
+    fail(4);
+    await next;
   });
 
   test(
