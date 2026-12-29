@@ -330,6 +330,8 @@ class AnnouncementPushService {
         title: title,
         body: body,
         routePath: routePath,
+        onOpen: () => _openData(message.data),
+        expiresAt: message.data['expires_at']?.toString(),
       );
       return;
     }
@@ -365,6 +367,8 @@ class AnnouncementPushService {
         title: title,
         body: body,
         routePath: action.location,
+        onOpen: () => _openData(message.data),
+        expiresAt: action.expiresAt,
       );
       return;
     }

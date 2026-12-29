@@ -845,6 +845,7 @@ class AppController extends ChangeNotifier {
       _cancelScheduledAccountSync();
       _clearAccountSyncSessionData();
     } finally {
+      AnnouncementPushService.instance.registration.afterLogout();
       _authBusy = false;
       notifyListeners();
     }

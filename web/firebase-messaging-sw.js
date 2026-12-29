@@ -1,3 +1,34 @@
+// Register before the Firebase SDK. Only intercept our data-only and
+// foreground fallback notifications, not the SDK's own click events.
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {};
+  if (!data.link) return; // SDK-owned notification.
+  event.stopImmediatePropagation?.();
+  event.notification.close();
+  if (data.expiresAt && !(Number(data.expiresAt) * 1000 > Date.now())) return;
+  let url;
+  try { url = new URL(data.link, self.location.origin); } catch { return; }
+  if (url.origin !== self.location.origin || !/^\/(announcement|route)\//.test(url.pathname)) return;
+  const link = url.href;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(
+      (windowClients) => {
+        for (const client of windowClients) {
+          if ('focus' in client) {
+            client.navigate(link);
+            return client.focus();
+          }
+        }
+        if (clients.openWindow) {
+          return clients.openWindow(link);
+        }
+        return undefined;
+      },
+    ),
+  );
+});
+
 importScripts(
   'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
 );
@@ -142,33 +173,5 @@ function ensureMessaging() {
 
   return messagingReadyPromise;
 }
-
-self.addEventListener('notificationclick', (event) => {
-  const data = event.notification.data || {};
-  if (!data.link) return; // SDK-owned notification.
-  event.notification.close();
-  if (data.expiresAt && !(Number(data.expiresAt) * 1000 > Date.now())) return;
-  let url;
-  try { url = new URL(data.link, self.location.origin); } catch { return; }
-  if (url.origin !== self.location.origin || !/^\/(announcement|route)\//.test(url.pathname)) return;
-  const link = url.href;
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(
-      (windowClients) => {
-        for (const client of windowClients) {
-          if ('focus' in client) {
-            client.navigate(link);
-            return client.focus();
-          }
-        }
-        if (clients.openWindow) {
-          return clients.openWindow(link);
-        }
-        return undefined;
-      },
-    ),
-  );
-});
 
 ensureMessaging();

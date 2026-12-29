@@ -1,27 +1,34 @@
-// ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
+import 'dart:js_interop';
 
-import 'dart:async';
-import 'dart:js' as js;
+import 'package:web/web.dart' as web;
 
 Future<void> showForegroundWebNotificationImpl({
   required String title,
   required String body,
   required String routePath,
+  required void Function() onOpen,
+  String? expiresAt,
 }) async {
-  if (!js.context.hasProperty('Notification')) {
-    return;
+  if (web.Notification.permission != 'granted') return;
+  final options = web.NotificationOptions(
+    body: body,
+    icon: '/icons/Icon-192.png',
+    tag: 'yabus-${routePath.hashCode}',
+    data: {'link': routePath, 'expiresAt': expiresAt}.jsify(),
+  );
+  try {
+    final notification = web.Notification(title, options);
+    notification.onclick = ((web.Event event) {
+      event.preventDefault();
+      notification.close();
+      web.window.focus();
+      onOpen();
+    }).toJS;
+  } catch (_) {
+    // Some mobile browsers only support persistent SW notifications.
+    final worker = await web.window.navigator.serviceWorker
+        .getRegistration('/firebase-cloud-messaging-push-scope')
+        .toDart;
+    await worker?.showNotification(title, options).toDart;
   }
-  final permission = js.context['Notification']['permission'];
-  if (permission != 'granted') {
-    return;
-  }
-
-  js.JsObject(js.context['Notification'], [
-    title,
-    js.JsObject.jsify({
-      'body': body,
-      'icon': 'icons/Icon-192.png',
-      'tag': 'yabus-announcement-${routePath.hashCode}',
-    }),
-  ]);
 }

@@ -33,7 +33,7 @@ class TripMonitorNotifications {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
-  static bool _initializationAttempted = false;
+  static Future<void>? _initialization;
   static BoardingActionHandler? _boardingActionHandler;
   static ({bool boarded, String promptId})? _pendingBoardingAction;
 
@@ -84,11 +84,15 @@ class TripMonitorNotifications {
     dispatchBoardingAction(boarded, promptId);
   }
 
-  static Future<void> initializeIOS({Locale? locale}) async {
-    if (_initialized || _initializationAttempted) {
-      return;
-    }
-    _initializationAttempted = true;
+  static Future<void> initializeIOS({Locale? locale}) {
+    // A permission request or boarding prompt can race the FCM bootstrap.
+    // Wait for the same initialization, and permit retry after plugin failure.
+    return _initialization ??= _initializeIOS(locale).whenComplete(() {
+      if (!_initialized) _initialization = null;
+    });
+  }
+
+  static Future<void> _initializeIOS(Locale? locale) async {
     ensureBoardingActionPortRegistered(dispatchBoardingAction);
 
     final preferred =
@@ -136,6 +140,8 @@ class TripMonitorNotifications {
       ),
     );
     try {
+      // On Darwin 19.x the result is the permission answer, not setup
+      // success: it returns false when all request*Permission flags are off.
       await _plugin.initialize(
         settings,
         onDidReceiveNotificationResponse: _handleNotificationResponse,

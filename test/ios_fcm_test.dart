@@ -79,7 +79,8 @@ void main() {
     });
     messenger.setMockMethodCallHandler(local, (call) async {
       localCalls.add(call);
-      return call.method == 'initialize' ? true : null;
+      // Darwin returns false when initialization did not ask permission.
+      return call.method == 'initialize' ? false : null;
     });
     messenger.setMockMethodCallHandler(messaging, (call) async {
       calls.add(call.method);
@@ -160,6 +161,7 @@ void main() {
         });
         expect(announcements, ['legacy', 'fcm']);
         expect(localCalls.where((call) => call.method == 'show'), isEmpty);
+        await TripMonitorNotifications.initializeIOS();
         final init = localCalls.singleWhere(
           (call) => call.method == 'initialize',
         );

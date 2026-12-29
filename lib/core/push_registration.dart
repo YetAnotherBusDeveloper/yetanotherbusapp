@@ -51,7 +51,7 @@ class PushRegistration extends ChangeNotifier {
   String? _lastFid;
   String? _removedFid;
   Completer<String>? _registration;
-  String? _signingOut;
+  bool _signingOut = false;
   String? _installationKey;
   Future<void>? _writes;
   Future<SharedPreferences>? _preferences;
@@ -180,20 +180,23 @@ class PushRegistration extends ChangeNotifier {
   }
 
   Future<void> beforeLogout() async {
-    _signingOut = AuthTokenStore.token;
-    if (_signingOut == null) return;
+    if (AuthTokenStore.token == null) return;
+    _signingOut = true;
     try {
       // If offline, finish detaching by installation key on next activation,
       // even after the login token has been erased locally.
       final prefs = await loadPreferences();
       await prefs.setBool(_detachKey, true);
-      if (await RemoteTripService.instance.unregisterPush()) {
+      if (await RemoteTripService.instance.unregisterPush() &&
+          _writes == null) {
         await prefs.remove(_detachKey);
       }
     } catch (_) {
       // Logout and server-side session revocation must continue.
     }
   }
+
+  void afterLogout() => _signingOut = false;
 
   Future<void> refresh({bool ask = false, bool retry = false}) {
     _retry?.cancel();
@@ -325,7 +328,7 @@ class PushRegistration extends ChangeNotifier {
     }
     if (session != null &&
         session == AuthTokenStore.token &&
-        session != _signingOut &&
+        !_signingOut &&
         _account) {
       final bound = await RemoteTripService.instance.registerPush(
         fid,

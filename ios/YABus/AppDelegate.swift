@@ -12,7 +12,13 @@ import flutter_local_notifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
-      GeneratedPluginRegistrant.register(with: registry)
+      // The local action isolate only needs this plugin to read the callback
+      // handle; it forwards the user's answer over an IsolateNameServer port.
+      // Re-registering FlutterFire's shared instance here steals the main
+      // engine's messaging channel after the first boarding action.
+      if let registrar = registry.registrar(forPlugin: "FlutterLocalNotificationsPlugin") {
+        FlutterLocalNotificationsPlugin.register(with: registrar)
+      }
     }
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
