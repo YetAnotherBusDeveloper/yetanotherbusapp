@@ -1,0 +1,87 @@
+name: Warm Android test dependencies
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-android-test-dependencies
+  cancel-in-progress: false
+
+jobs:
+  # Match the existing app job ID so a first run can reuse the Wear cache.
+  build-android:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore public dependencies
+        id: deps
+        uses: ./.github/actions/android-dependencies
+
+      - uses: subosito/flutter-action@v2
+        if: steps.deps.outputs.seed-hit != 'true'
+        with:
+          flutter-version: 3.44.0
+          channel: stable
+          cache: true
+
+      - name: Generate Android build configuration only
+        if: steps.deps.outputs.seed-hit != 'true'
+        run: |
+          flutter pub get
+          flutter build apk --config-only --no-pub
+
+      - name: Exercise the Android test classpath and Robolectric SDKs
+        id: tests
+        if: steps.deps.outputs.seed-hit != 'true'
+        working-directory: android
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/android-tests.log"
+          for attempt in 1 2; do
+            if ./gradlew :app:testDebugUnitTest --max-workers=1 --no-daemon --console=plain \
+              --tests 'tw.avianjay.taiwanbus.flutter.*Widget*Test' \
+              --tests '*YabusAppFunctionsTest' \
+              --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp' \
+              2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            # Gradle reports resolution errors in the log. Robolectric can
+            # report the HTTP status only in the failed test's JUnit XML.
+            if (( attempt == 2 )) || ! grep -Eqs 'Received status code 429|HTTP response code: 429' \
+              "$log" ../build/app/test-results/testDebugUnitTest/TEST-*.xml; then
+              exit "$status"
+            fi
+            sleep 120
+          done
+
+      - name: Stage only public Robolectric modules and Gradle metadata
+        if: steps.tests.outcome == 'success'
+        shell: bash
+        run: |
+          source="$HOME/.gradle/caches/modules-2"
+          target="$HOME/.gradle/yabus-robolectric/modules-2"
+          mkdir -p "$target/files-2.1"
+          cp -R "$source"/metadata-* "$target/"
+          cp -R "$source/files-2.1/org.robolectric" "$target/files-2.1/"
+          compgen -G "$target/files-2.1/org.robolectric/nativeruntime-dist-compat/*/*/*.jar" >/dev/null
+          compgen -G "$HOME/.m2/repository/org/robolectric/android-all-instrumented/*/*.jar" >/dev/null
+
+      - name: Save the test seed, not a complete app build
+        if: steps.tests.outcome == 'success'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          key: ${{ steps.deps.outputs.seed-key }}
+          path: ${{ steps.deps.outputs.seed-paths }}
