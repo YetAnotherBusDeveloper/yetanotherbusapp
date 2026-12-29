@@ -208,6 +208,7 @@ class SigningTests(unittest.TestCase):
             self.assertEqual(old.read_bytes(), b"existing")
 
     @patch.object(store, "run")
+    @patch.dict(os.environ, TESTFLIGHT_INTERNAL_ONLY="false")
     def test_archive_and_export_use_the_same_profiles(self, run):
         names = {bundle: f"{target} App Store" for bundle, target in TARGETS.items()}
         profiles = {
@@ -236,6 +237,12 @@ class SigningTests(unittest.TestCase):
             self.assertEqual(settings["method"], "app-store-connect")
             self.assertEqual(settings["destination"], "export")
             self.assertFalse(settings["manageAppVersionAndBuildNumber"])
+            self.assertNotIn("testFlightInternalTestingOnly", settings)
+
+            with patch.dict(os.environ, TESTFLIGHT_INTERNAL_ONLY="true"):
+                store.archive_and_export(work, profiles, IDENTITY)
+            internal = plistlib.loads(options.read_bytes())
+            self.assertEqual(internal, {**settings, "testFlightInternalTestingOnly": True})
 
     @patch.dict(os.environ, RELEASE_VERSION="0.6.0", IOS_BUILD_NUMBER="27.1")
     @patch.object(store, "run")

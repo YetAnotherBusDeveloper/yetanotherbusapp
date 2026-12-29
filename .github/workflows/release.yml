@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      internal_testing_only:
+        description: 'Restrict the iOS build to internal TestFlight testers (cannot be submitted to the App Store)'
+        required: false
+        type: boolean
+        default: false
       prerelease:
         description: 'Mark as pre-release'
         required: false
@@ -749,8 +754,14 @@ jobs:
             --dart-define=APP_WORKFLOW_NIGHTLY_ID="$APP_WORKFLOW_NIGHTLY_ID" \
             --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID="$YABUS_GOOGLE_WEB_CLIENT_ID" \
             --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID="$YABUS_GOOGLE_IOS_CLIENT_ID"
+      - name: Check internal TestFlight export support
+        if: inputs.internal_testing_only
+        run: |
+          xcodebuild -help > "$RUNNER_TEMP/xcode-help.txt" 2>&1
+          grep -F 'testFlightInternalTestingOnly' "$RUNNER_TEMP/xcode-help.txt"
       - name: Sign, export and verify App Store IPA
         env:
+          TESTFLIGHT_INTERNAL_ONLY: ${{ inputs.internal_testing_only }}
           IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
           IOS_WIDGET_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROVISION_PROFILE_BASE64 }}
           IOS_WATCH_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_WATCH_PROVISION_PROFILE_BASE64 }}
