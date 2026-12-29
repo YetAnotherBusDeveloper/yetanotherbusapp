@@ -68,6 +68,24 @@ class LiveActivityDisplayState {
   }
 }
 
+/// The route a Live Activity was started for.
+@immutable
+class LiveActivityRoute {
+  const LiveActivityRoute({
+    required this.routeName,
+    required this.pathName,
+    required this.routeKey,
+    required this.provider,
+    required this.pathId,
+  });
+
+  final String routeName;
+  final String pathName;
+  final int routeKey;
+  final String provider;
+  final int pathId;
+}
+
 /// One instance per destination and activity owner. Building a display state
 /// is not delivery: starts, failed updates and superseded requests don't count.
 class LiveActivityDestinationAlerts {
@@ -172,6 +190,7 @@ class LiveActivityService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static String? _activeActivityId;
+  static LiveActivityRoute? _activeRoute;
   static int _nextStart = 0;
   static int _lastCompletedStart = 0;
   static void Function(bool boarded, String promptId)? _boardingActionHandler;
@@ -215,6 +234,10 @@ class LiveActivityService {
   }
 
   static bool get isActive => _activeActivityId != null;
+
+  /// The route the active Live Activity shows; null when none is active.
+  static LiveActivityRoute? get activeRoute =>
+      _activeActivityId == null ? null : _activeRoute;
 
   /// The identifier of the most recently started Live Activity, if any.
   ///
@@ -278,6 +301,15 @@ class LiveActivityService {
     if (request < _lastCompletedStart) return null;
     _lastCompletedStart = request;
     _activeActivityId = id == null || id.isEmpty ? null : id;
+    _activeRoute = _activeActivityId == null
+        ? null
+        : LiveActivityRoute(
+            routeName: routeName,
+            pathName: pathName,
+            routeKey: routeKey,
+            provider: provider,
+            pathId: pathId,
+          );
     return _activeActivityId;
   }
 

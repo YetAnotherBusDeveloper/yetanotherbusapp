@@ -82,15 +82,14 @@ class TripMonitorNotifications {
     dispatchBoardingAction(boarded, promptId);
   }
 
-  static Future<void> initialize() async {
-    if (_initialized || _initializationAttempted || kIsWeb) {
+  static Future<void> _initializeIOS() async {
+    if (_initialized || _initializationAttempted) {
       return;
     }
     _initializationAttempted = true;
     ensureBoardingActionPortRegistered(dispatchBoardingAction);
 
     final settings = InitializationSettings(
-      android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(
         notificationCategories: <DarwinNotificationCategory>[
           DarwinNotificationCategory(
@@ -123,14 +122,17 @@ class TripMonitorNotifications {
       return platformNotifications.requestPermission();
     }
 
-    await initialize();
-    if (!_initialized) {
-      return false;
-    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
+        // Android trip notifications and permission already use the native
+        // service. Its permission check must not replace the app-wide local
+        // notification callback installed by AnnouncementPushService.
         return AndroidTripMonitor.requestNotificationPermission();
       case TargetPlatform.iOS:
+        await _initializeIOS();
+        if (!_initialized) {
+          return false;
+        }
         final implementation = _plugin
             .resolvePlatformSpecificImplementation<
               IOSFlutterLocalNotificationsPlugin
@@ -168,7 +170,7 @@ class TripMonitorNotifications {
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       if (promptId == null || promptId.isEmpty) return;
-      await initialize();
+      await _initializeIOS();
       if (!_initialized) {
         return;
       }
@@ -222,7 +224,11 @@ class TripMonitorNotifications {
       return;
     }
 
-    await initialize();
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+
+    await _initializeIOS();
     if (!_initialized) {
       return;
     }
