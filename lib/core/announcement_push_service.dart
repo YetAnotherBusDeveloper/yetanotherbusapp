@@ -74,8 +74,8 @@ class AnnouncementPushService {
 
   bool get _apple => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
-  Future<void> initialize({Locale? locale}) {
-    return _initializationFuture ??= _initializeInternal(locale)
+  Future<void> initialize({Locale? locale, bool ask = true}) {
+    return _initializationFuture ??= _initializeInternal(locale, ask)
         .catchError((Object _) {
           registration.unavailable();
         })
@@ -86,7 +86,7 @@ class AnnouncementPushService {
 
   Future<void> retry({Locale? locale, bool ask = false}) async {
     if (!_initialized) {
-      await initialize(locale: locale);
+      await initialize(locale: locale, ask: ask);
     } else {
       await registration.refresh(ask: ask);
     }
@@ -99,7 +99,7 @@ class AnnouncementPushService {
     if (active && _started) unawaited(retry(locale: locale));
   }
 
-  Future<void> _initializeInternal(Locale? locale) async {
+  Future<void> _initializeInternal(Locale? locale, bool ask) async {
     if (!kIsWeb && !RemoteTripService.supportsForegroundTrips) return;
     _started = true;
     String? environment;
@@ -170,7 +170,9 @@ class AnnouncementPushService {
       );
     }
     try {
-      final initial = await messaging.getInitialMessage();
+      final initial = await messaging.getInitialMessage().timeout(
+        const Duration(seconds: 5),
+      );
       if (initial != null) _openData(initial.data);
     } catch (_) {
       // A failed initial read must not disable future opens.
@@ -186,6 +188,7 @@ class AnnouncementPushService {
     await registration.connect(
       environment: environment,
       webVapidKey: bootstrap.webVapidKey,
+      ask: ask,
     );
   }
 

@@ -116,11 +116,15 @@ class PushRegistration extends ChangeNotifier {
     return _installationKey = key;
   }
 
-  Future<void> connect({String? environment, String? webVapidKey}) {
+  Future<void> connect({
+    String? environment,
+    String? webVapidKey,
+    bool ask = true,
+  }) {
     _appleEnvironment = environment;
     _vapidKey = webVapidKey;
     _connected = true;
-    return refresh(ask: true);
+    return refresh(ask: ask);
   }
 
   void unavailable() => _setStatus(PushStatus.unavailable);
@@ -267,6 +271,13 @@ class PushRegistration extends ChangeNotifier {
     final settings = prompt && !_apple && _wantsPush
         ? await _messaging.requestPermission()
         : await _messaging.getNotificationSettings().timeout(apiRequestTimeout);
+    if (_wantsPush &&
+        settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+      // Not yet asked is not a refusal. In particular, do not register an
+      // FID or unsubscribe a legacy installation during onboarding.
+      _setStatus(PushStatus.starting);
+      return;
+    }
     final allowed =
         settings.authorizationStatus == AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional;

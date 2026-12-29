@@ -63,7 +63,7 @@ void main() {
     };
     String? apns;
     var fcm = 'first-fcm';
-    var permission = 1;
+    var permission = -1;
     final calls = <String>[];
     final localCalls = <MethodCall>[];
     messenger.setMockMethodCallHandler(launch, (call) async {
@@ -132,9 +132,15 @@ void main() {
     final removals = <Map>[];
     await http.runWithClient(
       () async {
-        await push.initialize();
+        await push.initialize(ask: false);
         expect(push.takePendingRemoteAction()?.requestId, 'trip_test');
         expect(push.takePendingRemoteAction(), isNull);
+        expect(registration.status, PushStatus.starting);
+        expect(calls, isNot(contains('Messaging#unregister')));
+        expect(calls, isNot(contains('Messaging#register')));
+        expect(removals, isEmpty);
+        permission = 1;
+        await push.retry();
         expect(registration.status, PushStatus.waitingForApple);
         expect(calls, isNot(contains('Messaging#getToken')));
         expect(calls, isNot(contains('Messaging#register')));

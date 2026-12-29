@@ -86,9 +86,11 @@ class TripMonitorNotifications {
 
   static Future<void> initializeIOS({Locale? locale}) {
     // A permission request or boarding prompt can race the FCM bootstrap.
-    // Wait for the same initialization, and permit retry after plugin failure.
+    // Share only the in-flight work. Never retain a completed Future tied
+    // to a previous callback zone, e.g. while ending a Live Activity.
+    if (_initialized) return Future<void>.value();
     return _initialization ??= _initializeIOS(locale).whenComplete(() {
-      if (!_initialized) _initialization = null;
+      _initialization = null;
     });
   }
 
