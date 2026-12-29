@@ -11,6 +11,17 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+
+        // Flutter adds its own engine repository. Plugins can re-add Google
+        // and Central, so filter those two URLs without touching custom repos.
+        withType<MavenArtifactRepository>().configureEach {
+            val origin = url.toString()
+            if (origin == ArtifactRepositoryContainer.GOOGLE_URL ||
+                origin == ArtifactRepositoryContainer.MAVEN_CENTRAL_URL
+            ) {
+                content { excludeGroup("io.flutter") }
+            }
+        }
     }
 }
 
