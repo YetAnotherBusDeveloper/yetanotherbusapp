@@ -791,6 +791,58 @@ void main() {
   );
 
   testWidgets(
+    'reloading a direct Studio link after hiding the toolbar does not lose the active pack',
+    (tester) async {
+      await pump(tester, selected: 'layers');
+      final preferences = await SharedPreferences.getInstance();
+      const selection = 'ui_packs.v1.active';
+      final confirmed = preferences.getString(selection)!;
+      expect(confirmed, isNot(startsWith('!')));
+      DynamicColorTestingUtils.setMockDynamicColors();
+      addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+
+      Future<void> launch(String route) async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        tester.platformDispatcher.defaultRouteNameTestValue = route;
+        controller = await createAdTestController(repository: repository);
+        addTearDown(controller.dispose);
+        await controller.initializeForFirstFrame(initialRoute: route);
+        await tester.pumpWidget(
+          BusApp(controller: controller, analytics: controller.analytics),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.uiPacks.selection?.pack.id, 'yabus.layers');
+        expect(controller.uiPacks.activation, isNull);
+        expect(controller.uiPacks.recovered, isFalse);
+      }
+
+      await launch(AppRoutes.uiPacks);
+      await tap(tester, key('pack-toolbar-setting'));
+      expect(controller.uiPacks.homeToolbarHidden, isTrue);
+      expect(preferences.getString(selection), confirmed);
+
+      // The rider refreshes a bookmark or closes the tab without ever
+      // visiting the home screen. A preview is not proof of a home frame.
+      await launch(AppRoutes.packPath(example('ticket').digest));
+      expect(find.byType(PackSample), findsOneWidget);
+      expect(preferences.getString(selection), confirmed);
+      await launch(AppRoutes.uiPacks);
+      expect(
+        tester.widget<SwitchListTile>(key('pack-toolbar-setting')).value,
+        isFalse,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(key('pack-toolbar-show').hitTestable(), findsOneWidget);
+      expect(controller.uiPacks.active?.pack.id, 'yabus.layers');
+      expect(preferences.getString(selection), confirmed);
+      await tap(tester, key('pack-toolbar-show'));
+      expect(key('pack-restore').hitTestable(), findsOneWidget);
+      expect(repository.liveRequests, 0);
+    },
+  );
+
+  testWidgets(
     'the native reveal button survives narrow, large text, and desktop layouts',
     (tester) async {
       await pump(

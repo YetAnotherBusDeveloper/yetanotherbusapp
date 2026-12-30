@@ -42,10 +42,10 @@ void main() {
   late _Memory store;
   const local = PackOrigin.local;
 
-  Future<PackLibrary> start() async {
+  Future<PackLibrary> start({bool studioOnly = false}) async {
     final library = PackLibrary(store: store);
     addTearDown(library.dispose);
-    await library.restore();
+    await library.restore(studioOnly: studioOnly);
     return library;
   }
 
@@ -95,6 +95,73 @@ void main() {
       expect((await start()).recovered, isFalse);
     },
   );
+
+  test(
+    'a Studio bookmark can manage a selection but cannot confirm a live frame',
+    () async {
+      const key = 'ui_packs.v1.active';
+      final home = await start();
+      await home.activate(await home.install(fixture(), local));
+      await home.acknowledge(home.activation!);
+      final confirmed = store.data[key];
+      final studio = await start(studioOnly: true);
+      final selection = studio.selection!;
+      expect(studio.active, isNull);
+      expect(studio.activation, isNull);
+      await studio.setHomeToolbarHidden(selection, true);
+      await studio.recover(selection);
+      expect(store.data[key], confirmed);
+
+      await studio.enterHome(selection);
+      final live = studio.activation!;
+      expect(live, isNot(same(selection)));
+      expect(live.entry, same(selection.entry));
+      expect(studio.homeToolbarHidden, isTrue);
+      expect(store.data[key], '!${live.entry.slot}');
+      await studio.acknowledge(selection);
+      await studio.setHomeToolbarHidden(selection, false);
+      await studio.useOriginal(ifCurrent: selection);
+      expect(studio.activation, same(live));
+      expect(studio.homeToolbarHidden, isTrue);
+      // Interrupt the first actual home frame, then reopen the same bookmark.
+      final interrupted = await start(studioOnly: true);
+      expect(interrupted.recovered, isTrue);
+      expect(interrupted.selection, isNull);
+      expect(store.data[key], isNull);
+    },
+  );
+
+  test('a failed marker write from Studio never renders a live pack', () async {
+    final home = await start();
+    await home.activate(await home.install(fixture(), local));
+    await home.acknowledge(home.activation!);
+    final studio = await start(studioOnly: true);
+    store.failSelection = true;
+    await studio.enterHome(studio.selection!);
+    expect(studio.selection, isNull);
+    expect(studio.activation, isNull);
+    expect(studio.recovered, isTrue);
+  });
+
+  test('a Studio update or removal invalidates a delayed home entry', () async {
+    final home = await start();
+    await home.activate(await home.install(fixture(), local));
+    await home.acknowledge(home.activation!);
+    final studio = await start(studioOnly: true);
+    final old = studio.selection!;
+    final updated = await studio.install(fixture(version: 2), local);
+    await studio.enterHome(old);
+    expect(studio.active, same(updated));
+    expect(studio.activation!.studioOnly, isFalse);
+    await studio.acknowledge(studio.activation!);
+
+    final reopened = await start(studioOnly: true);
+    final last = reopened.selection!;
+    await reopened.remove(last.entry);
+    await reopened.enterHome(last);
+    expect(reopened.selection, isNull);
+    expect(store.data, isEmpty);
+  });
 
   test(
     'home toolbar is a device choice, not a pack field or activation',

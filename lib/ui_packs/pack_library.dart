@@ -91,13 +91,14 @@ final class InstalledPack {
   }
 }
 
-/// The same installed document may be enabled more than once, even within
+/// The same installed document may be selected more than once, even within
 /// one frame. A previously painted view, gesture or pending confirmation must
 /// not regain authority when the rider switches back. Never persisted.
 final class PackActivation {
-  PackActivation._(this.entry);
+  PackActivation._(this.entry, {this.studioOnly = false});
 
   final InstalledPack entry;
+  final bool studioOnly;
   UiPack get pack => entry.pack;
 }
 
@@ -109,14 +110,14 @@ class PackLibrary extends ChangeNotifier {
 
   static const maxInstalls = 8;
   static const _prefix = 'ui_packs.v1.';
-  static const _selection = '${_prefix}active';
+  static const _selectionKey = '${_prefix}active';
   static const _homeToolbar = '${_prefix}home_toolbar';
   static String _key(int slot) => '${_prefix}slot.$slot';
 
   final PackStore _store;
   final _slots = <int, InstalledPack>{};
   final _damaged = <int>{};
-  PackActivation? _activation;
+  PackActivation? _selected;
   Future<void>? _tail;
   Future<void>? _bootstrap;
   bool _disposed = false;
@@ -125,8 +126,12 @@ class PackLibrary extends ChangeNotifier {
   bool _recovered = false;
   bool? _toolbarHidden;
 
-  InstalledPack? get active => _activation?.entry;
-  PackActivation? get activation => _activation;
+  /// Studio can manage a confirmed selection before any live UI is mounted.
+  /// Live surfaces use [activation] only after the recovery marker is saved.
+  PackActivation? get selection => _selected;
+  PackActivation? get activation =>
+      _selected?.studioOnly == true ? null : _selected;
+  InstalledPack? get active => activation?.entry;
   bool get recovered => _recovered;
   bool get homeToolbarHidden => _toolbarHidden == true;
   List<InstalledPack> get installed => List.unmodifiable(_slots.values);
@@ -161,13 +166,15 @@ class PackLibrary extends ChangeNotifier {
 
   /// Default startup reads one cached preference, no catalog or other slots.
   /// A pending marker is left in place until the host confirms a healthy frame.
-  Future<void> restore() => _bootstrap ??= _serial(() async {
+  Future<void> restore({
+    bool studioOnly = false,
+  }) => _bootstrap ??= _serial(() async {
     // A catalog deep link can be opened before onboarding finishes. If the
     // rider has opted in during this process, the pending marker is ours, not
     // evidence of an interrupted launch. Keep waiting for the real home frame.
-    if (active != null) return;
+    if (_selected != null) return;
     try {
-      final selected = await _store.read(_selection);
+      final selected = await _store.read(_selectionKey);
       if (selected == null) return;
       if (selected.length > 70) throw const FormatException();
       final separator = selected.indexOf(':');
@@ -182,7 +189,7 @@ class PackLibrary extends ChangeNotifier {
       if (value == null) throw const FormatException();
       final entry = InstalledPack._decode(slot, value);
       if (entry._confirmed != selected) throw const FormatException();
-      await _arm(entry);
+      await _arm(entry, studioOnly: studioOnly);
       _slots[slot] = entry;
     } catch (_) {
       // Corrupt storage or an interrupted first frame must not prevent launch.
@@ -190,7 +197,7 @@ class PackLibrary extends ChangeNotifier {
     }
   });
 
-  Future<void> _arm(InstalledPack entry) async {
+  Future<void> _arm(InstalledPack entry, {bool studioOnly = false}) async {
     // A device preference, not part of the document or activation marker.
     // No additional startup read for people using the original interface.
     if (_toolbarHidden == null) {
@@ -200,18 +207,28 @@ class PackLibrary extends ChangeNotifier {
         _toolbarHidden = false;
       }
     }
-    await _store.write(_selection, '!${entry.slot}');
-    _pending = true;
-    _activation = PackActivation._(entry);
+    // A bookmark may never visit home. Closing Studio is not a failed boot.
+    if (!studioOnly) await _store.write(_selectionKey, '!${entry.slot}');
+    _pending = !studioOnly;
+    _selected = PackActivation._(entry, studioOnly: studioOnly);
     _recovered = false;
     _changed();
   }
+
+  Future<void> enterHome(PackActivation attempt) => _serial(() async {
+    if (!attempt.studioOnly || !identical(_selected, attempt)) return;
+    try {
+      await _arm(attempt.entry);
+    } catch (_) {
+      await _reset(recovered: true);
+    }
+  });
 
   /// Only host controls can request this. Do not replace the activation:
   /// that would reset navigation, open cards and live departure polling.
   Future<void> setHomeToolbarHidden(PackActivation attempt, bool hidden) =>
       _serial(() async {
-        if (!identical(_activation, attempt) || hidden == homeToolbarHidden) {
+        if (!identical(_selected, attempt) || hidden == homeToolbarHidden) {
           return;
         }
         // Reveal first, even if storage is full. Only hide after saving.
@@ -227,9 +244,9 @@ class PackLibrary extends ChangeNotifier {
       });
 
   Future<void> acknowledge(PackActivation attempt) => _serial(() async {
-    if (!_pending || !identical(_activation, attempt)) return;
+    if (!_pending || !identical(activation, attempt)) return;
     try {
-      await _store.write(_selection, attempt.entry._confirmed);
+      await _store.write(_selectionKey, attempt.entry._confirmed);
       _pending = false;
     } catch (_) {
       await _reset(recovered: true);
@@ -237,16 +254,16 @@ class PackLibrary extends ChangeNotifier {
   });
 
   Future<void> recover(PackActivation attempt) => _serial(() async {
-    if (identical(_activation, attempt)) await _reset(recovered: true);
+    if (identical(activation, attempt)) await _reset(recovered: true);
   });
 
   Future<void> _reset({bool recovered = false}) async {
-    _activation = null;
+    _selected = null;
     _pending = false;
     _recovered = recovered;
     _changed();
     try {
-      await _store.write(_selection, null);
+      await _store.write(_selectionKey, null);
     } catch (_) {
       // Remain on the original UI in memory even if the device is full.
       if (!recovered) throw PackLibraryError.storage;
@@ -254,7 +271,7 @@ class PackLibrary extends ChangeNotifier {
   }
 
   Future<void> useOriginal({PackActivation? ifCurrent}) => _serial(() async {
-    if (ifCurrent == null || identical(_activation, ifCurrent)) await _reset();
+    if (ifCurrent == null || identical(_selected, ifCurrent)) await _reset();
   });
 
   Future<void> load() => _serial(_load);
@@ -302,19 +319,19 @@ class PackLibrary extends ChangeNotifier {
       });
 
   Future<void> _replace(InstalledPack next) async {
-    final replacingActive = active?.slot == next.slot;
-    if (replacingActive) await _store.write(_selection, '!${next.slot}');
+    final replacingSelected = _selected?.entry.slot == next.slot;
+    if (replacingSelected) await _store.write(_selectionKey, '!${next.slot}');
     try {
       await _store.write(_key(next.slot), next._encode());
     } catch (_) {
-      if (replacingActive && !_pending) {
-        await _store.write(_selection, active!._confirmed);
+      if (replacingSelected && !_pending) {
+        await _store.write(_selectionKey, _selected!.entry._confirmed);
       }
       rethrow;
     }
     _slots[next.slot] = next;
-    if (replacingActive) {
-      _activation = PackActivation._(next);
+    if (replacingSelected) {
+      _selected = PackActivation._(next);
       _pending = true;
     }
     _changed();
@@ -334,7 +351,7 @@ class PackLibrary extends ChangeNotifier {
 
   Future<void> remove(InstalledPack entry) => _serial(() async {
     _requireCurrent(entry);
-    if (identical(active, entry)) await _reset();
+    if (identical(_selected?.entry, entry)) await _reset();
     await _store.write(_key(entry.slot), null);
     _slots.remove(entry.slot);
     _changed();

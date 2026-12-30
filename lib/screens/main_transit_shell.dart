@@ -66,6 +66,13 @@ class _MainTransitShellState extends State<MainTransitShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final library = AppControllerScope.read(context).uiPacks;
+    final selection = library.selection;
+    if (selection != null &&
+        selection.studioOnly &&
+        ModalRoute.isCurrentOf(context) != false) {
+      unawaited(library.enterHome(selection));
+    }
     if (MediaQuery.disableAnimationsOf(context)) {
       _modeTransitionController.value = 1;
     }
@@ -128,7 +135,9 @@ class _MainTransitShellState extends State<MainTransitShell>
     final library = AppControllerScope.read(context).uiPacks;
     return ListenableBuilder(
       listenable: library,
-      builder: (context, _) => _buildShell(context, library.activation),
+      builder: (context, _) => library.selection?.studioOnly == true
+          ? const SizedBox.shrink()
+          : _buildShell(context, library.activation),
     );
   }
 

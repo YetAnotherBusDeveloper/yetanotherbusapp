@@ -19,6 +19,7 @@ import 'android_trip_monitor.dart';
 import 'app_analytics.dart';
 import 'app_build_info.dart';
 import 'app_launch_service.dart';
+import 'app_routes.dart';
 import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
@@ -367,14 +368,21 @@ class AppController extends ChangeNotifier {
   }
 
   /// Only authoritative appearance and entry decisions belong before runApp.
-  Future<void> initializeForFirstFrame() =>
-      _bootstrapFuture ??= _loadBootstrap();
+  Future<void> initializeForFirstFrame({String? initialRoute}) =>
+      _bootstrapFuture ??= _loadBootstrap(initialRoute);
 
-  Future<void> _loadBootstrap() async {
+  Future<void> _loadBootstrap(String? initialRoute) async {
     _settings = await storage.loadSettings();
     AppHaptics.setEnabled(_settings.enableHapticFeedback);
     _settingsLastModifiedAtMs = await storage.loadSettingsLastModifiedAtMs();
-    if (!_disposed && !needsOnboarding) await uiPacks.restore();
+    if (!_disposed && !needsOnboarding) {
+      await uiPacks.restore(
+        studioOnly:
+            initialRoute != null &&
+            initialRoute != AppRoutes.home &&
+            parseAppRoute(initialRoute).kind == AppRouteKind.uiPacks,
+      );
+    }
     if (_disposed) return;
     _initialized = true;
     notifyListeners();

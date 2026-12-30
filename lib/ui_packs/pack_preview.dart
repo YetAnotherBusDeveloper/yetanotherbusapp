@@ -37,7 +37,7 @@ class _PackPreviewState extends State<_PackPreview> {
   UiPack get pack => widget.pack;
   InstalledPack? get _installed => _library.find(widget.origin, pack.id);
   bool get _same => _installed?.pack.source == pack.source;
-  bool get _active => _same && identical(_library.active, _installed);
+  bool get _active => _same && identical(_library.selection?.entry, _installed);
   bool get _update =>
       _installed != null && _installed!.pack.version < pack.version;
   bool get _conflict =>
@@ -87,7 +87,7 @@ class _PackPreviewState extends State<_PackPreview> {
         : shortcuts.difference(old.pack.nativeShortcuts);
     String labels(Set<PackAction> actions) =>
         actions.map((action) => action.label(l10n)).join(' · ');
-    final replacing = _update && identical(old, _library.active);
+    final replacing = _update && identical(old, _library.selection?.entry);
     final newAccess =
         old != null &&
         !_same &&
@@ -260,7 +260,7 @@ class _PackPreviewState extends State<_PackPreview> {
     setState(() => _busy = true);
     try {
       if (_active) {
-        await _library.useOriginal();
+        await _library.useOriginal(ifCurrent: _library.selection);
         if (mounted) _finish(home: true);
         return;
       }
@@ -269,7 +269,7 @@ class _PackPreviewState extends State<_PackPreview> {
       if (!mounted || choice == null) return;
       if (!identical(current, _installed)) throw PackLibraryError.stale;
       if (widget.rollback case final entry?) {
-        final active = identical(_library.active, entry);
+        final active = identical(_library.selection?.entry, entry);
         await _library.rollBack(entry);
         if (mounted) _finish(home: active);
         return;
