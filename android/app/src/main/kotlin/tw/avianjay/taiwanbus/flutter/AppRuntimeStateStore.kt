@@ -5,6 +5,13 @@ import android.content.Context
 /** On board with nowhere to get off: the monitor pauses and asks the rider to choose a stop. */
 internal const val PAUSE_REASON_BOARDED_NO_DESTINATION = "boarded_no_destination"
 
+/**
+ * How long after pausing for a destination the same ride may still be
+ * picked up. A city ride is rarely longer; past this the rider is
+ * re-detected from their movement like anyone else.
+ */
+internal const val BOARDED_RIDE_RESUME_WINDOW_MS = 60 * 60 * 1000L
+
 object AppRuntimeStateStore {
     private const val PREFERENCES_NAME = "app_runtime_state"
     private const val KEY_APP_IN_FOREGROUND = "app_in_foreground"
@@ -17,6 +24,9 @@ object AppRuntimeStateStore {
     private const val KEY_PAUSED_AT_MS = "trip_monitor_paused_at_ms"
     private const val KEY_PAUSED_VEHICLE_ID = "trip_monitor_paused_vehicle_id"
     private const val KEY_PAUSED_TRIP_SESSION_ID = "trip_monitor_paused_trip_session_id"
+    private const val KEY_PAUSED_ROUTE_NAME = "trip_monitor_paused_route_name"
+    private const val KEY_PAUSED_PATH_NAME = "trip_monitor_paused_path_name"
+    private const val KEY_PAUSED_BOARDING_STOP_NAME = "trip_monitor_paused_boarding_stop_name"
 
     fun setAppInForeground(context: Context, value: Boolean) {
         preferences(context).edit()
@@ -50,6 +60,9 @@ object AppRuntimeStateStore {
             .putLong(KEY_PAUSED_AT_MS, System.currentTimeMillis())
             .putString(KEY_PAUSED_VEHICLE_ID, rideVehicleId)
             .putString(KEY_PAUSED_TRIP_SESSION_ID, session.tripSessionId)
+            .putString(KEY_PAUSED_ROUTE_NAME, session.routeName)
+            .putString(KEY_PAUSED_PATH_NAME, session.pathName)
+            .putString(KEY_PAUSED_BOARDING_STOP_NAME, session.boardingStopName)
             .apply()
     }
 
@@ -64,6 +77,9 @@ object AppRuntimeStateStore {
             .remove(KEY_PAUSED_AT_MS)
             .remove(KEY_PAUSED_VEHICLE_ID)
             .remove(KEY_PAUSED_TRIP_SESSION_ID)
+            .remove(KEY_PAUSED_ROUTE_NAME)
+            .remove(KEY_PAUSED_PATH_NAME)
+            .remove(KEY_PAUSED_BOARDING_STOP_NAME)
             .apply()
     }
 
@@ -96,6 +112,15 @@ object AppRuntimeStateStore {
             tripSessionId = preferences.getString(KEY_PAUSED_TRIP_SESSION_ID, null)
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() },
+            routeName = preferences.getString(KEY_PAUSED_ROUTE_NAME, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            pathName = preferences.getString(KEY_PAUSED_PATH_NAME, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
+            boardingStopName = preferences.getString(KEY_PAUSED_BOARDING_STOP_NAME, null)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -126,7 +151,20 @@ data class TripMonitorPauseState(
     val rideVehicleId: String? = null,
     /** The setting-up of the trip that was paused; see [TrackingSession.tripSessionId]. */
     val tripSessionId: String? = null,
+    /** For telling the rider which trip this was; null when saved before they were kept. */
+    val routeName: String? = null,
+    val pathName: String? = null,
+    val boardingStopName: String? = null,
 ) {
+    /**
+     * Whether this is a ride paused on board only to ask where to get off,
+     * and still recent enough that choosing a stop picks it up again.
+     */
+    fun awaitsADestinationOnBoard(nowMs: Long): Boolean =
+        reason == PAUSE_REASON_BOARDED_NO_DESTINATION &&
+            destinationStopId == null &&
+            nowMs - pausedAtMs in 0L..BOARDED_RIDE_RESUME_WINDOW_MS
+
     /**
      * Whether [session] is the trip that was paused.
      *

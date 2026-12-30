@@ -124,6 +124,26 @@ class AppLaunchService {
   bool _initialized = false;
 
   Stream<AppLaunchAction> get actions => _actions.stream;
+
+  /// This random, non-backed-up marker is only created on explicit opt-in.
+  /// An unsupported bridge or a failed read never confers consent.
+  Future<String?> foregroundTripInstallation({bool create = false}) async {
+    try {
+      final marker = await _channel.invokeMethod<String>(
+        'foregroundTripInstallation',
+        {'create': create},
+      );
+      return marker != null &&
+              RegExp(
+                r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
+              ).hasMatch(marker)
+          ? marker
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   AppLaunchAction? takePendingInitialAction() {
     final action = _initialAction;
     _initialAction = null;

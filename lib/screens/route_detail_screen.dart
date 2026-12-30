@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../app/bus_app.dart';
+import '../core/active_trip.dart';
 import '../core/app_motion.dart';
 import '../core/android_home_integration.dart';
 import '../core/android_trip_monitor.dart';
@@ -18,10 +19,12 @@ import '../core/haptic_feedback_service.dart';
 import '../core/app_launch_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
+import '../core/remote_trip_service.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../core/eta_accuracy.dart';
 import '../core/ios_live_activity_ride_tracker.dart';
+import '../core/ios_trip_refresh.dart';
 import '../core/live_activity_service.dart';
 import '../core/models.dart';
 import '../core/pinned_bus_service.dart';
@@ -120,6 +123,8 @@ class RouteDetailScreen extends StatefulWidget {
     this.initialCancelledDeparturesFuture,
     this.suppressAutoDestinationSelection = false,
     this.updateSearchHistoryOnDestinationChange = false,
+    this.remoteTrip,
+    this.fromArrivalReminder = false,
     super.key,
   });
 
@@ -137,8 +142,39 @@ class RouteDetailScreen extends StatefulWidget {
   final bool suppressAutoDestinationSelection;
   final bool updateSearchHistoryOnDestinationChange;
 
+  /// Set when a remote trip request (e.g. `/track` in Discord), verified
+  /// with BusAPI, opened this screen. Its trip is started — without taking
+  /// the place of another trip unless the rider agreed — and what became of
+  /// it is reported back.
+  final RemoteTripLaunch? remoteTrip;
+
+  /// A reminder opens the stop for viewing, not for starting a trip.
+  final bool fromArrivalReminder;
+
   @override
   State<RouteDetailScreen> createState() => _RouteDetailScreenState();
+}
+
+/// How far the remote trip request a route screen was opened for has got.
+enum _RemoteTripPhase {
+  /// Waiting for the route and the request's stops.
+  pending,
+
+  /// The stops are set; started once the screen is on top.
+  ready,
+
+  /// The rider is in system settings for a permission; picked up on return.
+  waitingForPermission,
+
+  starting,
+
+  /// The monitor took the trip up; the screen drives it as any other does.
+  started,
+
+  /// Ended without starting, and reported. The monitor may be tracking
+  /// another trip, so the screen leaves it alone unless the rider sets a
+  /// trip up on it.
+  notStarted,
 }
 
 class _RouteDetailLoadResult {
@@ -222,26 +258,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _backgroundTripMonitorPromptInProgress = false;
   bool _samsungLiveNotificationPromptInProgress = false;
   bool _backgroundTripMonitorPaused = false;
-  bool _backgroundDataRefreshInFlight = false;
+  Object? _iosBackgroundRequest;
   bool _awaitingBackgroundLocationPermission = false;
   bool _destinationPromptShown = false;
   bool _liveActivityActive = false;
+  int _liveActivityStopGeneration = 0;
+  bool _liveActivityDismissedByUser = false;
   bool _showWideMapPanel = true;
   bool _isRouteVisible = true;
   bool _isMapSheetOpen = false;
+  ModalRoute<dynamic>? _busMapModalRoute;
   bool _keepPendingRefreshWhileCovered = false;
   int? _liveActivityStopId;
   int? _liveActivityPathId;
   int? _liveActivityRouteKey;
   String? _liveActivityProviderName;
+  String? _liveActivityTripSessionId;
   String? _liveActivityId;
   final IosLiveActivityRideTracker _liveActivityRideTracker =
       IosLiveActivityRideTracker();
   Timer? _iosBackgroundRefreshTimer;
+  Duration? _iosBackgroundTimerInterval;
+  final _iosRefreshPolicy = IosTripRefreshPolicy();
   bool _liveActivityBoardingArrivalAlertSent = false;
   bool _liveActivityDestinationSetupAlertSent = false;
-  int _liveActivityDestinationAlertStage = 0;
-  bool _iosBoardingCheckPromptSent = false;
+  var _destinationAlerts = LiveActivityDestinationAlerts();
+  bool _desktopBoardingCheckPromptSent = false;
+  String? _sentBoardingPromptId;
   bool _locationTrackingConfiguredForBackground = false;
   bool _backgroundLocationAlwaysGranted = false;
   DateTime? _lastBackgroundDataRefreshAt;
@@ -250,6 +293,39 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   int? _targetInitialPathId;
   int? _requestedDestinationPathId;
   int? _requestedDestinationStopId;
+  _RemoteTripPhase? _remoteTripPhase;
+
+  /// The setting-up of the remote request's trip, made as its stops were
+  /// applied; a [_tripSessionId] other than this one at the start means the
+  /// rider set up a trip of their own meanwhile.
+  String? _remoteTripSessionId;
+
+  /// The retry offered when BusAPI could not confirm the request just
+  /// before its start; closed with the screen.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+  _remoteTripRetrySnackBar;
+
+  /// The rider chose a stop on this screen, which sets a trip up as on any
+  /// route screen.
+  bool _riderSetUpTripHere = false;
+
+  /// The settings-up this screen sent the trip monitor, whatever became of
+  /// them; see [TripMonitorSession.tripSessionId]. A screen opened for a
+  /// remote request may stop only these as it closes: the trip tracked can be
+  /// another one, kept or set up elsewhere since.
+  final Set<String> _tripSessionsSent = <String>{};
+
+  /// The monitor already owned the requested trip before this screen opened.
+  /// A reminder or duplicate request must not take it over on refresh or Back.
+  bool _observingExistingTrip = false;
+  bool get _viewingOnly =>
+      (widget.fromArrivalReminder || _observingExistingTrip) &&
+      !_riderSetUpTripHere;
+
+  /// The screen opened for a remote request is going away without its trip
+  /// ([_withdrawRemoteTrip]); it no longer starts, pauses or stops the
+  /// monitor, even for stops the rider chose on it meanwhile.
+  bool _remoteTripWithdrawn = false;
   int? _boardingStopId;
   String? _boardingStopName;
 
@@ -321,7 +397,42 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _requestedDestinationStopId = widget.initialDestinationStopId;
     _boardingStopId = widget.initialStopId;
     _hasExplicitDestinationRequest = widget.initialDestinationStopId != null;
+    if (widget.remoteTrip != null) {
+      _remoteTripPhase = _RemoteTripPhase.pending;
+    }
     unawaited(_loadPinnedBuses());
+  }
+
+  /// Whether this screen may start, pause or stop the trip monitor. A screen
+  /// opened for a remote request may not until its own trip started: until
+  /// then the monitor can be tracking another trip, which must not be
+  /// replaced (by priming it with this route) or stopped (when this screen
+  /// closes) behind the rider's back.
+  bool get _mayDriveTripMonitor =>
+      !_viewingOnly &&
+      !_remoteTripWithdrawn &&
+      switch (_remoteTripPhase) {
+        null || _RemoteTripPhase.started => true,
+        _RemoteTripPhase.notStarted => _riderSetUpTripHere,
+        _ => false,
+      };
+
+  /// Stops the trip monitor as this screen closes. One opened for a remote
+  /// request lets go only of trips it set up itself — by what it sent, not by
+  /// what it shows now, which can be a direction without stops — and one
+  /// opened for a reminder stops it only if the rider set a trip up there.
+  void _releaseTripMonitor() {
+    if (widget.remoteTrip != null) {
+      unawaited(AndroidTripMonitor.release(_tripSessionsSent));
+    } else if (_mayDriveTripMonitor &&
+        (!widget.fromArrivalReminder || _tripSessionsSent.isNotEmpty)) {
+      unawaited(AndroidTripMonitor.stop());
+    }
+  }
+
+  void _noteTripSent(TripMonitorSession session) {
+    final tripSessionId = session.tripSessionId;
+    if (tripSessionId != null) _tripSessionsSent.add(tripSessionId);
   }
 
   @override
@@ -393,13 +504,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   @override
   void dispose() {
+    _destinationAlerts.dispose();
     if (_route != null) {
       appRouteObserver.unsubscribe(this);
     }
     WidgetsBinding.instance.removeObserver(this);
     RouteDetailLaunchBridge.instance.detach(_launchHandler);
     _countdownTimer?.cancel();
-    _iosBackgroundRefreshTimer?.cancel();
+    _stopIOSBackgroundRefreshTimer();
     _pinnedBusExpiryTimer?.cancel();
     _routeVisitTimer?.cancel();
     _etaAccuracyRetryTimer?.cancel();
@@ -413,6 +525,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _locationTrackingGeneration += 1;
     _locationTrackingInFlight = null;
     _positionSubscription?.cancel();
+    _releaseTripMonitor();
     _tabController?.dispose();
     for (final controller in _scrollControllers.values) {
       controller.dispose();
@@ -420,8 +533,21 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (_wakelockEnabled == true) {
       unawaited(_setWakelock(false));
     }
-    unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
-    unawaited(AndroidTripMonitor.stop());
+    // On iOS the question and its answers belong to the screen whose Live
+    // Activity is showing.
+    final ownsLiveActivity = LiveActivityService.ownsActivity(_liveActivityId);
+    if (_isIOS ? ownsLiveActivity : !_viewingOnly) {
+      unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    }
+    if (_isIOS && ownsLiveActivity) {
+      TripMonitorNotifications.setBoardingActionHandler(null);
+      unawaited(LiveActivityService.setBoardingActionHandler(null));
+    }
+    _remoteTripRetrySnackBar?.close();
+    if (_remoteTripPhase != _RemoteTripPhase.starting) {
+      // A start under way sees the screen gone and answers for itself.
+      _remoteTripLeft();
+    }
     if (_liveActivityId != null) {
       unawaited(
         LiveActivityService.endLiveActivity(ownerActivityId: _liveActivityId),
@@ -438,7 +564,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
     if (!isForeground) {
       _pauseForegroundRefreshLoop(invalidateRequest: true);
-      if (!_locationTrackingConfiguredForBackground) {
+      if (!_locationTrackingConfiguredForBackground ||
+          (_isIOS &&
+              (!_backgroundTripMonitorReady ||
+                  _backgroundTripMonitorPaused ||
+                  !_mayDriveTripMonitor))) {
         _pauseForegroundLocationTracking();
       } else if (_isIOS && _liveActivityActive) {
         _startIOSBackgroundRefreshTimer();
@@ -457,15 +587,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (state == AppLifecycleState.resumed &&
         _awaitingBackgroundLocationPermission) {
       _awaitingBackgroundLocationPermission = false;
-      if (_isAndroid) {
-        unawaited(_handleReturnedFromAndroidBackgroundLocationSettings());
-      } else {
-        unawaited(
-          _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true),
-        );
-      }
+      final settingsHandled = _isAndroid
+          ? _handleReturnedFromAndroidBackgroundLocationSettings()
+          : _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true);
+      unawaited(
+        settingsHandled.then((_) => _continueRemoteTripAfterSettings()),
+      );
     }
-    if (state == AppLifecycleState.resumed && _isIOS) {
+    if (state == AppLifecycleState.resumed &&
+        _isIOS &&
+        LiveActivityService.ownsActivity(_liveActivityId)) {
+      _destinationAlerts.onResume();
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
 
@@ -480,6 +612,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _detail != null) {
       unawaited(_refresh());
       unawaited(_ensureLocationTracking(requestPermissionIfNeeded: false));
+    }
+    if (state == AppLifecycleState.resumed &&
+        _remoteTripPhase == _RemoteTripPhase.ready) {
+      unawaited(_runRemoteTripStart());
     }
   }
 
@@ -671,11 +807,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _recalculateNearestStops();
       await _applyRequestedDestinationIfPossible();
       await _applyLearnedDestinationIfPossible();
+      if (!mounted || requestId != _refreshRequestId) return;
       if (_isRouteVisible) {
         unawaited(_ensureLocationTracking());
         unawaited(_maybePromptForBackgroundTripMonitor());
         unawaited(_maybePromptForSamsungLiveNotifications());
         unawaited(_configureBackgroundTripMonitorIfNeeded());
+      } else {
+        _refreshOwnedLiveActivityUnderBusMap();
       }
     } catch (error) {
       if (!mounted || requestId != _refreshRequestId) {
@@ -1754,6 +1893,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       requestedStopId: requestedDestinationStopId,
     );
     if (resolvedPathId == null) {
+      _failPendingRemoteTrip('route_unavailable');
       return;
     }
 
@@ -1791,10 +1931,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _requestedDestinationPathId = null;
         _requestedDestinationStopId = null;
       });
+      _failPendingRemoteTrip('route_unavailable');
       return;
     }
 
     final requestedBoardingStop = _findStopById(pathStops, _requestedStopId);
+    if (requestedBoardingStop == null &&
+        _remoteTripPhase == _RemoteTripPhase.pending) {
+      // A remote request names its boarding stop; another one filled in
+      // here (the nearest, say) would start a trip it did not ask for.
+      _failPendingRemoteTrip('route_unavailable');
+    }
     final boardingStop =
         requestedBoardingStop ??
         _findStopById(pathStops, _boardingStopId) ??
@@ -1821,8 +1968,19 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _riderPickedBoardingStopId = null;
         _boardingStopUsesCurrentLocation = false;
       }
+      if (_remoteTripPhase == _RemoteTripPhase.pending) {
+        // Accepting the request sets the trip up afresh: a pause the rider
+        // made on an earlier trip to these stops does not hold it off.
+        _tripSessionId = _newTripSessionId();
+        _remoteTripSessionId = _tripSessionId;
+        _remoteTripPhase = _RemoteTripPhase.ready;
+      }
     });
 
+    if (_remoteTripPhase == _RemoteTripPhase.ready) {
+      await _runRemoteTripStart();
+      return;
+    }
     await _configureBackgroundTripMonitorIfNeeded();
   }
 
@@ -2065,6 +2223,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void didPopNext() {
     _isRouteVisible = true;
+    if (_remoteTripPhase == _RemoteTripPhase.ready) {
+      unawaited(_runRemoteTripStart());
+    }
     if (_supplementaryDialogDepth > 0) {
       return;
     }
@@ -2079,6 +2240,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   void didPushNext() {
     _isRouteVisible = false;
     if (!_isMapSheetOpen) {
+      _stopIOSBackgroundRefreshTimer();
       _pauseForegroundRefreshLoop(
         invalidateRequest: !_keepPendingRefreshWhileCovered,
       );
@@ -2092,6 +2254,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   @override
   void didPop() {
     _isRouteVisible = false;
+    _stopIOSBackgroundRefreshTimer();
     _pauseForegroundRefreshLoop(invalidateRequest: true);
   }
 
@@ -2161,6 +2324,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         isDismissible: true,
         backgroundColor: Colors.transparent,
         builder: (context) {
+          _busMapModalRoute = ModalRoute.of(context);
           return DraggableScrollableSheet(
             expand: false,
             initialChildSize: 0.82,
@@ -2195,6 +2359,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     } finally {
       _isMapSheetOpen = false;
+      _busMapModalRoute = null;
       _keepPendingRefreshWhileCovered = false;
     }
   }
@@ -2279,7 +2444,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> _maybePromptForBackgroundTripMonitor() async {
-    if (_detail == null || _backgroundTripMonitorPromptInProgress) {
+    if (_viewingOnly ||
+        _detail == null ||
+        _backgroundTripMonitorPromptInProgress) {
       return;
     }
     final controller = AppControllerScope.read(context);
@@ -2528,9 +2695,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     String reason = 'user',
     bool showFeedback = true,
   }) async {
-    if (!AppControllerScope.read(
-      context,
-    ).settings.enableRouteBackgroundMonitor) {
+    if (!_mayDriveTripMonitor ||
+        !AppControllerScope.read(
+          context,
+        ).settings.enableRouteBackgroundMonitor) {
       return;
     }
 
@@ -2539,15 +2707,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       if (_isAndroid && session != null) {
         await AndroidTripMonitor.pause(session, reason: reason);
       }
-      if (_isIOS) {
-        await _stopLiveActivity();
-      }
       if (!mounted) {
         return;
       }
       setState(() {
         _backgroundTripMonitorPaused = true;
       });
+      if (_isIOS) {
+        await _stopLiveActivity();
+      }
       if (showFeedback && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -2592,7 +2760,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Future<void> _configureBackgroundTripMonitorUnchecked({
     required bool forcePermissionCheck,
   }) async {
-    if (!mounted || !_isRouteVisible) {
+    if (!mounted || !_isRouteVisible || _viewingOnly) {
       return;
     }
 
@@ -2825,14 +2993,432 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     if (session == null) {
       return;
     }
-    if (_backgroundTripMonitorPaused) {
+    if (_backgroundTripMonitorPaused || !_mayDriveTripMonitor) {
       return;
     }
 
     // Prime the service as soon as we have a valid route session so the
     // foreground/background transition is not the first cold start.
+    _noteTripSent(session);
     await AndroidTripMonitor.startOrUpdate(session);
     await _syncBackgroundTripMonitorPausedState(session: session);
+  }
+
+  /// Starts the trip of the remote request this screen was opened for, once
+  /// its stops are applied, and reports what became of it.
+  ///
+  /// `started` is reported only when the monitor took up this very trip:
+  /// on Android the service names the setting-up it now tracks, on iOS this
+  /// screen holds the Live Activity for the route. Another trip being
+  /// tracked is left alone unless the rider agreed to replace that one
+  /// ([RemoteTripLaunch.replaceTripKey]); that is checked as the start is
+  /// applied, not only before the screen opened.
+  Future<void> _runRemoteTripStart({bool afterSettings = false}) async {
+    final launch = widget.remoteTrip;
+    final phase = _remoteTripPhase;
+    if (launch == null ||
+        !mounted ||
+        (phase != _RemoteTripPhase.ready &&
+            phase != _RemoteTripPhase.waitingForPermission)) {
+      return;
+    }
+    if (!_remoteTripCanStartNow) {
+      _remoteTripPhase = _RemoteTripPhase.ready;
+      return;
+    }
+    _remoteTripPhase = _RemoteTripPhase.starting;
+    _remoteTripRetrySnackBar?.close();
+    if (!AppControllerScope.read(
+      context,
+    ).settings.enableRouteBackgroundMonitor) {
+      _finishRemoteTrip(const RemoteTripReport('failed', 'monitor_disabled'));
+      return;
+    }
+    if (!_isAndroid && !_isIOS) {
+      _finishRemoteTrip(const RemoteTripReport('failed', 'unsupported'));
+      return;
+    }
+
+    // While the request is not started these only check permissions;
+    // nothing is started. The rider asked for tracking by tapping the
+    // request, so the prompts are walked through once if they are needed.
+    await _configureBackgroundTripMonitorIfNeeded();
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
+    if (!_backgroundTripMonitorReady && !afterSettings) {
+      await _configureBackgroundTripMonitorIfNeeded(forcePermissionCheck: true);
+      if (!mounted) {
+        _remoteTripLeft();
+        return;
+      }
+    }
+    if (_awaitingBackgroundLocationPermission) {
+      // Decided when the rider comes back from system settings.
+      _remoteTripPhase = _RemoteTripPhase.waitingForPermission;
+      return;
+    }
+    if (!_backgroundTripMonitorReady) {
+      if (!_remoteTripCanStartNow) {
+        // Covered before permissions could be checked: not a refusal.
+        _remoteTripPhase = _RemoteTripPhase.ready;
+        return;
+      }
+      _finishRemoteTrip(
+        const RemoteTripReport('failed', 'permission_required'),
+      );
+      return;
+    }
+
+    // Cancelled or replaced while the route loaded or permissions were
+    // asked for: it does not start. Only a request BusAPI confirms open
+    // now starts; one it could not be asked about is not taken as either,
+    // and waits for the rider to try again.
+    final recheck = await RemoteTripService.instance.openRequest(
+      launch.trip.requestId,
+    );
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
+    final confirmed = recheck.trip;
+    switch (recheck.status) {
+      case RemoteTripOpenStatus.closed:
+        _withdrawRemoteTrip(
+          AppLocalizations.of(context).remoteTripRequestClosed,
+        );
+        return;
+      case RemoteTripOpenStatus.unavailable:
+        _offerRemoteTripRetry();
+        return;
+      case RemoteTripOpenStatus.verified:
+        break;
+    }
+
+    // Recheck the monitor after permission prompts and server verification,
+    // before validating the still-editable screen. If it is already tracking
+    // precisely this trip, do not replace its session or reset its detector.
+    final active = await currentActiveTrip();
+    if (!mounted) {
+      _remoteTripLeft();
+      return;
+    }
+    if (!_remoteTripCanStartNow) {
+      // Covered, or put away, while BusAPI was asked.
+      _remoteTripPhase = _RemoteTripPhase.ready;
+      return;
+    }
+    // The screen stayed usable while BusAPI was asked: what it would start
+    // now must still be the trip just confirmed.
+    final session = _buildTripMonitorSession();
+    if (session == null || session.destinationStopId == null) {
+      // Clearing the requested destination is a rider decision, not a
+      // failure to load the route. It should not start a replacement either.
+      _finishRemoteTrip(
+        session != null && _manualDestinationClearInSession
+            ? const RemoteTripReport('declined', 'user_declined')
+            : const RemoteTripReport('failed', 'route_unavailable'),
+      );
+      return;
+    }
+    final changed = remoteTripSetUpChange(
+      confirmed!,
+      session,
+      acceptedTripSessionId: _remoteTripSessionId,
+    );
+    if (changed != null) {
+      _finishRemoteTrip(changed);
+      if (_riderSetUpTripHere) {
+        // The trip the rider set up instead is started as on any route
+        // screen; it waited while the request was being started.
+        unawaited(_configureBackgroundTripMonitorIfNeeded());
+      }
+      return;
+    }
+    if (_isAndroid && active != null && confirmed.isTrackedBy(active)) {
+      _observingExistingTrip = true;
+      _finishRemoteTrip(RemoteTripReport.started);
+      return;
+    }
+    final RemoteTripReport report;
+    if (_isAndroid) {
+      report = await _startRemoteTripAndroid(launch, session);
+    } else {
+      report = await _startRemoteTripLiveActivity(launch, active);
+    }
+    if (report == RemoteTripReport.activeTrip) {
+      _withdrawRemoteTrip(
+        mounted ? AppLocalizations.of(context).remoteTripKeptCurrent : null,
+        report: report,
+      );
+      return;
+    }
+    if (!mounted) {
+      _remoteTripPhase = _RemoteTripPhase.starting;
+      _remoteTripLeft();
+      return;
+    }
+    _finishRemoteTrip(report);
+    if (report.isStarted && _isAndroid) {
+      await _syncBackgroundTripMonitorPausedState(session: session);
+    }
+  }
+
+  /// Whether the request's trip can be started this moment. Neither platform
+  /// lets an app in the background start tracking, and under a dialog or
+  /// another page the rider does not see it start; it waits for the screen to
+  /// be back in front.
+  bool get _remoteTripCanStartNow => _isRouteVisible && _appIsForeground;
+
+  Future<RemoteTripReport> _startRemoteTripAndroid(
+    RemoteTripLaunch launch,
+    TripMonitorSession requested,
+  ) async {
+    const declined = RemoteTripReport('declined', 'user_declined');
+    var sent = requested;
+    var replaceKey = launch.replaceTripKey;
+    while (true) {
+      _noteTripSent(sent);
+      final outcome = await AndroidTripMonitor.startChecked(
+        sent,
+        replaceTripKey: replaceKey,
+      );
+      final report = remoteTripReportForStart(
+        outcome,
+        tripSessionId: sent.tripSessionId,
+      );
+      if (!report.isStarted) {
+        // Reported as not started, so none of it may run: a start that was
+        // not heard back from can still be taken up.
+        unawaited(AndroidTripMonitor.release(_tripSessionsSent));
+        return report;
+      }
+
+      // The service acknowledged what was sent, not necessarily what the
+      // rider has on screen now. Clearing a stop can keep the same session ID.
+      if (!mounted ||
+          !AppControllerScope.read(
+            context,
+          ).settings.enableRouteBackgroundMonitor) {
+        unawaited(AndroidTripMonitor.stopIfCurrent(outcome.tripKey));
+        return declined;
+      }
+      final current = _buildTripMonitorSession();
+      if (current != null &&
+          current.providerName == sent.providerName &&
+          current.routeKey == sent.routeKey &&
+          current.tripSessionId == sent.tripSessionId &&
+          current.pathId == sent.pathId &&
+          current.boardingStopId == sent.boardingStopId &&
+          current.destinationStopId == sent.destinationStopId) {
+        return identical(sent, requested) ? report : declined;
+      }
+
+      // Only an explicit new rider choice can cause another start, guarded
+      // against the exact setup acknowledged above. Never issue an ordinary
+      // unguarded start or stop in response to a delayed acknowledgement.
+      if (current == null ||
+          !_riderSetUpTripHere ||
+          current.tripSessionId == null ||
+          current.tripSessionId == sent.tripSessionId ||
+          outcome.tripKey == null ||
+          !_isRouteVisible ||
+          _backgroundTripMonitorPaused) {
+        unawaited(AndroidTripMonitor.stopIfCurrent(outcome.tripKey));
+        return declined;
+      }
+      sent = current;
+      replaceKey = outcome.tripKey;
+    }
+  }
+
+  /// iOS has no trip monitor service: the trip runs as this screen's Live
+  /// Activity, and has started only if this screen now holds one for the
+  /// route.
+  Future<RemoteTripReport> _startRemoteTripLiveActivity(
+    RemoteTripLaunch launch,
+    ActiveTripInfo? active,
+  ) async {
+    if (active != null &&
+        !LiveActivityService.ownsActivity(_liveActivityId) &&
+        active.key != launch.replaceTripKey) {
+      return RemoteTripReport.activeTrip;
+    }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail == null || pathInfo == null) {
+      return const RemoteTripReport('failed', 'route_unavailable');
+    }
+    // Lets the screen drive its Live Activity for the start.
+    _remoteTripPhase = _RemoteTripPhase.started;
+    try {
+      await _syncLiveActivityForBackgroundMonitor(detail, pathInfo);
+    } catch (_) {
+      // Judged below by whether the activity is there.
+    }
+    // Starting the activity can outlive a stop change on this same route.
+    // The activity for a rider's new selection is not this request's trip.
+    final current = mounted ? _buildTripMonitorSession() : null;
+    if (current != null) {
+      final changed = remoteTripSetUpChange(
+        launch.trip,
+        current,
+        acceptedTripSessionId: _remoteTripSessionId,
+      );
+      if (changed != null) {
+        if (!_riderSetUpTripHere) {
+          // The rider turned to the other direction or cleared a stop. That
+          // sets up no trip to take this activity's place, and the screen no
+          // longer updates it.
+          await _stopLiveActivity();
+        }
+        return changed;
+      }
+    }
+    final running =
+        current != null &&
+        _liveActivityActive &&
+        LiveActivityService.ownsActivity(_liveActivityId) &&
+        _liveActivityRouteKey == widget.routeKey &&
+        _liveActivityProviderName == widget.provider.name &&
+        _liveActivityPathId == pathInfo.pathId;
+    if (!running) {
+      _remoteTripPhase = _RemoteTripPhase.starting;
+      return const RemoteTripReport('failed', 'other');
+    }
+    return RemoteTripReport.started;
+  }
+
+  /// BusAPI could not be asked whether the request is still open (offline,
+  /// signed out, a server error): nothing starts, nothing is reported, and
+  /// the start is tried again when the rider asks or the screen is back on
+  /// top.
+  void _offerRemoteTripRetry() {
+    _remoteTripPhase = _RemoteTripPhase.ready;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    // Shown alone, so that it is the snack bar closed with the screen.
+    messenger.clearSnackBars();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Text(l10n.remoteTripVerifyFailed),
+        showCloseIcon: true,
+        action: SnackBarAction(
+          label: l10n.commonRetry,
+          onPressed: () => unawaited(_runRemoteTripStart(afterSettings: true)),
+        ),
+      ),
+    );
+    _remoteTripRetrySnackBar = controller;
+    unawaited(
+      controller.closed.then((_) {
+        if (identical(_remoteTripRetrySnackBar, controller)) {
+          _remoteTripRetrySnackBar = null;
+        }
+      }),
+    );
+  }
+
+  void _continueRemoteTripAfterSettings() {
+    if (_remoteTripPhase == _RemoteTripPhase.waitingForPermission &&
+        !_awaitingBackgroundLocationPermission) {
+      unawaited(_runRemoteTripStart(afterSettings: true));
+    }
+  }
+
+  /// The rider left the screen before the request's trip started.
+  void _remoteTripLeft() {
+    final launch = widget.remoteTrip;
+    final phase = _remoteTripPhase;
+    if (launch == null ||
+        phase == _RemoteTripPhase.started ||
+        phase == _RemoteTripPhase.notStarted) {
+      return;
+    }
+    _remoteTripPhase = _RemoteTripPhase.notStarted;
+    unawaited(
+      RemoteTripStatusReporter.instance.report(
+        launch.trip.requestId,
+        'declined',
+        reason: 'user_declined',
+      ),
+    );
+  }
+
+  /// The request's route or stops could not be found on this device.
+  void _failPendingRemoteTrip(String reason) {
+    if (_remoteTripPhase == _RemoteTripPhase.pending) {
+      _finishRemoteTrip(RemoteTripReport('failed', reason));
+    }
+  }
+
+  /// Reports [report] (retried until BusAPI takes it) and lets the screen
+  /// drive the monitor only if the trip started.
+  void _finishRemoteTrip(RemoteTripReport report) {
+    final launch = widget.remoteTrip;
+    if (launch == null) {
+      return;
+    }
+    _remoteTripPhase = report.isStarted
+        ? _RemoteTripPhase.started
+        : _RemoteTripPhase.notStarted;
+    unawaited(
+      RemoteTripStatusReporter.instance.report(
+        launch.trip.requestId,
+        report.status,
+        reason: report.reason,
+      ),
+    );
+    if (!report.isStarted && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).remoteTripNotStarted),
+        ),
+      );
+    }
+  }
+
+  /// The request is not to be started after all — it closed, or the rider's
+  /// trip stays — so the screen opened for it goes, without touching the
+  /// monitor.
+  void _withdrawRemoteTrip(String? message, {RemoteTripReport? report}) {
+    final launch = widget.remoteTrip;
+    _remoteTripPhase = _RemoteTripPhase.notStarted;
+    _remoteTripWithdrawn = true;
+    if (launch != null && report != null) {
+      unawaited(
+        RemoteTripStatusReporter.instance.report(
+          launch.trip.requestId,
+          report.status,
+          reason: report.reason,
+        ),
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    if (message != null) {
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(message)));
+    }
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) {
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      // Popped, with whatever drawer is open on it: the screen underneath is
+      // not told that it is back on top when this one is only removed, and
+      // would stay as it was, no longer refreshing.
+      navigator.popUntil((candidate) => !identical(candidate, route));
+    } else {
+      navigator.removeRoute(route);
+    }
   }
 
   Future<bool?> _showBackgroundLocationExplainer() {
@@ -3064,6 +3650,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _riderPickedBoardingStopId = stop.stopId;
       _boardingStopUsesCurrentLocation = false;
       _tripSessionId = _newTripSessionId();
+      _riderSetUpTripHere = true;
     });
     await _applyLearnedDestinationIfPossible();
     if (_isAndroid && _backgroundTripMonitorPaused) {
@@ -3103,6 +3690,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _destinationStopId = stop.stopId;
       _destinationStopName = stop.stopName;
       _tripSessionId = _newTripSessionId();
+      _riderSetUpTripHere = true;
     });
     if (_isAndroid && _backgroundTripMonitorPaused) {
       // The service pauses a trip, not the screen: set up afresh this is a
@@ -3196,7 +3784,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _manualDestinationClearInSession = true;
       _requestedDestinationPathId = null;
       _requestedDestinationStopId = null;
-      _resetLiveActivityDestinationState();
+      _resetLiveActivityDestinationState(keepDismissal: true);
       if (_isIOS) {
         _backgroundTripMonitorPaused = false;
       }
@@ -3237,6 +3825,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final enableBackgroundLocationStream =
         _isIOS &&
         controller.settings.enableRouteBackgroundMonitor &&
+        !_backgroundTripMonitorPaused &&
         _backgroundTripMonitorReady;
     if (_didAttemptLocationTracking &&
         _locationTrackingConfiguredForBackground ==
@@ -3407,6 +3996,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
 
   void _pauseForegroundLocationTracking() {
     _locationTrackingGeneration += 1;
+    _locationTrackingConfiguredForBackground = false;
     _locationTrackingInFlight = null;
     _locationTrackingInFlightForBackground = null;
     _didAttemptLocationTracking = false;
@@ -3417,14 +4007,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
   }
 
-  void _recalculateNearestStops() {
+  void _recalculateNearestStops({bool syncBackground = true}) {
     final lastPosition = _lastPosition;
     if (lastPosition != null) {
-      _updateNearestStops(lastPosition);
+      _updateNearestStops(lastPosition, syncBackground: syncBackground);
     }
   }
 
-  void _updateNearestStops(Position position) {
+  void _updateNearestStops(Position position, {bool syncBackground = true}) {
     if (!mounted) {
       return;
     }
@@ -3463,6 +4053,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       }
     }
 
+    final nearestChanged =
+        _nearestStopByPath[_currentPathId] != nearestByPath[_currentPathId];
     if (!mapEquals(_nearestStopByPath, nearestByPath)) {
       setState(() {
         _nearestStopByPath = nearestByPath;
@@ -3491,13 +4083,59 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         ).settings.enableRouteBackgroundMonitor) {
       unawaited(_configureBackgroundTripMonitorIfNeeded());
     }
-    if (_isIOS && !_appIsForeground && _liveActivityActive) {
-      final currentPath = _currentPathInfo;
-      if (currentPath != null) {
-        unawaited(_syncLiveActivityForBackgroundMonitor(detail, currentPath));
+    if (syncBackground &&
+        _ownsIOSTrip &&
+        _liveActivityTripSessionId == _tripSessionId &&
+        !identical(previousPosition, position)) {
+      final path = _currentPathInfo;
+      // Evaluate every new stream or one-shot fix while it is fresh. A
+      // 60 s bus poll can otherwise see only expired fixes between requests.
+      if (_liveActivityRideTracker.rideConfirmed) {
+        if (path != null &&
+            _shouldAutoClearLiveActivityAtDestination(detail, path)) {
+          final trip = _tripSessionId;
+          final destination = _destinationStopId;
+          _destinationAlerts.requestAutoClear(
+            ownerActivityId: _liveActivityId,
+            // Inactive may be the start of a lock-screen transition.
+            foreground: _appLifecycleState == AppLifecycleState.resumed,
+            end: () {
+              if (!mounted ||
+                  !_liveActivityActive ||
+                  _tripSessionId != trip ||
+                  _destinationStopId != destination ||
+                  _currentPathId != path.pathId) {
+                return;
+              }
+              unawaited(_stopLiveActivity(preserveDismissal: true));
+            },
+          );
+          if (!_liveActivityActive) return;
+        }
+      } else if (_appIsForeground && path != null) {
+        // Preserve departure evidence before the next scheduled poll.
+        unawaited(
+          _syncLiveActivityForBackgroundMonitor(
+            detail,
+            path,
+            onlyOnBoarding: true,
+          ),
+        );
       }
     }
-    unawaited(_maybeRefreshBackgroundTripMonitor());
+    if (syncBackground && _ownsIOSBackgroundTrip) {
+      final plan = _iosTripRefresh(previousFix: previousPosition);
+      final currentPath = _currentPathInfo;
+      // The widget counts down a positive ETA itself. In the middle of a
+      // ride, publish stop changes and new data, not every 10 m GPS fix.
+      if (currentPath != null &&
+          (!plan.cruising ||
+              nearestChanged ||
+              _liveActivityStopId != _destinationStopId)) {
+        unawaited(_syncLiveActivityForBackgroundMonitor(detail, currentPath));
+      }
+      unawaited(_maybeRefreshBackgroundTripMonitor(plan: plan));
+    }
   }
 
   StopInfo? _currentBoardingCandidateStop() {
@@ -3616,40 +4254,91 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return _nearestStopByPath[stop.pathId] == stop.stopId;
   }
 
-  void _resetLiveActivityRideState() {
-    _liveActivityRideTracker.reset();
-    _liveActivityBoardingArrivalAlertSent = false;
-    _liveActivityDestinationSetupAlertSent = false;
-    _liveActivityDestinationAlertStage = 0;
-    _iosBoardingCheckPromptSent = false;
+  void _resetDestinationAlerts() {
+    _destinationAlerts.dispose();
+    _destinationAlerts = LiveActivityDestinationAlerts();
   }
 
-  void _startIOSBackgroundRefreshTimer() {
-    if (!_isIOS || _iosBackgroundRefreshTimer != null) {
+  void _resetLiveActivityRideState() {
+    _iosRefreshPolicy.reset();
+    _liveActivityRideTracker.reset();
+    _liveActivityDismissedByUser = false;
+    _liveActivityBoardingArrivalAlertSent = false;
+    _liveActivityDestinationSetupAlertSent = false;
+    _resetDestinationAlerts();
+    _desktopBoardingCheckPromptSent = false;
+    _sentBoardingPromptId = null;
+  }
+
+  bool get _ownsIOSBackgroundTrip => !_appIsForeground && _ownsIOSTrip;
+
+  bool get _ownsIOSTrip =>
+      mounted &&
+      _isIOS &&
+      (_isRouteVisible || _isMapSheetOpen) &&
+      _backgroundTripMonitorReady &&
+      !_backgroundTripMonitorPaused &&
+      _liveActivityActive &&
+      _liveActivityPathId == _currentPathId &&
+      LiveActivityService.ownsActivity(_liveActivityId) &&
+      AppControllerScope.read(context).settings.enableRouteBackgroundMonitor;
+
+  bool get _canRefreshIOSBackgroundTrip =>
+      _ownsIOSBackgroundTrip &&
+      (_isRouteVisible || _busMapModalRoute?.isCurrent == true);
+
+  IosTripRefresh _iosTripRefresh({Position? previousFix}) {
+    final controller = AppControllerScope.read(context);
+    return IosTripRefresh(
+      userSeconds: controller.settings.busUpdateTime,
+      cruising: _iosRefreshPolicy.canCruise(
+        now: DateTime.now(),
+        rideConfirmed: _liveActivityRideTracker.rideConfirmed,
+        realtimeAvailable:
+            _detail?.hasLiveData == true &&
+            _status != _RouteDetailStatus.realtimeUnavailable,
+        stops: _currentPathStops,
+        nearestStopId: _nearestStopByPath[_currentPathId],
+        previousIndex: _liveActivityRideTracker.lastNearestStopIndex,
+        destinationStopId: _destinationStopId,
+        ridingVehicleId: _liveActivityRideTracker.ridingVehicleId,
+        fix: _lastPosition,
+        previousFix: previousFix,
+      ),
+    );
+  }
+
+  void _startIOSBackgroundRefreshTimer([IosTripRefresh? plan]) {
+    if (!_canRefreshIOSBackgroundTrip || _iosBackgroundRequest != null) return;
+    final cadence = plan ?? _iosTripRefresh();
+    if (_iosBackgroundRefreshTimer?.isActive == true &&
+        _iosBackgroundTimerInterval == cadence.timerInterval) {
       return;
     }
-    final controller = AppControllerScope.read(context);
-    final intervalSeconds = math.max(controller.settings.busUpdateTime, 15);
-    _iosBackgroundRefreshTimer = Timer.periodic(
-      Duration(seconds: intervalSeconds),
-      (_) {
-        if (!mounted || _appIsForeground || !_liveActivityActive) {
-          _stopIOSBackgroundRefreshTimer();
-          return;
-        }
-        unawaited(_maybeRefreshBackgroundTripMonitor());
-      },
+
+    // One fallback wake, anchored to the last request. A GPS-triggered poll
+    // replaces it, and returning to the fast rate brings the deadline forward.
+    _iosBackgroundRefreshTimer?.cancel();
+    _iosBackgroundTimerInterval = cadence.timerInterval;
+    _iosBackgroundRefreshTimer = Timer(
+      cadence.nextWake(DateTime.now(), _lastBackgroundDataRefreshAt),
+      () => unawaited(_maybeRefreshBackgroundTripMonitor(timerFired: true)),
     );
   }
 
   void _stopIOSBackgroundRefreshTimer() {
     _iosBackgroundRefreshTimer?.cancel();
     _iosBackgroundRefreshTimer = null;
+    _iosBackgroundRequest = null;
+    _lastBackgroundDataRefreshAt = null;
   }
 
-  void _resetLiveActivityDestinationState() {
+  void _resetLiveActivityDestinationState({bool keepDismissal = false}) {
+    if (!keepDismissal) {
+      _liveActivityDismissedByUser = false;
+    }
     _liveActivityDestinationSetupAlertSent = false;
-    _liveActivityDestinationAlertStage = 0;
+    _resetDestinationAlerts();
   }
 
   Future<void> _startLiveActivity(
@@ -3657,7 +4346,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     LiveActivityDisplayState displayState,
   ) async {
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final didStart = await LiveActivityService.startLiveActivity(
+    // A new destination can change the session while iOS is starting
+    // this activity. Keep the identity of the trip we actually requested.
+    final requestedTripSessionId = _tripSessionId;
+    final stopGeneration = _liveActivityStopGeneration;
+    final startedId = await LiveActivityService.startOwnedLiveActivity(
       routeName: _detail?.route.transitName.displayForLocale(locale) ?? '',
       pathName: pathInfo.transitName.displayForLocale(locale),
       routeKey: widget.routeKey,
@@ -3666,19 +4359,37 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       state: displayState,
     );
 
-    if (!mounted) {
+    if (!mounted || stopGeneration != _liveActivityStopGeneration) {
+      // The route closed or stopped before iOS returned its ID. A new trip
+      // may already be starting, so release only this request's activity.
+      if (startedId != null) {
+        await LiveActivityService.endLiveActivity(ownerActivityId: startedId);
+      }
       return;
     }
+    if (startedId != LiveActivityService.activeActivityId) return;
 
-    if (didStart) {
+    if (startedId != null) {
+      _sentBoardingPromptId = null;
+      _resetDestinationAlerts();
+      unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
       setState(() {
         _liveActivityActive = true;
-        _liveActivityId = LiveActivityService.activeActivityId;
+        _liveActivityDismissedByUser = false;
+        _liveActivityId = startedId;
         _liveActivityStopId = displayState.stopId;
         _liveActivityPathId = pathInfo.pathId;
         _liveActivityRouteKey = widget.routeKey;
         _liveActivityProviderName = widget.provider.name;
+        _liveActivityTripSessionId = requestedTripSessionId;
       });
+      _startIOSBackgroundRefreshTimer();
+      TripMonitorNotifications.setBoardingActionHandler(
+        _handleIOSBoardingAction,
+      );
+      unawaited(
+        LiveActivityService.setBoardingActionHandler(_handleIOSBoardingAction),
+      );
     } else {
       setState(() {
         _liveActivityActive = false;
@@ -3687,21 +4398,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _liveActivityPathId = null;
         _liveActivityRouteKey = null;
         _liveActivityProviderName = null;
+        _liveActivityTripSessionId = null;
       });
     }
   }
 
-  Future<void> _stopLiveActivity() async {
+  Future<void> _stopLiveActivity({bool preserveDismissal = false}) async {
+    _liveActivityStopGeneration++;
+    _destinationAlerts.dispose();
+    final endingId = _liveActivityId;
+    final ownsActivity = LiveActivityService.ownsActivity(endingId);
     _stopIOSBackgroundRefreshTimer();
-    await TripMonitorNotifications.cancelBoardingCheckPrompt();
-    // Only end the activity this screen started; another route screen may
-    // own the currently visible Live Activity.
-    if (_liveActivityId != null) {
-      await LiveActivityService.endLiveActivity(
-        ownerActivityId: _liveActivityId,
-      );
+    _liveActivityActive = false;
+    if (preserveDismissal) _liveActivityDismissedByUser = true;
+    _liveActivityRideTracker.reset();
+    if (_isIOS && ownsActivity) {
+      TripMonitorNotifications.setBoardingActionHandler(null);
+      unawaited(LiveActivityService.setBoardingActionHandler(null));
     }
-    if (!mounted) {
+    // Local notifications use a separate plugin. Do not let its cancellation
+    // delay ending this route's activity, or target a later trip's owner.
+    await Future.wait<void>([
+      if (endingId != null)
+        LiveActivityService.endLiveActivity(ownerActivityId: endingId),
+      if (!_isIOS || ownsActivity)
+        TripMonitorNotifications.cancelBoardingCheckPrompt(),
+    ]);
+    if (!mounted || _liveActivityId != endingId) {
       return;
     }
     setState(() {
@@ -3709,9 +4432,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _liveActivityActive = false;
       _liveActivityId = null;
       _liveActivityStopId = null;
-      _liveActivityPathId = null;
-      _liveActivityRouteKey = null;
-      _liveActivityProviderName = null;
+      if (preserveDismissal) {
+        _liveActivityDismissedByUser = true;
+        _liveActivityPathId ??= _currentPathId;
+        _liveActivityRouteKey ??= widget.routeKey;
+        _liveActivityProviderName ??= widget.provider.name;
+        _liveActivityTripSessionId ??= _tripSessionId;
+      } else {
+        _liveActivityPathId = null;
+        _liveActivityRouteKey = null;
+        _liveActivityProviderName = null;
+        _liveActivityTripSessionId = null;
+      }
     });
   }
 
@@ -3838,9 +4570,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     required double? boardingDistanceMeters,
     required int? busIndexNearUser,
     required String? busVehicleIdNearUser,
+    required DateTime? busObservedAt,
   }) {
     final rawSpeed = _lastPosition?.speed;
     final userSpeed = rawSpeed != null && rawSpeed >= 0 ? rawSpeed : null;
+    final wasConfirmed = _liveActivityRideTracker.rideConfirmed;
     final confirmed = _liveActivityRideTracker.update(
       nearestIndex: nearestIndex,
       boardingIndex: boardingIndex,
@@ -3849,9 +4583,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       boardingDistanceMeters: boardingDistanceMeters,
       busIndexNearUser: busIndexNearUser,
       busVehicleIdNearUser: busVehicleIdNearUser,
+      busObservedAt: busObservedAt,
       userSpeedMetersPerSecond: userSpeed,
+      userLatitude: _lastPosition?.latitude,
+      userLongitude: _lastPosition?.longitude,
+      userHorizontalAccuracyMeters: _lastPosition?.accuracy,
+      userLocationTimestamp: _lastPosition?.timestamp,
     );
-    if (confirmed) {
+    if (confirmed &&
+        !wasConfirmed &&
+        LiveActivityService.ownsActivity(_liveActivityId)) {
+      _sentBoardingPromptId = null;
       unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
     }
     return confirmed;
@@ -3994,29 +4736,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return 'boarded_no_destination';
   }
 
-  String? _maybeIssueLiveActivityDestinationArrivalAlert({
-    required int remainingStops,
-    required double? destinationDistanceMeters,
-  }) {
-    if (_appIsForeground) {
-      return null;
-    }
-    if (remainingStops <= 1 ||
-        (destinationDistanceMeters != null &&
-            destinationDistanceMeters <= 120)) {
-      if (_liveActivityDestinationAlertStage < 2) {
-        _liveActivityDestinationAlertStage = 2;
-        return 'destination_arriving';
-      }
-      return null;
-    }
-    if (remainingStops <= 2 && _liveActivityDestinationAlertStage < 1) {
-      _liveActivityDestinationAlertStage = 1;
-      return 'destination_imminent';
-    }
-    return null;
-  }
-
   LiveActivityDisplayState? _buildLiveActivityDisplayState(
     RouteDetailData detail,
     PathInfo pathInfo,
@@ -4047,13 +4766,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     }
 
     final nearestStop = pathStops[nearestIndex];
-    final busIndexNearUser = findClosestLiveActivityBusIndex(
-      pathStops,
-      nearestIndex,
+    // The next bus serving the boarding stop is still useful on the
+    // waiting card, but cannot stand in for the bus moving with the phone.
+    final candidate = _liveActivityRideTracker.boardingWindowCandidateVehicleId;
+    var observation = liveActivityBoardingVehicle(
+      nearestStop,
+      candidate: candidate,
     );
-    final busVehicleIdNearUser = busIndexNearUser == null
-        ? null
-        : resolveLiveActivityVehicleIdForStop(pathStops[busIndexNearUser]);
+    var observationIndex = nearestIndex;
+    if (candidate != null &&
+        observation?.id != candidate &&
+        nearestIndex + 1 < pathStops.length) {
+      final ahead = liveActivityBoardingVehicle(
+        pathStops[nearestIndex + 1],
+        candidate: candidate,
+      );
+      if (ahead?.id == candidate) {
+        observation = ahead;
+        observationIndex++;
+      }
+    }
     final destinationIndex = pathStops.indexWhere(
       (stop) => stop.stopId == _destinationStopId,
     );
@@ -4088,8 +4820,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       busStopsUntilBoarding: busStopsUntilBoarding,
       boardingEtaText: boardingEtaText,
       boardingDistanceMeters: _distanceToStop(boardingStop),
-      busIndexNearUser: busIndexNearUser,
-      busVehicleIdNearUser: busVehicleIdNearUser,
+      busIndexNearUser: observation == null ? null : observationIndex,
+      busVehicleIdNearUser: observation?.id,
+      busObservedAt: observation?.at,
     );
 
     if (!hasBoarded) {
@@ -4126,6 +4859,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? 0
             : busIndexForBoarding + 1,
         progressTotal: boardingIndex + 1,
+        boardingPromptId: _liveActivityRideTracker.boardingPromptId(),
         alertKind: _maybeIssueLiveActivityBoardingAlert(
           busStopsUntilBoarding: busStopsUntilBoarding,
           boardingEtaText: boardingEtaText,
@@ -4158,14 +4892,6 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         lineHighlightedStopIndex: stopLine.highlightedStopIndex,
         modeLabel: AppLocalizations.of(context).routeDetailBoarded,
         statusText: AppLocalizations.of(context).routeDetailDestinationNotSet,
-        etaSeconds: effectiveStopEtaSecondsForVehicle(
-          nearestStop,
-          ridingVehicleId,
-        ),
-        etaMessage: effectiveStopEtaMessageForVehicle(
-          nearestStop,
-          ridingVehicleId,
-        ),
         vehicleId: ridingVehicleId,
         progressValue: displayIndex + 1,
         progressTotal: pathStops.length,
@@ -4173,7 +4899,13 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       );
     }
 
-    final currentProgress = math.min(nearestIndex + 1, destinationIndex + 1);
+    final effectiveBoardingIndex =
+        _liveActivityRideTracker.boardedStopIndex ?? boardingIndex;
+    final onboardProgress = computeOnboardJourneyProgress(
+      boardingIndex: effectiveBoardingIndex,
+      nearestIndex: nearestIndex,
+      destinationIndex: destinationIndex,
+    );
     final remainingStops = math.max(destinationIndex - nearestIndex, 0);
     final onboardStatusParts = <String>[
       AppLocalizations.of(
@@ -4185,6 +4917,10 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       onboardStatusParts.add(remainingSummary);
     }
 
+    final missingRiddenBus =
+        ridingVehicleId != null &&
+        destinationStop.etas.isNotEmpty &&
+        stopEtaForVehicle(destinationStop, ridingVehicleId) == null;
     return LiveActivityDisplayState(
       stopId: destinationStop.stopId,
       stopName: _displayStopName(context, destinationStop),
@@ -4196,67 +4932,191 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       lineHighlightedStopIndex: stopLine.highlightedStopIndex,
       modeLabel: AppLocalizations.of(context).routeDetailBoarded,
       statusText: onboardStatusParts.join(' · '),
-      etaSeconds: effectiveStopEtaSecondsForVehicle(
-        destinationStop,
-        ridingVehicleId,
-      ),
-      etaMessage: effectiveStopEtaMessageForVehicle(
-        destinationStop,
-        ridingVehicleId,
-      ),
+      etaSeconds: missingRiddenBus
+          ? null
+          : effectiveStopEtaSecondsForVehicle(destinationStop, ridingVehicleId),
+      etaMessage: missingRiddenBus
+          ? null
+          : effectiveStopEtaMessageForVehicle(destinationStop, ridingVehicleId),
       vehicleId: ridingVehicleId,
-      progressValue: currentProgress,
-      progressTotal: destinationIndex + 1,
-      alertKind: _maybeIssueLiveActivityDestinationArrivalAlert(
+      progressValue: onboardProgress.progressValue,
+      progressTotal: onboardProgress.progressTotal,
+      alertKind: _destinationAlerts.next(
+        foreground: _appIsForeground,
         remainingStops: remainingStops,
         destinationDistanceMeters: _distanceToStop(destinationStop),
       ),
     );
   }
 
-  Future<void> _syncLiveActivityForBackgroundMonitor(
+  // The route's own map keeps the foreground ETA polling. It may refresh
+  // an existing activity for the same trip, but never create or take one
+  // over while the route is covered.
+  void _refreshOwnedLiveActivityUnderBusMap() {
+    if (!mounted || !_isIOS || _busMapModalRoute?.isCurrent != true) {
+      return;
+    }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail != null && pathInfo != null) {
+      unawaited(_syncLiveActivityForBackgroundMonitor(detail, pathInfo));
+    }
+  }
+
+  bool _shouldAutoClearLiveActivityAtDestination(
     RouteDetailData detail,
     PathInfo pathInfo,
-  ) async {
-    // Only the route screen the user is actually looking at (top of the
-    // navigation stack) may drive the Live Activity. Without this guard a
-    // screen lower in the stack could keep pushing its own route data into
-    // an activity started by another screen, making the Dynamic Island show
-    // the wrong bus/route.
-    if (!_isRouteVisible) {
+  ) {
+    final pathStops = detail.stopsByPath[pathInfo.pathId] ?? const <StopInfo>[];
+    if (pathStops.isEmpty || _destinationStopId == null) {
+      return false;
+    }
+    final nearestIndex = _resolveNearestStopIndex(pathStops);
+    if (nearestIndex == null) {
+      return false;
+    }
+    final destinationIndex = pathStops.indexWhere(
+      (stop) => stop.stopId == _destinationStopId,
+    );
+    if (destinationIndex < 0) {
+      return false;
+    }
+    return _liveActivityRideTracker.shouldAutoClearAtDestination(
+      nearestIndex: nearestIndex,
+      destinationIndex: destinationIndex,
+      destinationDistanceMeters: _distanceToStop(pathStops[destinationIndex]),
+      userHorizontalAccuracyMeters: _lastPosition?.accuracy,
+      userSpeedMetersPerSecond: _lastPosition?.speed,
+      userLocationTimestamp: _lastPosition?.timestamp,
+      onVehicleDeparture: _destinationAlerts.cancelPendingEnd,
+    );
+  }
+
+  Future<void> _refreshQuietTripFix() async {
+    final generation = _locationTrackingGeneration;
+    final activity = _liveActivityId;
+    final trip = _tripSessionId;
+    final previous = _lastPosition;
+    final confirmed = _liveActivityRideTracker.rideConfirmed;
+    final destination = _destinationStopId;
+    if (previous == null ||
+        !_ownsIOSTrip ||
+        !_locationTrackingConfiguredForBackground ||
+        !_iosRefreshPolicy.takeFixRefresh(
+          now: DateTime.now(),
+          fix: previous,
+          rideConfirmed: confirmed,
+          nearDestination:
+              destination != null &&
+              _nearestStopByPath[_currentPathId] == destination,
+        )) {
+      return;
+    }
+    final Position current;
+    try {
+      current = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 6),
+        ),
+      );
+    } catch (_) {
+      // The regular position stream and bus polling remain independent.
+      return;
+    }
+    if (!_ownsIOSTrip ||
+        generation != _locationTrackingGeneration ||
+        activity != _liveActivityId ||
+        trip != _tripSessionId ||
+        !identical(_lastPosition, previous) ||
+        confirmed != _liveActivityRideTracker.rideConfirmed ||
+        destination != _destinationStopId ||
+        !current.timestamp.isAfter(previous.timestamp)) {
+      return;
+    }
+    _updateNearestStops(current);
+  }
+
+  Future<void> _syncLiveActivityForBackgroundMonitor(
+    RouteDetailData detail,
+    PathInfo pathInfo, {
+    bool onlyOnBoarding = false,
+  }) async {
+    if (!_mayDriveTripMonitor) return;
+    final routeTargetChanged = shouldResetLiveActivityDismissal(
+      activePathId: _liveActivityPathId,
+      activeRouteKey: _liveActivityRouteKey,
+      activeProviderName: _liveActivityProviderName,
+      activeTripSessionId: _liveActivityTripSessionId,
+      pathId: pathInfo.pathId,
+      routeKey: widget.routeKey,
+      providerName: widget.provider.name,
+      tripSessionId: _tripSessionId,
+    );
+    if (!_isRouteVisible &&
+        (_busMapModalRoute?.isCurrent != true ||
+            !_liveActivityActive ||
+            !LiveActivityService.ownsActivity(_liveActivityId) ||
+            routeTargetChanged)) {
       return;
     }
 
+    if (onlyOnBoarding && routeTargetChanged) return;
+    if (!onlyOnBoarding && !routeTargetChanged) {
+      unawaited(_refreshQuietTripFix());
+    }
     final displayState = _buildLiveActivityDisplayState(detail, pathInfo);
+    if (onlyOnBoarding && !_liveActivityRideTracker.rideConfirmed) return;
     if (displayState == null) {
       await _stopLiveActivity();
+      return;
+    }
+
+    if (routeTargetChanged) {
+      _liveActivityDismissedByUser = false;
+    }
+    if (_liveActivityDismissedByUser) {
       return;
     }
 
     final needsRestart =
         !_liveActivityActive ||
         !LiveActivityService.ownsActivity(_liveActivityId) ||
-        _liveActivityPathId != pathInfo.pathId ||
-        _liveActivityRouteKey != widget.routeKey ||
-        _liveActivityProviderName != widget.provider.name;
+        routeTargetChanged;
     if (needsRestart) {
       await _startLiveActivity(pathInfo, displayState);
       return;
     }
 
-    final updated = await LiveActivityService.updateLiveActivity(
+    final updatingId = _liveActivityId;
+    final result = await _destinationAlerts.publish(
       displayState,
-      ownerActivityId: _liveActivityId,
+      ownerActivityId: updatingId,
     );
-    if (!mounted) {
+    // A replacement here or on another screen is not a user dismissal.
+    if (!mounted ||
+        _liveActivityId != updatingId ||
+        (LiveActivityService.isActive &&
+            !LiveActivityService.ownsActivity(updatingId))) {
       return;
     }
-    if (!updated) {
-      // The activity was dismissed or replaced natively; restart it so the
-      // user keeps getting updates for the bus they are riding.
-      await _startLiveActivity(pathInfo, displayState);
+    if (result == LiveActivityUpdate.ended) {
+      // Respect user dismissal on the Lock Screen / Dynamic Island instead of
+      // re-creating the activity on the next poll.
+      _stopIOSBackgroundRefreshTimer();
+      _destinationAlerts.dispose();
+      _sentBoardingPromptId = null;
+      unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+      TripMonitorNotifications.setBoardingActionHandler(null);
+      unawaited(LiveActivityService.setBoardingActionHandler(null));
+      setState(() {
+        _liveActivityActive = false;
+        _liveActivityDismissedByUser = true;
+        _liveActivityId = null;
+      });
       return;
     }
+    if (result != LiveActivityUpdate.updated) return;
     if (_liveActivityStopId != displayState.stopId) {
       setState(() {
         _liveActivityStopId = displayState.stopId;
@@ -4273,7 +5133,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         await TripMonitorNotifications.cancelBoardingCheckPrompt();
         return;
       }
-      if (_iosBoardingCheckPromptSent) {
+      if (_desktopBoardingCheckPromptSent) {
         return;
       }
       final boardingStopName =
@@ -4286,53 +5146,70 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         boardingStopName: boardingStopName,
         destinationStopName: _destinationStopName,
       );
-      _iosBoardingCheckPromptSent = true;
+      _desktopBoardingCheckPromptSent = true;
       return;
     }
 
-    if (!_isIOS || _appIsForeground || !_backgroundTripMonitorReady) {
+    if (!_isIOS || !LiveActivityService.ownsActivity(_liveActivityId)) return;
+    final promptId = _liveActivityRideTracker.boardingPromptId();
+    if (_appIsForeground || !_backgroundTripMonitorReady || promptId == null) {
+      _sentBoardingPromptId = null;
       await TripMonitorNotifications.cancelBoardingCheckPrompt();
       return;
     }
-    if (_liveActivityRideTracker.rideConfirmed) {
-      await TripMonitorNotifications.cancelBoardingCheckPrompt();
-      return;
-    }
-    if (!_liveActivityRideTracker.boardingWindowOpen ||
-        _iosBoardingCheckPromptSent) {
-      return;
-    }
-    final openedAt = _liveActivityRideTracker.boardingWindowOpenedAt;
-    if (openedAt == null ||
-        DateTime.now().difference(openedAt) < const Duration(seconds: 45)) {
-      return;
-    }
+    if (_sentBoardingPromptId == promptId) return;
     final boardingStopName =
         _boardingStopName ?? _currentBoardingCandidateStop()?.stopName;
     if (boardingStopName == null || boardingStopName.trim().isEmpty) {
       return;
     }
+    _sentBoardingPromptId = promptId;
     await TripMonitorNotifications.showBoardingCheckPrompt(
       routeName: _detail?.route.routeName ?? widget.routeNameHint ?? 'YABus',
       boardingStopName: boardingStopName,
       destinationStopName: _destinationStopName,
+      promptId: promptId,
     );
-    _iosBoardingCheckPromptSent = true;
+    // An already pending show can complete after the boarding transition.
+    if (mounted &&
+        LiveActivityService.ownsActivity(_liveActivityId) &&
+        (_sentBoardingPromptId == null || _sentBoardingPromptId == promptId) &&
+        (_appIsForeground ||
+            _liveActivityRideTracker.boardingPromptId() != promptId)) {
+      _sentBoardingPromptId = null;
+      await TripMonitorNotifications.cancelBoardingCheckPrompt();
+    }
   }
 
-  Future<void> _maybeRefreshBackgroundTripMonitor() async {
-    if (!_isIOS ||
-        !_isRouteVisible ||
-        _appIsForeground ||
-        _backgroundDataRefreshInFlight) {
+  void _handleIOSBoardingAction(bool boarded, String promptId) {
+    if (!mounted ||
+        !_isIOS ||
+        !_liveActivityActive ||
+        !LiveActivityService.ownsActivity(_liveActivityId)) {
       return;
     }
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (detail == null || pathInfo == null) {
+      return;
+    }
+    if (!_liveActivityRideTracker.answerBoardingPrompt(
+      boarded: boarded,
+      promptId: promptId,
+    )) {
+      return;
+    }
+    _sentBoardingPromptId = null;
+    unawaited(TripMonitorNotifications.cancelBoardingCheckPrompt());
+    unawaited(_syncLiveActivityForBackgroundMonitor(detail, pathInfo));
+  }
 
+  Future<void> _maybeRefreshBackgroundTripMonitor({
+    IosTripRefresh? plan,
+    bool timerFired = false,
+  }) async {
+    if (!_canRefreshIOSBackgroundTrip || _iosBackgroundRequest != null) return;
     final controller = AppControllerScope.read(context);
-    if (!controller.settings.enableRouteBackgroundMonitor ||
-        !_backgroundTripMonitorReady) {
-      return;
-    }
 
     final detail = _detail;
     final pathInfo = _currentPathInfo;
@@ -4340,20 +5217,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       return;
     }
 
-    final refreshIntervalSeconds = math.max(
-      controller.settings.busUpdateTime,
-      10,
-    );
     final now = DateTime.now();
     final lastRefreshAt = _lastBackgroundDataRefreshAt;
-    if (lastRefreshAt != null &&
-        now.difference(lastRefreshAt) <
-            Duration(seconds: refreshIntervalSeconds)) {
+    if (!timerFired &&
+        plan != null &&
+        lastRefreshAt != null &&
+        !now.isBefore(lastRefreshAt) &&
+        now.difference(lastRefreshAt) < plan.minimumGap) {
+      _startIOSBackgroundRefreshTimer(plan);
       return;
     }
 
-    _backgroundDataRefreshInFlight = true;
+    _iosBackgroundRefreshTimer?.cancel();
+    final request = Object();
+    _iosBackgroundRequest = request;
     _lastBackgroundDataRefreshAt = now;
+    final trip = _tripSessionId;
+    final activity = _liveActivityId;
     final previousDetail = _detail;
     try {
       final fetchedDetail = await controller.getRouteDetail(
@@ -4362,7 +5242,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         routeIdHint: widget.routeIdHint,
         routeNameHint: widget.routeNameHint,
       );
-      if (!mounted) {
+      if (!identical(_iosBackgroundRequest, request) ||
+          !_canRefreshIOSBackgroundTrip ||
+          _currentPathId != pathInfo.pathId ||
+          activity != _liveActivityId ||
+          trip != _tripSessionId) {
         return;
       }
 
@@ -4378,15 +5262,22 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
             ? null
             : _RouteDetailStatus.realtimeUnavailable;
       });
-      _recalculateNearestStops();
+      // We publish the fetched detail once below; this is not a new GPS fix.
+      _recalculateNearestStops(syncBackground: false);
       await _syncLiveActivityForBackgroundMonitor(
         displayDetail,
         _currentPathInfo ?? pathInfo,
       );
     } catch (_) {
-      // Keep the existing detail and retry on the next throttled location update.
+      // Keep the existing detail but don't let it justify a slower retry.
+      if (identical(_iosBackgroundRequest, request)) {
+        _iosRefreshPolicy.stayFast(DateTime.now());
+      }
     } finally {
-      _backgroundDataRefreshInFlight = false;
+      if (identical(_iosBackgroundRequest, request)) {
+        _iosBackgroundRequest = null;
+        _startIOSBackgroundRefreshTimer();
+      }
     }
   }
 
@@ -4438,14 +5329,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     await controller.ensureFavoritesReady();
     if (!mounted) return null;
     final compatible = controller.compatibleFavoriteGroupNames(itemType);
-    String? selected;
-    if (compatible.isEmpty) {
-      selected = '__new__';
-    } else if (compatible.length == 1) {
-      selected = compatible.single;
-    } else {
-      selected = await _showGroupPicker(compatible);
-    }
+    final selected = compatible.isEmpty
+        ? '__new__'
+        : await _showGroupPicker(compatible);
     if (!mounted || selected == null) {
       return null;
     }
@@ -4461,6 +5347,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         FavoriteItemType.boarding => FavoriteGroupKind.boarding,
       },
       compatibleItemType: itemType,
+      existingGroupNames: controller.favoriteGroupNames,
     );
     if (!mounted || draft == null) {
       return null;
@@ -5465,32 +6352,33 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
             ),
             const Divider(height: 1),
-            ListTile(
-              leading: Icon(
-                _backgroundTripMonitorPaused
-                    ? Icons.play_circle_outline_rounded
-                    : Icons.pause_circle_outline_rounded,
+            if (!_viewingOnly)
+              ListTile(
+                leading: Icon(
+                  _backgroundTripMonitorPaused
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.pause_circle_outline_rounded,
+                ),
+                title: Text(
+                  _backgroundTripMonitorPaused
+                      ? l10n.routeDetailResumeBackground
+                      : l10n.routeDetailPauseBackground,
+                ),
+                subtitle: Text(
+                  _backgroundTripMonitorPaused
+                      ? l10n.routeDetailResumeBackgroundMessage
+                      : l10n.routeDetailPauseBackgroundMessage,
+                ),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(
+                    _setBackgroundTripMonitorPaused(
+                      !_backgroundTripMonitorPaused,
+                      reason: 'user',
+                    ),
+                  );
+                },
               ),
-              title: Text(
-                _backgroundTripMonitorPaused
-                    ? l10n.routeDetailResumeBackground
-                    : l10n.routeDetailPauseBackground,
-              ),
-              subtitle: Text(
-                _backgroundTripMonitorPaused
-                    ? l10n.routeDetailResumeBackgroundMessage
-                    : l10n.routeDetailPauseBackgroundMessage,
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(
-                  _setBackgroundTripMonitorPaused(
-                    !_backgroundTripMonitorPaused,
-                    reason: 'user',
-                  ),
-                );
-              },
-            ),
             ListTile(
               leading: Icon(
                 resolvedBoardingStop == null

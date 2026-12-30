@@ -1,19 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dynamic_color/test_utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/account_sync_service.dart';
+import 'package:taiwanbus_flutter/core/announcement_push_service.dart';
 import 'package:taiwanbus_flutter/core/announcement_service.dart';
 import 'package:taiwanbus_flutter/core/app_analytics.dart';
 import 'package:taiwanbus_flutter/core/app_build_info.dart';
 import 'package:taiwanbus_flutter/core/app_controller.dart';
 import 'package:taiwanbus_flutter/core/app_launch_service.dart';
+import 'package:taiwanbus_flutter/core/app_routes.dart';
 import 'package:taiwanbus_flutter/core/app_update_installer.dart';
 import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
@@ -21,8 +26,10 @@ import 'package:taiwanbus_flutter/core/auth_token_store.dart';
 import 'package:taiwanbus_flutter/core/background_image_store.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
+import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
+import 'package:taiwanbus_flutter/screens/announcement_detail_page.dart';
 import 'package:taiwanbus_flutter/widgets/local_data_gate.dart';
 
 void main() {
@@ -30,6 +37,10 @@ void main() {
   const homeChannel = MethodChannel(
     'tw.avianjay.taiwanbus.flutter/home_integration',
   );
+  const launchChannel = MethodChannel(
+    'tw.avianjay.taiwanbus.flutter/app_launch',
+  );
+  const installation = '27345438-5a96-4b75-8985-ea06ed684be1';
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   setUp(() {
@@ -40,6 +51,116 @@ void main() {
     messenger.setMockMethodCallHandler(homeChannel, (_) async => null);
   });
   tearDown(() => messenger.setMockMethodCallHandler(homeChannel, null));
+  tearDown(() => messenger.setMockMethodCallHandler(launchChannel, null));
+
+  testWidgets('a notification tap schedules a frame on an idle screen', (
+    tester,
+  ) async {
+    const channel = MethodChannel(
+      'tw.avianjay.taiwanbus.flutter/announcement_push',
+    );
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      channel.setMethodCallHandler(null);
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await AnnouncementPushService.instance.initialize();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+    final controller = _controller(_ControlledStorage());
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    // Suppress loading animations so no unrelated ticker drives the callback.
+    await tester.pumpWidget(
+      TickerMode(
+        enabled: false,
+        child: BusApp(controller: controller, analytics: controller.analytics),
+      ),
+    );
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 3),
+    );
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(const MethodCall('onOpen', 'test-id')),
+      null,
+    );
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    await tester.pump();
+    await tester.pump();
+    final detail = tester.widget<AnnouncementDetailPage>(
+      find.byType(AnnouncementDetailPage, skipOffstage: false),
+    );
+    expect(detail.announcementId, 'test-id');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a trip request tap schedules a frame on an idle screen', (
+    tester,
+  ) async {
+    const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => call.method == 'initialize' ? true : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    FlutterLocalNotificationsPlatform.instance =
+        AndroidFlutterLocalNotificationsPlugin();
+    await AnnouncementPushService.instance
+        .initializeLocalNotificationsForTesting();
+    AuthTokenStore.token = 'account-token';
+    final asked = <String>[];
+    RemoteTripService.instance.clientOverride = MockClient((request) async {
+      asked.add(request.url.path);
+      return http.Response('{}', 409);
+    });
+    addTearDown(() {
+      AuthTokenStore.token = null;
+      RemoteTripService.instance.clientOverride = null;
+    });
+    final controller = _controller(_ControlledStorage());
+    addTearDown(controller.dispose);
+    await controller.initializeForFirstFrame();
+    // Suppress loading animations so no unrelated ticker drives the callback.
+    await tester.pumpWidget(
+      TickerMode(
+        enabled: false,
+        child: BusApp(controller: controller, analytics: controller.analytics),
+      ),
+    );
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 100),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 3),
+    );
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        MethodCall('didReceiveNotificationResponse', {
+          'notificationId': 17,
+          'notificationResponseType': 0,
+          'payload':
+              'remote:${jsonEncode({'type': remoteTripRequestPushType, 'link': '/route/tpe/500?routeId=TPE500&pathId=1&stopId=3', 'request_id': 'tr_1'})}',
+        }),
+      ),
+      (_) {},
+    );
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    expect(asked, isEmpty);
+    await tester.pump();
+    await tester.pump();
+    expect(asked, ['/api/v1/account/trip-requests/tr_1/status']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test(
     'bootstrap reads appearance only, with no auth, history or file work',
@@ -64,6 +185,184 @@ void main() {
     },
   );
 
+  test(
+    'a restored backup cannot grant foreground consent on another phone',
+    () async {
+      const key = 'account_sync_state:phone';
+      SharedPreferences.setMockInitialValues({
+        key: '{"foreground_trip_prompts_enabled":true,"sync_enabled":false}',
+      });
+      final storage = _ControlledStorage();
+      final auth = _ControlledAuth()..current = _session('phone');
+      final controller = _controller(storage, auth: auth);
+      addTearDown(controller.dispose);
+      var creations = 0;
+      String? localMarker;
+      messenger.setMockMethodCallHandler(launchChannel, (call) async {
+        if (call.method != 'foregroundTripInstallation') return null;
+        if (call.arguments['create'] == true) {
+          creations++;
+          localMarker ??= installation;
+        }
+        return localMarker;
+      });
+      await controller.ensureAccountReady();
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      expect(creations, 0);
+      await controller.setForegroundTripPromptsEnabled(true);
+      expect(controller.foregroundTripPromptsEnabled, isTrue);
+      expect(creations, 1);
+      Future<bool> load() async {
+        final state = await storage.loadAccountSyncLocalState('phone');
+        expect(state.syncEnabled, isFalse);
+        return state.foregroundTripPromptsEnabled;
+      }
+
+      expect(await load(), isTrue);
+      expect(
+        (await storage.loadAccountSyncLocalState(
+          'other',
+        )).foregroundTripPromptsEnabled,
+        isFalse,
+      );
+      // Model a preferences restore without the non-backed-up marker and then
+      // a restore over an existing, unrelated installation.
+      localMarker = null;
+      expect(await load(), isFalse);
+      localMarker = 'a1ad4045-ab6b-46e4-8394-d67fedf64d7f';
+      expect(await load(), isFalse);
+      expect(creations, 1);
+      messenger.setMockMethodCallHandler(launchChannel, (_) async {
+        throw PlatformException(code: 'unavailable');
+      });
+      expect(await load(), isFalse);
+      await controller.setForegroundTripPromptsEnabled(false);
+      await controller.setForegroundTripPromptsEnabled(true);
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      expect(await load(), isFalse);
+    },
+  );
+
+  testWidgets(
+    'foreground trip needs local opt-in and then explicit confirmation',
+    (tester) async {
+      messenger.setMockMethodCallHandler(launchChannel, (call) async {
+        return call.method == 'foregroundTripInstallation'
+            ? installation
+            : null;
+      });
+      final auth = _ControlledAuth()..current = _session('phone');
+      final storage = _ControlledStorage();
+      final controller = _controller(storage, auth: auth);
+      final calls = <http.Request>[];
+      var requested = false;
+      AuthTokenStore.token = auth.current!.token;
+      RemoteTripService.instance.clientOverride = MockClient((request) async {
+        calls.add(request);
+        return http.Response(
+          jsonEncode(
+            request.method == 'GET' && requested
+                ? {
+                    'requests': [
+                      {
+                        'request_id': 'tr_307',
+                        'status': 'delivered',
+                        'route_name': '307',
+                        'board_stop': {'name': 'A'},
+                        'dest_stop': {'name': 'B'},
+                        'app_link': '/route/tpe/1?routeId=TPE307',
+                      },
+                    ],
+                  }
+                : {'ok': true},
+          ),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      addTearDown(() {
+        AuthTokenStore.token = null;
+        RemoteTripService.instance.clientOverride = null;
+        controller.dispose();
+      });
+      await controller.setAccountSyncEnabled(false);
+      // Being signed in and enabling ordinary trip alerts is not consent.
+      await controller.updateEnableRouteBackgroundMonitor(true);
+      await tester.pumpWidget(
+        BusApp(controller: controller, analytics: controller.analytics),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(jsonDecode(calls.single.body), {
+        'platform': 'ios',
+        'enabled': false,
+      });
+      expect(find.text('Start trip tracking?'), findsNothing);
+
+      final navigator = tester.state<NavigatorState>(
+        find.byType(Navigator).first,
+      );
+      unawaited(navigator.pushNamed(AppRoutes.settings));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final usage = find.text('Usage and updates');
+      await tester.ensureVisible(usage);
+      await tester.tap(usage);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final toggle = find.text('Ask about remote trips when opening YABus');
+      await tester.ensureVisible(toggle);
+      await tester.pump();
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      await tester.tap(toggle);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(controller.foregroundTripPromptsEnabled, isTrue);
+      expect(
+        (await storage.loadAccountSyncLocalState(
+          'phone',
+        )).foregroundTripPromptsEnabled,
+        isTrue,
+      );
+      final writes = calls.where((call) => call.method == 'PUT');
+      expect(jsonDecode(writes.last.body), {
+        'platform': 'ios',
+        'enabled': true,
+      });
+      // Registration does not wait for the pending-request debounce.
+      expect(calls.where((call) => call.method == 'GET'), isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(calls.where((call) => call.method == 'GET'), hasLength(1));
+      expect(find.text('Start trip tracking?'), findsNothing);
+
+      // Discord can submit the request immediately after the first pull.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      requested = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(calls.where((call) => call.method == 'POST'), isEmpty);
+      expect(find.text('Start trip tracking?'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final report = calls.singleWhere((call) => call.method == 'POST');
+      expect(report.url.path, '/api/v1/account/trip-requests/tr_307/status');
+      expect(jsonDecode(report.body), {
+        'status': 'declined',
+        'reason': 'user_declined',
+      });
+      await tester.tap(toggle);
+      await tester.pump(const Duration(seconds: 3));
+      expect(controller.foregroundTripPromptsEnabled, isFalse);
+      expect(jsonDecode(writes.last.body), {
+        'platform': 'ios',
+        'enabled': false,
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   testWidgets('home preserves appearance while user data is blocked', (
     tester,
   ) async {
@@ -75,7 +374,7 @@ void main() {
       BusApp(controller: controller, analytics: controller.analytics),
     );
     await tester.pump();
-    expect(find.text('Search routes'), findsWidgets);
+    expect(find.text('Search routes or stops'), findsOneWidget);
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
       const Locale('en'),

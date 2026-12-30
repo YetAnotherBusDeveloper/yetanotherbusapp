@@ -233,7 +233,7 @@ object TripMonitorEnhancedSurfaceSupport {
             )
         }
         val showBoardingPrompt =
-            snapshot.boardingPromptEligible && boardedAction != null && notBoardedAction != null
+            snapshot.boardingQuestionId != null && boardedAction != null && notBoardedAction != null
         val shouldAutoExpand = showBoardingPrompt || hyperStatus.showImminentState
         val expandedTimeMs = when {
             showBoardingPrompt -> HYPER_PROMPT_EXPANDED_TIME_MS
@@ -285,6 +285,11 @@ object TripMonitorEnhancedSurfaceSupport {
                 .addHiddenAction(notBoardedAction!!)
                 .setHintInfo(BOARDING_PROMPT_TITLE)
                 .setTextButtons(boardedAction, notBoardedAction)
+        } else if (boardedAction != null) {
+            builder
+                .addHiddenAction(boardedAction)
+                .addHiddenAction(pauseAction)
+                .setTextButtons(boardedAction, pauseAction)
         } else {
             builder
                 .addHiddenAction(pauseAction)

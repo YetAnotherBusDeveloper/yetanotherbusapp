@@ -111,6 +111,35 @@ Future<Position> resolveUserPosition({
   }
 }
 
+/// The device's position when the app may already use it, or null.
+///
+/// For screens that only become a little better with a position: this never
+/// asks for permission, and prefers a recent fix over making the user wait.
+Future<Position?> knownUserPosition({
+  Duration timeLimit = const Duration(seconds: 3),
+}) async {
+  try {
+    final permission = await Geolocator.checkPermission();
+    if (permission != LocationPermission.always &&
+        permission != LocationPermission.whileInUse) {
+      return null;
+    }
+    try {
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      if (lastKnown != null &&
+          DateTime.now().difference(lastKnown.timestamp).abs() <
+              const Duration(minutes: 10)) {
+        return lastKnown;
+      }
+    } catch (_) {
+      // Not available on every platform.
+    }
+    return await resolveUserPosition(timeLimit: timeLimit);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// A station plus how far the user is from it.
 class NearestRailStation {
   const NearestRailStation({
