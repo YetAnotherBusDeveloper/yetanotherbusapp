@@ -32,6 +32,7 @@ class _PackPreviewState extends State<_PackPreview> {
   Brightness? _brightness;
   bool _busy = false;
   bool? _healthy;
+  bool _failedSurface = false;
 
   UiPack get pack => widget.pack;
   InstalledPack? get _installed => _library.find(widget.origin, pack.id);
@@ -77,6 +78,10 @@ class _PackPreviewState extends State<_PackPreview> {
     final language = Localizations.localeOf(context).languageCode;
     final old = _installed;
     final shortcuts = pack.nativeShortcuts;
+    final rowActions = pack.transitActions;
+    final newActions = old == null
+        ? const <TransitAction>{}
+        : rowActions.difference(old.pack.transitActions);
     final added = old == null
         ? const <PackAction>{}
         : shortcuts.difference(old.pack.nativeShortcuts);
@@ -169,6 +174,32 @@ class _PackPreviewState extends State<_PackPreview> {
             if (pack.station != null) ...[
               const SizedBox(height: 10),
               Text(l10n.packStationHint),
+            ],
+            if (pack.route != null) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packRouteHint),
+              Text(l10n.packRouteChanges),
+            ],
+            if (pack.arrival != null) ...[
+              const SizedBox(height: 10),
+              Text(l10n.packArrivalHint),
+            ],
+            if (newActions.isNotEmpty || (info && rowActions.isNotEmpty)) ...[
+              const SizedBox(height: 10),
+              Text(
+                newActions.isNotEmpty
+                    ? l10n.packNewShortcuts
+                    : l10n.packRouteTools,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                (newActions.isNotEmpty ? newActions : rowActions)
+                    .map(
+                      (action) =>
+                          action.label(l10n, arrival: pack.route == null),
+                    )
+                    .join(' · '),
+              ),
             ],
             if (pack.transit?.mobile == PackMobileNavigation.express) ...[
               const SizedBox(height: 10),
@@ -380,6 +411,26 @@ class _PackPreviewState extends State<_PackPreview> {
     final dark =
         (_brightness ?? Theme.of(context).brightness) == Brightness.dark;
     final controls = <Widget>[
+      if (pack.route != null)
+        IconButton(
+          key: const ValueKey('pack-preview-route'),
+          tooltip: l10n.packPreviewRoute,
+          color: colors.onSecondaryContainer,
+          icon: const Icon(Icons.route_outlined),
+          onPressed: () => _showSurface(
+            PackRoutePreview(
+              pack: pack,
+              onFailure: () {
+                if (mounted) {
+                  setState(() {
+                    _failedSurface = true;
+                    _healthy = false;
+                  });
+                }
+              },
+            ),
+          ),
+        ),
       IconButton(
         key: const ValueKey('pack-preview-brightness'),
         tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
@@ -496,7 +547,9 @@ class _PackPreviewState extends State<_PackPreview> {
                 previewMinute: _minute,
                 open: _sampleAction,
                 onFrame: (healthy) {
-                  if (healthy != _healthy) setState(() => _healthy = healthy);
+                  if (!_failedSurface && healthy != _healthy) {
+                    setState(() => _healthy = healthy);
+                  }
                 },
               ),
             ),

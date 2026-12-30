@@ -7,6 +7,7 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_sample.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_station.dart';
+import 'package:taiwanbus_flutter/ui_packs/route_sample.dart';
 
 /// A data-only contribution automatically joins this matrix. Use real preview
 /// islands, not a mock Text in place of ETA, and visit pages hidden behind taps.
@@ -98,6 +99,19 @@ void main() {
           }
           if (pack.search != null) await paint(PackSearchPreview(pack: pack));
           if (pack.station != null) await paint(PackStationPreview(pack: pack));
+          if (pack.route != null) {
+            for (final ride in SampleRide.values) {
+              await paint(
+                PackRoutePreview(
+                  key: ValueKey(ride),
+                  pack: pack,
+                  initial: ride,
+                  onFailure: () =>
+                      fail('Failed route subtree: ${pack.id}, $ride'),
+                ),
+              );
+            }
+          }
         });
       }
     }

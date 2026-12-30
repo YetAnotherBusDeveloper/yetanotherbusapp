@@ -263,7 +263,9 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
             pathId: stop.pathId,
           )
         : (side.direction ?? l10n.stationSideLabel(side.label));
-    final seconds = AppControllerScope.read(context).settings.alwaysShowSeconds;
+    final controller = AppControllerScope.read(context);
+    final seconds = controller.settings.alwaysShowSeconds;
+    final entry = controller.uiPacks.active;
     void open() {
       Navigator.of(context).pushNamed(
         AppRoutes.routeDetailPath(
@@ -296,6 +298,9 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
             stop: stop,
             alwaysShowSeconds: seconds,
             onTap: open,
+            onFailure: entry == null || !identical(entry.pack, pack)
+                ? null
+                : () => unawaited(controller.uiPacks.recover(entry)),
           ),
         if (count > 1 && position == (count / 2).ceil() - 1)
           const AdBannerWidget(minimumDensity: 3, isInline: true),

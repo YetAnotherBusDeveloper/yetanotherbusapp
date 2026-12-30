@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../screens/home_favorites_view.dart';
 import '../widgets/eta_badge.dart';
 import 'pack.dart';
+import 'pack_arrival.dart';
 import 'pack_theme.dart';
 import 'pack_view.dart';
 
@@ -61,6 +62,46 @@ class PackSample extends StatelessWidget {
       );
     }
     final style = pack.theme.rowStyle(block.layout, block.times);
+    Widget row(String name, String stop, int seconds) {
+      Widget badge(double size, DepartureStyle style) => EtaBadge(
+        stop: StopInfo(
+          routeKey: 0,
+          pathId: 0,
+          stopId: 0,
+          stopName: stop,
+          sequence: 0,
+          lon: 0,
+          lat: 0,
+          sec: seconds,
+        ),
+        alwaysShowSeconds: false,
+        size: size,
+        style: style,
+      );
+      void show() => open(PackAction.favorites);
+      if (pack.arrival != null) {
+        return packArrival(
+          pack: pack,
+          route: name,
+          stop: stop,
+          direction: l10n.destinationValue(
+            name == '307' ? l10n.packSampleSixth : l10n.packSampleThird,
+          ),
+          badge: badge,
+          open: show,
+          onFailure: () => onFrame?.call(false),
+        );
+      }
+      return HomeDepartureRow(
+        name: name,
+        suffix: stop,
+        style: style,
+        details: l10n.packSample,
+        leading: badge(50, style),
+        onTap: show,
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: switch (block.layout) {
@@ -77,28 +118,7 @@ class PackSample extends StatelessWidget {
           ('307', l10n.packSampleStop, 120),
           ('21', l10n.packSampleStopTwo, 360),
         ].take(block.limit))
-          HomeDepartureRow(
-            name: name,
-            suffix: stop,
-            style: style,
-            details: l10n.packSample,
-            leading: EtaBadge(
-              stop: StopInfo(
-                routeKey: 0,
-                pathId: 0,
-                stopId: 0,
-                stopName: stop,
-                sequence: 0,
-                lon: 0,
-                lat: 0,
-                sec: seconds,
-              ),
-              alwaysShowSeconds: false,
-              size: 50,
-              style: style,
-            ),
-            onTap: () => open(PackAction.favorites),
-          ),
+          row(name, stop, seconds),
       ],
     );
   }

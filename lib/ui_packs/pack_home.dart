@@ -10,6 +10,7 @@ import '../screens/home_favorites_view.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/transit_drawer.dart';
 import 'pack.dart';
+import 'pack_arrival.dart';
 import 'pack_library.dart';
 import 'pack_messages.dart';
 import 'pack_studio.dart';
@@ -161,6 +162,23 @@ class _PackHomeState extends State<PackHome> {
             departures: (block) => HomeFavoritesView.departures(
               style: pack.theme.rowStyle(block.layout, block.times),
               limit: block.limit,
+              arrival: pack.arrival == null
+                  ? null
+                  : ({
+                      required route,
+                      required stop,
+                      required details,
+                      required badge,
+                      required open,
+                    }) => packArrival(
+                      pack: pack,
+                      route: route,
+                      stop: stop,
+                      direction: details,
+                      badge: badge,
+                      open: open,
+                      onFailure: () => unawaited(library.recover(entry)),
+                    ),
             ),
             midpoint: const AdBannerWidget(minimumDensity: 2, isInline: true),
             footer: const AdBannerWidget(isInline: true),

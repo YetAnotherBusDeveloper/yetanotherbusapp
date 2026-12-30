@@ -4161,7 +4161,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packStudioHint =>
-      'Customize home, search, station boards and navigation. Keep your saved stops and original layout.';
+      'Design home, arrivals, route details and navigation. Keep your saved stops and original layout.';
 
   @override
   String get packOriginal => 'Original YABus';
@@ -4864,4 +4864,419 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remoteTripAwaitingDestination =>
       'On board, stop to get off not chosen yet';
+
+  @override
+  String get packRoute => 'Route details';
+
+  @override
+  String get packRouteHint =>
+      'Rearranges route controls and stops. YABus keeps live times, route directions, the map and trip alerts. Only you can start an action.';
+
+  @override
+  String get packArrival => 'Arrival row';
+
+  @override
+  String get packArrivalHint =>
+      'Custom rows for saved boarding stops or station boards. Live times and destinations cannot be changed by the pack.';
+
+  @override
+  String get packPreviewRoute => 'Try route details';
+
+  @override
+  String get packRouteMenu => 'Stop actions';
+
+  @override
+  String get packArrivalOpen => 'Open arrival';
+
+  @override
+  String get packExpand => 'Show more';
+
+  @override
+  String get packCollapse => 'Show less';
+
+  @override
+  String packStopCount(int count) {
+    return '$count stops';
+  }
+
+  @override
+  String get packNextDirection => 'Next direction';
+
+  @override
+  String get packJumpDestination => 'Jump to destination';
+
+  @override
+  String get packVehicles => 'Buses on this route';
+
+  @override
+  String packVehicleStop(int count, String name) {
+    return '$count buses at $name. Go to stop.';
+  }
+
+  @override
+  String get packNoVehicles => 'No vehicle positions reported';
+
+  @override
+  String get packDirection => 'Direction';
+
+  @override
+  String get packSampleThird => 'Civic Market';
+
+  @override
+  String get packSampleFourth => 'Riverfront';
+
+  @override
+  String get packSampleFifth => 'Library';
+
+  @override
+  String get packSampleSixth => 'Harbor terminal';
+
+  @override
+  String get packSampleStatus => 'Change sample journey';
+
+  @override
+  String get packSampleWaiting => 'Waiting for a bus';
+
+  @override
+  String get packSampleRiding => 'Destination selected';
+
+  @override
+  String get packSamplePaused => 'Alerts paused';
+
+  @override
+  String get packSampleLoading => 'Getting arrivals';
+
+  @override
+  String get packSampleQuiet => 'No vehicle reports';
+
+  @override
+  String packSampleBus(String name) {
+    return 'Sample bus · $name';
+  }
+
+  @override
+  String get packRouteTools => 'Route tools';
+
+  @override
+  String get packRouteChanges =>
+      'This pack can display whether you chose a stop or paused an alert on this screen. It cannot read coordinates or change tracking in the background.';
+
+  @override
+  String get packSampleOnly => 'Sample only. Nothing was saved or started.';
+
+  @override
+  String get packWorkbench => 'Component workshop';
+
+  @override
+  String get packWorkbenchHint =>
+      'Design the inside of a stop, arrival or route header. Tap a field in the sample to edit it.';
+
+  @override
+  String get packRouteHeader => 'Route header';
+
+  @override
+  String get packRouteItem => 'Stop row';
+
+  @override
+  String get packEnableItem =>
+      'Arrange the name, ETA, live vehicles and actions for each stop. YABus keeps the list in route order.';
+
+  @override
+  String get packEnableHeader =>
+      'Add a heading, live vehicle strip and controls above the stop list. Creating a header also enables stop rows.';
+
+  @override
+  String get packEnableStation =>
+      'There is no departures block. Starting this row also enables a station board.';
+
+  @override
+  String get packStartTree => 'Start composing';
+
+  @override
+  String get packDisableTree => 'Remove customization';
+
+  @override
+  String get packDisableRoute =>
+      'Remove both the route header and stop layout? Your home and arrivals will stay as they are.';
+
+  @override
+  String get packTreeTitle => 'Component tree';
+
+  @override
+  String get packEditComponent => 'Edit component';
+
+  @override
+  String get packTreeHint =>
+      'Tap a row to edit. Use ⋮ to nest, move or reuse it. Time and stop name must stay visible.';
+
+  @override
+  String get packPickInPreview => 'Select directly in the sample';
+
+  @override
+  String get packTryInteractions => 'Try interactions';
+
+  @override
+  String packEditEveryUse(String name) {
+    return 'Editing all uses of $name';
+  }
+
+  @override
+  String get packTreeRoot => 'Back to layout';
+
+  @override
+  String get packReuse => 'Reuse a component';
+
+  @override
+  String get packExtract => 'Make reusable';
+
+  @override
+  String get packComponentId => 'Component ID';
+
+  @override
+  String get packIdentifierHint =>
+      'Start with a lowercase letter. Use a–z, 0–9 and hyphens, up to 24 characters.';
+
+  @override
+  String get packDetach => 'Make a local copy';
+
+  @override
+  String get packModifyAll => 'Edit shared content';
+
+  @override
+  String get packClonePiece => 'Duplicate';
+
+  @override
+  String get packNestPiece => 'Wrap in a group';
+
+  @override
+  String get packMovePiece => 'Move into…';
+
+  @override
+  String get packAddPiece => 'Add component';
+
+  @override
+  String get packNoContainer => 'Wrap a component in a group first.';
+
+  @override
+  String get packRow => 'Row';
+
+  @override
+  String get packColumn => 'Column';
+
+  @override
+  String get packWrap => 'Flow';
+
+  @override
+  String get packDataField => 'Data field';
+
+  @override
+  String get packSymbol => 'Icon';
+
+  @override
+  String get packButton => 'Action button';
+
+  @override
+  String get packFleet => 'Vehicle strip';
+
+  @override
+  String get packStopVehicles => 'Vehicles at stop';
+
+  @override
+  String get packStopLabel => 'Stop name';
+
+  @override
+  String get packOrdinal => 'Stop number';
+
+  @override
+  String get packStopsTotal => 'Stop count';
+
+  @override
+  String get packBranch => 'Condition';
+
+  @override
+  String get packInverse => 'Show when false';
+
+  @override
+  String get packConditionDark => 'Dark mode';
+
+  @override
+  String get packConditionExpanded => 'Expanded';
+
+  @override
+  String get packConditionVehicle => 'Vehicles reported';
+
+  @override
+  String get packConditionTrip => 'Alerts available';
+
+  @override
+  String get packConditionDestination => 'At selected destination';
+
+  @override
+  String get packConditionBoarding => 'At chosen boarding stop';
+
+  @override
+  String get packConditionAlert => 'Service alert';
+
+  @override
+  String get packConditionFirst => 'First stop';
+
+  @override
+  String get packConditionLast => 'Last stop';
+
+  @override
+  String get packConditionOdd => 'Odd stop number';
+
+  @override
+  String get packSurface => 'Surface';
+
+  @override
+  String get packOutline => 'Outline';
+
+  @override
+  String get packInset => 'Padding';
+
+  @override
+  String get packRadius => 'Corner radius';
+
+  @override
+  String get packWeight => 'Flexible width in row';
+
+  @override
+  String get packAuto => 'Auto';
+
+  @override
+  String get packFold => 'Stack below this width';
+
+  @override
+  String get packAlign => 'Alignment';
+
+  @override
+  String get packStart => 'Start';
+
+  @override
+  String get packCenter => 'Center';
+
+  @override
+  String get packEnd => 'End';
+
+  @override
+  String get packSize => 'Size';
+
+  @override
+  String get packCaption => 'Caption';
+
+  @override
+  String get packInkRole => 'Foreground';
+
+  @override
+  String get packMuted => 'Subtle';
+
+  @override
+  String get packLabelButton => 'With label';
+
+  @override
+  String get packSelectTool => 'Choose up to three. Select in display order.';
+
+  @override
+  String get packTapAction => 'Tap a row';
+
+  @override
+  String get packTapOpen => 'Open directly';
+
+  @override
+  String get packTapExpand => 'Unfold actions';
+
+  @override
+  String get packTapExplain =>
+      'Unfolding adds missing controls. The native menu stays available.';
+
+  @override
+  String get packDirectionsPlacement => 'Direction switcher';
+
+  @override
+  String get packAbove => 'Top';
+
+  @override
+  String get packBelow => 'Bottom';
+
+  @override
+  String get packSelector => 'Menu';
+
+  @override
+  String get packMapPlacement => 'Map on wide screens';
+
+  @override
+  String get packLeft => 'Left';
+
+  @override
+  String get packRight => 'Right';
+
+  @override
+  String get packRouteOptions => 'Layout and gestures';
+
+  @override
+  String get packProtectedFields =>
+      'Keep one visible stop name and ETA. Arrival rows also require the route and direction. Move these fields instead of deleting or hiding them.';
+
+  @override
+  String get packExpandRequired =>
+      'Keep a visible way to open the stop and content that changes when expanded.';
+
+  @override
+  String get packComponentLimit =>
+      'This tree is too deep or large. Try fewer layers or extract a group first.';
+
+  @override
+  String get packInvalidTemplate => 'That change cannot be applied';
+
+  @override
+  String get packTapSample => 'Tap a field to edit';
+
+  @override
+  String get packAddExpansion => 'Expandable group';
+
+  @override
+  String get packBackToTree => 'Back to components';
+
+  @override
+  String get packBare => 'None';
+
+  @override
+  String get packAccent => 'Accent';
+
+  @override
+  String get packArrow => 'Arrow';
+
+  @override
+  String get packTransfer => 'Transfer';
+
+  @override
+  String get packFlag => 'Flag';
+
+  @override
+  String get packWalk => 'Walk';
+
+  @override
+  String get packRail => 'Rail';
+
+  @override
+  String get packStyle => 'Typography';
+
+  @override
+  String get packSourceField => 'Display';
+
+  @override
+  String get packToolAction => 'Action';
+
+  @override
+  String get packTreeUnlinked =>
+      'This arrival row needs a source. Enable the station board to continue? You can also cancel and restore a departures block.';
+
+  @override
+  String get packKeepTree => 'Apply to draft';
+
+  @override
+  String packDirectionExample(String name) {
+    return 'To $name';
+  }
 }

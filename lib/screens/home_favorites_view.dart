@@ -33,22 +33,38 @@ import 'nearby_screen.dart';
 import 'route_detail_navigation.dart';
 import 'search_screen.dart';
 
+/// The host resolves the favorite and owns both the clock and tap target.
+/// An alternate row cannot request extra routes or observe the group key.
+typedef HomeArrivalBuilder =
+    Widget Function({
+      required String route,
+      required String stop,
+      required String details,
+      required Widget Function(double, DepartureStyle) badge,
+      required VoidCallback open,
+    });
+
 /// The home screen on phones: the saved stops with live times, so the next bus
 /// is there the moment the app opens. Search, nearby stops and the bus map stay
 /// one tap away around them.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key}) : style = null, limit = null;
+  const HomeFavoritesView({super.key})
+    : style = null,
+      limit = null,
+      arrival = null;
 
   /// A native, non-scrolling island for an alternate home layout. Deliberately
   /// excludes the layout notice, suggestions and automatic nearby lookup.
   const HomeFavoritesView.departures({
     required DepartureStyle this.style,
     required int this.limit,
+    this.arrival,
     super.key,
   });
 
   final DepartureStyle? style;
   final int? limit;
+  final HomeArrivalBuilder? arrival;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -481,20 +497,24 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     return usual != null && usual.reference.sameAs(favorite) ? usual : null;
   }
 
-  Widget _buildBadge(StopInfo? stop, {required bool alwaysShowSeconds}) =>
-      ValueListenableBuilder(
-        valueListenable: _clock,
-        builder: (context, _, _) => EtaBadge(
-          stop: stop ?? _noTimes,
-          isLoading: stop == null && !_hasLoaded,
-          alwaysShowSeconds: alwaysShowSeconds,
-          size: _badgeSize(context),
-          style: widget.style,
-          refreshFraction: !_autoUpdate || _refreshing || _refreshInterval == 0
-              ? null
-              : _secondsToRefresh / _refreshInterval,
-        ),
-      );
+  Widget _buildBadge(
+    StopInfo? stop, {
+    required bool alwaysShowSeconds,
+    double? size,
+    DepartureStyle? style,
+  }) => ValueListenableBuilder(
+    valueListenable: _clock,
+    builder: (context, _, _) => EtaBadge(
+      stop: stop ?? _noTimes,
+      isLoading: stop == null && !_hasLoaded,
+      alwaysShowSeconds: alwaysShowSeconds,
+      size: size ?? _badgeSize(context),
+      style: style ?? widget.style,
+      refreshFraction: !_autoUpdate || _refreshing || _refreshInterval == 0
+          ? null
+          : _secondsToRefresh / _refreshInterval,
+    ),
+  );
 
   Widget _buildRow(
     AppController controller,
@@ -510,29 +530,51 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       case FavoriteStop():
         final resolved = _resolvedStop(favorite);
         final destination = favorite.destinationStopName?.trim() ?? '';
+        final name =
+            resolved?.route.transitName.displayForLocale(locale) ??
+            favorite.routeName ??
+            l10n.routeIdFallback(favorite.routeKey);
+        final stopName =
+            resolved?.stop.transitName.stationDisplayForLocale(locale) ??
+            favorite.stopName ??
+            l10n.stopIdFallback(favorite.stopId);
+        final details = [
+          if (resolved != null)
+            routeDirectionLabelForLocale(
+              route: resolved.route,
+              pathId: favorite.pathId,
+              locale: locale,
+            ),
+          if (destination.isNotEmpty) l10n.destinationValue(destination),
+        ].join(' · ');
+        void open() => unawaited(_openStop(favorite, saved: saved));
+        final custom = widget.arrival;
+        if (custom != null) {
+          return KeyedSubtree(
+            key: key,
+            child: custom(
+              route: name,
+              stop: stopName,
+              details: details,
+              badge: (size, style) => _buildBadge(
+                resolved?.stop,
+                alwaysShowSeconds: showSeconds,
+                size: size,
+                style: style,
+              ),
+              open: open,
+            ),
+          );
+        }
         return HomeDepartureRow(
           key: key,
           style: widget.style,
           leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
-          name:
-              resolved?.route.transitName.displayForLocale(locale) ??
-              favorite.routeName ??
-              l10n.routeIdFallback(favorite.routeKey),
-          suffix:
-              resolved?.stop.transitName.stationDisplayForLocale(locale) ??
-              favorite.stopName ??
-              l10n.stopIdFallback(favorite.stopId),
-          details: [
-            if (resolved != null)
-              routeDirectionLabelForLocale(
-                route: resolved.route,
-                pathId: favorite.pathId,
-                locale: locale,
-              ),
-            if (destination.isNotEmpty) l10n.destinationValue(destination),
-          ].join(' · '),
+          name: name,
+          suffix: stopName,
+          details: details,
           isUsual: isUsual,
-          onTap: () => _openStop(favorite, saved: saved),
+          onTap: open,
         );
       case FavoriteStation():
         final arrival = _live.stations[favorite.stableKey]?.nextArrival;

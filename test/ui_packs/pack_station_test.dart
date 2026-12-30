@@ -70,7 +70,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final pack in ['platform', 'paper', 'night-lines']) {
+  for (final pack in ['platform', 'paper', 'night-lines', 'radar']) {
     testWidgets('synthetic station, $pack, 200% text, no refresh or ads', (
       tester,
     ) async {

@@ -20,10 +20,21 @@ import 'pack_search.dart';
 import 'pack_station.dart';
 import 'pack_theme.dart';
 import 'pack_widgets.dart';
+import 'route_sample.dart';
+import 'transit_actions.dart';
 
 part 'pack_preview.dart';
 
-enum _Filter { all, arrivals, search, station, multiPage, timed, noFavorites }
+enum _Filter {
+  all,
+  arrivals,
+  route,
+  search,
+  station,
+  multiPage,
+  timed,
+  noFavorites,
+}
 
 Future<void> openPackStudio(BuildContext context) => Navigator.of(context).push(
   MaterialPageRoute<void>(
@@ -119,6 +130,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   String _filterName(AppLocalizations l10n, _Filter filter) => switch (filter) {
     _Filter.all => l10n.commonAll,
     _Filter.arrivals => l10n.packDepartures,
+    _Filter.route => l10n.packRoute,
     _Filter.search => l10n.packSearch,
     _Filter.station => l10n.packStation,
     _Filter.multiPage => l10n.packMultiple,
@@ -129,6 +141,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
   bool _matches(UiPack pack) => switch (_filter) {
     _Filter.all => true,
     _Filter.arrivals => pack.hasDepartures,
+    _Filter.route => pack.route != null,
     _Filter.search => pack.search != null,
     _Filter.station => pack.station != null,
     _Filter.multiPage => pack.pages.length > 1,
@@ -338,7 +351,9 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
         .where((item) => _matches(item.pack))
         .toList();
     return ListView(
-      key: ValueKey(_filter),
+      // A newly installed/updated release moves from the increasingly long
+      // catalog to the shelf. Don't leave the rider at an obsolete offset.
+      key: ValueKey((_filter, Object.hashAll(installed))),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
         if (widget.release != null && snapshot.hasData) ...[
@@ -619,6 +634,19 @@ class _PackCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                     ],
+                    if (pack.route != null || pack.arrival != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          [
+                            if (pack.route != null) l10n.packRoute,
+                            if (pack.arrival != null) l10n.packArrival,
+                          ].join(' · '),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: scheme.primary,
+                          ),
+                        ),
+                      ),
                     Row(
                       children: [
                         Expanded(

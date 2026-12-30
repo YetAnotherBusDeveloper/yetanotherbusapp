@@ -6,6 +6,7 @@ import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/app_content_transition.dart';
 import 'pack.dart';
+import 'pack_health.dart';
 import 'pack_theme.dart';
 import 'pack_widgets.dart';
 
@@ -181,18 +182,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkScheduled = false;
       if (!mounted) return;
-      var healthy = true;
-      void visit(Element child) {
-        if (!healthy) return;
-        if (child.widget is ErrorWidget) {
-          healthy = false;
-        } else {
-          child.visitChildElements(visit);
-        }
-      }
-
-      context.visitChildElements(visit);
-      widget.onFrame?.call(healthy);
+      widget.onFrame?.call(packFrameHealthy(context));
     });
   }
 

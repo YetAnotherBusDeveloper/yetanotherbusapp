@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_station_name.dart';
 import 'pack.dart';
+import 'pack_arrival.dart';
 import 'pack_result_tile.dart';
 import 'pack_theme.dart';
 
@@ -154,6 +155,7 @@ class PackStationTile extends StatelessWidget {
     required this.stop,
     required this.alwaysShowSeconds,
     required this.onTap,
+    this.onFailure,
     super.key,
   });
 
@@ -163,10 +165,32 @@ class PackStationTile extends StatelessWidget {
   final StopInfo stop;
   final bool alwaysShowSeconds;
   final VoidCallback onTap;
+  final VoidCallback? onFailure;
 
   @override
   Widget build(BuildContext context) {
     final template = pack.station!;
+    if (pack.arrival != null) {
+      final locale = Localizations.localeOf(context).toLanguageTag();
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: packArrival(
+          key: ValueKey((stop.routeKey, stop.pathId, stop.stopId)),
+          pack: pack,
+          route: route.stationDisplayForLocale(locale),
+          stop: stop.transitName.stationDisplayForLocale(locale),
+          direction: direction,
+          badge: (size, style) => EtaBadge(
+            stop: stop,
+            alwaysShowSeconds: alwaysShowSeconds,
+            size: size,
+            style: style,
+          ),
+          open: onTap,
+          onFailure: onFailure,
+        ),
+      );
+    }
     final style = pack.theme.rowStyle(template.layout, template.times);
     final theme = Theme.of(context);
     final board = style.layout == DepartureLayout.board;

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:share_plus/share_plus.dart';
@@ -37,6 +38,13 @@ import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../ui_packs/pack.dart';
+import '../ui_packs/pack_library.dart';
+import '../ui_packs/pack_messages.dart';
+import '../ui_packs/pack_route.dart';
+import '../ui_packs/pack_theme.dart';
+import '../ui_packs/transit_actions.dart';
+import '../ui_packs/transit_view.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
@@ -48,6 +56,8 @@ import '../widgets/app_content_transition.dart';
 import '../widgets/stop_transfer_sheet.dart';
 import '../widgets/transit_station_name.dart';
 import 'favorite_groups_screen.dart';
+
+part 'route_detail_pack.dart';
 
 @visibleForTesting
 StopInfo? resolveLearnedDestinationStop({
@@ -359,7 +369,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   bool _didStartInitialRefresh = false;
   AppLifecycleState _appLifecycleState = AppLifecycleState.resumed;
   Map<int, int> _nearestStopByPath = const <int, int>{};
-  final Map<int, GlobalKey> _stopKeys = <int, GlobalKey>{};
+  final _stopKeys = <(int, int), GlobalKey>{};
+  ValueNotifier<Key?>? _expandedPackStop;
   final Map<int, ScrollController> _scrollControllers =
       <int, ScrollController>{};
   final PinnedBusService _pinnedBusService = const PinnedBusService();
@@ -522,6 +533,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     _liveMapStopsByPath.dispose();
     _liveMapFamilyRouteIds.dispose();
     _remainingSeconds.dispose();
+    _expandedPackStop?.dispose();
     _locationTrackingGeneration += 1;
     _locationTrackingInFlight = null;
     _positionSubscription?.cancel();
@@ -1290,6 +1302,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
   }
 
+  Future<void> _openRouteInfo(RouteDetailData detail) async {
+    if (_alerts.isNotEmpty) await _markCurrentRouteAlertsAsRead();
+    if (!mounted) return;
+    if (_alerts.isNotEmpty && !_alertsRead) {
+      setState(() => _alertsRead = true);
+    }
+    _showRouteInfoDialog(detail);
+  }
+
   void _showRouteInfoDialog(RouteDetailData detail) {
     showDialog<void>(
       context: context,
@@ -1455,7 +1476,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     RouteDetailData next,
     RouteDetailData previous,
   ) {
-    final previousStops = <int, StopInfo>{};
+    final previousStops = <(int, int), StopInfo>{};
     for (final entry in previous.stopsByPath.entries) {
       for (final stop in entry.value) {
         previousStops[_keyForStop(stop.pathId, stop.stopId)] = stop;
@@ -2102,7 +2123,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     double alignment = 0.5,
     Duration duration = const Duration(milliseconds: 360),
   }) async {
+    if (!mounted) return false;
     var hasPrimedLazyList = false;
+    final probe =
+        AppControllerScope.read(context).uiPacks.active?.pack.route == null
+        ? null
+        : _PackJump();
     for (var attempt = 0; attempt < 12; attempt++) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) {
@@ -2115,6 +2141,18 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       final key = _stopKeys[_keyForStop(pathId, stopId)];
       final targetContext = key?.currentContext;
       if (targetContext == null || !targetContext.mounted) {
+        if (probe != null &&
+            probe.advance(
+              _scrollControllers[pathId],
+              _currentPathStops,
+              _stopKeys,
+              pathId,
+              stopId,
+              alignment,
+            )) {
+          hasPrimedLazyList = true;
+          continue;
+        }
         if (!hasPrimedLazyList) {
           hasPrimedLazyList = await _scrollNearStop(
             pathId,
@@ -2146,7 +2184,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     final scrollController = _scrollControllers[pathId];
     if (detail == null ||
         scrollController == null ||
-        !scrollController.hasClients) {
+        scrollController.positions.length != 1 ||
+        !scrollController.position.hasContentDimensions) {
       return false;
     }
 
@@ -2182,9 +2221,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     return detail.paths[tabController.index].pathId;
   }
 
-  int _keyForStop(int pathId, int stopId) {
-    return Object.hash(pathId, stopId);
-  }
+  // A hash can collide. The native anchor and the cached ETA need the
+  // actual pair, especially when jumping between vehicle positions.
+  (int, int) _keyForStop(int pathId, int stopId) => (pathId, stopId);
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -2295,6 +2334,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       _focusedMapVehicleId = normalizedVehicleId;
       _focusedMapVehicleRequest += 1;
     });
+  }
+
+  void _toggleRouteMap() {
+    if (MediaQuery.sizeOf(context).width >= _wideLayoutBreakpoint) {
+      setState(() => _showWideMapPanel = !_showWideMapPanel);
+      return;
+    }
+    unawaited(_openBusMapSheet());
   }
 
   Future<void> _openBusMapSheet({int? pathId, String? vehicleId}) async {
@@ -7761,45 +7808,55 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     ThemeData theme,
     AppController controller,
     RouteDetailData detail,
+    InstalledPack? entry,
   ) {
     final l10n = AppLocalizations.of(context);
-    return Column(
-      children: [
-        if (_tabController != null)
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const tabHorizontalPadding = 16.0;
-              final maxLabelWidth = math.max(
-                0.0,
-                constraints.maxWidth / math.min(detail.paths.length, 2) -
-                    tabHorizontalPadding * 2,
-              );
-              return TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                tabAlignment: TabAlignment.center,
-                labelPadding: const EdgeInsets.symmetric(
-                  horizontal: tabHorizontalPadding,
-                ),
-                tabs: detail.paths
-                    .map(
-                      (path) => Tab(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxLabelWidth),
-                          child: TransitStationName(
-                            name: path.transitName,
-                            primaryStyle: theme.textTheme.labelLarge,
-                            textAlign: TextAlign.center,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              );
-            },
+    final plan = entry?.pack.route;
+    final packTheme = entry?.pack.theme.resolve(theme);
+    final bottom = plan?.directions == DirectionStrip.bottom;
+    final nativeTabs = LayoutBuilder(
+      builder: (context, constraints) {
+        const tabHorizontalPadding = 16.0;
+        final maxLabelWidth = math.max(
+          0.0,
+          constraints.maxWidth / math.min(detail.paths.length, 2) -
+              tabHorizontalPadding * 2,
+        );
+        return TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
+          labelPadding: const EdgeInsets.symmetric(
+            horizontal: tabHorizontalPadding,
           ),
+          tabs: detail.paths
+              .map(
+                (path) => Tab(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                    child: TransitStationName(
+                      name: path.transitName,
+                      primaryStyle: theme.textTheme.labelLarge,
+                      textAlign: TextAlign.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
+        );
+      },
+    );
+    final strip = _tabController == null
+        ? null
+        : entry == null
+        ? nativeTabs
+        : _packStrip(entry, controller, detail, nativeTabs);
+    final pane = Column(
+      children: [
+        if (!bottom) ?strip,
         Expanded(
+          key: const ValueKey('route-stop-view'),
           child: FadeTransition(
             key: const ValueKey('route-stops-fade'),
             opacity: _initialStopsOpacity,
@@ -7838,7 +7895,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                         separatorBuilder: (_, index) =>
                             index == 0 || index == pathStops.length
                             ? const SizedBox.shrink()
-                            : const SizedBox(height: 18),
+                            : SizedBox(height: plan?.gap.toDouble() ?? 18),
                         itemBuilder: (context, index) {
                           if (index == 0) {
                             final notice = _buildEtaAccuracyNotice(
@@ -7872,6 +7929,15 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                                           child: notice,
                                         ),
                                 ),
+                                if (entry != null && plan?.header != null)
+                                  _packHeader(
+                                    entry,
+                                    packTheme!,
+                                    controller,
+                                    detail,
+                                    path,
+                                    pathStops,
+                                  ),
                                 const AdBannerWidget(isInline: true),
                               ],
                             );
@@ -7887,16 +7953,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                           );
                           return Container(
                             key: key,
-                            child: _buildStopTile(
-                              context,
-                              theme,
-                              stop,
-                              alwaysShowSeconds:
-                                  controller.settings.alwaysShowSeconds,
-                              isHighlighted: _isInitialStop(stop),
-                              isNearest: _isNearestStop(stop),
-                              isDestination: _isDestinationStop(stop),
-                            ),
+                            child: entry != null
+                                ? _packStop(
+                                    entry,
+                                    packTheme!,
+                                    controller,
+                                    detail,
+                                    path,
+                                    pathStops,
+                                    index - 1,
+                                  )
+                                : _buildStopTile(
+                                    context,
+                                    theme,
+                                    stop,
+                                    alwaysShowSeconds:
+                                        controller.settings.alwaysShowSeconds,
+                                    isHighlighted: _isInitialStop(stop),
+                                    isNearest: _isNearestStop(stop),
+                                    isDestination: _isDestinationStop(stop),
+                                  ),
                           );
                         },
                       );
@@ -7904,8 +7980,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
           ),
         ),
+        if (bottom) ?strip,
       ],
     );
+    if (packTheme == null) return pane;
+    return ColoredBox(color: packTheme.scaffoldBackgroundColor, child: pane);
   }
 
   Widget _buildInlineMapPane(
@@ -8160,15 +8239,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           actions: [
             if (detail != null && currentPathId != null)
               IconButton(
-                onPressed: () {
-                  if (isWideLayout) {
-                    setState(() {
-                      _showWideMapPanel = !_showWideMapPanel;
-                    });
-                    return;
-                  }
-                  unawaited(_openBusMapSheet());
-                },
+                onPressed: _toggleRouteMap,
                 tooltip: isWideLayout
                     ? (showInlineMap
                           ? l10n.routeDetailHideMap
@@ -8197,22 +8268,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 ),
               ),
             IconButton(
-              onPressed: detail == null
-                  ? null
-                  : () async {
-                      if (_alerts.isNotEmpty) {
-                        await _markCurrentRouteAlertsAsRead();
-                      }
-                      if (!mounted) {
-                        return;
-                      }
-                      if (_alerts.isNotEmpty && !_alertsRead) {
-                        setState(() {
-                          _alertsRead = true;
-                        });
-                      }
-                      _showRouteInfoDialog(detail);
-                    },
+              onPressed: detail == null ? null : () => _openRouteInfo(detail),
               tooltip: l10n.routeDetailScheduleTooltip,
               icon: _alerts.isNotEmpty && !_alertsRead
                   ? const Badge(
@@ -8285,62 +8341,72 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
                 ),
               )
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  final canUseWideLayout =
-                      constraints.maxWidth >= _wideLayoutBreakpoint;
-                  final showWideMap =
-                      canUseWideLayout &&
-                      _showWideMapPanel &&
-                      currentPathId != null;
-                  final stopsPane = _buildStopsPane(
-                    context,
-                    theme,
-                    controller,
-                    detail,
-                  );
-                  if (!showWideMap) {
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 960),
-                        child: stopsPane,
-                      ),
+            : ListenableBuilder(
+                listenable: controller.uiPacks,
+                builder: (context, _) => LayoutBuilder(
+                  builder: (context, constraints) {
+                    final canUseWideLayout =
+                        constraints.maxWidth >= _wideLayoutBreakpoint;
+                    final showWideMap =
+                        canUseWideLayout &&
+                        _showWideMapPanel &&
+                        currentPathId != null;
+                    final active = controller.uiPacks.active;
+                    final entry = active?.pack.route == null ? null : active;
+                    final stopsPane = _buildStopsPane(
+                      context,
+                      theme,
+                      controller,
+                      detail,
+                      entry,
                     );
-                  }
+                    if (!showWideMap) {
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: stopsPane,
+                        ),
+                      );
+                    }
 
-                  final maxMapPaneWidth = math.max(
-                    400.0,
-                    constraints.maxWidth - 420.0,
-                  );
-                  final mapPaneWidth = math
-                      .min(
-                        math.max(constraints.maxWidth * 0.55, 520),
-                        maxMapPaneWidth,
-                      )
-                      .toDouble();
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: stopsPane),
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                      SizedBox(
-                        width: mapPaneWidth,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                          child: _buildInlineMapPane(
-                            context,
-                            controller,
-                            detail,
+                    final maxMapPaneWidth = math.max(
+                      400.0,
+                      constraints.maxWidth - 420.0,
+                    );
+                    final mapPaneWidth = math
+                        .min(
+                          math.max(constraints.maxWidth * 0.55, 520),
+                          maxMapPaneWidth,
+                        )
+                        .toDouble();
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      textDirection:
+                          entry?.pack.route?.map == PackRailSide.start
+                          ? TextDirection.rtl
+                          : null,
+                      children: [
+                        Expanded(child: stopsPane),
+                        VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                        SizedBox(
+                          width: mapPaneWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                            child: _buildInlineMapPane(
+                              context,
+                              controller,
+                              detail,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
       ),
     );
