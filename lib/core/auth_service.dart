@@ -577,6 +577,14 @@ class AuthService {
     }
 
     final webOverride = emptyToNull(webClientIdOverride);
+    if (!isWeb && platform == TargetPlatform.android) {
+      // Credential Manager refuses to sign in without a server client ID, and
+      // google-services.json has no OAuth client to fall back on.
+      return (
+        clientId: null,
+        serverClientId: webOverride ?? ApiConfig.defaultGoogleWebClientId,
+      );
+    }
     if (isWeb || platform != TargetPlatform.iOS) {
       return (clientId: null, serverClientId: webOverride);
     }
