@@ -1,5 +1,7 @@
 # YABus Pack 1 — 作者契約
 
+選用擴充：[組合元件、路線頁與到站列](composition.md#作者契約)。沒有 `components`、`surfaces.route` 或 `surfaces.arrival` 的舊文件繼續走原本的 renderer。舊 App 不認得新欄位時會拒絕整份文件，不能只套用一半。
+
 一份 UTF-8 JSON 文件就是一個包；沒有壓縮檔、資產路徑、網址、程式碼或額外權限。最小可用範例：
 
 ```json
