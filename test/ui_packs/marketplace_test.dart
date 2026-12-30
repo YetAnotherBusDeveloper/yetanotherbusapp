@@ -54,6 +54,18 @@ void main() {
         expect(release['bytes'], utf8.encode(source).length);
         expect(release['usesFavorites'], received.usesFavorites);
         expect(release['liveDepartures'], received.hasDepartures);
+        expect(
+          release['transitActions'],
+          received.transitActions.map((a) => a.name),
+        );
+        expect(
+          (release['surfaces'] as List).contains('route'),
+          received.route != null,
+        );
+        expect(
+          (release['surfaces'] as List).contains('arrival'),
+          received.arrival != null,
+        );
         for (final lang in ['index.html', 'en.html']) {
           expect(files[lang], contains('href="${release['preview']}"'));
           expect(files[lang], contains('href="${release['file']}"'));

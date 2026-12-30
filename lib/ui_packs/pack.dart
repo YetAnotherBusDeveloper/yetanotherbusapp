@@ -9,6 +9,8 @@ export '../core/departure_style.dart';
 
 part 'pack_decoder.dart';
 part 'pack_import.dart';
+part 'transit_template.dart';
+part 'transit_decoder.dart';
 
 /// Validated, immutable presentation data. Neither the CLI nor the decoder
 /// depends on Flutter, an application controller, or a network client.
@@ -27,6 +29,8 @@ final class UiPack {
     required this.search,
     required this.station,
     required this.transit,
+    required this.route,
+    required this.arrival,
     required this.initialFlags,
     required this.usesFavorites,
     required this.hasDepartures,
@@ -60,6 +64,8 @@ final class UiPack {
   final PackSearch? search;
   final PackStation? station;
   final PackTransit? transit;
+  final PackRoute? route;
+  final TransitTemplate? arrival;
   final Map<String, bool> initialFlags;
   final bool usesFavorites;
   final bool hasDepartures;
@@ -87,6 +93,14 @@ final class UiPack {
   };
 
   bool get hasSplit => pages.any((page) => page.splitAfter != null);
+
+  /// Includes conditional buttons and nested references on every live surface.
+  Set<TransitAction> get transitActions => {
+    ...?route?.dock,
+    ...?route?.header?.actions,
+    ...?route?.item.actions,
+    ...?arrival?.actions,
+  };
 
   /// Editing always starts on a detached copy and ends with another decode.
   Map<String, dynamic> draft() => jsonDecode(source) as Map<String, dynamic>;

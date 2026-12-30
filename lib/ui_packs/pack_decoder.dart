@@ -106,6 +106,7 @@ class _PackDecoder {
       'navigation',
       'pages',
       'surfaces',
+      'components',
     });
     final navigation = _choice(
       root,
@@ -160,7 +161,14 @@ class _PackDecoder {
     final surfaces = root.containsKey('surfaces')
         ? _object(root['surfaces'], 'surfaces')
         : const <String, dynamic>{};
-    _only(surfaces, 'surfaces', const {'search', 'station', 'transit'});
+    _only(surfaces, 'surfaces', const {
+      'search',
+      'station',
+      'transit',
+      'arrival',
+      'route',
+    });
+    final composition = _composition(root, surfaces);
     final compact = jsonEncode(root);
     if (utf8.encode(compact).length > UiPack.maxBytes) {
       _invalid(r'$', PackIssue.limit);
@@ -189,6 +197,8 @@ class _PackDecoder {
       transit: surfaces.containsKey('transit')
           ? _transit(surfaces['transit'])
           : null,
+      route: composition.route,
+      arrival: composition.arrival,
       initialFlags: Map.unmodifiable(_flags),
       usesFavorites: _readsFavorites || _departures,
       hasDepartures: _departures,

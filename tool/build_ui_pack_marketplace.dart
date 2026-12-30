@@ -160,7 +160,10 @@ Map<String, Object?> _metadata(UiPack pack) => {
     if (pack.search != null) 'search',
     if (pack.station != null) 'station',
     if (pack.transit != null) 'transit',
+    if (pack.route != null) 'route',
+    if (pack.arrival != null) 'arrival',
   ],
+  'transitActions': pack.transitActions.map((item) => item.name).toList(),
   'usesFavorites': pack.usesFavorites,
   'liveDepartures': pack.hasDepartures,
   'bindings': pack.bindings.map((item) => item.wireName).toList(),
@@ -174,6 +177,7 @@ String _page(List<UiPack> packs, {required bool english}) {
   final filters = {
     'all': t('全部', 'All'),
     'live': t('到站看板', 'Departures'),
+    'routes': t('路線詳情', 'Route details'),
     'independent': t('不需收藏', 'No favorites needed'),
     'split': t('雙欄', 'Two columns'),
     'timed': t('依時段變換', 'Time-aware'),
@@ -181,6 +185,7 @@ String _page(List<UiPack> packs, {required bool english}) {
   String card(int i, UiPack pack) {
     final classes = [
       if (pack.hasDepartures) 'live',
+      if (pack.route != null) 'routes',
       if (!pack.usesFavorites) 'independent',
       if (pack.hasSplit) 'split',
       if (pack.timeChanges.isNotEmpty) 'timed',
@@ -198,6 +203,8 @@ String _page(List<UiPack> packs, {required bool english}) {
         t('不需收藏', 'No favorites needed'),
       if (pack.search != null) t('搜尋', 'Search'),
       if (pack.station != null) t('整站', 'Station'),
+      if (pack.route != null) t('路線詳情', 'Route details'),
+      if (pack.arrival != null) t('自訂到站列', 'Arrival template'),
       if (pack.timeChanges.isNotEmpty) t('時段', 'Timed'),
       if (pack.hasSplit) t('雙欄', 'Two columns'),
     ];

@@ -42,11 +42,13 @@ label { display: inline-block; padding: .68rem 1rem; margin: 0 .14rem .6rem 0; c
 input:checked + label, .button { color: var(--paper); background: var(--brand); border-color: var(--brand) }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1.2rem; margin-top: 1rem }
 #live:checked ~ .grid article:not(.live),
+#routes:checked ~ .grid article:not(.routes),
 #independent:checked ~ .grid article:not(.independent),
 #split:checked ~ .grid article:not(.split),
 #timed:checked ~ .grid article:not(.timed),
 .none { display: none }
 #live:checked ~ .grid:not(:has(.live)) + .none,
+#routes:checked ~ .grid:not(:has(.routes)) + .none,
 #independent:checked ~ .grid:not(:has(.independent)) + .none,
 #split:checked ~ .grid:not(:has(.split)) + .none,
 #timed:checked ~ .grid:not(:has(.timed)) + .none { display: block }

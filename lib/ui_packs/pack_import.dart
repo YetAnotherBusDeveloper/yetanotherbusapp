@@ -35,6 +35,7 @@ final class PackImport {
       'navigation',
       'modes',
       'surfaces',
+      'components',
     };
     final legacy =
         !root.keys.any(currentKeys.contains) &&

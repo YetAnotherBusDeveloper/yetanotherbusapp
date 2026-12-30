@@ -18,12 +18,21 @@
       "items": {"enum": ["bus", "metro", "thsr", "tra", "youbike"]}
     },
     "theme": {"$ref": "#/$defs/theme"},
+    "components": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["id", "body"], "additionalProperties": false,
+        "properties": {"id": {"$ref": "#/$defs/key"}, "body": {"$ref": "#/$defs/piece"}}
+      }
+    },
     "surfaces": {
       "type": "object", "additionalProperties": false,
       "properties": {
         "search": {"$ref": "#/$defs/search"},
         "station": {"$ref": "#/$defs/station"},
-        "transit": {"$ref": "#/$defs/transit"}
+        "transit": {"$ref": "#/$defs/transit"},
+        "arrival": {"$ref": "#/$defs/arrival"},
+        "route": {"$ref": "#/$defs/route"}
       }
     },
     "pages": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/page"}}
@@ -97,6 +106,85 @@
         "layout": {"enum": ["cards", "board", "lines"]},
         "times": {"enum": ["filled", "ring", "plain"]}
       }
+    },
+    "gap": {"type": "integer", "minimum": 0, "maximum": 20},
+    "pieceInk": {"enum": ["normal", "muted", "accent"]},
+    "tap": {"enum": ["open", "expand"]},
+    "route": {
+      "type": "object", "required": ["item"], "additionalProperties": false,
+      "properties": {
+        "item": {"$ref": "#/$defs/piece"},
+        "header": {"$ref": "#/$defs/piece"},
+        "tap": {"$ref": "#/$defs/tap"},
+        "gap": {"$ref": "#/$defs/gap"},
+        "map": {"enum": ["start", "end"]},
+        "directions": {"enum": ["top", "bottom", "picker"]},
+        "dock": {
+          "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
+          "items": {"enum": ["map", "info", "saveRoute", "trip", "nextDirection", "jumpDestination"]}
+        }
+      }
+    },
+    "arrival": {
+      "type": "object", "required": ["item"], "additionalProperties": false,
+      "properties": {"item": {"$ref": "#/$defs/piece"}, "tap": {"$ref": "#/$defs/tap"}}
+    },
+    "piece": {
+      "description": "Each reference is expanded in its host scope. The compiler checks required fields, eligibility, unconditional access and expanded budgets.",
+      "type": "object", "required": ["type"], "unevaluatedProperties": false,
+      "properties": {
+        "weight": {"type": "integer", "minimum": 1, "maximum": 6},
+        "when": {"type": "string", "pattern": "^!?(dark|wide|expanded|loading|hasVehicles|hasDestination|tripEnabled|paused|first|last|odd|boarding|destination|hasAlert)$"}
+      },
+      "oneOf": [
+        {
+          "required": ["children"],
+          "properties": {
+            "type": {"enum": ["row", "column", "wrap"]},
+            "children": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/piece"}},
+            "tone": {"enum": ["plain", "card", "tint", "ink", "outline"]},
+            "align": {"enum": ["start", "center", "end"]},
+            "inset": {"$ref": "#/$defs/gap"}, "gap": {"$ref": "#/$defs/gap"},
+            "radius": {"type": "integer", "minimum": 0, "maximum": 32}
+          },
+          "if": {"properties": {"type": {"const": "row"}}},
+          "then": {"properties": {"fold": {"type": "integer", "minimum": 0, "maximum": 900}}}
+        },
+        {
+          "required": ["bind"],
+          "properties": {
+            "type": {"const": "field"},
+            "bind": {"enum": ["route", "direction", "stop", "number", "stops"]},
+            "ink": {"$ref": "#/$defs/pieceInk"},
+            "style": {"enum": ["caption", "body", "title", "headline"]}
+          }
+        },
+        {
+          "properties": {
+            "type": {"const": "eta"}, "times": {"enum": ["filled", "ring", "plain"]},
+            "size": {"type": "integer", "minimum": 48, "maximum": 76}
+          }
+        },
+        {
+          "required": ["action"],
+          "properties": {
+            "type": {"const": "button"},
+            "action": {"enum": ["open", "expand", "map", "info", "saveRoute", "trip", "nextDirection", "jumpDestination", "favorite", "schedule", "remind"]},
+            "look": {"enum": ["icon", "label", "filled"]}
+          }
+        },
+        {
+          "required": ["name"],
+          "properties": {
+            "type": {"const": "icon"},
+            "name": {"enum": ["bus", "stop", "clock", "arrow", "transfer", "flag", "walk", "rail"]},
+            "ink": {"$ref": "#/$defs/pieceInk"},
+            "size": {"type": "integer", "minimum": 16, "maximum": 40}
+          }
+        },
+        {"properties": {"type": {"enum": ["rule", "vehicles", "fleet"]}}},
+        {"required": ["id"], "properties": {"type": {"const": "use"}, "id": {"$ref": "#/$defs/key"}}}
+      ]
     },
     "page": {
       "type": "object", "additionalProperties": false, "required": ["id", "title", "blocks"],

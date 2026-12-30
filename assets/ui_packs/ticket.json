@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "yabus.ticket",
+  "version": 1,
+  "name": {"zh": "拇指車票", "en": "Pocket Ticket"},
+  "author": "YABus",
+  "description": {
+    "zh": "拇指換方向，點站名攤開車票，直接查時刻、收藏或設定下車提醒。確認目的站後，抬頭就有回去的捷徑。",
+    "en": "Change direction at the bottom. Tap a stop to unfold a ticket with times, favorites and alerts. Jump back to your destination from the header."
+  },
+  "theme":{"seed":"#A23922","spacing":"compact","shape":"square","motion":"none","cardRadius":6},
+  "components":[
+    {"id":"time","body":{"type":"eta","size":52,"times":"plain"}},
+    {"id":"place","body":{"type":"field","bind":"stop","style":"title","ink":"accent"}},
+    {"id":"turn","body":{"type":"field","bind":"direction","style":"caption","ink":"muted"}},
+    {"id":"more","body":{"type":"button","action":"open"}}
+  ],
+  "surfaces":{
+    "route":{
+      "directions":"bottom","gap":0,"dock":["trip","info"],"tap":"expand",
+      "header":{"type":"column","gap":8,"children":[
+        {"type":"row","tone":"ink","inset":12,"align":"center","children":[
+          {"type":"field","bind":"route","style":"headline","weight":2},
+          {"type":"field","bind":"stops","style":"body"},
+          {"type":"button","action":"map"}
+        ]},
+        {"type":"button","action":"jumpDestination","look":"filled","when":"hasDestination"},
+        {"type":"button","action":"trip","look":"label","when":"!hasDestination"}
+      ]},
+      "item":{"type":"column","inset":6,"gap":4,"children":[
+        {"type":"row","align":"center","gap":10,"children":[
+          {"type":"use","id":"time"},
+          {"type":"column","gap":0,"children":[
+            {"type":"use","id":"place"},
+            {"type":"use","id":"turn","when":"expanded"}
+          ]},
+          {"type":"use","id":"more"}
+        ]},
+        {"type":"wrap","tone":"tint","inset":6,"gap":4,"when":"expanded","children":[
+          {"type":"button","action":"remind","look":"filled","when":"tripEnabled"},
+          {"type":"button","action":"favorite","look":"label"},
+          {"type":"button","action":"schedule","look":"label"}
+        ]},
+        {"type":"rule"}
+      ]}
+    },
+    "arrival":{"item":{"type":"row","inset":8,"gap":12,"align":"center","children":[
+      {"type":"use","id":"time"},
+      {"type":"column","gap":3,"children":[
+        {"type":"use","id":"place"},
+        {"type":"field","bind":"route","style":"title"},
+        {"type":"use","id":"turn"}
+      ]},
+      {"type":"use","id":"more"}
+    ]}}
+  },
+  "pages":[
+    {"id":"ticket","title":{"zh":"車票","en":"Ticket"},"blocks":[
+      {"type":"text","style":"eyebrow","text":{"zh":"今日乘車  /  TICKET","en":"TRAVEL TODAY  /  TICKET"}},
+      {"type":"departures","layout":"lines","limit":4},
+      {"type":"divider"},
+      {"type":"actions","items":["search","favorites","nearby"]}
+    ]}
+  ]
+}
