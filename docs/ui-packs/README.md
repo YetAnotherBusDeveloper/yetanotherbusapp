@@ -1,6 +1,18 @@
 # 介面工坊 · YABus UI Packs
 
-一份小型 JSON 決定**先看到什麼、如何找到下一頁、哪些情境該顯示什麼**。時間、路線、收藏與真實動作仍由 YABus Core 提供。使用者不必選包，也不必遷移資料。
+一份小型 JSON 決定**先看到什麼、如何找到下一頁、哪些情境該顯示什麼**。現在可以細到「同一站，平時先看時間，設為下車站後，改成大字站名、到站框移到右手邊」。時間、路線、收藏與真實動作仍由 YABus Core 提供。使用者不必選包，也不必遷移資料。
+
+## 同一條路線，三種第一個動作
+
+先在工坊右上角篩選「路線詳情」，選擇以下任一包，點預覽列的路線圖示。示範路線 307 只有六個合成站位。點右上角調整圖示，切換等待、已選下車站、提醒暫停、讀取中和沒有車輛回報。這裡不啟動真實追蹤、地圖、定位或收藏。
+
+| 想做的事 | 試用方式 | 檔案中真正不同的地方 |
+| --- | --- | --- |
+| 車在哪？ | [沿線雷達](../../assets/ui_packs/radar.json)：點有車回報的站跳轉，點頂端方向選單。寬螢幕的實際地圖在左側。 | `fleet` 來自本方向站序；車輛操作嵌入序號旁。首頁收藏站牌、整站和路線共用 `pulse` 時間框。 |
+| 到站前先準備 | [拇指車票](../../assets/ui_packs/ticket.json)：方向列在底部，點站名展開收藏、本站時刻與提醒，`⋯` 仍可開原生選單。在預覽選「已選下車站」，看美術館那列。 | `tap: expand` 和 `choose: destination` 分工；有、沒有選這站時是不同的欄位樹，時間仍由同一個原生元件顯示。 |
+| 我想少看一點 | [車窗筆記](../../assets/ui_packs/layers.json)：點方向列的圖層圖示，勾選「速讀清單」，或獨立開啟「每站顯示常用操作」。 | 兩個 `layer.*` 開關同時改變頁首與所有可見站，不重抓車況、不把開關寫進旅程或匯出檔。 |
+
+這些都不是 Dart 內建版型。下載其中一份、改成自己的 id、另存後匯入，就會經過完全相同的編譯、試用與安裝流程。既有六份包的文件與摘要維持不變，沒有路線宣告就維持原版路線頁。正在查車時，方向列旁的**還原鍵**不受作者控制，還原不必退出路線。
 
 <p>
   <img width="30%" src="images/focus.png" alt="只看這班：精簡運具列與一筆收藏">
@@ -13,7 +25,7 @@
 ## 試一趟
 
 1. 開啟 **設定 → 外觀 → 介面工坊**。從「隨附精選」選一個包。右上可篩選「不需要收藏」等用途。
-2. **預覽不是實際查車**。可以切頁、操作開關、切換亮暗、有無收藏，並透過搜尋及整站按鈕預覽額外頁面。所有站位及班次都是範例，沒有登入、定位、廣告或即時查詢。
+2. **預覽不是實際查車**。可以切頁、操作開關、切換亮暗、有無收藏，並透過路線、搜尋及整站按鈕預覽額外頁面。所有站位及班次都是範例，沒有登入、定位、廣告或即時查詢。
 3. 查看作者、來源、版號和資料需求。**只安裝**會放進「我的介面包」；**安裝並使用**才會進入實際介面。使用中版本更新會先提示，不會偷偷套用。
 4. 使用中，公車首頁上方的九宮格可直接到原生功能，包名可回到工坊，右側還原按鈕可**一鍵回到原版**。這些按鈕不受包控制。換包不會改掉你原來選的收藏首頁或經典卡片。
 5. 更新後，開啟已安裝的預覽 → `⋮` → **退回前一版**。只保留一個歷史版本，回退不是雙向切換。移除正在使用的包會先還原；未使用的損壞記錄可單獨移除。
@@ -30,6 +42,17 @@
 <img width="78%" src="images/station-wide.png" alt="月台時計的整站預覽：同時比較 A、B 兩側">
 
 ## 做一個自己的版本
+
+### 不寫 JSON 試做一張站牌
+
+1. 「製作介面」→「元件工作台」→「路線站牌」→「開始組合」。若是從現有作品開始，可先「另存並改編」。
+2. 直接點範例中的時間，改成外框，調整尺寸。用元件樹的 `⋮` 移動到右側。選站名 →「包成一組」→「直排」，再用 `＋` 加入行駛方向或圖示。
+3. 想讓下車站特別醒目？在最外層 `⋮` 選「依條件分岔」→「這是下車站」，分別編輯「成立時」與「否則」。換成「新增顯示開關」則由乘客決定看哪一面。兩邊都不能拿掉時間或站名。
+4. 想要「點一下才看到時刻表」？在「版面與手勢」把點按改成「展開操作」，工坊會補上必要按鍵。也可以加一組「可展開群組」。點播放圖示試操作，再切回直接選取。
+5. 需要共用？在選定的節點 `⋮` 建立共用元件，再從另一個群組 `＋` 引用。編輯引用的內容時會提示所有使用處都會變；「拆成獨立副本」只改其中一處。最後一個引用消失時，一併移除不再使用的定義。不同表面會分別檢查資料與行為是否適用。
+6. 每次套用都先編譯整份文件。無效的結構不會進入工作台歷史。按 `✓` 才把這次工作帶回主編輯器，仍然可以復原；完成後先預覽，再選擇安裝或匯出。細節見[作者契約與路線頁限制](composition.md)。
+
+### 首頁、檔案與分享
 
 * **不用寫 JSON**：從「製作介面」開始，或在預覽選單選「另存並改編」。更換顏色、間距，新增或重排區塊。在「頁面與導覽」新增第二頁、把頁籤改為深入式、移動常用運具。加一個開關，再把某個捷徑的「顯示條件」設為這個開關開啟時。選取搜尋頁與整站看板設定，最後按眼睛進入互動預覽。
 * **從檔案開始**：在「匯入 JSON」選一份 `.json` 或貼上文字，一次一份，UTF-8 上限 16 KiB。支援 [#178 格式轉換](pr-178.md)。如果曾在同一裝置用過該分支，舊稿會另列入口，需手動轉入。不要匯入整份偏好設定或備份檔。
@@ -64,9 +87,9 @@ Web 發行物的 `/marketplace/` 不必先下載 Flutter 就能篩選與取得�
 
 ```sh
 flutter pub get
-dart run tool/ui_pack.dart assets/ui_packs/platform.json assets/ui_packs/paper.json
+dart run tool/ui_pack.dart assets/ui_packs/radar.json assets/ui_packs/ticket.json assets/ui_packs/layers.json
 dart run tool/ui_pack.dart --convert draft.json new-pack.json
-flutter test test/ui_packs test/search_stop_search_test.dart test/station_passby_test.dart
+flutter test test/ui_packs test/route_detail_screen_loading_test.dart test/search_stop_search_test.dart test/station_passby_test.dart
 flutter test test/performance/ui_pack_benchmark_test.dart
 flutter analyze
 ```
@@ -74,4 +97,5 @@ flutter analyze
 第一個 CLI 命令使用安裝時的嚴格檢查，可一次檢查多個檔案及重複 id。`--convert` 是可選的草稿整理或 #178 轉換，請換成實際檔名，輸出必須是**不存在**的 `.json`。編輯器可把 `assets/ui_packs/*.json` 關聯到 [JSON Schema](pack-v1.schema.json)；不要把 `$schema` 寫入文件。完整的大小、圖形引用及其他限制以 [Dart 驗證器](../../lib/ui_packs/pack_decoder.dart) 為準。
 
 * [v1 作者契約](spec.md) · [產品與工程決策、平台走讀及 roadmap](design.md) · [PR #178 決策](pr-178.md) · [Web 市集發行](marketplace.md) · [驗收紀錄及實機檢查清單](verification.md)
+* 路線與組合元件：`transit_template.dart` / `transit_decoder.dart` 是編譯契約；`transit_view.dart` 接受宿主投影，`screens/route_detail_pack.dart` 接合即時路線，`route_sample.dart` 提供隔離預覽。`transit_draft.dart` / `transit_editor.dart` / `transit_inspector.dart` 負責結構操作與屬性編輯。
 * 導讀：`lib/ui_packs/pack.dart` 是不可變型別入口，`pack_library.dart` 負責本機安裝與啟用確認，`pack_view.dart` 是共用 renderer，`pack_home.dart` 是原生動作邊界。`pack_studio.dart`、`pack_editor.dart` 與 `pack_composer.dart` 負責探索、預覽與編輯。

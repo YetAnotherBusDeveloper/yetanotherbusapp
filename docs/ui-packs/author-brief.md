@@ -18,6 +18,14 @@ Contract (v1, UTF-8, maximum 16384 bytes):
 - Optional `surfaces.search`: `input` top/bottom, `layout` cards/lines, `badge` leading/trailing/above, `fields` a permutation of `["stop","route","details"]`. The native search and result actions cannot be replaced.
 - Optional `surfaces.station`: `sides` tabs/overview, `layout` cards/board/lines, `times` filled/ring/plain. All directions and routes remain visible. Never put a limit on station rows.
 - Optional `surfaces.transit`: `mobile` bar/express, `rail` start/end. Express keeps the first two `modes` as shortcuts and all five available through the third button.
+- For a custom live UI, design the **inside** of a row. `surfaces.route` takes a required `item` tree and optional `header` tree, `directions` top/bottom/picker, `map` start/end on wide screens, `gap` 0–20 and `dock` (1–3 different route tools). `surfaces.arrival.item` is shared by favorite boarding stops and station results; include a departures block or a station surface. No arbitrary routes, loops or sorting; the app supplies one item at a time.
+- Transit trees use a separate vocabulary. Each node has `type`. Optional root `components` is a list of 1–12 entries `{"id":"part-id","body":NODE}`. Insert using `{"type":"use","id":"part-id"}`. Use every component, never create a cycle. Each header/item allows up to 36 nodes including every expanded use and alternative, depth 8 and 8 buttons. Raw JSON nesting limit: 12. A reused fragment must be valid in **each** context.
+  - `row`, `column`, `wrap` take `children` (1–8 nodes); optional `align` start/center/end, `tone` plain/card/tint/ink/outline, `gap` and `inset` 0–20, `radius` 0–32. Only `row` may have `fold` 0–900 (stack below this width). Any node may specify `weight` 1–6 for horizontal space.
+  - `field` takes `bind` route/direction (any), stop (items), number (route item), stops (route header or item), optional `style` caption/body/title/headline and `ink` normal/muted/accent. `eta` (items) takes optional `times` filled/ring/plain and `size` 48–76. `vehicles` (route item) preserves native vehicle controls. `fleet` (header) jumps to reported vehicle stops. `icon` takes `name` bus/stop/clock/arrow/transfer/flag/walk/rail and optional `ink` and `size` 16–40. `rule` is a divider. No literal text, numbers passed as ETAs, or private fields in these trees.
+  - `button` takes `action` and optional `look` icon/label/filled. `expand` is local; `open` opens the current item's native actions or destination. Route tools: map/info/saveRoute/trip/nextDirection/jumpDestination. Extra route item actions: favorite/schedule/remind. The app supplies localized labels, icons and targets.
+  - Transit `when` accepts dark/wide/expanded. Route adds loading/hasVehicles/hasDestination/tripEnabled/paused; route item adds first/last/odd/boarding/destination/hasAlert. Prefix `!` to negate. Optional `surfaces.route.layers` declares 1–3 local display switches, each `{"key":"compact","label":"Compact","initial":false}`. Use `layer.compact` on the route only. Keys use page id rules, labels must be distinct, at most 24 characters.
+  - Every item must have exactly one `field` bound to stop and one `eta`; arrival also needs exactly one route and direction. Do not put `when` on these fields, `vehicles` or their parents. To change their arrangement use `{"type":"choose","test":"destination","children":[YES,NO]}`. Both branches must keep the same required fields and vehicle controls. `test` uses the same vocabulary as `when`.
+  - `tap` on `route` or `arrival` defaults to `open`. For `tap:"expand"` include an always-visible `open` button and a branch using `expanded`. Otherwise `expanded` requires an unconditional `expand` button. Never use expand without expanded content.
 - Never hide all the useful actions behind a condition. Check page and flag references, narrow screens and both light and dark modes before responding. Do not include a `$schema` field or wrap the response in prose.
 
 ```json
@@ -29,6 +37,29 @@ Contract (v1, UTF-8, maximum 16384 bytes):
   "author": "Local",
   "theme": {"seed": "#066D65", "spacing": "compact"},
   "navigation": "stack",
+  "components": [
+    {"id":"time","body":{"type":"eta","times":"ring","size":54}}
+  ],
+  "surfaces": {
+    "route": {
+      "directions":"bottom",
+      "dock":["map","trip"],
+      "header":{"type":"fleet"},
+      "item":{"type":"row","align":"center","children":[
+        {"type":"field","bind":"stop","style":"title"},
+        {"type":"vehicles"},
+        {"type":"use","id":"time"}
+      ]}
+    },
+    "arrival":{"item":{"type":"row","align":"center","children":[
+      {"type":"use","id":"time"},
+      {"type":"column","children":[
+        {"type":"field","bind":"route","style":"title"},
+        {"type":"field","bind":"stop"},
+        {"type":"field","bind":"direction","style":"caption"}
+      ]}
+    ]}}
+  },
   "pages": [
     {
       "id": "now",
