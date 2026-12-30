@@ -14,10 +14,17 @@ import 'transit_actions.dart';
 /// Installed only around a synthetic editor sample. A pick points to an IR
 /// node; no real transit value, sample text or gesture becomes authored data.
 class TransitInspector extends InheritedWidget {
-  const TransitInspector({required this.pick, required super.child, super.key});
+  const TransitInspector({
+    required this.pick,
+    required super.child,
+    this.highlights = const {},
+    super.key,
+  });
   final ValueChanged<TransitPiece>? pick;
+  final Set<TransitPiece> highlights;
   @override
-  bool updateShouldNotify(TransitInspector oldWidget) => pick != oldWidget.pick;
+  bool updateShouldNotify(TransitInspector oldWidget) =>
+      pick != oldWidget.pick || highlights != oldWidget.highlights;
 }
 
 /// Host projections are ephemeral. Only the host knows the actual stop,
@@ -192,8 +199,7 @@ class _TransitTileState extends State<TransitTile> {
         scope: template.scope,
         expand: _toggle,
         inspector: context
-            .dependOnInheritedWidgetOfExactType<TransitInspector>()
-            ?.pick,
+            .dependOnInheritedWidgetOfExactType<TransitInspector>(),
         textScale: MediaQuery.textScalerOf(context).scale(16) / 16,
       );
       final root = renderer.resolve(template.root);
@@ -201,7 +207,7 @@ class _TransitTileState extends State<TransitTile> {
       final child = renderer.build(root.piece, null);
       if (template.scope == TransitScope.header) return child;
       final expands = template.tap == ItemTap.expand;
-      final tap = renderer.inspector != null
+      final tap = renderer.inspector?.pick != null
           ? null
           : expands
           ? _toggle
@@ -255,7 +261,7 @@ class _Pieces {
   final TransitScope scope;
   final VoidCallback expand;
   final double textScale;
-  final ValueChanged<TransitPiece>? inspector;
+  final TransitInspector? inspector;
   ColorScheme get colors => theme.colorScheme;
   double get radius => theme.extension<PackInk>()?.style.radius ?? 16;
 
@@ -294,9 +300,26 @@ class _Pieces {
   }
 
   Widget build(TransitPiece piece, _Paint? paint) {
-    final child = _content(piece, paint);
-    final picker = inspector;
+    Widget child = _content(piece, paint);
+    final picker = inspector?.pick;
     if (picker == null) return child;
+    if (inspector!.highlights.contains(piece)) {
+      // Decoration only: selecting a definition must not change the flex
+      // calculation, branch, hit target or size of the content being edited.
+      child = DecoratedBox(
+        key: const ValueKey('tree-highlight'),
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: _ink(PieceInk.accent, paint),
+            width: 2,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: child,
+      );
+    }
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(

@@ -136,6 +136,32 @@ void main() {
     },
   );
 
+  test(
+    'shared edits count transitive and hidden sites and exclude ancestor links',
+    () {
+      final ticket = example('ticket');
+      final part = TransitDraft(ticket, row, component: 'turn');
+      expect(part.hosts.counts, {row: 2, arrival: 1});
+      expect(part.linkable, isNot(contains('turn')));
+      expect(part.linkable, isNot(contains('normal')));
+      expect(part.linkable, isNot(contains('alight')));
+      expect(part.linkable, contains('time'));
+      expect(part.hosts.acceptsKind(PieceKind.vehicles), isFalse);
+      expect(part.hosts.acceptsTest(TransitTest.destination), isFalse);
+      expect(part.hosts.acceptsAction(TransitAction.favorite), isFalse);
+      expect(part.hosts.acceptsAction(TransitAction.open), isTrue);
+      expect(part.hosts.acceptsField(TransitField.direction), isTrue);
+      final line = TransitDraft(example('radar'), header, component: 'line');
+      expect(line.hosts.counts, {header: 1, arrival: 1});
+      expect(line.hosts.acceptsField(TransitField.stops), isFalse);
+      expect(line.hosts.acceptsAction(TransitAction.open), isFalse);
+      expect(line.hosts.acceptsKind(PieceKind.eta), isFalse);
+      expect(line.hosts.acceptsKind(PieceKind.fleet), isFalse);
+      expect(line.hosts.acceptsTest(TransitTest.dark), isTrue);
+      expect(TransitDraft(ticket, row).linkable, contains('alight'));
+    },
+  );
+
   Finder key(String value) => find.byKey(ValueKey(value));
   Future<void> tap(WidgetTester tester, String value) async {
     final target = key(value);
@@ -422,6 +448,65 @@ void main() {
   );
 
   testWidgets(
+    'switch the preview of a nested shared part without leaving the definition',
+    (tester) async {
+      final pack = example('ticket');
+      await show(tester, pack, size: const Size(1100, 960));
+      await tap(tester, 'piece-more-0-1');
+      await tap(tester, 'piece-tool-shared');
+      await tap(tester, 'piece-more-2');
+      await tap(tester, 'piece-tool-shared');
+      expect(key('tree-highlight'), findsOneWidget);
+      await tap(tester, 'tree-state');
+      await tap(tester, 'tree-stop-picker');
+      await tap(tester, 'piece-tool-all');
+      expect(key('tree-highlight'), findsNWidgets(6));
+      expect(find.byType(EtaBadge), findsNWidgets(6));
+      await tap(tester, 'tree-test');
+      expect(key('tree-highlight'), findsNothing);
+      await tap(tester, 'tree-test');
+      expect(
+        find.descendant(
+          of: key('tree-use-stop'),
+          matching: find.textContaining('× 2'),
+        ),
+        findsOneWidget,
+      );
+      expect(key('tree-use-header'), findsNothing);
+      await tap(tester, 'piece-root');
+      expect(key('piece-action-open'), findsOneWidget);
+      expect(key('piece-action-remind'), findsNothing);
+      expect(key('piece-when-destination'), findsNothing);
+      await tap(tester, 'piece-look-label');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'tree-use-arrival');
+      expect(key('tree-highlight'), findsOneWidget);
+      expect(
+        tester.widget<TransitSample>(find.byType(TransitSample)).scope,
+        arrival,
+      );
+      expect(key('tree-root'), findsOneWidget);
+      expect(
+        find.text(lookupAppLocalizations(const Locale('en')).packArrivalOpen),
+        findsWidgets,
+      );
+      await tap(tester, 'tree-use-stop');
+      await tap(tester, 'piece-more-root');
+      await tap(tester, 'piece-tool-branch');
+      expect(key('piece-tool-new-layer'), findsNothing);
+      expect(key('piece-tool-destination'), findsNothing);
+      await tap(tester, 'piece-tool-dark');
+      await tap(tester, 'tree-done');
+      final part = TransitDraft(result!, row, component: 'more');
+      expect(part.hosts.counts, {row: 2, arrival: 1});
+      expect(part.root!['test'], 'dark');
+      expect(part.at([1])['look'], 'label');
+      expect(result!.route!.item.tests, contains(TransitTest.dark));
+      expect(result!.arrival!.tests, contains(TransitTest.dark));
+    },
+  );
+
+  testWidgets(
     'a phone author can inspect wide-only branches without changing the document',
     (tester) async {
       await show(tester, example('radar'));
@@ -434,6 +519,65 @@ void main() {
       expect(find.byTooltip('Favorite stop'), findsNothing);
       await tap(tester, 'tree-done');
       expect(result!.digest, example('radar').digest);
+    },
+  );
+
+  testWidgets(
+    'scrub sample stops, edit a terminus-only branch and switch off reminder effects',
+    (tester) async {
+      final l = lookupAppLocalizations(const Locale('en'));
+      await show(tester, fixture(), size: const Size(1060, 900));
+      Future<void> stopAt(String id) async {
+        await tap(tester, 'tree-state');
+        await tap(tester, 'tree-stop-picker');
+        await tap(tester, 'piece-tool-$id');
+      }
+
+      await tap(tester, 'tree-start');
+      await tap(tester, 'piece-more-0');
+      await tap(tester, 'piece-tool-branch');
+      await tap(tester, 'piece-tool-last');
+      await stopAt('5');
+      expect(find.text(l.packSampleSixth), findsOneWidget);
+      await tester.tapAt(tester.getCenter(find.byType(EtaBadge)));
+      await tester.pumpAndSettle();
+      await tap(tester, 'piece-times-ring');
+      await tap(tester, 'piece-apply');
+      DepartureTimeStyle style() =>
+          tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times;
+      expect(style(), DepartureTimeStyle.ring);
+      await stopAt('2');
+      expect(find.text(l.routeDetailOperationsNotice), findsOneWidget);
+      expect(style(), DepartureTimeStyle.filled);
+      await stopAt('auto');
+      await tap(tester, 'tree-state');
+      await tap(tester, 'tree-case-riding');
+      expect(find.text(l.packSampleFifth), findsOneWidget);
+      await tap(tester, 'tree-layout');
+      await tap(tester, 'piece-tap-expand');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'tree-test');
+      await tester.tap(find.byType(EtaBadge));
+      await tester.pumpAndSettle();
+      Finder preview(String label) => find.descendant(
+        of: find.byType(TransitSample),
+        matching: find.text(label),
+      );
+      expect(preview(l.routeDetailClearDestinationAlert), findsOneWidget);
+      await tap(tester, 'tree-state');
+      await tap(tester, 'tree-case-disabled');
+      await tester.tap(find.byType(EtaBadge));
+      await tester.pumpAndSettle();
+      expect(preview(l.stopActionSetDestination), findsNothing);
+      expect(preview(l.routeDetailFavoriteStop), findsOneWidget);
+      await tap(tester, 'tree-done');
+      final item = result!.route!.item;
+      expect(
+        item.tests,
+        containsAll([TransitTest.last, TransitTest.tripEnabled]),
+      );
+      expect(result!.source, isNot(contains(l.packSampleSixth)));
+      expect(result!.source, isNot(contains('disabled')));
     },
   );
 

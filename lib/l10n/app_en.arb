@@ -1676,5 +1676,9 @@
   "packBold": "Bold",
   "packLayerSummary": "Display layers: {count}. They only affect this visit.",
   "@packLayerSummary": {"placeholders": {"count": {"type": "int"}}},
-  "packSourceRequired": "This field comes from YABus. Change its appearance or move it, but keep it visible."
+  "packSourceRequired": "This field comes from YABus. Change its appearance or move it, but keep it visible.",
+  "packUsesHint": "Select a surface to preview this component there. Counts include hidden branches.",
+  "packSampleChooseStop": "Choose a sample stop",
+  "packSampleDisabled": "Trip reminders off",
+  "packSampleAllStops": "Show all six sample stops"
 }

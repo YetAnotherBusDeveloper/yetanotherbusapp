@@ -1629,5 +1629,9 @@
   "packBold": "粗體",
   "packLayerSummary": "可切換 {count} 個顯示圖層，選擇只在本次開啟有效。",
   "@packLayerSummary": {"placeholders": {"count": {"type": "int"}}},
-  "packSourceRequired": "此欄位來自 YABus。可改變外觀或移動，但要保留顯示。"
+  "packSourceRequired": "此欄位來自 YABus。可改變外觀或移動，但要保留顯示。",
+  "packUsesHint": "點選使用位置可切換預覽。引用次數包含尚未顯示的分支。",
+  "packSampleChooseStop": "選擇範例站牌",
+  "packSampleDisabled": "未啟用乘車提醒",
+  "packSampleAllStops": "並列檢查六個範例站牌"
 }

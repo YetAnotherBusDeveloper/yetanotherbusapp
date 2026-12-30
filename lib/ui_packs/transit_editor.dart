@@ -30,6 +30,8 @@ class _TransitEditorState extends State<TransitEditor> {
   TransitScope _scope = TransitScope.stop;
   String? _component;
   SampleRide _ride = SampleRide.waiting;
+  int? _sampleStop;
+  bool _allStops = false;
   int _canvasWidth = 0;
   bool _inspect = true;
   bool _preview = true;
@@ -166,8 +168,9 @@ class _TransitEditorState extends State<TransitEditor> {
         scope: _scope,
         inserting: adding != null,
         component: _component,
-        names: draft.names,
-        layers: _layerNames,
+        names: draft.linkable,
+        hosts: draft.hosts,
+        layers: draft.hosts.includesArrival ? const {} : _layerNames,
       ),
     );
     if (!mounted || result == null) return;
@@ -205,38 +208,46 @@ class _TransitEditorState extends State<TransitEditor> {
   Future<void> _add(List<int> path) async {
     final draft = _draft;
     final template = draft.template!;
+    final hosts = draft.hosts;
+    final linkable = draft.linkable;
+    final suggested = const [
+      TransitAction.favorite,
+      TransitAction.map,
+      TransitAction.open,
+    ].where(hosts.acceptsAction).firstOrNull;
+    final disclosure = const [
+      TransitAction.schedule,
+      TransitAction.info,
+      TransitAction.open,
+    ].where(hosts.acceptsAction).firstOrNull;
     final result = await _sheet<String>(
       _ToolList(
         title: l10n.packAddPiece,
         choices: {
           for (final kind in PieceKind.values)
-            if (_scope.acceptsKind(kind) &&
+            if (hosts.acceptsKind(kind) &&
                 kind != PieceKind.eta &&
                 kind != PieceKind.choose &&
-                (kind != PieceKind.use || draft.names.isNotEmpty) &&
+                (kind != PieceKind.use || linkable.isNotEmpty) &&
+                (kind != PieceKind.button || suggested != null) &&
                 (kind != PieceKind.vehicles || !template.hasVehiclesSlot) &&
                 (kind != PieceKind.fleet || !template.hasFleet) &&
-                (kind != PieceKind.field || _scope != TransitScope.arrival))
+                (kind != PieceKind.field || !hosts.includesArrival))
               kind.name: (_kindIcon(kind), _kindName(l10n, kind)),
-          if (!template.expandable)
+          if (!template.expandable && disclosure != null)
             'disclosure': (Icons.unfold_more_rounded, l10n.packAddExpansion),
         },
       ),
     );
     if (!mounted || result == null) return;
     if (result == 'disclosure') {
-      final action = switch (_scope) {
-        TransitScope.stop => TransitAction.schedule,
-        TransitScope.header => TransitAction.info,
-        TransitScope.arrival => TransitAction.open,
-      };
       _commit(
         (d) => d.add(
           path,
           TransitDraft.group(PieceKind.column, [
             {...TransitDraft.button(TransitAction.expand), 'look': 'label'},
             {
-              ...TransitDraft.button(action),
+              ...TransitDraft.button(disclosure!),
               'look': 'filled',
               'when': 'expanded',
             },
@@ -254,15 +265,13 @@ class _TransitEditorState extends State<TransitEditor> {
         ],
       ),
       PieceKind.field => TransitDraft.field(
-        _scope == TransitScope.stop ? TransitField.number : TransitField.route,
+        hosts.acceptsField(TransitField.number)
+            ? TransitField.number
+            : TransitField.route,
       ),
       PieceKind.icon => {'type': 'icon', 'name': 'bus'},
-      PieceKind.button => TransitDraft.button(switch (_scope) {
-        TransitScope.header => TransitAction.map,
-        TransitScope.stop => TransitAction.favorite,
-        TransitScope.arrival => TransitAction.open,
-      }),
-      PieceKind.use => TransitDraft.use(draft.names.first),
+      PieceKind.button => TransitDraft.button(suggested!),
+      PieceKind.use => TransitDraft.use(linkable.first),
       _ => {'type': kind.name},
     };
     await _inspectAt(path, adding: next);
@@ -346,7 +355,7 @@ class _TransitEditorState extends State<TransitEditor> {
           'wrap': (Icons.dashboard_customize_outlined, l10n.packNestPiece),
           if (!link && draft.names.length < TransitTemplate.maxComponents)
             'extract': (Icons.add_link_rounded, l10n.packExtract),
-          if (!link && draft.names.any((name) => name != _component))
+          if (!link && draft.linkable.isNotEmpty)
             'reuse': (Icons.link_rounded, l10n.packReplaceComponent),
           if (removable)
             'delete': (Icons.delete_outline_rounded, l10n.commonDelete),
@@ -365,15 +374,18 @@ class _TransitEditorState extends State<TransitEditor> {
           _ToolList(
             title: l10n.packChoose,
             choices: {
-              if (_scope != TransitScope.arrival &&
+              if (!draft.hosts.includesArrival &&
                   _layers.length < TransitTemplate.maxLayers)
                 'new-layer': (Icons.layers_outlined, l10n.packNewLayer),
-              for (final label in _layerNames.entries)
-                label.key: (
-                  Icons.layers_outlined,
-                  l10n.packLayerChoice(label.value),
-                ),
-              for (final test in TransitTest.values.where(_scope.acceptsTest))
+              if (!draft.hosts.includesArrival)
+                for (final label in _layerNames.entries)
+                  label.key: (
+                    Icons.layers_outlined,
+                    l10n.packLayerChoice(label.value),
+                  ),
+              for (final test in TransitTest.values.where(
+                draft.hosts.acceptsTest,
+              ))
                 if (test != TransitTest.expanded || draft.template!.expandable)
                   test.name: (Icons.call_split_rounded, _testName(l10n, test)),
             },
@@ -413,8 +425,8 @@ class _TransitEditorState extends State<TransitEditor> {
           _ToolList(
             title: l10n.packReplaceComponent,
             choices: {
-              for (final name in draft.names)
-                if (name != _component) name: (Icons.link_rounded, name),
+              for (final name in draft.linkable)
+                name: (Icons.link_rounded, name),
             },
           ),
         );
@@ -564,7 +576,7 @@ class _TransitEditorState extends State<TransitEditor> {
                                         ),
                                   child: RouteLayers(
                                     layers: _layers,
-                                    child: _stage(),
+                                    child: _stage(draft),
                                   ),
                                 ),
                               Expanded(child: _tree(draft)),
@@ -624,7 +636,39 @@ class _TransitEditorState extends State<TransitEditor> {
     ),
   );
 
-  Widget _stage() {
+  Future<void> _chooseSampleStop() async {
+    final all = _allStops && _scope == TransitScope.stop;
+    final selected = await _sheet<String>(
+      _ToolList(
+        title: l10n.packSampleChooseStop,
+        choices: {
+          'auto': (
+            _sampleStop == null && !all
+                ? Icons.check_rounded
+                : Icons.auto_awesome_outlined,
+            l10n.packAuto,
+          ),
+          if (_scope == TransitScope.stop)
+            'all': (
+              all ? Icons.check_rounded : Icons.view_list_rounded,
+              l10n.packSampleAllStops,
+            ),
+          for (final (i, name) in TransitSample.stops(l10n).indexed)
+            '$i': (
+              _sampleStop == i ? Icons.check_rounded : Icons.pin_drop_outlined,
+              '${(i + 1).toString().padLeft(2, '0')} · $name',
+            ),
+        },
+      ),
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _sampleStop = int.tryParse(selected);
+      _allStops = selected == 'all';
+    });
+  }
+
+  Widget _stage(TransitDraft draft) {
     final theme = Theme.of(context);
     final brightness = _brightness ?? theme.brightness;
     final dark = brightness == Brightness.dark;
@@ -632,11 +676,14 @@ class _TransitEditorState extends State<TransitEditor> {
     // mode, so an author can select the inside of an unfolded card.
     Widget sample = TransitInspector(
       pick: _inspect ? _pick : null,
+      highlights: _inspect ? draft.hosts.roots : const {},
       child: TransitSample(
         key: ValueKey(_scope),
         pack: _pack,
         scope: _scope,
         ride: _ride,
+        stopIndex: _sampleStop,
+        allStops: _allStops,
       ),
     );
     if (_canvasWidth != 0) {
@@ -680,11 +727,25 @@ class _TransitEditorState extends State<TransitEditor> {
                 key: const ValueKey('tree-state'),
                 tooltip: l10n.packSampleStatus,
                 icon: const Icon(Icons.tune_rounded),
-                onSelected: (value) => setState(() {
-                  if (value is SampleRide) _ride = value;
-                  if (value is int) _canvasWidth = value;
-                }),
+                onSelected: (value) {
+                  if (value == 'stop') {
+                    _chooseSampleStop();
+                  } else {
+                    setState(() {
+                      if (value is SampleRide) _ride = value;
+                      if (value is int) _canvasWidth = value;
+                    });
+                  }
+                },
                 itemBuilder: (_) => [
+                  if (_scope != TransitScope.header) ...[
+                    PopupMenuItem(
+                      key: const ValueKey('tree-stop-picker'),
+                      value: 'stop',
+                      child: Text(l10n.packSampleChooseStop),
+                    ),
+                    const PopupMenuDivider(),
+                  ],
                   for (final mode in SampleRide.values)
                     CheckedPopupMenuItem(
                       key: ValueKey('tree-case-${mode.name}'),
@@ -763,6 +824,24 @@ class _TransitEditorState extends State<TransitEditor> {
           Text(
             l10n.packEditEveryUse(_component!),
             style: theme.textTheme.titleMedium,
+          ),
+          Text(l10n.packUsesHint, style: theme.textTheme.bodySmall),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final usage in draft.hosts.counts.entries)
+                ChoiceChip(
+                  key: ValueKey('tree-use-${usage.key.name}'),
+                  selected: _scope == usage.key,
+                  onSelected: (_) => setState(() {
+                    _scope = usage.key;
+                    _preview = true;
+                  }),
+                  label: Text(
+                    '${_scopeName(l10n, usage.key)} × ${usage.value}',
+                  ),
+                ),
+            ],
           ),
         ] else ...[
           ListTile(

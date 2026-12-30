@@ -19,7 +19,8 @@ enum SampleRide {
   riding,
   paused,
   loading,
-  quiet;
+  quiet,
+  disabled;
 
   String label(AppLocalizations l10n) => switch (this) {
     waiting => l10n.packSampleWaiting,
@@ -27,6 +28,7 @@ enum SampleRide {
     paused => l10n.packSamplePaused,
     loading => l10n.packSampleLoading,
     quiet => l10n.packSampleQuiet,
+    disabled => l10n.packSampleDisabled,
   };
 }
 
@@ -224,11 +226,26 @@ class TransitSample extends StatefulWidget {
     required this.pack,
     required this.scope,
     required this.ride,
+    this.stopIndex,
+    this.allStops = false,
     super.key,
   });
   final UiPack pack;
   final TransitScope scope;
   final SampleRide ride;
+
+  /// null follows the selected destination or the boarding stop.
+  final int? stopIndex;
+  final bool allStops;
+
+  static List<String> stops(AppLocalizations l10n) => [
+    l10n.packSampleStop,
+    l10n.packSampleStopTwo,
+    l10n.packSampleThird,
+    l10n.packSampleFourth,
+    l10n.packSampleFifth,
+    l10n.packSampleSixth,
+  ];
 
   @override
   State<TransitSample> createState() => _TransitSampleState();
@@ -260,8 +277,18 @@ class _TransitSampleState extends State<TransitSample> {
           padding: const EdgeInsets.all(10),
           child: switch (widget.scope) {
             TransitScope.header => sample.header(),
-            TransitScope.stop => sample.row(sample.destination ?? 1),
-            TransitScope.arrival => sample.arrival(),
+            TransitScope.stop when widget.allStops => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: widget.pack.route!.gap.toDouble(),
+              children: [
+                for (var i = 0; i < sample.names.length; i++) sample.row(i),
+              ],
+            ),
+            TransitScope.stop => sample.row(
+              widget.stopIndex ?? sample.destination ?? 1,
+            ),
+            TransitScope.arrival => sample.arrival(widget.stopIndex ?? 1),
           },
         ),
       ),
@@ -293,14 +320,7 @@ class _RouteSample {
   final void Function(SampleRide, [int?])? onSet;
   final VoidCallback? onFailure;
   late final l10n = AppLocalizations.of(context);
-  late final names = [
-    l10n.packSampleStop,
-    l10n.packSampleStopTwo,
-    l10n.packSampleThird,
-    l10n.packSampleFourth,
-    l10n.packSampleFifth,
-    l10n.packSampleSixth,
-  ];
+  late final names = TransitSample.stops(l10n);
   String name(int index) => names[path == 0 ? index : names.length - 1 - index];
   String get direction => l10n.packDirectionExample(name(names.length - 1));
   int? get destination => switch (ride) {
@@ -313,6 +333,10 @@ class _RouteSample {
 
   TransitCommands commands([int? index]) => (action) {
     final dest = destination;
+    if (ride == SampleRide.disabled &&
+        (action == TransitAction.trip || action == TransitAction.remind)) {
+      return null;
+    }
     if (action == TransitAction.jumpDestination && dest == null) return null;
     return () {
       if (action == TransitAction.nextDirection && onDirection != null) {
@@ -333,7 +357,7 @@ class _RouteSample {
   };
 
   Set<TransitTest> states([int? index]) => {
-    TransitTest.tripEnabled,
+    if (ride != SampleRide.disabled) TransitTest.tripEnabled,
     if (loading) TransitTest.loading,
     if (index == null ? reports : vehicle(index)) TransitTest.hasVehicles,
     if (destination != null) TransitTest.hasDestination,
@@ -395,12 +419,12 @@ class _RouteSample {
     style: style,
   );
 
-  Widget arrival() => packArrival(
+  Widget arrival(int index) => packArrival(
     pack: pack,
     route: '307',
-    stop: name(1),
+    stop: name(index),
     direction: direction,
-    badge: (size, style) => _badge(1, size, style),
+    badge: (size, style) => _badge(index, size, style),
     open: () => packNotice(context, l10n.packSampleOnly),
   );
 

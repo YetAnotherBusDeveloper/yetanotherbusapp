@@ -8809,6 +8809,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This field comes from YABus. Change its appearance or move it, but keep it visible.'**
   String get packSourceRequired;
+
+  /// No description provided for @packUsesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a surface to preview this component there. Counts include hidden branches.'**
+  String get packUsesHint;
+
+  /// No description provided for @packSampleChooseStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a sample stop'**
+  String get packSampleChooseStop;
+
+  /// No description provided for @packSampleDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip reminders off'**
+  String get packSampleDisabled;
+
+  /// No description provided for @packSampleAllStops.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all six sample stops'**
+  String get packSampleAllStops;
 }
 
 class _AppLocalizationsDelegate

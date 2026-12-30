@@ -589,6 +589,43 @@ void main() {
   );
 
   testWidgets(
+    'ticket rehearses setting, jumping to and clearing a sample stop with no real effects',
+    (tester) async {
+      final ticket = example('ticket');
+      await pump(tester, studio: true, release: ticket.digest);
+      await tap(tester, key('pack-preview-route'));
+      final row = key('route-sample-stop-0-1');
+      Finder inside(Finder target) =>
+          find.descendant(of: row, matching: target);
+      Finder time() => inside(find.byType(EtaBadge));
+      await tap(tester, time());
+      expect(tester.widget<EtaBadge>(time()).size, 52);
+      await tap(tester, inside(find.text(l10n.stopActionSetDestination)));
+      expect(tester.widget<EtaBadge>(time()).size, 66);
+      expect(inside(find.text(l10n.packExitHere)), findsOneWidget);
+      expect(find.text(l10n.packSampleRiding), findsOneWidget);
+      await tap(tester, find.text(l10n.packJumpDestination));
+      expect(time().hitTestable(), findsOneWidget);
+      await tap(
+        tester,
+        inside(find.text(l10n.routeDetailClearDestinationAlert)),
+      );
+      expect(tester.widget<EtaBadge>(time()).size, 52);
+      expect(inside(find.text(l10n.packExitHere)), findsNothing);
+      expect(find.text(l10n.packSampleWaiting), findsOneWidget);
+      await tap(tester, key('route-sample-status'));
+      await tap(tester, key('route-sample-disabled'));
+      expect(inside(find.text(l10n.stopActionSetDestination)), findsNothing);
+      await tap(tester, inside(find.text(l10n.routeDetailFavoriteStop)));
+      expect(find.byType(RouteDetailScreen), findsNothing);
+      expect(repository.liveRequests, 0);
+      expect(location.checks + location.requests, 0);
+      expect(controller.uiPacks.active, isNull);
+      expect(controller.uiPacks.installed, isEmpty);
+    },
+  );
+
+  testWidgets(
     'create, compose, undo in the parent, inspect JSON, preview and install the exact layout',
     (tester) async {
       await pump(tester, studio: true, size: const Size(420, 900));

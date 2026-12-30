@@ -329,7 +329,7 @@ final class _TemplateCompiler {
         _used.add(id);
         final child = _piece(part.body, part.path, depth + 1, gated);
         _stack.remove(id);
-        return PieceUse._(when, weight, child);
+        return PieceUse._(when, weight, id, child);
       case PieceKind.row:
       case PieceKind.column:
       case PieceKind.wrap:

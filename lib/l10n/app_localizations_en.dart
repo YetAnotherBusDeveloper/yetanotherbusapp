@@ -5357,4 +5357,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get packSourceRequired =>
       'This field comes from YABus. Change its appearance or move it, but keep it visible.';
+
+  @override
+  String get packUsesHint =>
+      'Select a surface to preview this component there. Counts include hidden branches.';
+
+  @override
+  String get packSampleChooseStop => 'Choose a sample stop';
+
+  @override
+  String get packSampleDisabled => 'Trip reminders off';
+
+  @override
+  String get packSampleAllStops => 'Show all six sample stops';
 }

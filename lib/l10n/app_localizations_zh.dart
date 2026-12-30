@@ -4884,6 +4884,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
+
+  @override
+  String get packUsesHint => '點選使用位置可切換預覽。引用次數包含尚未顯示的分支。';
+
+  @override
+  String get packSampleChooseStop => '選擇範例站牌';
+
+  @override
+  String get packSampleDisabled => '未啟用乘車提醒';
+
+  @override
+  String get packSampleAllStops => '並列檢查六個範例站牌';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9766,4 +9778,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
+
+  @override
+  String get packUsesHint => '點選使用位置可切換預覽。引用次數包含尚未顯示的分支。';
+
+  @override
+  String get packSampleChooseStop => '選擇範例站牌';
+
+  @override
+  String get packSampleDisabled => '未啟用乘車提醒';
+
+  @override
+  String get packSampleAllStops => '並列檢查六個範例站牌';
 }

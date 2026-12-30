@@ -253,7 +253,10 @@ final class PieceSlot extends TransitPiece {
 }
 
 final class PieceUse extends TransitPiece {
-  const PieceUse._(super.when, super.weight, this.body) : super._();
+  const PieceUse._(super.when, super.weight, this.id, this.body) : super._();
+  // Authored name for editor provenance only. Rendering follows [body],
+  // never interpreting a name as a data path or looking up an object.
+  final String id;
   final TransitPiece body;
 }
 

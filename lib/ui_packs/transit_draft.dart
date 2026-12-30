@@ -8,6 +8,82 @@ typedef PieceJson = Map<String, dynamic>;
 /// The same copy of a component may have several places on the live canvas.
 typedef PieceAddress = ({String? component, List<int> trail});
 
+/// The scopes that an edit will affect. Count actual uses, including both
+/// sides of a choice and indirect uses. The IR has already been bounded;
+/// never traverse an unvalidated JSON graph to build the editor's menus.
+class PieceHosts {
+  PieceHosts._(this.counts, this._ancestors, this.roots);
+  final Map<TransitScope, int> counts;
+  final Set<String> _ancestors;
+  final Set<TransitPiece> roots;
+
+  factory PieceHosts._for(UiPack base, TransitScope scope, String? component) {
+    if (component == null) return PieceHosts._({scope: 1}, const {}, const {});
+    final ancestors = {component};
+    final roots = <TransitPiece>{};
+
+    // Choices and references do not paint themselves. Outline the resolved
+    // root, but never force the other branch into the preview.
+    void mark(TransitPiece piece) {
+      switch (piece) {
+        case PieceUse():
+          mark(piece.body);
+        case PieceChoice():
+          mark(piece.yes);
+          mark(piece.no);
+        default:
+          roots.add(piece);
+      }
+    }
+
+    int count(TransitPiece piece) {
+      if (piece is PieceUse) {
+        if (piece.id == component) {
+          mark(piece.body);
+          return 1;
+        }
+        final n = count(piece.body);
+        if (n != 0) ancestors.add(piece.id);
+        return n;
+      }
+      return switch (piece) {
+        PieceChoice() => count(piece.yes) + count(piece.no),
+        PieceGroup() => piece.children.fold<int>(
+          0,
+          (sum, child) => sum + count(child),
+        ),
+        _ => 0,
+      };
+    }
+
+    final result = <TransitScope, int>{};
+    for (final template in [
+      base.route?.item,
+      base.route?.header,
+      base.arrival,
+    ]) {
+      if (template == null) continue;
+      final n = count(template.root);
+      if (n != 0) result[template.scope] = n;
+    }
+    return PieceHosts._(
+      Map.unmodifiable(result),
+      Set.unmodifiable(ancestors),
+      Set.unmodifiable(roots),
+    );
+  }
+
+  bool get includesArrival => counts.containsKey(TransitScope.arrival);
+  bool acceptsField(TransitField field) =>
+      counts.keys.every((s) => s.acceptsField(field));
+  bool acceptsAction(TransitAction action) =>
+      counts.keys.every((s) => s.acceptsAction(action));
+  bool acceptsTest(TransitTest test) =>
+      counts.keys.every((s) => s.acceptsTest(test));
+  bool acceptsKind(PieceKind kind) =>
+      counts.keys.every((s) => s.acceptsKind(kind));
+}
+
 /// A short-lived transaction on a detached copy. The editor commits [finish]
 /// or keeps the *entire* previous pack including its history and relationships.
 /// These operations are UI conveniences, not a second validating compiler.
@@ -17,6 +93,7 @@ class TransitDraft {
   final TransitScope scope;
   final String? component;
   final PieceJson doc;
+  late final hosts = PieceHosts._for(base, scope, component);
 
   static PieceJson field(TransitField name) => {
     'type': 'field',
@@ -40,6 +117,8 @@ class TransitDraft {
   PieceJson get settings => surfaces[_surface] as PieceJson? ?? const {};
   List<dynamic> get _parts => doc['components'] as List? ?? const [];
   List<String> get names => [for (final part in _parts) part['id'] as String];
+  List<String> get linkable =>
+      names.where((name) => !hosts._ancestors.contains(name)).toList();
   PieceJson _part(String name) =>
       _parts.firstWhere((part) => part['id'] == name) as PieceJson;
   PieceJson? get root => component == null
@@ -55,14 +134,10 @@ class TransitDraft {
   /// For an editor tap on the actual preview, trace the typed child back
   /// through a use site, rather than guessing from its displayed text.
   PieceAddress? addressOf(TransitPiece wanted) {
-    PieceAddress? visit(TransitPiece piece, PieceJson json, PieceAddress at) {
+    PieceAddress? visit(TransitPiece piece, PieceAddress at) {
       if (identical(piece, wanted)) return at;
       if (piece is PieceUse) {
-        final name = json['id'] as String;
-        return visit(piece.body, _part(name)['body'] as PieceJson, (
-          component: name,
-          trail: const [],
-        ));
+        return visit(piece.body, (component: piece.id, trail: const []));
       }
       final nested = switch (piece) {
         PieceGroup() => piece.children,
@@ -71,7 +146,7 @@ class TransitDraft {
       };
       if (nested != null) {
         for (final (i, child) in nested.indexed) {
-          final result = visit(child, json['children'][i] as PieceJson, (
+          final result = visit(child, (
             component: at.component,
             trail: [...at.trail, i],
           ));
@@ -82,10 +157,7 @@ class TransitDraft {
     }
 
     if (template == null) return null;
-    return visit(template!.root, settings[_slot] as PieceJson, (
-      component: null,
-      trail: const [],
-    ));
+    return visit(template!.root, (component: null, trail: const []));
   }
 
   String get nextId {

@@ -428,6 +428,7 @@ class _Inspector extends StatefulWidget {
     required this.inserting,
     required this.component,
     required this.names,
+    required this.hosts,
     required this.layers,
   });
   final PieceJson original;
@@ -435,6 +436,7 @@ class _Inspector extends StatefulWidget {
   final bool inserting;
   final String? component;
   final List<String> names;
+  final PieceHosts hosts;
   final Map<String, String> layers;
   @override
   State<_Inspector> createState() => _InspectorState();
@@ -488,6 +490,7 @@ class _InspectorState extends State<_Inspector> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scope = widget.scope;
+    final hosts = widget.hosts;
     final kind = PieceKind.values.byName(draft['type']);
     final when = draft['when'] as String?;
     final inverted = when?.startsWith('!') ?? false;
@@ -495,18 +498,26 @@ class _InspectorState extends State<_Inspector> {
         kind == PieceKind.eta ||
         kind == PieceKind.vehicles ||
         (kind == PieceKind.field &&
-            (draft['bind'] == 'stop' || scope == TransitScope.arrival));
+            (draft['bind'] == 'stop' || hosts.includesArrival));
     return _Sheet(
       title: widget.inserting
           ? l.packAddPiece
           : _description(l, draft, scope, widget.layers),
       commit: () => Navigator.pop(context, draft),
       controls: [
-        if (widget.component != null)
+        if (widget.component != null) ...[
           Text(
             l.packEditEveryUse(widget.component!),
             style: Theme.of(context).textTheme.labelLarge,
           ),
+          Text(
+            [
+              for (final usage in hosts.counts.entries)
+                '${_scopeName(l, usage.key)} × ${usage.value}',
+            ].join(' · '),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
         if (kind == PieceKind.choose) ...[
           Text(l.packChooseHint),
           _choices(
@@ -516,7 +527,7 @@ class _InspectorState extends State<_Inspector> {
             {
               for (final layer in widget.layers.entries)
                 layer.key: l.packLayerChoice(layer.value),
-              for (final test in TransitTest.values.where(scope.acceptsTest))
+              for (final test in TransitTest.values.where(hosts.acceptsTest))
                 test.name: _testName(l, test),
             },
             (draft['test'] as String).replaceFirst('!', ''),
@@ -568,7 +579,7 @@ class _InspectorState extends State<_Inspector> {
             ),
           if (!required)
             options('bind', l.packSourceField, {
-              for (final f in TransitField.values.where(scope.acceptsField))
+              for (final f in TransitField.values.where(hosts.acceptsField))
                 if (f != TransitField.stop) f.name: _fieldName(l, f),
             }),
           options('style', l.packStyle, {
@@ -614,7 +625,7 @@ class _InspectorState extends State<_Inspector> {
         ],
         if (kind == PieceKind.button) ...[
           options('action', l.packToolAction, {
-            for (final a in TransitAction.values.where(scope.acceptsAction))
+            for (final a in TransitAction.values.where(hosts.acceptsAction))
               a.name: a.label(l, arrival: scope == TransitScope.arrival),
           }),
           options('look', l.packAppearance, {
@@ -678,7 +689,7 @@ class _InspectorState extends State<_Inspector> {
               '': l.packAlways,
               for (final layer in widget.layers.entries)
                 layer.key: l.packLayerChoice(layer.value),
-              for (final test in TransitTest.values.where(scope.acceptsTest))
+              for (final test in TransitTest.values.where(hosts.acceptsTest))
                 test.name: _testName(l, test),
             },
             inverted ? when!.substring(1) : when ?? '',
