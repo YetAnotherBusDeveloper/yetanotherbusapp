@@ -100,6 +100,32 @@ void main() {
       expect(params.serverClientId, customWebClientId);
     });
 
+    test('falls back to the default web client ID on Android', () {
+      for (final blank in ['', '   ']) {
+        final params = AuthService.resolveGoogleSignInInitParams(
+          isWeb: false,
+          platform: TargetPlatform.android,
+          iosClientIdOverride: 'ignored-ios-id',
+          webClientIdOverride: blank,
+        );
+
+        expect(params.clientId, isNull);
+        expect(params.serverClientId, ApiConfig.defaultGoogleWebClientId);
+      }
+    });
+
+    test('adds no default on the web, even in an Android browser', () {
+      final params = AuthService.resolveGoogleSignInInitParams(
+        isWeb: true,
+        platform: TargetPlatform.android,
+        iosClientIdOverride: '',
+        webClientIdOverride: '',
+      );
+
+      expect(params.clientId, isNull);
+      expect(params.serverClientId, isNull);
+    });
+
     test('passes only web client ID override on non-iOS platforms', () {
       const customWebClientId =
           '1234567890-customweb.apps.googleusercontent.com';
