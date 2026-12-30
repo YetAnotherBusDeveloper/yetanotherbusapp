@@ -1670,5 +1670,11 @@
   "@packLayerChoice": {"placeholders": {"name": {"type": "String"}}},
   "packLayerInitial": "Show initially",
   "packLayerRemove": "Removing its last use also removes the switch.",
-  "packBoardView": "Change how stops are shown"
+  "packBoardView": "Change how stops are shown",
+  "packReplaceComponent": "Replace with a shared component",
+  "packTextWeight": "Text weight",
+  "packBold": "Bold",
+  "packLayerSummary": "Display layers: {count}. They only affect this visit.",
+  "@packLayerSummary": {"placeholders": {"count": {"type": "int"}}},
+  "packSourceRequired": "This field comes from YABus. Change its appearance or move it, but keep it visible."
 }

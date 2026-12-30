@@ -8779,6 +8779,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change how stops are shown'**
   String get packBoardView;
+
+  /// No description provided for @packReplaceComponent.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace with a shared component'**
+  String get packReplaceComponent;
+
+  /// No description provided for @packTextWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Text weight'**
+  String get packTextWeight;
+
+  /// No description provided for @packBold.
+  ///
+  /// In en, this message translates to:
+  /// **'Bold'**
+  String get packBold;
+
+  /// No description provided for @packLayerSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Display layers: {count}. They only affect this visit.'**
+  String packLayerSummary(int count);
+
+  /// No description provided for @packSourceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'This field comes from YABus. Change its appearance or move it, but keep it visible.'**
+  String get packSourceRequired;
 }
 
 class _AppLocalizationsDelegate

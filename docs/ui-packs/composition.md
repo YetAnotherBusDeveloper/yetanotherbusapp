@@ -1,4 +1,4 @@
-# ADR 08 · 把版面交給作者，旅程仍交給 YABus
+# ADR 12 · 把版面交給作者，旅程仍交給 YABus
 
 2026-12-30，設計基線為 #182 `043b90e` 加上 `main` `7abda19`（含 #136）。這裡先記錄設計、拒絕的做法和驗收線；實際驗證另記在 [verification](verification.md)。
 
@@ -72,7 +72,7 @@
 | `type` | 欄位與語意 |
 | --- | --- |
 | `row` / `column` / `wrap` | `children` 1–8 項。`gap`、`inset` 0–20，`radius` 0–32，`tone`: `plain` / `card` / `tint` / `ink` / `outline`；`align`: `start` / `center` / `end`。`row` 另可設 `fold` 0–900，低於指定可用寬度改為直排。即使不設，欄寬或字級不足也會自動折行，不能強制裁掉內容。 |
-| `field` | `bind`: 共用 `route`、`direction`，項目 `stop`，路線 `stops`（站數），路線單站 `number`（當前列表的 1 起序號）。`style`: `caption` / `body` / `title` / `headline`。`ink`: `normal` / `muted` / `accent`。值來自目前上下文，沒有原始資料物件、任意路徑或自填的「還有幾分鐘」。 |
+| `field` | `bind`: 共用 `route`、`direction`，項目 `stop`，路線 `stops`（站數），路線單站 `number`（當前列表的 1 起序號）。`style`: `caption` / `body` / `title` / `headline`。`ink`: `normal` / `muted` / `accent`。可指定 `size` 12–34（再套用包倍率及系統字級）、`bold` 布林、`align` start/center/end（佔滿可用寬度）。值來自目前上下文，沒有原始資料物件、任意路徑或自填的「還有幾分鐘」。 |
 | `eta` | 僅項目。原生 badge，`times: filled / ring / plain`，`size` 48–76。 |
 | `vehicles` | 僅路線單站，不可加條件、不可重複。使用宿主即時車輛及多車選擇器。若省略由宿主補在提示列。 |
 | `fleet` | 僅路線 header，一次。依原站序提供有車的站，點擊跳到那一站。不以沒有資料推斷停駛。 |

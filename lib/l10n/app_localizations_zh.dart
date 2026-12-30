@@ -4867,6 +4867,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packBoardView => '切換整列站牌顯示方式';
+
+  @override
+  String get packReplaceComponent => '改用共用元件';
+
+  @override
+  String get packTextWeight => '文字粗細';
+
+  @override
+  String get packBold => '粗體';
+
+  @override
+  String packLayerSummary(int count) {
+    return '可切換 $count 個顯示圖層，選擇只在本次開啟有效。';
+  }
+
+  @override
+  String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9732,4 +9749,21 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packBoardView => '切換整列站牌顯示方式';
+
+  @override
+  String get packReplaceComponent => '改用共用元件';
+
+  @override
+  String get packTextWeight => '文字粗細';
+
+  @override
+  String get packBold => '粗體';
+
+  @override
+  String packLayerSummary(int count) {
+    return '可切換 $count 個顯示圖層，選擇只在本次開啟有效。';
+  }
+
+  @override
+  String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
 }

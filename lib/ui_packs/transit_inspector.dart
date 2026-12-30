@@ -62,9 +62,9 @@ String _testName(AppLocalizations l, TransitTest test) => switch (test) {
 
 String _conditionName(
   AppLocalizations l,
-  String condition, [
-  Map<String, String> layers = const {},
-]) {
+  String condition,
+  Map<String, String> layers,
+) {
   final invert = condition.startsWith('!');
   final name = invert ? condition.substring(1) : condition;
   final label = name.startsWith('layer.')
@@ -73,7 +73,12 @@ String _conditionName(
   return '${invert ? l.packInverse : l.packVisibility} · $label';
 }
 
-String _description(AppLocalizations l, PieceJson node, TransitScope scope) {
+String _description(
+  AppLocalizations l,
+  PieceJson node,
+  TransitScope scope,
+  Map<String, String> layers,
+) {
   final kind = PieceKind.values.byName(node['type']);
   final name = _kindName(l, kind);
   return switch (kind) {
@@ -83,7 +88,7 @@ String _description(AppLocalizations l, PieceJson node, TransitScope scope) {
           .byName(node['action'])
           .label(l, arrival: scope == TransitScope.arrival),
     PieceKind.use => '$name · ${node['id']}',
-    PieceKind.choose => '$name · ${_conditionName(l, node['test'])}',
+    PieceKind.choose => '$name · ${_conditionName(l, node['test'], layers)}',
     PieceKind.eta => '$name · ${node['size'] ?? 58}',
     _ when kind.container => '$name · ${(node['children'] as List).length}',
     _ => name,
@@ -492,7 +497,9 @@ class _InspectorState extends State<_Inspector> {
         (kind == PieceKind.field &&
             (draft['bind'] == 'stop' || scope == TransitScope.arrival));
     return _Sheet(
-      title: widget.inserting ? l.packAddPiece : _description(l, draft, scope),
+      title: widget.inserting
+          ? l.packAddPiece
+          : _description(l, draft, scope, widget.layers),
       commit: () => Navigator.pop(context, draft),
       controls: [
         if (widget.component != null)
@@ -554,6 +561,11 @@ class _InspectorState extends State<_Inspector> {
             slider('fold', l.packFold, 0, 0, 900, step: 10),
         ],
         if (kind == PieceKind.field) ...[
+          if (required)
+            Text(
+              l.packSourceRequired,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           if (!required)
             options('bind', l.packSourceField, {
               for (final f in TransitField.values.where(scope.acceptsField))
@@ -565,6 +577,40 @@ class _InspectorState extends State<_Inspector> {
             'title': l.packTitle,
             'headline': l.packHeadline,
           }),
+          _choices(
+            context,
+            l.packTextWeight,
+            'bold',
+            {'': l.packAuto, 'true': l.packBold, 'false': l.packRegular},
+            draft['bold']?.toString() ?? '',
+            (v) => _write('bold', v.isEmpty ? null : v == 'true'),
+          ),
+          _choices(
+            context,
+            l.packAlign,
+            'align',
+            {
+              '': l.packAuto,
+              'start': l.packStart,
+              'center': l.packCenter,
+              'end': l.packEnd,
+            },
+            draft['align'] ?? '',
+            (v) => _write('align', v.isEmpty ? null : v),
+          ),
+          slider(
+            'size',
+            l.packSize,
+            switch (draft['style']) {
+              'caption' => 12,
+              'title' => 16,
+              'headline' => 24,
+              _ => 14,
+            },
+            12,
+            34,
+            reset: true,
+          ),
         ],
         if (kind == PieceKind.button) ...[
           options('action', l.packToolAction, {

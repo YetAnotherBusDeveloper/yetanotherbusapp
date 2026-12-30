@@ -207,11 +207,22 @@ final class PieceGroup extends TransitPiece {
 }
 
 final class PieceField extends TransitPiece {
-  const PieceField._(super.when, super.weight, this.bind, this.style, this.ink)
-    : super._();
+  const PieceField._(
+    super.when,
+    super.weight,
+    this.bind,
+    this.style,
+    this.ink,
+    this.size,
+    this.bold,
+    this.align,
+  ) : super._();
   final TransitField bind;
   final PieceText style;
   final PieceInk ink;
+  final int? size;
+  final bool? bold;
+  final PieceAlign? align;
 }
 
 final class PieceEta extends TransitPiece {

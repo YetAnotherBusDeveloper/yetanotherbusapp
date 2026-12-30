@@ -296,7 +296,7 @@ class _TransitEditorState extends State<TransitEditor> {
           for (final (i, path) in places.indexed)
             '$i': (
               Icons.subdirectory_arrow_right_rounded,
-              '${_number(path)}  ${_description(l10n, draft.at(path), _scope)}',
+              '${_number(path)}  ${_description(l10n, draft.at(path), _scope, _layerNames)}',
             ),
         },
       ),
@@ -319,7 +319,7 @@ class _TransitEditorState extends State<TransitEditor> {
     final removable = brothers != null && parent?['type'] != 'choose';
     final result = await _sheet<String>(
       _ToolList(
-        title: _description(l10n, node, _scope),
+        title: _description(l10n, node, _scope, _layerNames),
         choices: {
           if (group) 'add': (Icons.add_rounded, l10n.packAddPiece),
           if (choice) ...{
@@ -346,6 +346,8 @@ class _TransitEditorState extends State<TransitEditor> {
           'wrap': (Icons.dashboard_customize_outlined, l10n.packNestPiece),
           if (!link && draft.names.length < TransitTemplate.maxComponents)
             'extract': (Icons.add_link_rounded, l10n.packExtract),
+          if (!link && draft.names.any((name) => name != _component))
+            'reuse': (Icons.link_rounded, l10n.packReplaceComponent),
           if (removable)
             'delete': (Icons.delete_outline_rounded, l10n.commonDelete),
         },
@@ -406,6 +408,17 @@ class _TransitEditorState extends State<TransitEditor> {
         _commit((d) => d.duplicate(path));
       case 'extract':
         await _extract(path);
+      case 'reuse':
+        final ref = await _sheet<String>(
+          _ToolList(
+            title: l10n.packReplaceComponent,
+            choices: {
+              for (final name in draft.names)
+                if (name != _component) name: (Icons.link_rounded, name),
+            },
+          ),
+        );
+        if (mounted && ref != null) _commit((d) => d.link(path, ref));
       case 'delete':
         _commit((d) => d.remove(path));
       case 'wrap':
@@ -826,7 +839,7 @@ class _TransitEditorState extends State<TransitEditor> {
         draft.at(path.sublist(0, path.length - 1))['type'] == 'choose';
     final label = [
       if (branch) path.last == 0 ? l10n.packChooseYes : l10n.packChooseNo,
-      _description(l10n, node, _scope),
+      _description(l10n, node, _scope, _layerNames),
     ].join(' · ');
     return Padding(
       padding: EdgeInsetsDirectional.only(start: path.length * 10, bottom: 4),

@@ -5339,4 +5339,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packBoardView => 'Change how stops are shown';
+
+  @override
+  String get packReplaceComponent => 'Replace with a shared component';
+
+  @override
+  String get packTextWeight => 'Text weight';
+
+  @override
+  String get packBold => 'Bold';
+
+  @override
+  String packLayerSummary(int count) {
+    return 'Display layers: $count. They only affect this visit.';
+  }
+
+  @override
+  String get packSourceRequired =>
+      'This field comes from YABus. Change its appearance or move it, but keep it visible.';
 }

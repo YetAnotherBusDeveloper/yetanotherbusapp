@@ -320,6 +320,13 @@ void main() {
       await tester.enterText(key('piece-id'), 'Express');
       await tester.pumpAndSettle();
       await tap(tester, 'piece-apply');
+      expect(
+        find.descendant(
+          of: key('piece-root'),
+          matching: find.textContaining('Express'),
+        ),
+        findsOneWidget,
+      );
       await tap(tester, 'piece-0-0');
       await tap(tester, 'piece-times-plain');
       await tap(tester, 'piece-apply');
@@ -338,6 +345,13 @@ void main() {
       await tester.enterText(key('layer-label-view-1'), 'Reading mode');
       await tap(tester, 'layer-initial-view-1');
       await tap(tester, 'piece-apply');
+      expect(
+        find.descendant(
+          of: key('piece-root'),
+          matching: find.textContaining('Reading mode'),
+        ),
+        findsOneWidget,
+      );
       await tap(tester, 'piece-more-root');
       await tap(tester, 'piece-tool-no');
       expect(key('route-layers'), findsNothing);
@@ -368,6 +382,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, isNull);
       expect(key('launch'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'replace a required arrival ETA with a shared route ETA in one visual edit',
+    (tester) async {
+      await show(tester, fixture(), size: const Size(1080, 900));
+      await tap(tester, 'tree-start');
+      await tap(tester, 'piece-more-0');
+      await tap(tester, 'piece-tool-extract');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'tree-scope-arrival');
+      await tap(tester, 'tree-start');
+      await tap(tester, 'piece-more-0');
+      await tap(tester, 'piece-tool-reuse');
+      await tap(tester, 'piece-tool-part-1');
+      await tester.tapAt(tester.getCenter(find.byType(EtaBadge)));
+      await tester.pumpAndSettle();
+      await tap(tester, 'piece-times-ring');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'tree-scope-stop');
+      expect(
+        tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times,
+        DepartureTimeStyle.ring,
+      );
+      await tap(tester, 'piece-1');
+      await tap(tester, 'piece-align-end');
+      await tap(tester, 'piece-bold-true');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'tree-done');
+      final field =
+          (result!.route!.item.root as PieceGroup).children[1] as PieceField;
+      expect(field.align, PieceAlign.end);
+      expect(field.bold, isTrue);
+      expect(TransitDraft(result!, arrival).at([0])['id'], 'part-1');
+      expect(TransitDraft(result!, row).at([0])['id'], 'part-1');
     },
   );
 

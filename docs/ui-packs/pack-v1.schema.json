@@ -168,6 +168,9 @@
             "type": {"const": "field"},
             "bind": {"enum": ["route", "direction", "stop", "number", "stops"]},
             "ink": {"$ref": "#/$defs/pieceInk"},
+            "size": {"type": "integer", "minimum": 12, "maximum": 34},
+            "bold": {"type": "boolean"},
+            "align": {"enum": ["start", "center", "end"]},
             "style": {"enum": ["caption", "body", "title", "headline"]}
           }
         },

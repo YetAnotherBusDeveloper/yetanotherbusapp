@@ -636,6 +636,46 @@ void main() {
     expect(examplePack.usesFavorites, isFalse);
   });
 
+  test(
+    'typography is bounded, optional and never interpreted as raw display text',
+    () {
+      for (final prop in [
+        {'size': 11},
+        {'size': 35},
+        {'size': '22'},
+        {'size': null},
+        {'bold': 'yes'},
+        {'bold': null},
+        {'align': 'absolute'},
+        {'align': null},
+        {'text': 'Arrival in 5'},
+        {'color': 'transparent'},
+      ]) {
+        reject(
+          data(
+            row: [
+              {...stop, ...prop},
+              eta,
+            ],
+          ),
+        );
+      }
+      final pack = decode(
+        data(
+          row: [
+            {...stop, 'size': 34, 'align': 'end', 'bold': true},
+            eta,
+          ],
+        ),
+      );
+      final field =
+          (pack.route!.item.root as PieceGroup).children.first as PieceField;
+      expect(field.size, 34);
+      expect(field.align, PieceAlign.end);
+      expect(field.bold, isTrue);
+    },
+  );
+
   test('schema vocabulary and example documents track the compiler', () {
     final schema = jsonDecode(
       File('docs/ui-packs/pack-v1.schema.json').readAsStringSync(),

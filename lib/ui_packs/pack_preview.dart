@@ -179,6 +179,8 @@ class _PackPreviewState extends State<_PackPreview> {
               const SizedBox(height: 10),
               Text(l10n.packRouteHint),
               Text(l10n.packRouteChanges),
+              if (pack.route!.layers.isNotEmpty)
+                Text(l10n.packLayerSummary(pack.route!.layers.length)),
             ],
             if (pack.arrival != null) ...[
               const SizedBox(height: 10),

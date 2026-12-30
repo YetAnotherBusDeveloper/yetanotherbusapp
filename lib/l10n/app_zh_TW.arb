@@ -1623,5 +1623,11 @@
   "@packLayerChoice": {"placeholders": {"name": {"type": "String"}}},
   "packLayerInitial": "開啟時就顯示",
   "packLayerRemove": "移除最後一個引用時，開關也會移除。",
-  "packBoardView": "切換整列站牌顯示方式"
+  "packBoardView": "切換整列站牌顯示方式",
+  "packReplaceComponent": "改用共用元件",
+  "packTextWeight": "文字粗細",
+  "packBold": "粗體",
+  "packLayerSummary": "可切換 {count} 個顯示圖層，選擇只在本次開啟有效。",
+  "@packLayerSummary": {"placeholders": {"count": {"type": "int"}}},
+  "packSourceRequired": "此欄位來自 YABus。可改變外觀或移動，但要保留顯示。"
 }

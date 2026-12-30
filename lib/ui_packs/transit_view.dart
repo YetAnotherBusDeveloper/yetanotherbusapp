@@ -316,16 +316,36 @@ class _Pieces {
           PieceText.title => theme.textTheme.titleMedium,
           PieceText.headline => theme.textTheme.headlineSmall,
         };
+        final packStyle = theme.extension<PackInk>()?.style;
         final strong =
-            piece.style == PieceText.title || piece.style == PieceText.headline;
-        return Text(
+            packStyle?.bold == true ||
+            (piece.bold ??
+                (piece.style == PieceText.title ||
+                    piece.style == PieceText.headline));
+        final text = Text(
           data.read(piece.bind, l10n),
           key: ValueKey('transit-field-${piece.bind.name}'),
+          textAlign: switch (piece.align) {
+            PieceAlign.start => TextAlign.start,
+            PieceAlign.center => TextAlign.center,
+            PieceAlign.end => TextAlign.end,
+            null => null,
+          },
           style: style?.copyWith(
-            fontWeight: strong ? FontWeight.w700 : null,
+            fontWeight: strong
+                ? FontWeight.w700
+                : piece.bold == false
+                ? FontWeight.normal
+                : null,
+            fontSize: piece.size == null
+                ? null
+                : piece.size! * (packStyle?.scale ?? 100) / 100,
             color: _ink(piece.ink, paint),
           ),
         );
+        return piece.align == null
+            ? text
+            : SizedBox(width: double.infinity, child: text);
       case PieceEta():
         // Do not expose the string or seconds. Even in an accented group
         // this is the app's own stale-aware ETA widget with its own palette.

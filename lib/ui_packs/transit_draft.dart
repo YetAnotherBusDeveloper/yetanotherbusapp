@@ -244,6 +244,17 @@ class TransitDraft {
     replace(path, use(id));
   }
 
+  /// Swap in one step, e.g. replace the required ETA with a shared ETA.
+  /// "Delete, then insert" and "insert, then delete" are both invalid.
+  void link(List<int> path, String id) {
+    final previous = at(path);
+    replace(path, {
+      ...use(id),
+      'weight': ?previous['weight'],
+      'when': ?previous['when'],
+    });
+  }
+
   void detach(List<int> path) {
     final ref = at(path);
     final body = clone(_part(ref['id'] as String)['body'] as PieceJson);

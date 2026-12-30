@@ -363,7 +363,10 @@ final class _TemplateCompiler {
           range('fold', 0, 900, 0),
         );
       case PieceKind.field:
-        allow({'bind', 'style', 'ink'});
+        allow({'bind', 'style', 'ink', 'size', 'bold', 'align'});
+        if (obj.containsKey('bold') && obj['bold'] is! bool) {
+          _invalid('$path.bold');
+        }
         final field = TransitField.values.asNameMap()[obj['bind']];
         if (field == null || !_scope.acceptsField(field)) {
           _invalid('$path.bind');
@@ -383,6 +386,11 @@ final class _TemplateCompiler {
           field,
           choice('style', PieceText.values, PieceText.body),
           choice('ink', PieceInk.values, PieceInk.normal),
+          obj.containsKey('size') ? range('size', 12, 34, 16) : null,
+          obj['bold'] as bool?,
+          obj.containsKey('align')
+              ? choice('align', PieceAlign.values, PieceAlign.start)
+              : null,
         );
       case PieceKind.button:
         allow({'action', 'look'});
