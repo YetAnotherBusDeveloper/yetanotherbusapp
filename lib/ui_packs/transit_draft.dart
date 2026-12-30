@@ -178,13 +178,25 @@ class TransitDraft {
   void wrap(List<int> path, PieceKind kind) =>
       replace(path, group(kind, [at(path)]));
 
-  void branch(List<int> path, TransitTest test) {
+  void branch(List<int> path, String test) {
     final source = at(path);
     replace(path, {
       'type': 'choose',
-      'test': test.name,
+      'test': test,
       'children': <dynamic>[source, clone(source)],
     });
+  }
+
+  void branchWithLayer(List<int> path, String label) {
+    final layers = settings['layers'] ??= <dynamic>[];
+    final used = {for (final item in layers) item['key']};
+    var index = 1;
+    while (used.contains('view-$index')) {
+      index++;
+    }
+    final key = 'view-$index';
+    layers.add(<String, dynamic>{'key': key, 'label': label, 'initial': true});
+    branch(path, 'layer.$key');
   }
 
   void keepBranch(List<int> path, int index) {
@@ -321,14 +333,22 @@ class TransitDraft {
   // A removed use must not leave a hidden fragment (or its dependencies) in
   // a shared file. Retain definitions that are still used by another surface.
   void _prune() {
-    if (_parts.isEmpty) return;
+    final layers = surfaces['route']?['layers'] as List?;
+    if (_parts.isEmpty && layers == null) return;
     final byName = <String, PieceJson>{
       for (final part in _parts)
         part['id'] as String: part['body'] as PieceJson,
     };
     final used = <String>{};
+    final usedLayers = <String>{};
     void visit(PieceJson? node) {
       if (node == null) return;
+      for (final field in ['when', 'test']) {
+        final name = (node[field] as String?)?.replaceFirst('!', '');
+        if (name != null && name.startsWith('layer.')) {
+          usedLayers.add(name.substring(6));
+        }
+      }
       if (node['type'] == 'use') {
         final id = node['id'] as String;
         if (used.add(id)) visit(byName[id]);
@@ -343,8 +363,14 @@ class TransitDraft {
     visit(surfaces['route']?['header']);
     visit(surfaces['route']?['item']);
     visit(surfaces['arrival']?['item']);
-    _parts.removeWhere((part) => !used.contains(part['id']));
-    if (_parts.isEmpty) doc.remove('components');
+    if (_parts.isNotEmpty) {
+      _parts.removeWhere((part) => !used.contains(part['id']));
+      if (_parts.isEmpty) doc.remove('components');
+    }
+    if (layers != null) {
+      layers.removeWhere((layer) => !usedLayers.contains(layer['key']));
+      if (layers.isEmpty) surfaces['route'].remove('layers');
+    }
   }
 
   UiPack finish() {

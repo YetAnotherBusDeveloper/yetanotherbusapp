@@ -8731,6 +8731,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.'**
   String get packCaseFailed;
+
+  /// No description provided for @packLayers.
+  ///
+  /// In en, this message translates to:
+  /// **'Display layers'**
+  String get packLayers;
+
+  /// No description provided for @packLayerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Display only, for this visit. No settings or trips change.'**
+  String get packLayerHint;
+
+  /// No description provided for @packNewLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'New display switch'**
+  String get packNewLayer;
+
+  /// No description provided for @packLayerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Display name'**
+  String get packLayerTitle;
+
+  /// No description provided for @packLayerChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch: {name}'**
+  String packLayerChoice(String name);
+
+  /// No description provided for @packLayerInitial.
+  ///
+  /// In en, this message translates to:
+  /// **'Show initially'**
+  String get packLayerInitial;
+
+  /// No description provided for @packLayerRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing its last use also removes the switch.'**
+  String get packLayerRemove;
+
+  /// No description provided for @packBoardView.
+  ///
+  /// In en, this message translates to:
+  /// **'Change how stops are shown'**
+  String get packBoardView;
 }
 
 class _AppLocalizationsDelegate

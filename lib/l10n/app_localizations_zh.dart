@@ -4841,6 +4841,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
+
+  @override
+  String get packLayers => '顯示圖層';
+
+  @override
+  String get packLayerHint => '只影響本次路線畫面，不會變更偏好或行程。';
+
+  @override
+  String get packNewLayer => '新增顯示開關';
+
+  @override
+  String get packLayerTitle => '顯示名稱';
+
+  @override
+  String packLayerChoice(String name) {
+    return '顯示開關：$name';
+  }
+
+  @override
+  String get packLayerInitial => '開啟時就顯示';
+
+  @override
+  String get packLayerRemove => '移除最後一個引用時，開關也會移除。';
+
+  @override
+  String get packBoardView => '切換整列站牌顯示方式';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9680,4 +9706,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
+
+  @override
+  String get packLayers => '顯示圖層';
+
+  @override
+  String get packLayerHint => '只影響本次路線畫面，不會變更偏好或行程。';
+
+  @override
+  String get packNewLayer => '新增顯示開關';
+
+  @override
+  String get packLayerTitle => '顯示名稱';
+
+  @override
+  String packLayerChoice(String name) {
+    return '顯示開關：$name';
+  }
+
+  @override
+  String get packLayerInitial => '開啟時就顯示';
+
+  @override
+  String get packLayerRemove => '移除最後一個引用時，開關也會移除。';
+
+  @override
+  String get packBoardView => '切換整列站牌顯示方式';
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
+import 'route_layers.dart';
 import 'transit_actions.dart';
 import 'transit_view.dart';
 
@@ -86,7 +87,10 @@ class PackRouteStrip extends StatelessWidget {
         bottom: false,
         child: LayoutBuilder(
           builder: (context, size) {
-            final space = size.maxWidth - (restore == null ? 0 : 48);
+            final space =
+                size.maxWidth -
+                (restore == null ? 0 : 48) -
+                (plan.layers.isEmpty ? 0 : 48);
             final menu =
                 tools.isNotEmpty &&
                 (space - tools.length * 48 < 176 ||
@@ -98,6 +102,7 @@ class PackRouteStrip extends StatelessWidget {
                       ? picker
                       : tabs,
                 ),
+                if (plan.layers.isNotEmpty) const RouteLayerMenu(),
                 if (menu)
                   MenuAnchor(
                     consumeOutsideTap: true,
@@ -329,19 +334,23 @@ class RouteSignal extends StatelessWidget {
           child: Container(
             constraints: BoxConstraints(minHeight: onTap == null ? 30 : 48),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            child: Wrap(
-              spacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Icon(icon, color: foreground, size: 17),
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.bold,
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Icon(icon, color: foreground, size: 17),
+                  Text(
+                    label,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

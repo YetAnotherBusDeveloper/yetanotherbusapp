@@ -33,6 +33,7 @@ extension _CompositionDecoder on _PackDecoder {
       }
     }
 
+    final switches = <String, int>{};
     TransitTemplate tree(_Object parent, String path, TransitScope scope) {
       final header = scope == TransitScope.header;
       final name = header ? 'header' : 'item';
@@ -44,6 +45,7 @@ extension _CompositionDecoder on _PackDecoder {
         fragments,
         used,
         scope,
+        scope == TransitScope.arrival ? const {} : switches,
       ).compile(parent[name], '$path.$name', tap);
     }
 
@@ -59,7 +61,37 @@ extension _CompositionDecoder on _PackDecoder {
         'gap',
         'tap',
         'dock',
+        'layers',
       });
+      final layers = <PackLayer>[];
+      if (input.containsKey('layers')) {
+        final list = _list(
+          input['layers'],
+          '$path.layers',
+          TransitTemplate.maxLayers,
+        );
+        for (final (i, raw) in list.indexed) {
+          final at = '$path.layers[$i]';
+          final layer = _object(raw, at);
+          _only(layer, at, const {'key', 'label', 'initial'});
+          final key = _identifier(layer['key'], '$at.key');
+          final label = _text(layer['label'], '$at.label', 24);
+          final initial = layer.containsKey('initial')
+              ? layer['initial']
+              : false;
+          if (initial is! bool) _invalid('$at.initial');
+          if (switches.containsKey(key)) {
+            _invalid('$at.key', PackIssue.duplicate);
+          }
+          if (layers.any(
+            (l) => l.label.zh == label.zh || l.label.en == label.en,
+          )) {
+            _invalid('$at.label', PackIssue.duplicate);
+          }
+          switches[key] = 1 << i;
+          layers.add((key: key, label: label, initial: initial));
+        }
+      }
       final dock = <TransitAction>{};
       if (input.containsKey('dock')) {
         final tools = _list(
@@ -92,11 +124,18 @@ extension _CompositionDecoder on _PackDecoder {
         ),
         gap: _range(input, 'gap', path, 0, 20, 8),
         dock: List.unmodifiable(dock),
+        layers: List.unmodifiable(layers),
         header: input.containsKey('header')
             ? tree(input, path, TransitScope.header)
             : null,
         item: tree(input, path, TransitScope.stop),
       );
+      final usedLayers = route.item.layerMask | (route.header?.layerMask ?? 0);
+      for (var i = 0; i < layers.length; i++) {
+        if (usedLayers & (1 << i) == 0) {
+          _invalid('$path.layers[$i]', PackIssue.unreachable);
+        }
+      }
     }
     TransitTemplate? arrival;
     if (surfaces.containsKey('arrival')) {
@@ -164,11 +203,19 @@ class _Guarantees {
 /// visibility. Budget before following a reference: a tiny DAG can otherwise
 /// expand exponentially, even when every edge is acyclic.
 final class _TemplateCompiler {
-  _TemplateCompiler(this._reader, this._parts, this._used, this._scope);
+  _TemplateCompiler(
+    this._reader,
+    this._parts,
+    this._used,
+    this._scope,
+    this._layers,
+  );
   final _PackDecoder _reader;
   final Map<String, _Fragment> _parts;
   final Set<String> _used;
   final TransitScope _scope;
+  final Map<String, int> _layers;
+  int _layerMask = 0;
   final _stack = <String>{};
   final _actions = <TransitAction>{};
   final _tests = <TransitTest>{};
@@ -210,6 +257,7 @@ final class _TemplateCompiler {
       tap: tap,
       actions: Set.unmodifiable(_actions),
       tests: Set.unmodifiable(_tests),
+      layerMask: _layerMask,
       hasVehiclesSlot: _singletons.contains(PieceKind.vehicles),
       hasFleet: _singletons.contains(PieceKind.fleet),
       nodeCount: _nodes,
@@ -219,11 +267,17 @@ final class _TemplateCompiler {
   PieceCondition _condition(Object? raw, String path) {
     if (raw is! String) _invalid(path);
     final inverted = raw.startsWith('!');
-    final test = TransitTest.values
-        .asNameMap()[inverted ? raw.substring(1) : raw];
+    final name = inverted ? raw.substring(1) : raw;
+    if (name.startsWith('layer.')) {
+      final bit = _layers[_reader._identifier(name.substring(6), path)];
+      if (bit == null) _invalid(path, PackIssue.reference);
+      _layerMask |= bit;
+      return PieceCondition._(null, bit, inverted);
+    }
+    final test = TransitTest.values.asNameMap()[name];
     if (test == null || !_scope.acceptsTest(test)) _invalid(path);
     _tests.add(test);
-    return (test: test, inverted: inverted);
+    return PieceCondition._(test, 0, inverted);
   }
 
   TransitPiece _piece(Object? raw, String path, int depth, bool conditional) {

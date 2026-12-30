@@ -546,6 +546,96 @@ void main() {
     },
   );
 
+  test('display switches are typed, local to a route, bounded and used', () {
+    const layer = {
+      'key': 'tools',
+      'label': {'zh': '更多', 'en': 'More'},
+      'initial': true,
+    };
+    const visible = {'type': 'rule', 'when': 'layer.tools'};
+    const inverse = {'type': 'rule', 'when': '!layer.tools'};
+    Map model(Object? layers) => data(
+      options: {'layers': layers},
+      header: inverse,
+      row: [stop, eta, visible],
+    );
+    final pack = decode(model([layer]));
+    expect(pack.route!.layers.single.label.zh, '更多');
+    expect(pack.route!.item.layerMask, 1);
+    expect(pack.route!.header!.layerMask, 1);
+    expect(pack.initialFlags, isEmpty);
+    expect(pack.route!.header!.root.when!.matches({}, 0), isTrue);
+    expect(pack.route!.header!.root.when!.matches({}, 1), isFalse);
+    for (final layers in [
+      null,
+      [],
+      [null],
+      [layer, layer],
+      List.filled(4, layer),
+      [
+        {...layer, 'key': 'tools.'},
+      ],
+      [
+        {...layer, 'label': ''},
+      ],
+      [
+        {...layer, 'label': 'X' * 25},
+      ],
+      [
+        {...layer, 'initial': 'true'},
+      ],
+      [
+        {...layer, 'initial': null},
+      ],
+      [
+        {...layer, 'onChange': 'map'},
+      ],
+      [
+        layer,
+        {...layer, 'key': 'other'},
+      ],
+      [
+        layer,
+        {'key': 'unused', 'label': 'Unused'},
+      ],
+    ]) {
+      reject(model(layers));
+    }
+    reject(data(row: [stop, eta, visible]), PackIssue.reference);
+    reject(
+      data(
+        row: [stop, eta, use],
+        parts: [
+          {'id': 'a', 'body': visible},
+        ],
+        options: {
+          'layers': [layer],
+        },
+        arrival: {
+          'item': group([route, direction, stop, eta, use]),
+        },
+      ),
+      PackIssue.reference,
+    );
+    reject(
+      data(
+        row: [
+          stop,
+          eta,
+          {...visible, 'when': 'flag.tools'},
+        ],
+        options: {
+          'layers': [layer],
+        },
+      ),
+    );
+    final examplePack = example('layers');
+    expect(examplePack.route!.layers, hasLength(2));
+    expect(examplePack.route!.item.layerMask, 3);
+    expect(examplePack.route!.header!.layerMask, 3);
+    expect(examplePack.usesFavorites, isFalse);
+  });
+
   test('schema vocabulary and example documents track the compiler', () {
     final schema = jsonDecode(
       File('docs/ui-packs/pack-v1.schema.json').readAsStringSync(),

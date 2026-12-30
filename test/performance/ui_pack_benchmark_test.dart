@@ -31,7 +31,55 @@ void main() {
       ],
     });
 
-    for (final source in [sample(1, 5), sample(3, 16)]) {
+    String maxTrees() {
+      final doc = jsonDecode(sample(1, 5)) as Map;
+      final header = {
+        'type': 'row',
+        'children': [
+          ...List.filled(3, {'type': 'use', 'id': 'icons'}),
+          ...List.filled(5, {'type': 'field', 'bind': 'route'}),
+        ],
+      };
+      final row = {
+        'type': 'column',
+        'children': [
+          ...List.filled(3, {'type': 'use', 'id': 'icons'}),
+          for (final bind in ['route', 'direction', 'stop'])
+            {'type': 'field', 'bind': bind},
+          {'type': 'eta'},
+          {'type': 'button', 'action': 'open'},
+        ],
+      };
+      doc['components'] = [
+        {
+          'id': 'icons',
+          'body': {
+            'type': 'wrap',
+            'children': List.filled(8, {
+              'type': 'icon',
+              'name': 'bus',
+              'ink': 'accent',
+            }),
+          },
+        },
+      ];
+      doc['surfaces'] = {
+        'route': {'header': header, 'item': row},
+        'arrival': {'item': row},
+      };
+      final source = jsonEncode(doc);
+      final pack = UiPack.decode(source);
+      for (final tree in [
+        pack.route!.header!,
+        pack.route!.item,
+        pack.arrival!,
+      ]) {
+        expect(tree.nodeCount, TransitTemplate.maxNodes);
+      }
+      return source;
+    }
+
+    for (final source in [sample(1, 5), sample(3, 16), maxTrees()]) {
       final size = utf8.encode(source).length;
       expect(size, lessThanOrEqualTo(UiPack.maxBytes));
       for (var i = 0; i < 12; i++) {

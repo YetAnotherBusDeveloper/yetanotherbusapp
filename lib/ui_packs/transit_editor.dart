@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import 'pack.dart';
 import 'pack_draft.dart';
 import 'pack_messages.dart';
+import 'route_layers.dart';
 import 'route_sample.dart';
 import 'transit_actions.dart';
 import 'transit_draft.dart';
@@ -29,6 +30,7 @@ class _TransitEditorState extends State<TransitEditor> {
   TransitScope _scope = TransitScope.stop;
   String? _component;
   SampleRide _ride = SampleRide.waiting;
+  int _canvasWidth = 0;
   bool _inspect = true;
   bool _preview = true;
   Brightness? _brightness;
@@ -37,6 +39,15 @@ class _TransitEditorState extends State<TransitEditor> {
   TransitDraft get _draft => TransitDraft(_pack, _scope, component: _component);
   AppLocalizations get l10n => AppLocalizations.of(context);
   bool get _changed => _pack.source != widget.initial.source;
+  List<PackLayer> get _layers => _scope == TransitScope.arrival
+      ? const []
+      : _pack.route?.layers ?? const [];
+  Map<String, String> get _layerNames => {
+    for (final layer in _layers)
+      'layer.${layer.key}': layer.label.inLanguage(
+        Localizations.localeOf(context).languageCode,
+      ),
+  };
 
   void _commit(void Function(TransitDraft) change) {
     final next = _draft;
@@ -156,6 +167,7 @@ class _TransitEditorState extends State<TransitEditor> {
         inserting: adding != null,
         component: _component,
         names: draft.names,
+        layers: _layerNames,
       ),
     );
     if (!mounted || result == null) return;
@@ -179,7 +191,7 @@ class _TransitEditorState extends State<TransitEditor> {
         next.setTap(ItemTap.values.byName(result['tap'] ?? 'open'));
       }
       if (_scope != TransitScope.arrival) {
-        for (final key in ['directions', 'map', 'gap', 'dock']) {
+        for (final key in ['directions', 'map', 'gap', 'dock', 'layers']) {
           if (result.containsKey(key)) {
             next.settings[key] = result[key];
           } else {
@@ -351,14 +363,34 @@ class _TransitEditorState extends State<TransitEditor> {
           _ToolList(
             title: l10n.packChoose,
             choices: {
+              if (_scope != TransitScope.arrival &&
+                  _layers.length < TransitTemplate.maxLayers)
+                'new-layer': (Icons.layers_outlined, l10n.packNewLayer),
+              for (final label in _layerNames.entries)
+                label.key: (
+                  Icons.layers_outlined,
+                  l10n.packLayerChoice(label.value),
+                ),
               for (final test in TransitTest.values.where(_scope.acceptsTest))
                 if (test != TransitTest.expanded || draft.template!.expandable)
                   test.name: (Icons.call_split_rounded, _testName(l10n, test)),
             },
           ),
         );
-        if (mounted && test != null) {
-          _commit((d) => d.branch(path, TransitTest.values.byName(test)));
+        if (!mounted || test == null) return;
+        if (test == 'new-layer') {
+          final label = await _sheet<String>(
+            _NamePart(
+              initial: '',
+              used: _layerNames.values.toList(),
+              layer: true,
+            ),
+          );
+          if (mounted && label != null) {
+            _commit((d) => d.branchWithLayer(path, label));
+          }
+        } else {
+          _commit((d) => d.branch(path, test));
         }
       case 'shared':
         setState(() => _component = node['id'] as String);
@@ -517,7 +549,10 @@ class _TransitEditorState extends State<TransitEditor> {
                                           142.0,
                                           295.0,
                                         ),
-                                  child: _stage(),
+                                  child: RouteLayers(
+                                    layers: _layers,
+                                    child: _stage(),
+                                  ),
                                 ),
                               Expanded(child: _tree(draft)),
                             ],
@@ -580,13 +615,25 @@ class _TransitEditorState extends State<TransitEditor> {
     final theme = Theme.of(context);
     final brightness = _brightness ?? theme.brightness;
     final dark = brightness == Brightness.dark;
-    Widget sample = TransitSample(
-      key: ValueKey((_scope, _inspect)),
-      pack: _pack,
-      scope: _scope,
-      ride: _ride,
+    // Keep the same sample alive when switching from interaction to pick
+    // mode, so an author can select the inside of an unfolded card.
+    Widget sample = TransitInspector(
+      pick: _inspect ? _pick : null,
+      child: TransitSample(
+        key: ValueKey(_scope),
+        pack: _pack,
+        scope: _scope,
+        ride: _ride,
+      ),
     );
-    if (_inspect) sample = TransitInspector(pick: _pick, child: sample);
+    if (_canvasWidth != 0) {
+      sample = Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(width: _canvasWidth + 20.0, child: sample),
+        ),
+      );
+    }
     return ColoredBox(
       color: theme.colorScheme.surfaceContainerHigh,
       child: Column(
@@ -596,7 +643,9 @@ class _TransitEditorState extends State<TransitEditor> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  _inspect ? l10n.packTapSample : l10n.packSample,
+                  _canvasWidth == 0
+                      ? (_inspect ? l10n.packTapSample : l10n.packSample)
+                      : '$_canvasWidth dp',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium,
@@ -614,11 +663,14 @@ class _TransitEditorState extends State<TransitEditor> {
                       : Icons.touch_app_outlined,
                 ),
               ),
-              PopupMenuButton<SampleRide>(
+              PopupMenuButton<Object>(
                 key: const ValueKey('tree-state'),
                 tooltip: l10n.packSampleStatus,
                 icon: const Icon(Icons.tune_rounded),
-                onSelected: (ride) => setState(() => _ride = ride),
+                onSelected: (value) => setState(() {
+                  if (value is SampleRide) _ride = value;
+                  if (value is int) _canvasWidth = value;
+                }),
                 itemBuilder: (_) => [
                   for (final mode in SampleRide.values)
                     CheckedPopupMenuItem(
@@ -627,8 +679,21 @@ class _TransitEditorState extends State<TransitEditor> {
                       checked: _ride == mode,
                       child: Text(mode.label(l10n)),
                     ),
+                  const PopupMenuDivider(),
+                  for (final (width, label) in [
+                    (0, l10n.packAuto),
+                    (320, '${l10n.packNarrow} · 320 dp'),
+                    (680, '${l10n.packWide} · 680 dp'),
+                  ])
+                    CheckedPopupMenuItem(
+                      key: ValueKey('tree-width-$width'),
+                      value: width,
+                      checked: _canvasWidth == width,
+                      child: Text(label),
+                    ),
                 ],
               ),
+              if (_layers.isNotEmpty) const RouteLayerMenu(),
               IconButton(
                 tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
                 icon: Icon(
@@ -789,7 +854,7 @@ class _TransitEditorState extends State<TransitEditor> {
                         Text(label, style: theme.textTheme.labelLarge),
                         if (condition != null)
                           Text(
-                            _conditionName(l10n, condition),
+                            _conditionName(l10n, condition, _layerNames),
                             style: theme.textTheme.bodySmall,
                           ),
                       ],

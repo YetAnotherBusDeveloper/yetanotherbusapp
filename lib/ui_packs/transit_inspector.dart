@@ -60,12 +60,17 @@ String _testName(AppLocalizations l, TransitTest test) => switch (test) {
   TransitTest.hasAlert => l.packConditionAlert,
 };
 
-String _conditionName(AppLocalizations l, String condition) {
+String _conditionName(
+  AppLocalizations l,
+  String condition, [
+  Map<String, String> layers = const {},
+]) {
   final invert = condition.startsWith('!');
-  final test = TransitTest.values.byName(
-    invert ? condition.substring(1) : condition,
-  );
-  return '${invert ? l.packInverse : l.packVisibility} · ${_testName(l, test)}';
+  final name = invert ? condition.substring(1) : condition;
+  final label = name.startsWith('layer.')
+      ? l.packLayerChoice(layers[name] ?? name.substring(6))
+      : _testName(l, TransitTest.values.byName(name));
+  return '${invert ? l.packInverse : l.packVisibility} · $label';
 }
 
 String _description(AppLocalizations l, PieceJson node, TransitScope scope) {
@@ -148,9 +153,14 @@ class _Sheet extends StatelessWidget {
 }
 
 class _NamePart extends StatefulWidget {
-  const _NamePart({required this.initial, required this.used});
+  const _NamePart({
+    required this.initial,
+    required this.used,
+    this.layer = false,
+  });
   final String initial;
   final List<String> used;
+  final bool layer;
   @override
   State<_NamePart> createState() => _NamePartState();
 }
@@ -161,10 +171,12 @@ class _NamePartState extends State<_NamePart> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final valid =
-        RegExp(r'^[a-z][a-z0-9-]{0,23}$').hasMatch(value) &&
+        (widget.layer
+            ? value.trim().isNotEmpty
+            : RegExp(r'^[a-z][a-z0-9-]{0,23}$').hasMatch(value)) &&
         !widget.used.contains(value);
     return _Sheet(
-      title: l.packExtract,
+      title: widget.layer ? l.packNewLayer : l.packExtract,
       commit: valid ? () => Navigator.pop(context, value) : null,
       controls: [
         TextFormField(
@@ -173,8 +185,8 @@ class _NamePartState extends State<_NamePart> {
           maxLength: 24,
           autocorrect: false,
           decoration: InputDecoration(
-            labelText: l.packComponentId,
-            errorText: valid
+            labelText: widget.layer ? l.packLayerTitle : l.packComponentId,
+            errorText: valid || value.isEmpty
                 ? null
                 : widget.used.contains(value)
                 ? l.packDuplicate
@@ -182,7 +194,7 @@ class _NamePartState extends State<_NamePart> {
           ),
           onChanged: (next) => setState(() => value = next),
         ),
-        Text(l.packIdentifierHint),
+        Text(widget.layer ? l.packLayerHint : l.packIdentifierHint),
       ],
     );
   }
@@ -269,6 +281,41 @@ class _LayoutOptions extends StatefulWidget {
 
 class _LayoutOptionsState extends State<_LayoutOptions> {
   late final draft = TransitDraft.clone(widget.initial);
+  Widget _layer(BuildContext context, PieceJson layer) {
+    final lang = Localizations.localeOf(context).languageCode == 'zh'
+        ? 'zh'
+        : 'en';
+    final label = layer['label'];
+    final l = AppLocalizations.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: TextFormField(
+            key: ValueKey('layer-label-${layer['key']}'),
+            maxLength: 24,
+            initialValue: label is String ? label : label[lang],
+            decoration: InputDecoration(labelText: l.packLayerTitle),
+            onChanged: (value) {
+              if (label is String) {
+                layer['label'] = value;
+              } else {
+                label[lang] = value;
+              }
+            },
+          ),
+        ),
+        Tooltip(
+          message: l.packLayerInitial,
+          child: Switch(
+            key: ValueKey('layer-initial-${layer['key']}'),
+            value: layer['initial'] == true,
+            onChanged: (value) => setState(() => layer['initial'] = value),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -290,6 +337,14 @@ class _LayoutOptionsState extends State<_LayoutOptions> {
           Text(l.packTapExplain, style: Theme.of(context).textTheme.bodySmall),
         ],
         if (widget.scope != TransitScope.arrival) ...[
+          if (draft['layers'] case final List layers) ...[
+            _label(context, l.packLayers),
+            Text(
+              l.packLayerRemove,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            for (final layer in layers) _layer(context, layer as PieceJson),
+          ],
           _choices(
             context,
             l.packDirectionsPlacement,
@@ -368,12 +423,14 @@ class _Inspector extends StatefulWidget {
     required this.inserting,
     required this.component,
     required this.names,
+    required this.layers,
   });
   final PieceJson original;
   final TransitScope scope;
   final bool inserting;
   final String? component;
   final List<String> names;
+  final Map<String, String> layers;
   @override
   State<_Inspector> createState() => _InspectorState();
 }
@@ -450,6 +507,8 @@ class _InspectorState extends State<_Inspector> {
             l.packChoose,
             'test',
             {
+              for (final layer in widget.layers.entries)
+                layer.key: l.packLayerChoice(layer.value),
               for (final test in TransitTest.values.where(scope.acceptsTest))
                 test.name: _testName(l, test),
             },
@@ -571,6 +630,8 @@ class _InspectorState extends State<_Inspector> {
             'when',
             {
               '': l.packAlways,
+              for (final layer in widget.layers.entries)
+                layer.key: l.packLayerChoice(layer.value),
               for (final test in TransitTest.values.where(scope.acceptsTest))
                 test.name: _testName(l, test),
             },

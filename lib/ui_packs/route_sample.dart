@@ -8,6 +8,7 @@ import 'pack_arrival.dart';
 import 'pack_messages.dart';
 import 'pack_route.dart';
 import 'pack_theme.dart';
+import 'route_layers.dart';
 import 'transit_actions.dart';
 import 'transit_view.dart';
 
@@ -145,62 +146,72 @@ class _PackRoutePreviewState extends State<PackRoutePreview>
           ),
         ],
       ),
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            if (plan.directions != DirectionStrip.bottom) strip,
-            Expanded(
-              child: Theme(
-                data: theme,
-                child: Material(
-                  color: theme.scaffoldBackgroundColor,
-                  child: TabBarView(
-                    controller: _tabs,
-                    children: [
-                      // Six synthetic stops per direction; the production
-                      // route uses its existing indexed, lazy scroll host.
-                      for (final sample in samples)
-                        SingleChildScrollView(
-                          key: PageStorageKey('route-sample-${sample.path}'),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (plan.header != null) ...[
-                                sample.header(),
-                                const SizedBox(height: 10),
+      body: RouteLayers(
+        layers: plan.layers,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              if (plan.directions != DirectionStrip.bottom) strip,
+              Expanded(
+                child: Theme(
+                  data: theme,
+                  child: Material(
+                    color: theme.scaffoldBackgroundColor,
+                    child: TabBarView(
+                      controller: _tabs,
+                      children: [
+                        // Six synthetic stops per direction; the production
+                        // route uses its existing indexed, lazy scroll host.
+                        for (final sample in samples)
+                          SingleChildScrollView(
+                            key: PageStorageKey('route-sample-${sample.path}'),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (plan.header != null) ...[
+                                  sample.header(),
+                                  const SizedBox(height: 10),
+                                ],
+                                for (
+                                  var i = 0;
+                                  i < sample.names.length;
+                                  i++
+                                ) ...[
+                                  if (i != 0)
+                                    SizedBox(height: plan.gap.toDouble()),
+                                  KeyedSubtree(
+                                    key: _anchors.putIfAbsent((
+                                      sample.path,
+                                      i,
+                                    ), GlobalKey.new),
+                                    child: sample.row(i),
+                                  ),
+                                ],
                               ],
-                              for (var i = 0; i < sample.names.length; i++) ...[
-                                if (i != 0)
-                                  SizedBox(height: plan.gap.toDouble()),
-                                KeyedSubtree(
-                                  key: _anchors.putIfAbsent((
-                                    sample.path,
-                                    i,
-                                  ), GlobalKey.new),
-                                  child: sample.row(i),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (plan.directions == DirectionStrip.bottom) strip,
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-              child: Text(
-                _ride.label(l10n),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: host.textTheme.labelLarge,
+              if (plan.directions == DirectionStrip.bottom) strip,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 6,
+                  horizontal: 12,
+                ),
+                child: Text(
+                  _ride.label(l10n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: host.textTheme.labelLarge,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

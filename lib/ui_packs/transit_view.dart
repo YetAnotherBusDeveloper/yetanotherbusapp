@@ -8,13 +8,14 @@ import '../l10n/app_localizations.dart';
 import 'pack.dart';
 import 'pack_health.dart';
 import 'pack_theme.dart';
+import 'route_layers.dart';
 import 'transit_actions.dart';
 
 /// Installed only around a synthetic editor sample. A pick points to an IR
 /// node; no real transit value, sample text or gesture becomes authored data.
 class TransitInspector extends InheritedWidget {
   const TransitInspector({required this.pick, required super.child, super.key});
-  final ValueChanged<TransitPiece> pick;
+  final ValueChanged<TransitPiece>? pick;
   @override
   bool updateShouldNotify(TransitInspector oldWidget) => pick != oldWidget.pick;
 }
@@ -175,16 +176,24 @@ class _TransitTileState extends State<TransitTile> {
           mask |= 1 << test.index;
         }
       }
-      _watch(mask, constraints.maxWidth);
+      final layers = template.layerMask == 0
+          ? 0
+          : RouteLayers.watch(context) & template.layerMask;
+      _watch(
+        mask | (layers << TransitTest.values.length),
+        constraints.maxWidth,
+      );
       final renderer = _Pieces(
         theme: theme,
         l10n: AppLocalizations.of(context),
         flags: flags,
+        layers: layers,
         data: data,
         scope: template.scope,
         expand: _toggle,
         inspector: context
-            .dependOnInheritedWidgetOfExactType<TransitInspector>(),
+            .dependOnInheritedWidgetOfExactType<TransitInspector>()
+            ?.pick,
         textScale: MediaQuery.textScalerOf(context).scale(16) / 16,
       );
       final root = renderer.resolve(template.root);
@@ -231,6 +240,7 @@ class _Pieces {
     required this.theme,
     required this.l10n,
     required this.flags,
+    required this.layers,
     required this.data,
     required this.scope,
     required this.expand,
@@ -240,11 +250,12 @@ class _Pieces {
   final ThemeData theme;
   final AppLocalizations l10n;
   final Set<TransitTest> flags;
+  final int layers;
   final TransitBindings data;
   final TransitScope scope;
   final VoidCallback expand;
   final double textScale;
-  final TransitInspector? inspector;
+  final ValueChanged<TransitPiece>? inspector;
   ColorScheme get colors => theme.colorScheme;
   double get radius => theme.extension<PackInk>()?.style.radius ?? 16;
 
@@ -252,16 +263,14 @@ class _Pieces {
     int? weight;
     while (true) {
       final when = piece.when;
-      if (when != null && flags.contains(when.test) == when.inverted) {
+      if (when != null && !when.matches(flags, layers)) {
         return null;
       }
       weight ??= piece.weight;
       if (piece is PieceUse) {
         piece = piece.body;
       } else if (piece is PieceChoice) {
-        piece = flags.contains(piece.test.test) != piece.test.inverted
-            ? piece.yes
-            : piece.no;
+        piece = piece.test.matches(flags, layers) ? piece.yes : piece.no;
       } else {
         if (piece is PieceSlot &&
             piece.kind == PieceKind.vehicles &&
@@ -292,7 +301,7 @@ class _Pieces {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => picker.pick(piece),
+        onTap: () => picker(piece),
         child: piece is PieceGroup ? child : IgnorePointer(child: child),
       ),
     );
@@ -320,7 +329,14 @@ class _Pieces {
       case PieceEta():
         // Do not expose the string or seconds. Even in an accented group
         // this is the app's own stale-aware ETA widget with its own palette.
-        return Align(widthFactor: 1, heightFactor: 1, child: data.eta!(piece));
+        return Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: SizedBox.square(
+            dimension: piece.size.toDouble(),
+            child: data.eta!(piece),
+          ),
+        );
       case PieceSlot():
         return switch (piece.kind) {
           PieceKind.vehicles => data.vehicles!,
@@ -486,7 +502,10 @@ class _Pieces {
       children: [
         for (var i = 0; i < children.length; i++)
           if (flex[i] == 0)
-            children[i]
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: minimum[i]),
+              child: children[i],
+            )
           else
             Expanded(flex: flex[i], child: children[i]),
       ],

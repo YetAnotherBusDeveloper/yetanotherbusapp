@@ -1614,5 +1614,14 @@
   "packBoardHere": "上車站",
   "packExitHere": "下車站",
   "packVehiclesOnMap": "車輛回報",
-  "packCaseFailed": "兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。"
+  "packCaseFailed": "兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。",
+  "packLayers": "顯示圖層",
+  "packLayerHint": "只影響本次路線畫面，不會變更偏好或行程。",
+  "packNewLayer": "新增顯示開關",
+  "packLayerTitle": "顯示名稱",
+  "packLayerChoice": "顯示開關：{name}",
+  "@packLayerChoice": {"placeholders": {"name": {"type": "String"}}},
+  "packLayerInitial": "開啟時就顯示",
+  "packLayerRemove": "移除最後一個引用時，開關也會移除。",
+  "packBoardView": "切換整列站牌顯示方式"
 }

@@ -6,9 +6,12 @@ typedef PackRoute = ({
   PackRailSide map,
   int gap,
   List<TransitAction> dock,
+  List<PackLayer> layers,
   TransitTemplate? header,
   TransitTemplate item,
 });
+
+typedef PackLayer = ({String key, PackText label, bool initial});
 
 enum DirectionStrip { top, bottom, picker }
 
@@ -125,7 +128,18 @@ enum PieceLook { icon, label, filled }
 
 enum PieceGlyph { bus, stop, clock, arrow, transfer, flag, walk, rail }
 
-typedef PieceCondition = ({TransitTest test, bool inverted});
+/// A host test OR a pre-resolved local display switch. A zero bit means no
+/// switch. An imported string is never looked up on an application object.
+final class PieceCondition {
+  const PieceCondition._(this._test, this._layer, this.inverted);
+  final TransitTest? _test;
+  final int _layer;
+  final bool inverted;
+
+  bool matches(Set<TransitTest> tests, int layers) =>
+      (_test != null ? tests.contains(_test) : layers & _layer != 0) !=
+      inverted;
+}
 
 /// Fully compiled, bounded tree. No JSON map, dynamic lookup, variable name,
 /// identifier of a real stop, live data or function is part of the IR.
@@ -136,6 +150,7 @@ final class TransitTemplate {
     required this.tap,
     required this.actions,
     required this.tests,
+    required this.layerMask,
     required this.nodeCount,
     required this.hasVehiclesSlot,
     required this.hasFleet,
@@ -147,12 +162,14 @@ final class TransitTemplate {
   static const maxNodes = 36;
   static const maxButtons = 8;
   static const maxDock = 3;
+  static const maxLayers = 3;
 
   final TransitPiece root;
   final TransitScope scope;
   final ItemTap tap;
   final Set<TransitAction> actions;
   final Set<TransitTest> tests;
+  final int layerMask;
   final int nodeCount;
   final bool hasVehiclesSlot;
   final bool hasFleet;

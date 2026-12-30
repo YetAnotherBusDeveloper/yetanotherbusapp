@@ -68,6 +68,63 @@ class _PackJump {
 /// permissions, trip ownership, the actual map and all dialogs still belong
 /// to the one live RouteDetailScreen. Never pass these objects into JSON.
 extension _RoutePackHost on _RouteDetailScreenState {
+  /// Keep the first fully visible stop in place when a layer changes the
+  /// heights of rows above it. At the top, don't scroll past the header.
+  void _holdVisiblePackStop() {
+    final pathId = _currentPathId;
+    final controller = _scrollControllers[pathId];
+    final entry = AppControllerScope.read(context).uiPacks.active;
+    if (entry == null ||
+        pathId == null ||
+        controller == null ||
+        controller.positions.length != 1 ||
+        !_packIsCurrent(entry, pathId)) {
+      return;
+    }
+    final pos = controller.position;
+    if (!pos.hasContentDimensions || pos.pixels <= pos.minScrollExtent + 1) {
+      return;
+    }
+    for (final stop in _currentPathStops) {
+      final key = _stopKeys[(pathId, stop.stopId)];
+      final child = key?.currentContext?.findRenderObject();
+      if (child is! RenderBox || !child.attached || !child.hasSize) continue;
+      final viewport = RenderAbstractViewport.maybeOf(child);
+      if (viewport == null) continue;
+      final oldY = viewport.getOffsetToReveal(child, 0).offset - pos.pixels;
+      if (oldY < 0 || oldY >= pos.viewportDimension) continue;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_packIsCurrent(entry, pathId) ||
+            controller.positions.length != 1 ||
+            controller.position != pos ||
+            !pos.hasContentDimensions) {
+          return;
+        }
+        final current = key?.currentContext?.findRenderObject();
+        if (current is! RenderBox || !current.attached || !current.hasSize) {
+          unawaited(
+            _scrollToStop(
+              pathId,
+              stop.stopId,
+              alignment: 0,
+              duration: Duration.zero,
+            ),
+          );
+          return;
+        }
+        final view = RenderAbstractViewport.maybeOf(current);
+        if (view == null) return;
+        final next = view.getOffsetToReveal(current, 0).offset - oldY;
+        if (next.isFinite && (next - pos.pixels).abs() > 1) {
+          controller.jumpTo(
+            next.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble(),
+          );
+        }
+      });
+      break;
+    }
+  }
+
   bool get _packHasMap =>
       MediaQuery.sizeOf(context).width >=
           _RouteDetailScreenState._wideLayoutBreakpoint &&
@@ -221,6 +278,7 @@ extension _RoutePackHost on _RouteDetailScreenState {
       Theme.of(context),
       stop,
       isNearest: nearest,
+      standalone: true,
     );
     final style = entry.pack.theme;
     final item = entry.pack.route!.item;

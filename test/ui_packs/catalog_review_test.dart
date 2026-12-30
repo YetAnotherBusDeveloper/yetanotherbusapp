@@ -110,6 +110,26 @@ void main() {
                       fail('Failed route subtree: ${pack.id}, $ride'),
                 ),
               );
+              // Walk the entire local display state space with one gesture
+              // per transition (at most 7 changes). Catch layouts the pack
+              // hides by default, without loading live services.
+              if (ride == SampleRide.waiting) {
+                final layers = pack.route!.layers;
+                for (var n = 1; n < (1 << layers.length); n++) {
+                  final bit = (n & -n).bitLength - 1;
+                  await tester.tap(find.byKey(const ValueKey('route-layers')));
+                  await tester.pumpAndSettle();
+                  final choice = find.byKey(
+                    ValueKey('route-layer-${layers[bit].key}'),
+                  );
+                  await tester.ensureVisible(choice);
+                  await tester.pumpAndSettle();
+                  await tester.tap(choice);
+                  await tester.pumpAndSettle();
+                  expect(tester.takeException(), isNull);
+                  expect(find.byType(ErrorWidget), findsNothing);
+                }
+              }
             }
           }
         });

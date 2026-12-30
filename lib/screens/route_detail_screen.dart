@@ -43,6 +43,7 @@ import '../ui_packs/pack_library.dart';
 import '../ui_packs/pack_messages.dart';
 import '../ui_packs/pack_route.dart';
 import '../ui_packs/pack_theme.dart';
+import '../ui_packs/route_layers.dart';
 import '../ui_packs/transit_actions.dart';
 import '../ui_packs/transit_view.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
@@ -1544,12 +1545,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ? preservedIndex
               : _tabController!.index.clamp(0, pathIds.length - 1));
 
-    if (_tabController?.length == pathIds.length) {
-      _tabController!.index = selectedIndex;
+    if (_tabController?.length == pathIds.length &&
+        _tabController!.index == selectedIndex) {
       _syncSelectedMapPathId(detail.paths[selectedIndex].pathId);
       return;
     }
 
+    // A family response can reorder paths without changing their count.
+    // Setting .index here synchronously runs the user-selection listener
+    // against the *old* detail, clearing the destination if the other path
+    // lacks that stop. Rebase from the new index without simulating a tap.
     _tabController?.dispose();
     _tabController = TabController(
       length: pathIds.length,
@@ -7492,6 +7497,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     ThemeData theme,
     StopInfo stop, {
     required bool isNearest,
+    bool standalone = false,
   }) {
     if (stop.buses.isNotEmpty) {
       final statusStyle = _vehicleStatusStyle(
@@ -7520,6 +7526,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         isPinned: isPinned,
       );
 
+      // In a composed row this may be the only way to select a vehicle,
+      // with no surrounding native tile padding. Grow the gesture, not the art.
+      final target = standalone
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(widthFactor: 1, heightFactor: 1, child: pill),
+            )
+          : pill;
       if (stop.buses.length == 1) {
         return Tooltip(
           message: _vehicleStatusTooltip(stop),
@@ -7531,7 +7545,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                 _showVehicleDetails(stop, primaryVehicle, isNearest: isNearest),
               );
             },
-            child: pill,
+            child: target,
           ),
         );
       }
@@ -7552,7 +7566,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
               ),
           ];
         },
-        child: pill,
+        child: target,
       );
     }
 
@@ -7984,7 +7998,17 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       ],
     );
     if (packTheme == null) return pane;
-    return ColoredBox(color: packTheme.scaffoldBackgroundColor, child: pane);
+    return ColoredBox(
+      color: packTheme.scaffoldBackgroundColor,
+      child: plan!.layers.isEmpty
+          ? pane
+          : RouteLayers(
+              key: ObjectKey(entry),
+              layers: plan.layers,
+              beforeChange: _holdVisiblePackStop,
+              child: pane,
+            ),
+    );
   }
 
   Widget _buildInlineMapPane(

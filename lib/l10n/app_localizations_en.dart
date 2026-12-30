@@ -5311,4 +5311,32 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get packCaseFailed =>
       'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.';
+
+  @override
+  String get packLayers => 'Display layers';
+
+  @override
+  String get packLayerHint =>
+      'Display only, for this visit. No settings or trips change.';
+
+  @override
+  String get packNewLayer => 'New display switch';
+
+  @override
+  String get packLayerTitle => 'Display name';
+
+  @override
+  String packLayerChoice(String name) {
+    return 'Switch: $name';
+  }
+
+  @override
+  String get packLayerInitial => 'Show initially';
+
+  @override
+  String get packLayerRemove =>
+      'Removing its last use also removes the switch.';
+
+  @override
+  String get packBoardView => 'Change how stops are shown';
 }

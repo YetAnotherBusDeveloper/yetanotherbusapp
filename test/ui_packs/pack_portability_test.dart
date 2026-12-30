@@ -12,6 +12,8 @@ import 'package:taiwanbus_flutter/ui_packs/pack.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_files.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_library.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
+import 'package:taiwanbus_flutter/ui_packs/route_sample.dart';
+import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 
 const source = '''
 {
@@ -28,6 +30,78 @@ const source = '''
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'route layers and templates have the same portable semantics without live services',
+    (tester) async {
+      // The browser test runs in a fake clock with no application asset
+      // server. Exercise this contract without network or dart:io. Actual
+      // bundled files are covered by catalog_review and release smoke tests.
+      final input = jsonEncode({
+        ...jsonDecode(source) as Map,
+        'components': [
+          {
+            'id': 'time',
+            'body': {
+              'type': 'choose',
+              'test': 'layer.compact',
+              'children': [
+                {'type': 'eta', 'size': 48},
+                {'type': 'eta', 'size': 62},
+              ],
+            },
+          },
+        ],
+        'surfaces': {
+          'route': {
+            'layers': [
+              {'key': 'compact', 'label': 'Compact'},
+              {'key': 'tools', 'label': 'Tools'},
+            ],
+            'item': {
+              'type': 'row',
+              'children': [
+                {'type': 'field', 'bind': 'stop'},
+                {'type': 'use', 'id': 'time'},
+                {'type': 'button', 'action': 'remind', 'when': 'layer.tools'},
+              ],
+            },
+          },
+        },
+      });
+      final pack = UiPack.decode(input);
+      expect(pack.route!.item.layerMask, 3);
+      expect(pack.transitActions, contains(TransitAction.remind));
+      expect(PackImport.parse(pack.source).pack.digest, pack.digest);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: PackRoutePreview(pack: pack),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<EtaBadge>(find.byType(EtaBadge).first).size, 62);
+      await tester.tap(find.byKey(const ValueKey('route-layers')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('route-layer-compact')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<EtaBadge>(find.byType(EtaBadge).first).size, 48);
+      expect(pack.source, UiPack.decode(input).source);
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (final invalid in [
+        pack.source.replaceFirst('"size":48', '"size":48.0'),
+        pack.source.replaceFirst('layer.compact', 'layer.unknown'),
+        pack.source.replaceFirst('"type":"eta"', '"type":"eta","sec":10'),
+      ]) {
+        expect(
+          () => UiPack.decode(invalid),
+          throwsA(isA<PackFormatException>()),
+        );
+      }
+    },
+  );
 
   test(
     'file exchange is UTF-8, bounded and contains only the validated source',

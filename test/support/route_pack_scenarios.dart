@@ -44,6 +44,138 @@ void _routePackScenarios() {
   }
 
   group('Studio routes', () {
+    for (final usePack in [true, false]) {
+      _screenTest(
+        'family path reorder retains the chosen direction and destination (pack: $usePack)',
+        initialStopId: 1,
+        initialDestinationStopId: 3,
+        (tester, repository) async {
+          if (usePack) await install(tester, 'ticket');
+          final primary = _detail(eta: 180, outboundStops: false);
+          repository.topologyRequests.single.complete(
+            _detail(outboundStops: false),
+          );
+          repository.primaryRequests.single.complete(primary);
+          await _frames(tester, 10);
+          void expectTrip() {
+            expect(tile(3), findsOneWidget);
+            if (usePack) {
+              final bound = tester.widget<PackRouteStop>(tile(3)).data;
+              expect(bound.states, contains(TransitTest.destination));
+              expect(bound.direction, '返程');
+              expect(bound.eta, isNotNull);
+              expect(
+                tester
+                    .widget<EtaBadge>(
+                      find.descendant(
+                        of: tile(3),
+                        matching: find.byType(EtaBadge),
+                      ),
+                    )
+                    .size,
+                66,
+              );
+            } else {
+              expect(
+                find.descendant(of: tile(3), matching: find.text('下車站')),
+                findsOneWidget,
+              );
+            }
+          }
+
+          expectTrip();
+          repository.familyRequests.single.completer.complete(
+            RouteDetailData(
+              route: primary.route,
+              paths: primary.paths.reversed.toList(),
+              stopsByPath: primary.stopsByPath,
+              hasLiveData: true,
+            ),
+          );
+          await _frames(tester, 10);
+          expectTrip();
+          expect(repository.primaryRequests, hasLength(1));
+        },
+      );
+    }
+
+    _screenTest(
+      'a confirmation from a retired layout cannot replace the current trip',
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+      (tester, repository) async {
+        await install(tester, 'ticket');
+        final sessions = await _watchTheTripOnScreen(tester, repository);
+        await tester.ensureVisible(tile(4));
+        await _frames(tester);
+        await tester.tap(find.text('返程站4'));
+        await _frames(tester);
+        final button = action(tile(4), TransitAction.remind);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await _frames(tester);
+        expect(key('route-pack-confirm-reminder'), findsOneWidget);
+        await host(tester).uiPacks.useOriginal();
+        await _frames(tester, 2);
+        await tester.tap(key('route-pack-confirm-reminder'));
+        await _frames(tester);
+        expect(sessions.last['destinationStopId'], 8);
+        expect(find.byType(TransitTile), findsNothing);
+      },
+    );
+
+    _screenTest(
+      'layers change a whole direction without changing the trip, request or export',
+      (tester, repository) async {
+        await install(tester, 'layers');
+        await serve(tester, repository, _detail(eta: 180));
+        final state = tester.state(find.byType(RouteDetailScreen));
+        final book = host(tester).uiPacks;
+        final entry = book.active!;
+        final original = entry.pack.source;
+        Future<void> toggle(String name) async {
+          await tester.tap(key('route-layers'));
+          await _frames(tester, 2);
+          await tester.tap(key('route-layer-$name'));
+          await _frames(tester, 2);
+        }
+
+        List<EtaBadge> times() =>
+            tester.widgetList<EtaBadge>(find.byType(EtaBadge)).toList();
+        expect(times().length, greaterThan(1));
+        expect(times().every((b) => b.size == 62), isTrue);
+        await toggle('compact');
+        expect(times().every((b) => b.size == 48), isTrue);
+        expect(find.byTooltip('收藏此站牌'), findsNothing);
+        await toggle('tools');
+        expect(find.byTooltip('收藏此站牌'), findsWidgets);
+        final list = find
+            .ancestor(of: tile(2), matching: find.byType(ListView))
+            .first;
+        await tester.drag(list, const Offset(0, -430));
+        await _frames(tester);
+        final anchor = find.byType(PackRouteStop).hitTestable().first;
+        final kept = tester.widget<PackRouteStop>(anchor).key!;
+        await toggle('compact');
+        expect(times().every((b) => b.size == 62), isTrue);
+        expect(find.byKey(kept), findsOneWidget);
+        await tester.tap(find.text('去程'));
+        await _frames(tester, 7);
+        expect(tile(1, 0), findsOneWidget);
+        expect(find.byTooltip('收藏此站牌'), findsWidgets);
+        expect(book.active!.pack.source, original);
+        expect(tester.state(find.byType(RouteDetailScreen)), same(state));
+        expect(repository.primaryRequests, hasLength(1));
+        expect(repository.topologyRequests, hasLength(1));
+        expect(repository.familyRequests, hasLength(1));
+        await book.useOriginal();
+        await _frames(tester, 2);
+        await book.activate(entry);
+        await _frames(tester, 2);
+        expect(find.byTooltip('收藏此站牌'), findsNothing);
+        expect(times().every((b) => b.size == 62), isTrue);
+      },
+    );
     _screenTest(
       'topology and live rows use one request; switching paths and restoring do not reload',
       (tester, repository) async {

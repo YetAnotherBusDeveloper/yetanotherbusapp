@@ -226,6 +226,13 @@ void main() {
       await tester.tap(find.byType(EtaBadge));
       await tester.pumpAndSettle();
       expect(find.text('Favorite stop'), findsOneWidget);
+      await tap(tester, 'tree-test');
+      // Switching back to edit mode must not hide the revealed controls.
+      expect(find.text('Favorite stop'), findsOneWidget);
+      await tester.tapAt(tester.getCenter(find.text('Favorite stop')));
+      await tester.pumpAndSettle();
+      expect(key('piece-action-favorite'), findsOneWidget);
+      await tap(tester, 'piece-apply');
       await tap(tester, 'tree-full');
       expect(find.byType(PackRoutePreview), findsOneWidget);
       await tester.pageBack();
@@ -303,6 +310,45 @@ void main() {
   );
 
   testWidgets(
+    'create a shared display switch, inspect its other side and prune the last use',
+    (tester) async {
+      await show(tester, fixture(), size: const Size(1080, 890));
+      await tap(tester, 'tree-start');
+      await tap(tester, 'piece-more-root');
+      await tap(tester, 'piece-tool-branch');
+      await tap(tester, 'piece-tool-new-layer');
+      await tester.enterText(key('piece-id'), 'Express');
+      await tester.pumpAndSettle();
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'piece-0-0');
+      await tap(tester, 'piece-times-plain');
+      await tap(tester, 'piece-apply');
+      expect(
+        tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times,
+        DepartureTimeStyle.plain,
+      );
+      await tap(tester, 'route-layers');
+      expect(find.text('Express'), findsOneWidget);
+      await tap(tester, 'route-layer-view-1');
+      expect(
+        tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times,
+        DepartureTimeStyle.filled,
+      );
+      await tap(tester, 'tree-layout');
+      await tester.enterText(key('layer-label-view-1'), 'Reading mode');
+      await tap(tester, 'layer-initial-view-1');
+      await tap(tester, 'piece-apply');
+      await tap(tester, 'piece-more-root');
+      await tap(tester, 'piece-tool-no');
+      expect(key('route-layers'), findsNothing);
+      await tap(tester, 'tree-undo');
+      await tap(tester, 'tree-done');
+      expect(result!.route!.layers.single.label.en, 'Reading mode');
+      expect(result!.route!.layers.single.initial, isFalse);
+    },
+  );
+
+  testWidgets(
     'invalid deletion leaves working preview and history; Back discards changes',
     (tester) async {
       await show(tester, fixture());
@@ -322,6 +368,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, isNull);
       expect(key('launch'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a phone author can inspect wide-only branches without changing the document',
+    (tester) async {
+      await show(tester, example('radar'));
+      expect(find.byTooltip('Favorite stop'), findsNothing);
+      await tap(tester, 'tree-state');
+      await tap(tester, 'tree-width-680');
+      expect(find.byTooltip('Favorite stop'), findsOneWidget);
+      await tap(tester, 'tree-state');
+      await tap(tester, 'tree-width-320');
+      expect(find.byTooltip('Favorite stop'), findsNothing);
+      await tap(tester, 'tree-done');
+      expect(result!.digest, example('radar').digest);
     },
   );
 

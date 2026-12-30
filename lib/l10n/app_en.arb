@@ -1661,5 +1661,14 @@
   "packBoardHere": "Boarding stop",
   "packExitHere": "Destination",
   "packVehiclesOnMap": "Reported buses",
-  "packCaseFailed": "The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead."
+  "packCaseFailed": "The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.",
+  "packLayers": "Display layers",
+  "packLayerHint": "Display only, for this visit. No settings or trips change.",
+  "packNewLayer": "New display switch",
+  "packLayerTitle": "Display name",
+  "packLayerChoice": "Switch: {name}",
+  "@packLayerChoice": {"placeholders": {"name": {"type": "String"}}},
+  "packLayerInitial": "Show initially",
+  "packLayerRemove": "Removing its last use also removes the switch.",
+  "packBoardView": "Change how stops are shown"
 }

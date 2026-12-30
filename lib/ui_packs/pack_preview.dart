@@ -184,7 +184,8 @@ class _PackPreviewState extends State<_PackPreview> {
               const SizedBox(height: 10),
               Text(l10n.packArrivalHint),
             ],
-            if (newActions.isNotEmpty || (info && rowActions.isNotEmpty)) ...[
+            if (newActions.isNotEmpty ||
+                ((old == null || info) && rowActions.isNotEmpty)) ...[
               const SizedBox(height: 10),
               Text(
                 newActions.isNotEmpty
@@ -410,26 +411,28 @@ class _PackPreviewState extends State<_PackPreview> {
     final compact = size.height < 460 && size.width >= 480;
     final dark =
         (_brightness ?? Theme.of(context).brightness) == Brightness.dark;
+    void showRoute() => _showSurface(
+      PackRoutePreview(
+        pack: pack,
+        onFailure: () {
+          if (mounted) {
+            setState(() {
+              _failedSurface = true;
+              _healthy = false;
+            });
+          }
+        },
+      ),
+    );
+    final routeButton = pack.route != null && size.height >= 560;
     final controls = <Widget>[
-      if (pack.route != null)
+      if (pack.route != null && !routeButton)
         IconButton(
           key: const ValueKey('pack-preview-route'),
           tooltip: l10n.packPreviewRoute,
           color: colors.onSecondaryContainer,
           icon: const Icon(Icons.route_outlined),
-          onPressed: () => _showSurface(
-            PackRoutePreview(
-              pack: pack,
-              onFailure: () {
-                if (mounted) {
-                  setState(() {
-                    _failedSurface = true;
-                    _healthy = false;
-                  });
-                }
-              },
-            ),
-          ),
+          onPressed: showRoute,
         ),
       IconButton(
         key: const ValueKey('pack-preview-brightness'),
@@ -467,10 +470,23 @@ class _PackPreviewState extends State<_PackPreview> {
       children: [
         if (_conflict) Text(l10n.packConflict),
         if (_healthy == false) Text(l10n.packLoadError),
-        FilledButton(
-          key: const ValueKey('pack-primary'),
-          onPressed: _busy || _healthy != true ? null : _apply,
-          child: Text(_primary(l10n)),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 10,
+          children: [
+            if (routeButton)
+              OutlinedButton.icon(
+                key: const ValueKey('pack-preview-route'),
+                icon: const Icon(Icons.route_outlined),
+                label: Text(l10n.packPreviewRoute),
+                onPressed: showRoute,
+              ),
+            FilledButton(
+              key: const ValueKey('pack-primary'),
+              onPressed: _busy || _healthy != true ? null : _apply,
+              child: Text(_primary(l10n)),
+            ),
+          ],
         ),
       ],
     );
