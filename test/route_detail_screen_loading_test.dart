@@ -389,13 +389,14 @@ void _screenTest(
   int? initialStopId,
   int? initialDestinationStopId,
   RouteEtaAccuracy? Function()? etaAccuracy,
+  _Repository Function()? repositoryFactory,
 }) {
   testWidgets(name, (tester) async {
     SharedPreferences.setMockInitialValues({});
     final previousLocation = GeolocatorPlatform.instance;
     GeolocatorPlatform.instance = _NoLocation();
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    final repository = _Repository();
+    final repository = repositoryFactory?.call() ?? _Repository();
     repository.recentDetail = recentDetail?.call();
     repository.etaAccuracy = etaAccuracy?.call();
     final controller = await _controller(repository);

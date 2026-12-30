@@ -6885,10 +6885,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) {
         final bottomTheme = Theme.of(sheetContext);
         return SafeArea(
-          child: Padding(
+          // Long vehicle notes, larger fonts or a landscape viewport can
+          // put the pin and map actions below a fixed-height bottom sheet.
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,

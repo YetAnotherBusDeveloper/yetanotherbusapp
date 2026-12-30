@@ -1,5 +1,38 @@
 part of '../route_detail_screen_loading_test.dart';
 
+class _ToolRequests extends _Repository {
+  final calls = <String>[];
+
+  @override
+  Future<List<RouteSummary>> getRouteFamily(
+    RouteSummary route, {
+    required BusProvider provider,
+  }) async => [route];
+
+  @override
+  Future<Map<String, bool>> fetchHolidaysForYear(int year) async => {};
+
+  @override
+  Future<List<RouteOperator>> fetchRouteOperators(String routeId) async {
+    calls.add('operator:$routeId');
+    return const [RouteOperator(operatorId: 'fixture', name: '測試客運')];
+  }
+
+  @override
+  Future<List<RouteScheduleEntry>> fetchStopEstimatedTimes(
+    String routeId,
+  ) async {
+    calls.add('stop:$routeId');
+    return const [];
+  }
+
+  @override
+  Future<List<RouteScheduleEntry>> fetchRouteSchedule(String routeId) async {
+    calls.add('line:$routeId');
+    return const [];
+  }
+}
+
 /// Share the real launch, request, foreground, map and monitor harness with
 /// the unmodified route scenarios. Never stand up a second Studio controller.
 void _routePackScenarios() {
@@ -372,6 +405,150 @@ void _routePackScenarios() {
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    for (final usePack in [false, true]) {
+      _screenTest(
+        'vehicle slot opens a scrollable native sheet on short screens (pack: $usePack)',
+        (tester, repository) async {
+          if (usePack) await install(tester, 'radar');
+          await serve(tester, repository, _detail(eta: 120, withBus: true));
+          await tester.tap(key('route-detail-trailing-status-1-1'));
+          await _frames(tester, 7);
+          expect(find.text('TEST-001'), findsOneWidget);
+          final pin = key('route-detail-pin-bus-button');
+          expect(pin, findsOneWidget);
+          tester.view
+            ..physicalSize = const Size(640, 320)
+            ..devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _frames(tester);
+          await tester.ensureVisible(pin);
+          await _frames(tester);
+          expect(pin.hitTestable(), findsOneWidget);
+          expect(find.byType(SimpleDialog), findsNothing);
+          expect(repository.primaryRequests, hasLength(1));
+        },
+      );
+    }
+
+    for (final route in [false, true]) {
+      _screenTest(
+        'favorite button requires the native group choice and keeps exact ids (route: $route)',
+        (tester, repository) async {
+          await install(tester, 'radar');
+          final controller = host(tester);
+          await controller.addFavoriteGroup(
+            '測試分組',
+            kind: route ? FavoriteGroupKind.route : FavoriteGroupKind.boarding,
+          );
+          await serve(tester, repository, _detail(eta: 240));
+          final button = route
+              ? action(find.byType(TransitTile), TransitAction.saveRoute)
+              : action(tile(2), TransitAction.favorite);
+          await tester.ensureVisible(button);
+          await _frames(tester);
+          await tester.tap(button);
+          await _frames(tester, 7);
+          expect(controller.favoriteGroups['測試分組'], isEmpty);
+          expect(find.text('選擇最愛群組'), findsOneWidget);
+          await tester.tap(find.text('測試分組'));
+          await _frames(tester, 7);
+          final result = controller.favoriteGroups['測試分組']!.single;
+          if (route) {
+            final saved = result as FavoriteRoute;
+            expect(saved.routeId, 'TPE500');
+            expect(saved.routeKey, 500);
+          } else {
+            final saved = result as FavoriteStop;
+            expect(saved.routeKey, 500);
+            expect(saved.pathId, 1);
+            expect(saved.stopId, 2);
+            expect(saved.destinationStopId, isNull);
+            expect(find.byType(AlertDialog), findsOneWidget);
+          }
+        },
+      );
+    }
+
+    _screenTest(
+      'the composed stop schedule opens the native timetable for the tapped stop',
+      repositoryFactory: _ToolRequests.new,
+      (tester, repository) async {
+        await install(tester, 'ticket');
+        await serve(tester, repository, _detail(eta: 240));
+        final calls = (repository as _ToolRequests).calls;
+        expect(calls, isEmpty);
+        await tester.tap(find.text('返程站2'));
+        await _frames(tester);
+        final schedule = action(tile(2), TransitAction.schedule);
+        await tester.ensureVisible(schedule);
+        await tester.tap(schedule);
+        await _frames(tester, 7);
+        expect(calls, ['stop:TPE500']);
+        final sheet = find.byType(DraggableScrollableSheet);
+        expect(
+          find.descendant(of: sheet, matching: find.text('返程站2')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: sheet, matching: find.text('測試路線・預計時刻')),
+          findsOneWidget,
+        );
+        expect(find.byType(SimpleDialog), findsNothing);
+      },
+    );
+
+    _screenTest(
+      'the composed route information control still opens the native route dialog',
+      repositoryFactory: _ToolRequests.new,
+      (tester, repository) async {
+        await install(tester, 'ticket');
+        await serve(tester, repository, _detail(eta: 240));
+        final calls = (repository as _ToolRequests).calls;
+        expect(calls, isEmpty);
+        await tester.tap(key('route-pack-dock-info'));
+        await _frames(tester, 7);
+        expect(calls, unorderedEquals(['operator:TPE500', 'line:TPE500']));
+        final dialog = find.byType(AlertDialog);
+        expect(
+          find.descendant(of: dialog, matching: find.text('測試路線')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: dialog, matching: find.text('收藏路線')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    _screenTest(
+      'jump and trip buttons focus the original target and drawer without editing the trip',
+      initialStopId: 3,
+      initialDestinationStopId: 8,
+      (tester, repository) async {
+        await install(tester, 'radar');
+        final sessions = await _watchTheTripOnScreen(tester, repository);
+        final list = find
+            .ancestor(of: tile(3), matching: find.byType(ListView))
+            .first;
+        await tester.drag(list, const Offset(0, 800));
+        await _frames(tester, 7);
+        await tester.tap(
+          action(find.byType(TransitTile), TransitAction.jumpDestination),
+        );
+        await _frames(tester, 12);
+        expect(tile(8).hitTestable(), findsOneWidget);
+        await tester.tap(key('route-pack-dock-trip'));
+        await _frames(tester, 7);
+        expect(find.byType(Drawer), findsOneWidget);
+        expect(find.text('背景乘車提醒'), findsOneWidget);
+        expect(sessions.last['boardingStopId'], 3);
+        expect(sessions.last['destinationStopId'], 8);
+        expect(repository.primaryRequests, hasLength(1));
       },
     );
 
