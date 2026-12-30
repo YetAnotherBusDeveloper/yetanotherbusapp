@@ -12,6 +12,7 @@ import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../ui_packs/pack.dart';
+import '../ui_packs/pack_library.dart';
 import '../ui_packs/pack_station.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_station_name.dart';
@@ -160,7 +161,8 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
     if (sides.isEmpty) {
       return Center(child: Text(l10n.stationNoSides));
     }
-    final pack = AppControllerScope.read(context).uiPacks.active?.pack;
+    final activation = AppControllerScope.read(context).uiPacks.activation;
+    final pack = activation?.pack;
     if (pack != null && pack.station != null) {
       final overview = pack.station!.sides == PackStationSides.overview;
       final total = sides.fold<int>(0, (n, side) => n + side.routes.length);
@@ -176,7 +178,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
             context,
             side,
             index,
-            pack: pack,
+            activation: activation,
             // An overview is one board, not one set of ads per heading.
             position: overview ? offset + index : index,
             count: overview ? total : side.routes.length,
@@ -185,6 +187,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
         before += side.routes.length;
       }
       return PackStationBody(
+        key: ObjectKey(activation),
         pack: pack,
         sides: groups,
         refreshing: _loading,
@@ -248,7 +251,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
     int index, {
     required int position,
     required int count,
-    UiPack? pack,
+    PackActivation? activation,
   }) {
     final l10n = AppLocalizations.of(context);
     final result = side.routes[index].result;
@@ -265,8 +268,11 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
         : (side.direction ?? l10n.stationSideLabel(side.label));
     final controller = AppControllerScope.read(context);
     final seconds = controller.settings.alwaysShowSeconds;
-    final entry = controller.uiPacks.active;
     void open() {
+      if (activation != null &&
+          !identical(activation, controller.uiPacks.activation)) {
+        return;
+      }
       Navigator.of(context).pushNamed(
         AppRoutes.routeDetailPath(
           provider: widget.provider,
@@ -280,7 +286,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
 
     return Column(
       children: [
-        if (pack == null)
+        if (activation == null)
           Card(
             child: ListTile(
               leading: EtaBadge(stop: stop, alwaysShowSeconds: seconds),
@@ -292,15 +298,13 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
           )
         else
           PackStationTile(
-            pack: pack,
+            pack: activation.pack,
             route: route.transitName,
             direction: direction,
             stop: stop,
             alwaysShowSeconds: seconds,
             onTap: open,
-            onFailure: entry == null || !identical(entry.pack, pack)
-                ? null
-                : () => unawaited(controller.uiPacks.recover(entry)),
+            onFailure: () => unawaited(controller.uiPacks.recover(activation)),
           ),
         if (count > 1 && position == (count / 2).ceil() - 1)
           const AdBannerWidget(minimumDensity: 3, isInline: true),

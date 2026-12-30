@@ -99,30 +99,119 @@ void _routePackScenarios() {
       );
     }
 
-    _screenTest(
-      'a confirmation from a retired layout cannot replace the current trip',
-      initialStopId: 3,
-      initialDestinationStopId: 8,
-      (tester, repository) async {
-        await install(tester, 'ticket');
-        final sessions = await _watchTheTripOnScreen(tester, repository);
-        await tester.ensureVisible(tile(4));
-        await _frames(tester);
-        await tester.tap(find.text('返程站4'));
-        await _frames(tester);
-        final button = action(tile(4), TransitAction.remind);
-        await tester.ensureVisible(button);
-        await tester.tap(button);
-        await _frames(tester);
-        expect(key('route-pack-confirm-reminder'), findsOneWidget);
-        await host(tester).uiPacks.useOriginal();
-        await _frames(tester, 2);
-        await tester.tap(key('route-pack-confirm-reminder'));
-        await _frames(tester);
-        expect(sessions.last['destinationStopId'], 8);
-        expect(find.byType(TransitTile), findsNothing);
-      },
-    );
+    for (final reuse in [false, true]) {
+      _screenTest(
+        'a confirmation from a retired layout cannot replace the current trip (reactivate: $reuse)',
+        initialStopId: 3,
+        initialDestinationStopId: 8,
+        (tester, repository) async {
+          await install(tester, 'ticket');
+          final sessions = await _watchTheTripOnScreen(tester, repository);
+          await tester.ensureVisible(tile(4));
+          await _frames(tester);
+          await tester.tap(find.text('返程站4'));
+          await _frames(tester);
+          final button = action(tile(4), TransitAction.remind);
+          await tester.ensureVisible(button);
+          await tester.tap(button);
+          await _frames(tester);
+          expect(key('route-pack-confirm-reminder'), findsOneWidget);
+          final library = host(tester).uiPacks;
+          final entry = library.active!;
+          await library.useOriginal();
+          // No intermediate paint: a key based on the installed record would
+          // now be valid again even though this gesture has been revoked.
+          if (reuse) await library.activate(entry);
+          await _frames(tester, 2);
+          await tester.tap(key('route-pack-confirm-reminder'));
+          await _frames(tester, 8);
+          expect(sessions.last['destinationStopId'], 8);
+          expect(button, findsNothing);
+          expect(find.byType(TransitTile), reuse ? findsWidgets : findsNothing);
+        },
+      );
+    }
+
+    for (final staleAtLoad in [true, false]) {
+      _screenTest(
+        'an expired vehicle leaves fleet, selector and conditions together (already stale: $staleAtLoad)',
+        (tester, repository) async {
+          final library = host(tester).uiPacks;
+          final layout = UiPack.decode(
+            jsonEncode({
+              'schema': 1,
+              'id': 'rider.expiry',
+              'name': 'Expiry',
+              'author': 'QA',
+              'version': 1,
+              'pages': [
+                {
+                  'id': 'go',
+                  'title': 'Go',
+                  'blocks': [
+                    {'type': 'departures'},
+                  ],
+                },
+              ],
+              'surfaces': {
+                'route': {
+                  'header': {
+                    'type': 'column',
+                    'children': [
+                      {
+                        'type': 'button',
+                        'action': 'info',
+                        'when': 'hasVehicles',
+                      },
+                      {'type': 'fleet'},
+                    ],
+                  },
+                  'item': {
+                    'type': 'row',
+                    'children': [
+                      {'type': 'field', 'bind': 'stop'},
+                      {
+                        'type': 'button',
+                        'action': 'favorite',
+                        'when': 'hasVehicles',
+                      },
+                      {'type': 'vehicles'},
+                      {'type': 'eta'},
+                    ],
+                  },
+                },
+              },
+            }),
+          );
+          await library.activate(
+            await library.install(layout, PackOrigin.local),
+          );
+          await serve(
+            tester,
+            repository,
+            _detail(
+              eta: 300,
+              withBus: true,
+              updatedAt: DateTime.now()
+                  .subtract(maxRealtimeStopAge)
+                  .add(Duration(seconds: staleAtLoad ? -60 : 6)),
+            ),
+          );
+          if (!staleAtLoad) {
+            expect(key('route-pack-fleet-0'), findsOneWidget);
+            expect(key('route-detail-trailing-status-1-1'), findsOneWidget);
+            expect(find.byType(TransitActionButton), findsNWidgets(2));
+            await tester.pump(const Duration(seconds: 7));
+          }
+          expect(key('route-pack-fleet-0'), findsNothing);
+          expect(find.byType(TransitActionButton), findsNothing);
+          expect(key('route-detail-trailing-status-1-1'), findsNothing);
+          expect(tile(1), findsOneWidget);
+          expect(find.byType(EtaBadge), findsWidgets);
+          expect(repository.primaryRequests, hasLength(1));
+        },
+      );
+    }
 
     _screenTest(
       'layers change a whole direction without changing the trip, request or export',

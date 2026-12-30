@@ -91,6 +91,16 @@ final class InstalledPack {
   }
 }
 
+/// The same installed document may be enabled more than once, even within
+/// one frame. A previously painted view, gesture or pending confirmation must
+/// not regain authority when the rider switches back. Never persisted.
+final class PackActivation {
+  PackActivation._(this.entry);
+
+  final InstalledPack entry;
+  UiPack get pack => entry.pack;
+}
+
 /// Per-controller, deliberately not part of AppSettings or account sync.
 /// Serializing activation, acknowledgement and updates prevents a delayed
 /// frame from confirming a different install or reviving a removed pack.
@@ -105,7 +115,7 @@ class PackLibrary extends ChangeNotifier {
   final PackStore _store;
   final _slots = <int, InstalledPack>{};
   final _damaged = <int>{};
-  InstalledPack? _active;
+  PackActivation? _activation;
   Future<void>? _tail;
   Future<void>? _bootstrap;
   bool _disposed = false;
@@ -113,7 +123,8 @@ class PackLibrary extends ChangeNotifier {
   bool _loaded = false;
   bool _recovered = false;
 
-  InstalledPack? get active => _active;
+  InstalledPack? get active => _activation?.entry;
+  PackActivation? get activation => _activation;
   bool get recovered => _recovered;
   List<InstalledPack> get installed => List.unmodifiable(_slots.values);
   List<int> get damaged => List.unmodifiable(_damaged);
@@ -151,7 +162,7 @@ class PackLibrary extends ChangeNotifier {
     // A catalog deep link can be opened before onboarding finishes. If the
     // rider has opted in during this process, the pending marker is ours, not
     // evidence of an interrupted launch. Keep waiting for the real home frame.
-    if (_active != null) return;
+    if (active != null) return;
     try {
       final selected = await _store.read(_selection);
       if (selected == null) return;
@@ -179,27 +190,27 @@ class PackLibrary extends ChangeNotifier {
   Future<void> _arm(InstalledPack entry) async {
     await _store.write(_selection, '!${entry.slot}');
     _pending = true;
-    _active = entry;
+    _activation = PackActivation._(entry);
     _recovered = false;
     _changed();
   }
 
-  Future<void> acknowledge(InstalledPack entry) => _serial(() async {
-    if (!_pending || !identical(_active, entry)) return;
+  Future<void> acknowledge(PackActivation attempt) => _serial(() async {
+    if (!_pending || !identical(_activation, attempt)) return;
     try {
-      await _store.write(_selection, entry._confirmed);
+      await _store.write(_selection, attempt.entry._confirmed);
       _pending = false;
     } catch (_) {
       await _reset(recovered: true);
     }
   });
 
-  Future<void> recover(InstalledPack entry) => _serial(() async {
-    if (identical(_active, entry)) await _reset(recovered: true);
+  Future<void> recover(PackActivation attempt) => _serial(() async {
+    if (identical(_activation, attempt)) await _reset(recovered: true);
   });
 
   Future<void> _reset({bool recovered = false}) async {
-    _active = null;
+    _activation = null;
     _pending = false;
     _recovered = recovered;
     _changed();
@@ -211,7 +222,9 @@ class PackLibrary extends ChangeNotifier {
     }
   }
 
-  Future<void> useOriginal() => _serial(_reset);
+  Future<void> useOriginal({PackActivation? ifCurrent}) => _serial(() async {
+    if (ifCurrent == null || identical(_activation, ifCurrent)) await _reset();
+  });
 
   Future<void> load() => _serial(_load);
 
@@ -258,19 +271,19 @@ class PackLibrary extends ChangeNotifier {
       });
 
   Future<void> _replace(InstalledPack next) async {
-    final replacingActive = _active?.slot == next.slot;
+    final replacingActive = active?.slot == next.slot;
     if (replacingActive) await _store.write(_selection, '!${next.slot}');
     try {
       await _store.write(_key(next.slot), next._encode());
     } catch (_) {
       if (replacingActive && !_pending) {
-        await _store.write(_selection, _active!._confirmed);
+        await _store.write(_selection, active!._confirmed);
       }
       rethrow;
     }
     _slots[next.slot] = next;
     if (replacingActive) {
-      _active = next;
+      _activation = PackActivation._(next);
       _pending = true;
     }
     _changed();
@@ -278,7 +291,7 @@ class PackLibrary extends ChangeNotifier {
 
   Future<void> activate(InstalledPack entry) => _serial(() async {
     _requireCurrent(entry);
-    if (!identical(entry, _active)) await _arm(entry);
+    if (!identical(entry, active)) await _arm(entry);
   });
 
   Future<void> rollBack(InstalledPack entry) => _serial(() async {
@@ -290,7 +303,7 @@ class PackLibrary extends ChangeNotifier {
 
   Future<void> remove(InstalledPack entry) => _serial(() async {
     _requireCurrent(entry);
-    if (identical(_active, entry)) await _reset();
+    if (identical(active, entry)) await _reset();
     await _store.write(_key(entry.slot), null);
     _slots.remove(entry.slot);
     _changed();

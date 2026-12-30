@@ -372,6 +372,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
   Map<int, int> _nearestStopByPath = const <int, int>{};
   final _stopKeys = <(int, int), GlobalKey>{};
   ValueNotifier<Key?>? _expandedPackStop;
+  ({PackTheme style, ThemeData base, ThemeData resolved})? _routePalette;
   final Map<int, ScrollController> _scrollControllers =
       <int, ScrollController>{};
   final PinnedBusService _pinnedBusService = const PinnedBusService();
@@ -7822,11 +7823,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     ThemeData theme,
     AppController controller,
     RouteDetailData detail,
-    InstalledPack? entry,
+    PackActivation? entry,
   ) {
     final l10n = AppLocalizations.of(context);
     final plan = entry?.pack.route;
-    final packTheme = entry?.pack.theme.resolve(theme);
+    final packTheme = _routeTheme(entry, theme);
     final bottom = plan?.directions == DirectionStrip.bottom;
     final nativeTabs = LayoutBuilder(
       builder: (context, constraints) {
@@ -8375,7 +8376,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                         canUseWideLayout &&
                         _showWideMapPanel &&
                         currentPathId != null;
-                    final active = controller.uiPacks.active;
+                    final active = controller.uiPacks.activation;
                     final entry = active?.pack.route == null ? null : active;
                     final stopsPane = _buildStopsPane(
                       context,

@@ -39,7 +39,7 @@ class _MainTransitShellState extends State<MainTransitShell>
   final _pages =
       <
         TransitMode,
-        ({bool active, bool mobile, InstalledPack? entry, Widget page})
+        ({bool active, bool mobile, PackActivation? entry, Widget page})
       >{};
   late final AnimationController _modeTransitionController;
 
@@ -122,11 +122,11 @@ class _MainTransitShellState extends State<MainTransitShell>
     final library = AppControllerScope.read(context).uiPacks;
     return ListenableBuilder(
       listenable: library,
-      builder: (context, _) => _buildShell(context, library.active),
+      builder: (context, _) => _buildShell(context, library.activation),
     );
   }
 
-  Widget _buildShell(BuildContext context, InstalledPack? entry) {
+  Widget _buildShell(BuildContext context, PackActivation? entry) {
     // Content is keyed by mode identity, never its presentation order.
     final isMobile =
         MediaQuery.sizeOf(context).width < kDesktopNavigationRailBreakpoint;
@@ -175,7 +175,7 @@ class _MainTransitShellState extends State<MainTransitShell>
   Widget _pageForMode(
     TransitMode mode, {
     required bool isMobile,
-    required InstalledPack? entry,
+    required PackActivation? entry,
   }) {
     final active = mode == _currentMode;
     final cached = _pages[mode];

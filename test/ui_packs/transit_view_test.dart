@@ -246,39 +246,21 @@ void main() {
   );
 
   testWidgets(
-    'fleet uses only unexpired reports and sends a single bound gesture',
+    'fleet sends a single bound gesture and distinguishes missing reports',
     (tester) async {
       final pack = example('radar');
       final jumped = <int>[];
-      final now = DateTime.now();
       await show(
         tester,
         pack,
         PackFleet(
           loading: false,
           positions: [
-            (
-              name: 'Old',
-              count: 4,
-              expires: now.subtract(const Duration(minutes: 2)),
-              jump: () => jumped.add(0),
-            ),
-            (
-              name: 'Central',
-              count: 1,
-              expires: now.add(const Duration(minutes: 2)),
-              jump: () => jumped.add(1),
-            ),
-            (
-              name: 'Museum',
-              count: 2,
-              expires: null,
-              jump: () => jumped.add(2),
-            ),
+            (name: 'Central', count: 1, jump: () => jumped.add(1)),
+            (name: 'Museum', count: 2, jump: () => jumped.add(2)),
           ],
         ),
       );
-      expect(find.text('Old'), findsNothing);
       expect(find.text('Central'), findsOneWidget);
       await tester.tap(find.text('Museum'));
       expect(jumped, [2]);

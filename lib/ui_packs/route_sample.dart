@@ -365,7 +365,6 @@ class _RouteSample {
               (
                 name: name(i),
                 count: i == 1 ? 2 : 1,
-                expires: null,
                 jump: () {
                   if (onJump == null) {
                     packNotice(context, l10n.packSampleBus(name(i)));

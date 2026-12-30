@@ -162,6 +162,7 @@ void main() {
     await first.restore();
     final entry = await first.install(UiPack.decode(source), PackOrigin.local);
     await first.activate(entry);
+    final attempt = first.activation!;
     final actions = <PackAction>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -175,7 +176,7 @@ void main() {
             departures: (_) => throw StateError('not declared'),
             open: actions.add,
             onFrame: (healthy) {
-              if (healthy) first.acknowledge(entry);
+              if (healthy) first.acknowledge(attempt);
             },
           ),
         ),

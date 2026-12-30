@@ -23,7 +23,7 @@ import 'pack_widgets.dart';
 class PackHome extends StatefulWidget {
   const PackHome({required this.entry, required this.selectMode, super.key});
 
-  final InstalledPack entry;
+  final PackActivation entry;
   final ValueChanged<TransitMode> selectMode;
 
   @override
@@ -31,6 +31,13 @@ class PackHome extends StatefulWidget {
 }
 
 class _PackHomeState extends State<PackHome> {
+  bool get _current =>
+      mounted &&
+      identical(
+        AppControllerScope.read(context).uiPacks.activation,
+        widget.entry,
+      );
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +50,7 @@ class _PackHomeState extends State<PackHome> {
   }
 
   void _open(PackAction target) {
+    if (!_current) return;
     final navigator = Navigator.of(context);
     switch (target) {
       case PackAction.search:
@@ -69,7 +77,9 @@ class _PackHomeState extends State<PackHome> {
 
   Future<void> _restore() async {
     try {
-      await AppControllerScope.read(context).uiPacks.useOriginal();
+      await AppControllerScope.read(
+        context,
+      ).uiPacks.useOriginal(ifCurrent: widget.entry);
     } on PackLibraryError catch (error) {
       if (mounted) packFailure(context, error);
     }
@@ -176,7 +186,9 @@ class _PackHomeState extends State<PackHome> {
                       stop: stop,
                       direction: details,
                       badge: badge,
-                      open: open,
+                      open: () {
+                        if (_current) open();
+                      },
                       onFailure: () => unawaited(library.recover(entry)),
                     ),
             ),

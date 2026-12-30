@@ -1165,7 +1165,7 @@ void main() {
       final library = controller.uiPacks;
       final installed = await library.install(v1, PackOrigin.catalog);
       await library.activate(installed);
-      await library.acknowledge(installed);
+      await library.acknowledge(library.activation!);
       await tester.pumpAndSettle();
       expect(library.active!.pack.digest, v1.digest);
       expect(find.text(l10n.packUpdateAvailable), findsOneWidget);

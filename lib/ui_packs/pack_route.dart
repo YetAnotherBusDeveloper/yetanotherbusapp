@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -147,74 +145,18 @@ class PackRouteStrip extends StatelessWidget {
   }
 }
 
-typedef FleetPosition = ({
-  String name,
-  int count,
-  DateTime? expires,
-  VoidCallback jump,
-});
+typedef FleetPosition = ({String name, int count, VoidCallback jump});
 
 /// A bounded-height, lazy view over reported vehicle stops. The only gesture
-/// scrolls to a host-provided anchor; no coordinates or vehicle IDs cross over.
-class PackFleet extends StatefulWidget {
+/// scrolls to a host-provided anchor. Report expiry, including the case where
+/// the fleet itself is conditionally hidden, belongs to the live host.
+class PackFleet extends StatelessWidget {
   const PackFleet({required this.positions, required this.loading, super.key});
   final List<FleetPosition> positions;
   final bool loading;
 
   @override
-  State<PackFleet> createState() => _PackFleetState();
-}
-
-class _PackFleetState extends State<PackFleet> {
-  Timer? _expire;
-  List<FleetPosition> _positions = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(PackFleet oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.positions != widget.positions) _sync();
-  }
-
-  // One local expiry alarm for the whole strip, including during backoff.
-  // It can remove an old observation but never fetch or advance a vehicle.
-  void _sync() {
-    _expire?.cancel();
-    final now = DateTime.now();
-    DateTime? first;
-    _positions = [];
-    for (final position in widget.positions) {
-      final until = position.expires;
-      if (until != null) {
-        if (!until.isAfter(now)) continue;
-        if (first == null || until.isBefore(first)) first = until;
-      }
-      _positions.add(position);
-    }
-    if (first != null) {
-      _expire = Timer(
-        first.difference(now) + const Duration(milliseconds: 1),
-        () {
-          if (mounted) setState(_sync);
-        },
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _expire?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final positions = _positions;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
@@ -226,9 +168,7 @@ class _PackFleetState extends State<PackFleet> {
       child: positions.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(
-                widget.loading ? l10n.etaLoading : l10n.packNoVehicles,
-              ),
+              child: Text(loading ? l10n.etaLoading : l10n.packNoVehicles),
             )
           : Semantics(
               label: l10n.packVehicles,

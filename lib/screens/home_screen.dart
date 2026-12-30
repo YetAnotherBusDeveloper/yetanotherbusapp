@@ -38,12 +38,12 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key}) : entry = null, selectMode = null;
 
   const HomeScreen.withPack({
-    required InstalledPack this.entry,
+    required PackActivation this.entry,
     required ValueChanged<TransitMode> this.selectMode,
     super.key,
   });
 
-  final InstalledPack? entry;
+  final PackActivation? entry;
   final ValueChanged<TransitMode>? selectMode;
 
   static const _desktopSidebarBreakpoint = 1100.0;

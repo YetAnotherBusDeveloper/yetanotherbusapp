@@ -64,16 +64,98 @@ class _PackJump {
   }
 }
 
+/// Keep vehicle presence, the native selector and the fleet strip on the
+/// same freshness contract, even if a refresh stalls or a branch hides the
+/// strip. Only mounted headers and stops with a report need an alarm. This
+/// never advances an observation or triggers a network or location request.
+class _PackVehicleWindow extends StatefulWidget {
+  const _PackVehicleWindow({required this.stops, required this.builder});
+  final List<StopInfo> stops;
+  final Widget Function(List<StopInfo> live) builder;
+
+  @override
+  State<_PackVehicleWindow> createState() => _PackVehicleWindowState();
+}
+
+class _PackVehicleWindowState extends State<_PackVehicleWindow> {
+  Timer? _alarm;
+  List<StopInfo> _live = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _sync(DateTime.now());
+  }
+
+  @override
+  void didUpdateWidget(_PackVehicleWindow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stops != widget.stops) _sync(DateTime.now());
+  }
+
+  void _sync(DateTime now) {
+    _alarm?.cancel();
+    DateTime? next;
+    final live = <StopInfo>[];
+    for (final stop in widget.stops) {
+      if (stop.buses.isEmpty) continue;
+      final observed = stopRealtimeUpdatedAt(stop, now: now);
+      if (observed != null) {
+        final until = observed.add(maxRealtimeStopAge);
+        if (until.isBefore(now)) continue;
+        if (next == null || until.isBefore(next)) next = until;
+      }
+      live.add(stop);
+    }
+    _live = live;
+    if (next == null) return;
+    final deadline = next.add(const Duration(milliseconds: 1));
+    _alarm = Timer(deadline.difference(now), () {
+      if (!mounted) return;
+      final clock = DateTime.now();
+      setState(() => _sync(clock.isBefore(deadline) ? deadline : clock));
+    });
+  }
+
+  @override
+  void dispose() {
+    _alarm?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_live);
+}
+
 /// Projection and gesture adapter only. Fetching, scrolling, path selection,
 /// permissions, trip ownership, the actual map and all dialogs still belong
 /// to the one live RouteDetailScreen. Never pass these objects into JSON.
 extension _RoutePackHost on _RouteDetailScreenState {
+  // Seed harmonization and contrast checks depend on the host theme and
+  // authored palette, not on each location, ETA or family response.
+  ThemeData? _routeTheme(PackActivation? entry, ThemeData base) {
+    if (entry == null) {
+      _routePalette = null;
+      return null;
+    }
+    final style = entry.pack.theme;
+    final cached = _routePalette;
+    if (cached != null &&
+        identical(cached.base, base) &&
+        cached.style == style) {
+      return cached.resolved;
+    }
+    final resolved = style.resolve(base);
+    _routePalette = (style: style, base: base, resolved: resolved);
+    return resolved;
+  }
+
   /// Keep the first fully visible stop in place when a layer changes the
   /// heights of rows above it. At the top, don't scroll past the header.
   void _holdVisiblePackStop() {
     final pathId = _currentPathId;
     final controller = _scrollControllers[pathId];
-    final entry = AppControllerScope.read(context).uiPacks.active;
+    final entry = AppControllerScope.read(context).uiPacks.activation;
     if (entry == null ||
         pathId == null ||
         controller == null ||
@@ -130,27 +212,26 @@ extension _RoutePackHost on _RouteDetailScreenState {
           _RouteDetailScreenState._wideLayoutBreakpoint &&
       _showWideMapPanel;
 
-  bool _packIsCurrent(InstalledPack entry, int pathId) =>
+  bool _packIsCurrent(PackActivation entry, int pathId) =>
       mounted &&
       _appIsForeground &&
       _isRouteVisible &&
       _route?.isCurrent != false &&
       _tabController?.indexIsChanging == false &&
       _currentPathId == pathId &&
-      identical(AppControllerScope.read(context).uiPacks.active, entry);
+      identical(AppControllerScope.read(context).uiPacks.activation, entry);
 
-  Future<void> _restoreRoute(InstalledPack entry) async {
+  Future<void> _restoreRoute(PackActivation entry) async {
     final library = AppControllerScope.read(context).uiPacks;
-    if (!identical(library.active, entry)) return;
     try {
-      await library.useOriginal();
+      await library.useOriginal(ifCurrent: entry);
     } on PackLibraryError catch (error) {
       if (mounted) packFailure(context, error);
     }
   }
 
   Widget _packStrip(
-    InstalledPack entry,
+    PackActivation entry,
     AppController controller,
     RouteDetailData detail,
     Widget tabs,
@@ -187,7 +268,7 @@ extension _RoutePackHost on _RouteDetailScreenState {
   };
 
   Widget _packHeader(
-    InstalledPack entry,
+    PackActivation entry,
     ThemeData theme,
     AppController controller,
     RouteDetailData detail,
@@ -196,33 +277,18 @@ extension _RoutePackHost on _RouteDetailScreenState {
   ) {
     final template = entry.pack.route!.header!;
     final pathId = path.pathId;
-    // Only the lazily mounted header needs a projection of vehicle positions.
-    final positions = <FleetPosition>[];
-    if (template.hasFleet || template.tests.contains(TransitTest.hasVehicles)) {
-      final now = DateTime.now();
-      for (final stop in stops) {
-        if (stop.buses.isEmpty || isStopRealtimeStale(stop, now: now)) continue;
-        final id = stop.stopId;
-        final observed = stopRealtimeUpdatedAt(stop, now: now);
-        positions.add((
-          name: _displayStopName(context, stop),
-          count: stop.buses.length,
-          expires: observed?.add(maxRealtimeStopAge),
-          jump: () {
-            if (!_packIsCurrent(entry, pathId)) return;
-            final current = _findStopById(_currentPathStops, id);
-            if (current == null ||
-                current.buses.isEmpty ||
-                isStopRealtimeStale(current)) {
-              return;
-            }
-            unawaited(_scrollToStop(pathId, id));
-          },
-        ));
-        if (!template.hasFleet) break;
+    void jump(int id) {
+      if (!_packIsCurrent(entry, pathId)) return;
+      final current = _findStopById(_currentPathStops, id);
+      if (current == null ||
+          current.buses.isEmpty ||
+          isStopRealtimeStale(current)) {
+        return;
       }
+      unawaited(_scrollToStop(pathId, id));
     }
-    return Theme(
+
+    Widget header(List<StopInfo> live) => Theme(
       data: theme,
       child: Material(
         color: theme.scaffoldBackgroundColor,
@@ -240,12 +306,19 @@ extension _RoutePackHost on _RouteDetailScreenState {
               stopCount: stops.length,
               states: {
                 ..._packStates(controller, pathId),
-                if (positions.isNotEmpty) TransitTest.hasVehicles,
+                if (live.isNotEmpty) TransitTest.hasVehicles,
               },
               command: _packCommands(entry, controller, pathId),
               mapVisible: _packHasMap,
               fleet: (_) => PackFleet(
-                positions: positions,
+                positions: [
+                  for (final stop in live)
+                    (
+                      name: _displayStopName(context, stop),
+                      count: stop.buses.length,
+                      jump: () => jump(stop.stopId),
+                    ),
+                ],
                 loading: !_hasCompletedInitialRealtime,
               ),
             ),
@@ -253,10 +326,15 @@ extension _RoutePackHost on _RouteDetailScreenState {
         ),
       ),
     );
+    if (!template.hasFleet &&
+        !template.tests.contains(TransitTest.hasVehicles)) {
+      return header(const []);
+    }
+    return _PackVehicleWindow(stops: stops, builder: header);
   }
 
   Widget _packStop(
-    InstalledPack entry,
+    PackActivation entry,
     ThemeData theme,
     AppController controller,
     RouteDetailData detail,
@@ -273,18 +351,11 @@ extension _RoutePackHost on _RouteDetailScreenState {
     // Never project GPS-derived boarding candidates to conditional branches.
     final boarding =
         _currentPathId == pathId && _riderPickedBoardingStopId == stop.stopId;
-    final vehicle = _buildVehicleTrailingStatus(
-      context,
-      Theme.of(context),
-      stop,
-      isNearest: nearest,
-      standalone: true,
-    );
     final style = entry.pack.theme;
     final item = entry.pack.route!.item;
     final name = _displayStopName(context, stop);
     final host = Theme.of(context);
-    return Theme(
+    Widget row(Widget? vehicle) => Theme(
       data: theme,
       child: PackRouteStop(
         key: ValueKey('route-detail-stop-$pathId-${stop.stopId}'),
@@ -339,8 +410,7 @@ extension _RoutePackHost on _RouteDetailScreenState {
             if (boarding) TransitTest.boarding,
             if (destination) TransitTest.destination,
             if (alert) TransitTest.hasAlert,
-            if (vehicle != null && !isStopRealtimeStale(stop))
-              TransitTest.hasVehicles,
+            if (vehicle != null) TransitTest.hasVehicles,
           },
           command: _packCommands(
             entry,
@@ -359,10 +429,25 @@ extension _RoutePackHost on _RouteDetailScreenState {
         ),
       ),
     );
+    if (stop.buses.isEmpty) return row(null);
+    return _PackVehicleWindow(
+      stops: [stop],
+      builder: (live) => row(
+        live.isEmpty
+            ? null
+            : _buildVehicleTrailingStatus(
+                context,
+                host,
+                stop,
+                isNearest: nearest,
+                standalone: true,
+              ),
+      ),
+    );
   }
 
   TransitCommands _packCommands(
-    InstalledPack entry,
+    PackActivation entry,
     AppController controller,
     int pathId, {
     int? stopId,
@@ -423,7 +508,7 @@ extension _RoutePackHost on _RouteDetailScreenState {
 
   /// A direct button is not the original two-step stop menu. Get explicit
   /// consent outside the themed subtree before changing any trip state.
-  Future<void> _confirmPackReminder(InstalledPack entry, StopInfo stop) async {
+  Future<void> _confirmPackReminder(PackActivation entry, StopInfo stop) async {
     final previous = _destinationStopId;
     final session = _tripSessionId;
     final l10n = AppLocalizations.of(context);

@@ -73,7 +73,7 @@ void main() {
         PackOrigin.catalog,
       );
       await library.activate(saved);
-      await library.acknowledge(saved);
+      await library.acknowledge(library.activation!);
       store.reads.clear();
       final again = await start();
       expect(store.reads.length, 2);
@@ -93,18 +93,46 @@ void main() {
     final first = await library.install(example('platform'), local);
     final second = await library.install(example('focus'), local);
     await library.activate(first);
+    final firstPaint = library.activation!;
     await library.activate(second);
-    await library.acknowledge(first);
-    await library.recover(first);
+    await library.acknowledge(firstPaint);
+    await library.recover(firstPaint);
     expect(library.active, same(second));
     expect((await start()).active, isNull);
   });
+
+  test(
+    'an old frame or queued reset cannot act on a re-enabled record',
+    () async {
+      final library = await start();
+      final entry = await library.install(example('ticket'), local);
+      await library.activate(entry);
+      final first = library.activation!;
+      await library.activate(entry);
+      expect(library.activation, same(first)); // already active, no new attempt
+      await Future.wait([
+        library.useOriginal(),
+        library.activate(entry),
+        library.acknowledge(first),
+        library.recover(first),
+        library.useOriginal(ifCurrent: first),
+      ]);
+      expect(library.active, same(entry));
+      expect(library.activation, isNot(same(first)));
+      expect(library.recovered, isFalse);
+      // Neither confirmed nor cleared: an interrupted fresh activation is
+      // still quarantined on the next launch.
+      final restart = await start();
+      expect(restart.active, isNull);
+      expect(restart.recovered, isTrue);
+    },
+  );
 
   test('restoring a stale selection never activates a reused slot', () async {
     final library = await start();
     final approved = await library.install(example('ramble'), local);
     await library.activate(approved);
-    await library.acknowledge(approved);
+    await library.acknowledge(library.activation!);
     final key = store.data.keys.singleWhere((key) => key.endsWith('.active'));
     final selection = store.data[key]!;
     await library.remove(approved);
@@ -133,7 +161,7 @@ void main() {
       await library.restore();
       expect(library.active, same(entry));
       expect(library.recovered, isFalse);
-      await library.acknowledge(entry);
+      await library.acknowledge(library.activation!);
       expect((await start()).active!.pack.digest, entry.pack.digest);
     },
   );
@@ -147,7 +175,7 @@ void main() {
         PackOrigin.catalog,
       );
       await library.activate(curated);
-      await library.acknowledge(curated);
+      await library.acknowledge(library.activation!);
       final localCopy = await library.install(
         example('focus', version: 3),
         local,
@@ -161,13 +189,13 @@ void main() {
       expect(library.active, same(newer));
       expect(newer.previous().source, curated.pack.source);
       expect(library.remove(curated), throwsA(PackLibraryError.stale));
-      await library.acknowledge(newer);
+      await library.acknowledge(library.activation!);
       final again = await start();
       await again.load();
       await again.rollBack(again.active!);
       expect(again.active!.pack.version, 1);
       expect(again.active!.canRollBack, isFalse);
-      await again.acknowledge(again.active!);
+      await again.acknowledge(again.activation!);
       expect(again.find(local, 'yabus.focus')!.pack.version, 3);
       await again.remove(again.active!);
       expect(again.active, isNull);
@@ -196,7 +224,7 @@ void main() {
       }
       expect(library.installed.single.pack.version, 3);
       await library.activate(installed.last);
-      await library.recover(installed.last);
+      await library.recover(library.activation!);
       expect(library.active, isNull);
       expect(library.recovered, isTrue);
     },
@@ -225,7 +253,7 @@ void main() {
       final bad = await library.install(fixture(), local);
       await library.install(example('focus'), local);
       await library.activate(bad);
-      await library.acknowledge(bad);
+      await library.acknowledge(library.activation!);
       final badKey = store.data.keys.firstWhere(
         (key) => key.endsWith('slot.${bad.slot}'),
       );
@@ -246,7 +274,7 @@ void main() {
     final library = await start();
     final original = await library.install(fixture(), local);
     await library.activate(original);
-    await library.acknowledge(original);
+    await library.acknowledge(library.activation!);
     store.failSlot = true;
     await expectLater(
       library.install(fixture(version: 2), local),
@@ -256,7 +284,7 @@ void main() {
     final restart = await start();
     expect(restart.active!.pack.version, 1);
     store.failSelection = true;
-    await restart.acknowledge(restart.active!);
+    await restart.acknowledge(restart.activation!);
     expect(restart.active, isNull);
     expect(restart.recovered, isTrue);
     expect((await start()).active, isNull);
@@ -284,7 +312,7 @@ void main() {
       final library = controller.uiPacks;
       final entry = await library.install(fixture(), local);
       await library.activate(entry);
-      await library.acknowledge(entry);
+      await library.acknowledge(library.activation!);
       final again = await createAdTestController();
       addTearDown(again.dispose);
       await again.initializeForFirstFrame();
