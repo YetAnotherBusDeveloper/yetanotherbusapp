@@ -21,15 +21,19 @@ import 'app_launch_service.dart';
 import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
+import 'announcement_push_service.dart';
+import 'remote_trip_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
+import 'christmas_theme.dart';
 import 'desktop_discord_presence_service.dart';
 import 'friendly_error.dart';
 import 'haptic_feedback_service.dart';
 import 'ios_widget_integration.dart';
 import 'live_activity_service.dart';
 import 'models.dart';
+import 'nearest_city.dart';
 import 'smart_route_plan.dart';
 import 'smart_route_service.dart';
 import 'storage_service.dart';
@@ -131,9 +135,11 @@ class AppController extends ChangeNotifier {
   bool _downloadingDatabase = false;
   bool _checkingAppUpdate = false;
   bool _authBusy = false;
+  bool _deletingAccount = false;
   bool _authAccountLoading = false;
   bool _accountSyncBusy = false;
   bool _announcementsLoading = false;
+  bool _announcementsLoaded = false;
   bool _startupAppUpdateChecked = false;
   bool _startupDatabaseUpdateChecked = false;
   AppUpdateCheckResult? _lastAppUpdateResult;
@@ -147,6 +153,7 @@ class AppController extends ChangeNotifier {
   StreamSubscription<Map<String, Object?>>? _wearEventSubscription;
   final ValueNotifier<int> _rootRevision = ValueNotifier<int>(0);
   late _RootSettings _lastRootSettings;
+  DateTime _seasonalDay = DateUtils.dateOnly(seasonalClock());
   bool _postFrameInitializationStarted = false;
   bool _disposed = false;
   Future<void>? _bootstrapFuture;
@@ -271,8 +278,21 @@ class AppController extends ChangeNotifier {
   bool get checkingDatabase => _checkingDatabase;
   bool get downloadingDatabase => _downloadingDatabase;
   bool get needsOnboarding => !_settings.hasCompletedOnboarding;
+  bool get christmasThemeActive => ChristmasTheme.isActive(_settings);
+  bool get winterSnowActive => ChristmasTheme.isSnowActive(_settings);
+
+  bool get shouldShowWinterNotice {
+    final now = seasonalClock();
+    return _settings.winterNoticeYear != ChristmasTheme.winterYear(now) &&
+        (ChristmasTheme.isActive(_settings, now) ||
+            ChristmasTheme.isSnowActive(_settings, now));
+  }
+
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
+
+  /// Whether this build offers Sign in with Apple (App Store builds on iOS).
+  bool get supportsAppleSignIn => authService.supportsAppleSignIn;
   bool get authAccountLoading => _authAccountLoading;
   bool get accountSyncBusy => _accountSyncBusy;
   bool get announcementsLoading => _announcementsLoading;
@@ -283,6 +303,8 @@ class AppController extends ChangeNotifier {
   String? get announcementsError => _announcementsError;
   String? get accountSyncError => _accountSyncError;
   bool get accountSyncEnabled => _accountSyncLocalState.syncEnabled == true;
+  bool get foregroundTripPromptsEnabled =>
+      isAuthenticated && _accountSyncLocalState.foregroundTripPromptsEnabled;
   bool get routeHistorySyncEnabled =>
       _accountSyncLocalState.routeHistorySyncEnabled;
   bool get routeHistoryDeletionPending =>
@@ -412,6 +434,13 @@ class AppController extends ChangeNotifier {
         await authService.initialize();
         _authSession = authService.session;
         await _loadAccountSyncLocalState();
+        if (_authSession != null) {
+          // The FCM token may have been registered before the stored session
+          // was restored; bind it to the account now.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
+        }
       case AppLocalData.favorites:
         final groups = await storage.loadFavoriteGroups();
         final (kinds, modifiedAt) = await (
@@ -471,7 +500,7 @@ class AppController extends ChangeNotifier {
               pageBackgroundImageOpacities: opacities,
             );
             // Housekeeping is not a user change and must not trigger cloud sync.
-            await storage.saveNormalizedSettings(_settings);
+            await storage.saveLocalSettings(_settings);
             notifyListeners();
           }
           return;
@@ -552,7 +581,7 @@ class AppController extends ChangeNotifier {
       if (_disposed || _authSession != session) return;
       _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
+      if (_disposed || _authSession != session || _deletingAccount) return;
       await _forceLocalLogout();
     } catch (_) {
       if (_disposed || _authSession != session) return;
@@ -575,6 +604,12 @@ class AppController extends ChangeNotifier {
         _authSession = authService.session;
         if (_authSession != null) {
           await _loadAccountSyncLocalState();
+          // Signed in natively (Google): the FCM token registered before
+          // there was a session is bound to the account now, as after the
+          // browser callback.
+          unawaited(
+            AnnouncementPushService.instance.syncAccountPushRegistration(),
+          );
           try {
             _authAccount = await authService.fetchAccount();
           } on AuthTokenExpiredException {
@@ -616,6 +651,7 @@ class AppController extends ChangeNotifier {
     );
     _authSession = authService.session;
     await _loadAccountSyncLocalState();
+    unawaited(AnnouncementPushService.instance.syncAccountPushRegistration());
     try {
       _authAccount = await authService.fetchAccount();
     } on AuthTokenExpiredException {
@@ -638,7 +674,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_authAccountLoading) {
+    if (_authAccountLoading || _deletingAccount) {
       return;
     }
 
@@ -649,7 +685,7 @@ class AppController extends ChangeNotifier {
       if (_disposed || _authSession != session) return;
       _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
+      if (_disposed || _authSession != session || _deletingAccount) return;
       _authAccountLoading = false;
       await _forceLocalLogout();
       return;
@@ -686,24 +722,64 @@ class AppController extends ChangeNotifier {
     if (action.authError?.isNotEmpty == true) {
       throw Exception(action.authError);
     }
-    final status = (action.authLinkStatus ?? '').trim().toLowerCase();
-    final provider = (action.authProvider ?? '').trim();
-    switch (status) {
+    return _authLinkResult(
+      status: action.authLinkStatus ?? '',
+      provider: (action.authProvider ?? '').trim(),
+      mergeToken: action.authMergeToken ?? '',
+    );
+  }
+
+  /// Links the user's Apple ID through the native sheet. Returns null when
+  /// another auth action is running or nobody is signed in.
+  Future<AuthLinkCallbackResult?> linkAppleAccount() async {
+    await ensureAccountReady();
+    final session = _authSession;
+    if (_authBusy || session == null) {
+      return null;
+    }
+    _authBusy = true;
+    notifyListeners();
+    try {
+      final result = await authService.linkApple();
+      if (_authSession != session) throw const AuthTokenExpiredException();
+      return await _authLinkResult(
+        status: result.status,
+        provider: 'apple',
+        mergeToken: result.mergeToken,
+      );
+    } on AuthTokenExpiredException {
+      if (_authSession == session) await _forceLocalLogout();
+      rethrow;
+    } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AuthLinkCallbackResult> _authLinkResult({
+    required String status,
+    required String provider,
+    required String mergeToken,
+  }) async {
+    final normalizedStatus = status.trim().toLowerCase();
+    switch (normalizedStatus) {
       case 'linked':
       case 'already_linked':
         await _reloadAuthAccount();
         return AuthLinkCallbackResult(
-          outcome: status == 'linked'
+          outcome: normalizedStatus == 'linked'
               ? AuthLinkOutcome.linked
               : AuthLinkOutcome.alreadyLinked,
           provider: provider,
         );
       case 'merge_required':
-        final mergeToken = (action.authMergeToken ?? '').trim();
-        if (mergeToken.isEmpty) {
+        final cleanedMergeToken = mergeToken.trim();
+        if (cleanedMergeToken.isEmpty) {
           throw Exception('連結回調缺少合併憑證。');
         }
-        final preview = await authService.fetchPendingAccountMerge(mergeToken);
+        final preview = await authService.fetchPendingAccountMerge(
+          cleanedMergeToken,
+        );
         return AuthLinkCallbackResult(
           outcome: AuthLinkOutcome.mergeRequired,
           provider: provider,
@@ -716,8 +792,10 @@ class AppController extends ChangeNotifier {
 
   Future<void> confirmPendingAccountMerge(String mergeToken) async {
     await ensureAccountReady();
+    final session = _authSession;
+    if (session == null) throw const AuthTokenExpiredException();
     if (_authBusy) {
-      return;
+      throw StateError('帳號操作進行中，請稍後再試。');
     }
     _authBusy = true;
     notifyListeners();
@@ -725,7 +803,8 @@ class AppController extends ChangeNotifier {
       await authService.confirmAccountMerge(mergeToken);
       await _reloadAuthAccount();
     } on AuthTokenExpiredException {
-      await _forceLocalLogout();
+      if (_authSession == session) await _forceLocalLogout();
+      rethrow;
     } finally {
       _authBusy = false;
       notifyListeners();
@@ -734,16 +813,18 @@ class AppController extends ChangeNotifier {
 
   Future<void> _reloadAuthAccount() async {
     final session = _authSession;
+    if (session == null) throw const AuthTokenExpiredException();
     try {
       final account = await authService.fetchAccount();
-      if (_disposed || _authSession != session) return;
-      _authAccount = account;
+      if (!_disposed && _authSession == session) _authAccount = account;
     } on AuthTokenExpiredException {
-      if (_disposed || _authSession != session) return;
-      await _forceLocalLogout();
+      if (!_disposed && _authSession == session) await _forceLocalLogout();
+      rethrow;
     } catch (_) {
-      if (_disposed || _authSession != session) return;
-      _authAccount = null;
+      if (!_disposed && _authSession == session) _authAccount = null;
+    }
+    if (_disposed || _authSession != session) {
+      throw const AuthTokenExpiredException();
     }
   }
 
@@ -756,6 +837,8 @@ class AppController extends ChangeNotifier {
     _authBusy = true;
     notifyListeners();
     try {
+      // Stop reminders / remote trip requests reaching this device.
+      await RemoteTripService.instance.unregisterPush();
       await authService.logout();
       await _restoreDeviceLocalRouteHistory();
       _authSession = null;
@@ -763,6 +846,49 @@ class AppController extends ChangeNotifier {
       _cancelScheduledAccountSync();
       _clearAccountSyncSessionData();
     } finally {
+      _authBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Permanently deletes the signed-in account on the server. Data kept on
+  /// this device stays; only what belonged to the account is cleared.
+  Future<void> deleteAuthAccount({
+    required AuthSession confirmedSession,
+  }) async {
+    await ensureAccountReady();
+    await ensureRouteHistoryReady();
+    final session = _authSession;
+    // The confirmation dialog may outlive the session it was shown for.
+    if (session == null || session != confirmedSession) {
+      throw const AuthTokenExpiredException();
+    }
+    if (_authBusy || _accountSyncBusy) {
+      throw StateError('帳號操作進行中，請稍後再試。');
+    }
+    final hadPendingSync = _scheduledAccountSyncTimer != null;
+    _cancelScheduledAccountSync();
+    _deletingAccount = true;
+    _authBusy = true;
+    notifyListeners();
+    try {
+      try {
+        await authService.deleteAccount();
+      } on AuthTokenExpiredException {
+        await _forceLocalLogout();
+        rethrow;
+      }
+      await _restoreDeviceLocalRouteHistory();
+      await storage.clearAccountSyncLocalState(session.accountId);
+      _authSession = null;
+      _authAccount = null;
+      _cancelScheduledAccountSync();
+      _clearAccountSyncSessionData();
+    } finally {
+      _deletingAccount = false;
+      if (!_disposed && hadPendingSync && _authSession == session) {
+        _scheduleAccountSync(delay: _accountSyncDebounce);
+      }
       _authBusy = false;
       notifyListeners();
     }
@@ -817,7 +943,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _loadAccountSyncLocalState() async {
-    final accountId = _authSession?.accountId.trim() ?? '';
+    final session = _authSession;
+    final accountId = session?.accountId.trim() ?? '';
     if (accountId.isEmpty) {
       _accountSyncLocalState = AccountSyncLocalState.empty();
       _selectionHistoryClearedAtMs = null;
@@ -825,7 +952,9 @@ class AppController extends ChangeNotifier {
       _accountSyncError = null;
       return;
     }
-    _accountSyncLocalState = await storage.loadAccountSyncLocalState(accountId);
+    final local = await storage.loadAccountSyncLocalState(accountId);
+    if (_authSession != session) return;
+    _accountSyncLocalState = local;
     _selectionHistoryClearedAtMs =
         _accountSyncLocalState.routeHistorySelectionHistoryClearedAtMs;
     _accountSyncSummary = null;
@@ -913,6 +1042,24 @@ class AppController extends ChangeNotifier {
     // The plan was made from the merged history, other devices' routes and
     // all. Those are not this device's to be reminded of any more.
     await _refreshSmartRoutePlan();
+  }
+
+  Future<void> setForegroundTripPromptsEnabled(bool enabled) async {
+    final session = _authSession;
+    if (session == null || !session.isAuthenticated) return;
+    await ensureAccountReady();
+    if (_disposed || _authSession != session) return;
+    final installation = enabled
+        ? await AppLaunchService.instance.foregroundTripInstallation(
+            create: true,
+          )
+        : null;
+    if (_disposed || _authSession != session) return;
+    _accountSyncLocalState = _accountSyncLocalState.copyWith(
+      foregroundTripInstallation: installation,
+    );
+    await _saveAccountSyncLocalState();
+    if (!_disposed && _authSession == session) notifyListeners();
   }
 
   Future<void> setAccountSyncEnabled(
@@ -1031,7 +1178,7 @@ class AppController extends ChangeNotifier {
         !isAuthenticated) {
       return;
     }
-    if (_accountSyncBusy) {
+    if (_accountSyncBusy || _deletingAccount) {
       _scheduleAccountSync(delay: _accountSyncDebounce);
       return;
     }
@@ -1660,7 +1807,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _runAccountSyncOperation(Future<void> Function() action) async {
     await ensureLocalDataReady();
-    if (_accountSyncBusy) {
+    if (_accountSyncBusy || _deletingAccount) {
       throw StateError('同步進行中，請稍後再試。');
     }
 
@@ -1685,8 +1832,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> ensureAnnouncementsLoaded() async {
+    // An empty feed is a successful load too. Otherwise the completion
+    // notification schedules another fetch on every home rebuild.
     if (_announcementsLoading ||
-        _announcements.isNotEmpty ||
+        _announcementsLoaded ||
         _announcementsError != null) {
       return;
     }
@@ -1712,6 +1861,7 @@ class AppController extends ChangeNotifier {
       _announcements = await announcementService.fetchAnnouncements(
         buildInfo: buildInfo,
       );
+      _announcementsLoaded = true;
       _announcementsError = null;
     } catch (error) {
       _announcementsError = friendlyErrorMessage(error);
@@ -2091,6 +2241,66 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Claim the notice synchronously so rebuilds can't enqueue a second one.
+  /// Merely seeing it mustn't change the timestamp used for account sync.
+  void markWinterNoticeShown() {
+    if (!shouldShowWinterNotice) return;
+    _settings = _settings.copyWith(
+      winterNoticeYear: ChristmasTheme.winterYear(seasonalClock()),
+    );
+    unawaited(
+      _runNonCriticalStartupTask(() => storage.saveLocalSettings(_settings)),
+    );
+  }
+
+  Future<void> updateChristmasThemeEnabled(bool enabled) =>
+      _updateWinterEffects(christmas: enabled);
+
+  Future<void> updateWinterSnowEnabled(bool enabled) =>
+      _updateWinterEffects(snow: enabled);
+
+  /// The notice undoes the automatic look in one tap. The switches in
+  /// Personalization, in contrast, each control just one effect.
+  Future<void> turnOffWinterEffects() => _updateWinterEffects(
+    christmas: christmasThemeActive ? false : null,
+    snow: false,
+    fromPrompt: true,
+  );
+
+  Future<void> _updateWinterEffects({
+    bool? christmas,
+    bool? snow,
+    bool fromPrompt = false,
+  }) async {
+    final now = seasonalClock();
+    if (!ChristmasTheme.isSnowSeason(now)) return;
+    final year = ChristmasTheme.winterYear(now);
+    int? offYear(bool? enabled) =>
+        enabled == null ? null : (enabled ? 0 : year);
+
+    _settings = _settings.copyWith(
+      christmasThemeOffYear: offYear(christmas),
+      winterSnowOffYear: offYear(snow),
+      winterNoticeYear: year,
+    );
+    notifyListeners();
+    await storage.saveLocalSettings(_settings);
+    if (christmas != null) {
+      await analytics.logChristmasThemeChanged(
+        christmas,
+        fromPrompt: fromPrompt,
+      );
+    }
+  }
+
+  /// Re-evaluate both switches when the local calendar changes.
+  void refreshSeasonalTheme() {
+    final today = DateUtils.dateOnly(seasonalClock());
+    if (today == _seasonalDay) return;
+    _seasonalDay = today;
+    notifyListeners();
+  }
+
   Future<void> updateSeedColor(Color? color) async {
     if (color != null) {
       _settings = _settings.copyWith(
@@ -2269,6 +2479,24 @@ class AppController extends ChangeNotifier {
     _settings = _settings.copyWith(enableCompactMode: value);
     await _persistSettings();
     notifyListeners();
+  }
+
+  /// Keep the new layout if the notice is ignored. A choice made while the
+  /// home screen was appearing always takes precedence.
+  void markHomeLayoutNoticeShown() {
+    if (_settings.homeLayout != null) return;
+    unawaited(
+      _runNonCriticalStartupTask(() => updateHomeLayout(HomeLayout.favorites)),
+    );
+  }
+
+  /// Like the selected group, the home layout belongs to this device. Seeing
+  /// the upgrade notice shouldn't change which settings win an account sync.
+  Future<void> updateHomeLayout(HomeLayout layout) async {
+    if (_settings.homeLayout == layout) return;
+    _settings = _settings.copyWith(homeLayout: layout);
+    notifyListeners();
+    await storage.saveLocalSettings(_settings);
   }
 
   Future<void> updateShowWeatherInAppBar(bool value) async {
@@ -2552,13 +2780,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: true);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: true,
+      repeatsOnboarding: false,
+    );
     await _persistSettings();
     notifyListeners();
   }
 
   Future<void> setOnboardingCompleted(bool value) async {
-    _settings = _settings.copyWith(hasCompletedOnboarding: value);
+    _settings = _settings.copyWith(
+      hasCompletedOnboarding: value,
+      repeatsOnboarding: !value,
+    );
     await _persistSettings();
     notifyListeners();
   }
@@ -2652,6 +2886,12 @@ class AppController extends ChangeNotifier {
         message: 'Google Play 版本由商店自動更新。',
       );
     }
+    if (AppBuildInfo.isAppStoreBuild) {
+      return const AppUpdateCheckResult(
+        status: AppUpdateStatus.unavailable,
+        message: 'App Store 版本由商店自動更新。',
+      );
+    }
     if (_checkingAppUpdate) {
       return _lastAppUpdateResult ??
           const AppUpdateCheckResult(
@@ -2679,7 +2919,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<AppUpdateCheckResult?> maybeCheckForAppUpdateOnLaunch() async {
-    if (kIsWeb || AppBuildInfo.isAabBuild) {
+    if (kIsWeb || AppBuildInfo.isStoreBuild) {
       return null;
     }
     if (_startupAppUpdateChecked ||
@@ -2696,6 +2936,8 @@ class AppController extends ChangeNotifier {
       return null;
     }
     _startupDatabaseUpdateChecked = true;
+    // The first launch may still be downloading, which is up to date already.
+    if (_downloadingDatabase) return null;
 
     final updates = await checkDatabaseUpdates();
     final availableUpdates = <BusProvider, int>{};
@@ -4214,8 +4456,13 @@ class AppController extends ChangeNotifier {
   }
 
   Map<String, dynamic> _buildPreferencesSyncPayload() {
+    final source =
+        _accountSyncSummary
+            ?.documents[AccountSyncNamespace.preferences]
+            ?.payload ??
+        _accountSyncLocalState.preferences.preservedPayload;
     final payload = _mergeJsonMaps(
-      _accountSyncLocalState.preferences.preservedPayload ?? const {},
+      source ?? const {},
       _preferencesSyncPayloadFromSettings(_settings),
     );
     final deviceId = _authSession?.deviceId.trim() ?? '';
@@ -4226,11 +4473,6 @@ class AppController extends ChangeNotifier {
       }
       return payload;
     }
-    final source =
-        _accountSyncSummary
-            ?.documents[AccountSyncNamespace.preferences]
-            ?.payload ??
-        _accountSyncLocalState.preferences.preservedPayload;
     final routeHistory = _stringMap(source?['routeHistory']);
     final routeHistoryVersion = (routeHistory?['version'] as num?)?.toInt();
     if (routeHistory != null &&
@@ -4704,8 +4946,10 @@ class AppController extends ChangeNotifier {
       _copyKnownKey(updates, merged, 'favoriteWidgetAutoRefreshMinutes');
       _copyKnownKey(updates, merged, 'busUpdateTime');
       _copyKnownKey(updates, merged, 'busErrorUpdateTime');
-      _copyKnownKey(updates, merged, 'appUpdateChannel');
-      _copyKnownKey(updates, merged, 'appUpdateCheckMode');
+      if (!AppBuildInfo.isStoreBuild) {
+        _copyKnownKey(updates, merged, 'appUpdateChannel');
+        _copyKnownKey(updates, merged, 'appUpdateCheckMode');
+      }
       _copyKnownKey(updates, merged, 'databaseAutoUpdateMode');
     }
 
@@ -4830,6 +5074,7 @@ class _RootSettings {
     required this.seedColor,
     required this.overlayOpacity,
     required this.backgroundImagePaths,
+    required this.christmasThemeActive,
   });
 
   factory _RootSettings.from(AppSettings settings) {
@@ -4844,6 +5089,7 @@ class _RootSettings {
       backgroundImagePaths: Map<String, String>.unmodifiable(
         settings.pageBackgroundImagePaths,
       ),
+      christmasThemeActive: ChristmasTheme.isActive(settings),
     );
   }
 
@@ -4855,6 +5101,7 @@ class _RootSettings {
   final Color? seedColor;
   final double overlayOpacity;
   final Map<String, String> backgroundImagePaths;
+  final bool christmasThemeActive;
 
   @override
   bool operator ==(Object other) {
@@ -4866,6 +5113,7 @@ class _RootSettings {
         other.colorSource == colorSource &&
         other.seedColor == seedColor &&
         other.overlayOpacity == overlayOpacity &&
+        other.christmasThemeActive == christmasThemeActive &&
         mapEquals(other.backgroundImagePaths, backgroundImagePaths);
   }
 
@@ -4878,6 +5126,7 @@ class _RootSettings {
     colorSource,
     seedColor,
     overlayOpacity,
+    christmasThemeActive,
     Object.hashAll(
       backgroundImagePaths.entries
           .map((entry) => '${entry.key}:${entry.value}')
@@ -4998,8 +5247,12 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
           json['favoriteWidgetAutoRefreshMinutes'],
       'busUpdateTime': json['busUpdateTime'],
       'busErrorUpdateTime': json['busErrorUpdateTime'],
-      'appUpdateChannel': json['appUpdateChannel'],
-      'appUpdateCheckMode': json['appUpdateCheckMode'],
+      // Store policy is not a preference. Leave any GitHub client's values
+      // in the preserved server document untouched.
+      if (!AppBuildInfo.isStoreBuild) ...{
+        'appUpdateChannel': json['appUpdateChannel'],
+        'appUpdateCheckMode': json['appUpdateCheckMode'],
+      },
       'databaseAutoUpdateMode': json['databaseAutoUpdateMode'],
     },
     'platform': {

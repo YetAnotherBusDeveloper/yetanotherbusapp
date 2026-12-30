@@ -15,82 +15,142 @@ class FavoriteGroupDraft {
   final FavoriteGroupKind kind;
 }
 
+String resolveDefaultFavoriteGroupName(
+  AppLocalizations l10n,
+  FavoriteGroupKind kind, {
+  Iterable<String> existingGroupNames = const <String>[],
+}) {
+  final existing = existingGroupNames.map((name) => name.trim()).toSet();
+  final base = localizedFavoriteGroupKind(l10n, kind).trim();
+  final fallbackBase = base.isEmpty ? l10n.favoriteGroupAddTitle : base;
+  if (!existing.contains(fallbackBase)) {
+    return fallbackBase;
+  }
+  var suffix = 2;
+  while (existing.contains('$fallbackBase $suffix')) {
+    suffix += 1;
+  }
+  return '$fallbackBase $suffix';
+}
+
 Future<FavoriteGroupDraft?> showFavoriteGroupDialog(
   BuildContext context, {
   FavoriteGroupKind initialKind = FavoriteGroupKind.boarding,
   FavoriteItemType? compatibleItemType,
-}) async {
-  final textController = TextEditingController();
-  final l10n = AppLocalizations.of(context);
-  var selectedKind = initialKind;
+  Iterable<String> existingGroupNames = const <String>[],
+}) {
   final selectableKinds = compatibleItemType == null
       ? FavoriteGroupKind.values
       : FavoriteGroupKind.values
             .where((kind) => kind.acceptsType(compatibleItemType))
             .toList(growable: false);
-  final result = await showDialog<FavoriteGroupDraft>(
+  return showDialog<FavoriteGroupDraft>(
     context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) {
-        return AlertDialog(
-          title: Text(l10n.favoriteGroupAddTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: textController,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: l10n.favoriteGroupNameLabel,
-                  hintText: l10n.favoriteGroupNameHint,
-                ),
-              ),
-              const SizedBox(height: 16),
-              AppDropdownFormField<FavoriteGroupKind>(
-                initialValue: selectedKind,
-                decoration: InputDecoration(
-                  labelText: l10n.favoriteGroupCategoryLabel,
-                ),
-                items: selectableKinds
-                    .map(
-                      (kind) => DropdownMenuItem(
-                        value: kind,
-                        child: Text(localizedFavoriteGroupKind(l10n, kind)),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: (kind) {
-                  if (kind != null) {
-                    setState(() => selectedKind = kind);
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.commonCancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                final name = textController.text.trim();
-                if (name.isEmpty) {
-                  return;
-                }
-                Navigator.of(
-                  context,
-                ).pop(FavoriteGroupDraft(name: name, kind: selectedKind));
-              },
-              child: Text(l10n.favoriteGroupAddAction),
-            ),
-          ],
-        );
-      },
+    builder: (context) => _FavoriteGroupDialog(
+      initialKind: initialKind,
+      selectableKinds: selectableKinds,
+      existingGroupNames: existingGroupNames,
     ),
   );
-  textController.dispose();
-  return result;
+}
+
+class _FavoriteGroupDialog extends StatefulWidget {
+  const _FavoriteGroupDialog({
+    required this.initialKind,
+    required this.selectableKinds,
+    required this.existingGroupNames,
+  });
+
+  final FavoriteGroupKind initialKind;
+  final List<FavoriteGroupKind> selectableKinds;
+  final Iterable<String> existingGroupNames;
+
+  @override
+  State<_FavoriteGroupDialog> createState() => _FavoriteGroupDialogState();
+}
+
+class _FavoriteGroupDialogState extends State<_FavoriteGroupDialog> {
+  late final TextEditingController _textController;
+  late FavoriteGroupKind _selectedKind;
+
+  @override
+  void initState() {
+    super.initState();
+    _textController = TextEditingController();
+    _selectedKind = widget.initialKind;
+  }
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  void _submit(String defaultName) {
+    final typed = _textController.text.trim();
+    final resolvedName = typed.isEmpty ? defaultName : typed;
+    Navigator.of(
+      context,
+    ).pop(FavoriteGroupDraft(name: resolvedName, kind: _selectedKind));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final defaultName = resolveDefaultFavoriteGroupName(
+      l10n,
+      _selectedKind,
+      existingGroupNames: widget.existingGroupNames,
+    );
+    return AlertDialog(
+      title: Text(l10n.favoriteGroupAddTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _textController,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(defaultName),
+            decoration: InputDecoration(
+              labelText: l10n.favoriteGroupNameLabel,
+              hintText: defaultName,
+            ),
+          ),
+          const SizedBox(height: 16),
+          AppDropdownFormField<FavoriteGroupKind>(
+            initialValue: _selectedKind,
+            decoration: InputDecoration(
+              labelText: l10n.favoriteGroupCategoryLabel,
+            ),
+            items: widget.selectableKinds
+                .map(
+                  (kind) => DropdownMenuItem(
+                    value: kind,
+                    child: Text(localizedFavoriteGroupKind(l10n, kind)),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (kind) {
+              if (kind != null) {
+                setState(() => _selectedKind = kind);
+              }
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          onPressed: () => _submit(defaultName),
+          child: Text(l10n.favoriteGroupAddAction),
+        ),
+      ],
+    );
+  }
 }
 
 class FavoriteGroupsScreen extends StatelessWidget {
@@ -110,7 +170,10 @@ class _FavoriteGroupsView extends StatelessWidget {
   Future<void> _showAddGroupDialog(BuildContext context) async {
     final controller = AppControllerScope.read(context);
     final l10n = AppLocalizations.of(context);
-    final draft = await showFavoriteGroupDialog(context);
+    final draft = await showFavoriteGroupDialog(
+      context,
+      existingGroupNames: controller.favoriteGroupNames,
+    );
     if (draft == null) {
       return;
     }

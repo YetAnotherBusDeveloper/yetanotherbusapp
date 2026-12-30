@@ -1,5 +1,6 @@
 package tw.avianjay.taiwanbus.flutter
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -28,9 +29,11 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -64,6 +67,9 @@ class RouteTripMonitorService : Service() {
     @Volatile
     private var appInForeground = true
     private var foregroundStarted = false
+
+    /** Why the last promotion to the foreground failed, as [TripStartOutcome] reasons go. */
+    private var foregroundFailureReason = TripStartOutcome.REASON_OTHER
 
     /**
      * The id of the latest start command delivered. Stopping goes by it, so
@@ -128,6 +134,7 @@ class RouteTripMonitorService : Service() {
     private var boardingAlertPostedAtMs = 0L
     /** The question whose buttons the boarding prompt on screen carries; 0 when none is shown. */
     private var boardingCheckNotificationId = 0L
+    private var boardingCheckSetupId: String? = null
     /** The question the rider has been alerted to. */
     private var boardingCheckAlertedId = 0L
     private var destinationSetupPromptSent = false
@@ -148,6 +155,31 @@ class RouteTripMonitorService : Service() {
     private val busFeedRefreshByRoute = mutableMapOf<String, BusFeedRefresh>()
     private var liveStopBackoffUntilMs = 0L
     private var wakeLock: PowerManager.WakeLock? = null
+    private var tripStartedAtMs = 0L
+
+    /** The boarding stop's ETA as of the last published snapshot; main thread. */
+    private var latestBoardingEtaSeconds: Int? = null
+
+    /**
+     * How hard the monitor works right now: location rate, polling rate and
+     * whether the CPU is held awake all follow it. See [computePace].
+     */
+    private enum class Pace { FULL, MID, FAR }
+
+    @Volatile private var pace = Pace.FULL
+
+    /** The pace the location request in force was made for; null if none. */
+    private var activeLocationPace: Pace? = null
+
+    /** A short lock held while an alarm-driven poll runs without the main lock. */
+    private var pollWakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * What the tracking notification last showed, to skip identical posts. Set
+     * on the main thread; cleared from others when a post must be repeated.
+     */
+    @Volatile private var lastPostedSession: TrackingSession? = null
+    @Volatile private var lastPostedSnapshot: TrackingSnapshot? = null
 
     private val pollingRunnable = object : Runnable {
         override fun run() {
@@ -158,7 +190,8 @@ class RouteTripMonitorService : Service() {
             // the boarding question all depend on this loop, and skipping it
             // while the app is open was why boarding went unnoticed.
             refreshNotification()
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            mainHandler.postDelayed(this, pollIntervalMs())
+            schedulePollAlarmIfUnlocked()
         }
     }
 
@@ -189,7 +222,18 @@ class RouteTripMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         notificationManager = NotificationManagerCompat.from(this)
+        runningInstance = WeakReference(this)
     }
+
+    /** The trip a new one would have to replace; see [ActiveTrip]. */
+    internal fun currentActiveTrip(nowMs: Long = System.currentTimeMillis()): ActiveTrip? =
+        activeTripOf(
+            session = session,
+            tripId = tripId,
+            hasBoarded = currentRideSnapshot().hasBoarded,
+            paused = AppRuntimeStateStore.loadPausedTripMonitor(this),
+            nowMs = nowMs,
+        )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -202,6 +246,10 @@ class RouteTripMonitorService : Service() {
         if (intent?.action == ACTION_START_OR_UPDATE || intent?.action == null) {
             if (!ensureForegroundStarted()) {
                 stopTracking()
+                deliverStartOutcome(
+                    intent?.getStringExtra(EXTRA_START_TOKEN),
+                    TripStartOutcome.failed(foregroundFailureReason),
+                )
                 return START_NOT_STICKY
             }
         }
@@ -218,7 +266,44 @@ class RouteTripMonitorService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_RELEASE -> {
+                // Only a trip that screen set up is its to end: not one set up
+                // elsewhere since, nor a ride paused on board to ask where to
+                // get off.
+                val setUpAs = intent.getStringArrayExtra(EXTRA_TRIP_SESSION_IDS).orEmpty()
+                val paused = AppRuntimeStateStore.loadPausedTripMonitor(this)
+                if (paused?.tripSessionId in setUpAs &&
+                    paused?.awaitsADestinationOnBoard(System.currentTimeMillis()) == false
+                ) {
+                    // Paused by the rider, or over: done with, like the trip.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                }
+                if (session == null) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (session?.tripSessionId !in setUpAs) {
+                    return START_STICKY
+                }
+                stopTracking()
+                return START_NOT_STICKY
+            }
+
             ACTION_PAUSE -> {
+                // The app sends a reason or an explicit session. A notification
+                // speaks only for its own trip; an old, unscoped button speaks
+                // for none, even if it starts the service after a stop.
+                val appRequest = intent.data == null && !intent.hasExtra(EXTRA_TRIP_ID) &&
+                    (intent.hasExtra(EXTRA_PAUSE_REASON) || intent.hasExtra(EXTRA_SESSION_JSON))
+                if (!appRequest) {
+                    if (session == null) {
+                        stopSelf(startId)
+                        return START_NOT_STICKY
+                    }
+                    if (!isForTheCurrentTrip(intent) || intent.data != pauseUri(tripId)) {
+                        return START_STICKY
+                    }
+                }
                 val reason = intent.getStringExtra(EXTRA_PAUSE_REASON)
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
@@ -240,7 +325,24 @@ class RouteTripMonitorService : Service() {
                     stopTracking()
                     return START_NOT_STICKY
                 }
+                lastPostedSnapshot = null
+                syncPace()
+                syncWakeLock()
                 refreshNotification(force = true)
+                startPolling()
+                return START_STICKY
+            }
+
+            ACTION_POLL -> {
+                // The alarm that stands in for the handler's timer while the
+                // CPU is allowed to sleep. A stray one after the trip ended
+                // has nothing to refresh.
+                if (session == null) {
+                    stopTracking()
+                    return START_NOT_STICKY
+                }
+                acquirePollWakeLock()
+                refreshNotification()
                 startPolling()
                 return START_STICKY
             }
@@ -259,11 +361,12 @@ class RouteTripMonitorService : Service() {
 
             ACTION_MARK_BOARDED -> {
                 if (session == null) {
-                    stopTracking()
+                    // A delayed button is not acknowledgement of a missed-stop warning.
+                    stopTracking(cancelAlertNotification = false)
                     return START_NOT_STICKY
                 }
-                if (!isForTheCurrentTrip(intent)) {
-                    // Said of another trip. Nothing here is that trip's to change.
+                if (!isCurrentBoardingAnswer(intent)) {
+                    // The rider has since set up another trip, possibly at the same stops.
                     return START_STICKY
                 }
                 val now = System.currentTimeMillis()
@@ -288,10 +391,10 @@ class RouteTripMonitorService : Service() {
 
             ACTION_NOT_BOARDED -> {
                 if (session == null) {
-                    stopTracking()
+                    stopTracking(cancelAlertNotification = false)
                     return START_NOT_STICKY
                 }
-                if (!isForTheCurrentTrip(intent)) {
+                if (!isCurrentBoardingAnswer(intent)) {
                     return START_STICKY
                 }
                 val now = System.currentTimeMillis()
@@ -322,11 +425,44 @@ class RouteTripMonitorService : Service() {
             }
 
             ACTION_START_OR_UPDATE -> {
+                val startToken = intent.getStringExtra(EXTRA_START_TOKEN)
                 val sessionJson = intent.getStringExtra(EXTRA_SESSION_JSON)
                 val parsedSession = sessionJson?.let(::parseSessionJson)
                 if (parsedSession == null) {
                     stopTracking()
+                    deliverStartOutcome(startToken, TripStartOutcome.failed(TripStartOutcome.REASON_OTHER))
                     return START_NOT_STICKY
+                }
+                // The ride paused on board that the rider agreed to give up
+                // for this start; its pause goes with it.
+                var replacedPausedRide = false
+                if (intent.getBooleanExtra(EXTRA_GUARD_ACTIVE_TRIP, false)) {
+                    // Asked for from outside the trip being tracked — a remote
+                    // request — this start must not take another trip's place
+                    // unless the rider agreed to give up that very trip. It is
+                    // checked here, where starts are taken one at a time, so
+                    // two arriving together cannot each replace the other.
+                    val active = currentActiveTrip()
+                    val replaceTripKey = intent.getStringExtra(EXTRA_REPLACE_TRIP_KEY)
+                    if (active != null &&
+                        !active.allowsGuardedStartOf(parsedSession, replaceTripKey)
+                    ) {
+                        deliverStartOutcome(
+                            startToken,
+                            TripStartOutcome(status = TripStartOutcome.ACTIVE_TRIP, activeTrip = active),
+                        )
+                        if (session == null) {
+                            // Only promoted for this start; the ride paused on
+                            // board stays paused, still asking the rider where
+                            // to get off, and nothing runs meanwhile.
+                            stopTracking(cancelAlertNotification = false)
+                            return START_NOT_STICKY
+                        }
+                        return START_STICKY
+                    }
+                    replacedPausedRide = active != null &&
+                        active.awaitingDestination &&
+                        active.key == replaceTripKey
                 }
 
                 val previousDestination = session?.destinationStopId
@@ -341,6 +477,7 @@ class RouteTripMonitorService : Service() {
                 if (AppRuntimeStateStore.isTripMonitorPausedFor(this, parsedSession)) {
                     appInForeground = parsedSession.appInForeground
                     stopTracking()
+                    deliverStartOutcome(startToken, TripStartOutcome(status = TripStartOutcome.PAUSED))
                     return START_NOT_STICKY
                 }
                 val startedAtMs = System.currentTimeMillis()
@@ -354,6 +491,12 @@ class RouteTripMonitorService : Service() {
                     // on, is being watched afresh. Left standing, it would hold
                     // off this trip the next time the route screen sends it
                     // without saying it was set up — opened again, say.
+                    AppRuntimeStateStore.clearPausedTripMonitor(this)
+                } else if (!continuesBoardedRide && replacedPausedRide) {
+                    // Another trip took the place of the ride paused on board.
+                    // Left standing, the pause would be that ride again — the
+                    // active trip later starts are held against — as soon as
+                    // this one is not tracked, ended or lost with the process.
                     AppRuntimeStateStore.clearPausedTripMonitor(this)
                 }
                 appInForeground = parsedSession.appInForeground
@@ -392,6 +535,7 @@ class RouteTripMonitorService : Service() {
                     (familyChanged && !rideAlreadyConfirmed) ||
                     !hadDetector
                 if (startsNewTrip) {
+                    tripStartedAtMs = startedAtMs
                     boardingAlertSent = false
                     openBoardingCheckId = 0L
                     boardingAlertPostedAtMs = 0L
@@ -477,10 +621,12 @@ class RouteTripMonitorService : Service() {
                 }
 
                 createAlertNotificationChannel()
+                lastPostedSnapshot = null
                 requestLocationUpdates()
-                acquireWakeLock()
+                syncWakeLock()
                 refreshNotification(force = true)
                 startPolling()
+                deliverStartOutcome(startToken, TripStartOutcome.started(session, tripId))
             }
         }
         return START_STICKY
@@ -533,7 +679,9 @@ class RouteTripMonitorService : Service() {
                 cachedLiveFetchedAtMs = nowElapsed
             } else if (cachedLiveRouteIds != routeIds || cachedLivePathId != session.pathId) {
                 // Nothing has been fetched for this trip yet: it is due.
-                cachedLiveFetchedAtMs = nowElapsed - LIVE_STOP_REFRESH_INTERVAL_MS
+                // The longest interval any pace asks for, so it is due at all
+                // of them.
+                cachedLiveFetchedAtMs = nowElapsed - maxOf(LIVE_STOP_REFRESH_INTERVAL_MS, FAR_POLL_INTERVAL_MS)
             }
             cachedLiveRouteIds = routeIds
             cachedLivePathId = session.pathId
@@ -645,6 +793,9 @@ class RouteTripMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        if (runningInstance?.get() === this) {
+            runningInstance = null
+        }
         // A refresh still in flight has no trip left to apply itself to.
         synchronized(detectorLock) {
             session = null
@@ -658,6 +809,8 @@ class RouteTripMonitorService : Service() {
             }
         }
         releaseWakeLock()
+        releasePollWakeLock()
+        cancelPollAlarm()
         ioExecutor.shutdownNow()
         feedExecutor.shutdownNow()
         super.onDestroy()
@@ -757,6 +910,7 @@ class RouteTripMonitorService : Service() {
         if (foregroundStarted) {
             return true
         }
+        foregroundFailureReason = TripStartOutcome.REASON_OTHER
         return runCatching {
             createTrackingNotificationChannel()
             val notification = NotificationCompat.Builder(this, TRACKING_CHANNEL_ID)
@@ -786,7 +940,8 @@ class RouteTripMonitorService : Service() {
             }
             foregroundStarted = true
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            foregroundFailureReason = TripStartOutcome.reasonFor(error)
             // Android 12+ can reject the promotion (app judged background) and
             // Android 14+ throws SecurityException when the location grant no
             // longer allows a location-type foreground service. Both used to
@@ -804,22 +959,20 @@ class RouteTripMonitorService : Service() {
         // machine inert: a location-type foreground service started while the
         // app was visible keeps while-in-use access after it goes to the
         // background, so the stricter grant is not needed to keep tracking.
+        pace = computePace()
         if (!hasLocationPermission()) {
             return
         }
         if (!::fusedLocationClient.isInitialized) {
             fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         }
-        val request = LocationRequest.Builder(
-            Priority.PRIORITY_HIGH_ACCURACY,
-            LOCATION_UPDATE_INTERVAL_MS,
-        ).setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
-            // No distance filter: a phone waiting at the stop must keep
-            // reporting, both so the app can tell the user is still there and
-            // so a fix is ready the moment they board.
-            .setMinUpdateDistanceMeters(0f)
-            .setWaitForAccurateLocation(false)
-            .build()
+        if (activeLocationPace == pace) {
+            // Already requested at this pace; re-requesting on every start
+            // command would only restart the provider.
+            return
+        }
+        activeLocationPace = pace
+        val request = buildLocationRequest(pace)
 
         runCatching {
             fusedLocationClient.requestLocationUpdates(
@@ -839,6 +992,178 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    /**
+     * Location request for [pace].
+     *
+     * Only FULL is the unfiltered high-accuracy request detection was built
+     * on. While the rider merely waits with the bus far off, the user's track
+     * is not needed often: a distance filter keeps a phone that is standing
+     * still silent, and a maximum delay lets the system batch what it does
+     * deliver. The cost is that a stationary rider's last fix ages past the
+     * detector's staleness limit (see LOCATION_STALE_MS); the first fix of the
+     * FULL request that follows, as the bus nears, makes it current again.
+     */
+    private fun buildLocationRequest(pace: Pace): LocationRequest = when (pace) {
+        Pace.FULL -> LocationRequest.Builder(
+            Priority.PRIORITY_HIGH_ACCURACY,
+            LOCATION_UPDATE_INTERVAL_MS,
+        )
+            .setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
+            .setMinUpdateDistanceMeters(0f)
+
+        Pace.MID -> LocationRequest.Builder(
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            WAITING_LOCATION_UPDATE_INTERVAL_MS,
+        )
+            .setMinUpdateIntervalMillis(WAITING_LOCATION_MIN_UPDATE_INTERVAL_MS)
+            .setMinUpdateDistanceMeters(WAITING_LOCATION_MIN_DISTANCE_METERS)
+            .setMaxUpdateDelayMillis(WAITING_LOCATION_MAX_DELAY_MS)
+
+        Pace.FAR -> LocationRequest.Builder(
+            Priority.PRIORITY_LOW_POWER,
+            FAR_LOCATION_UPDATE_INTERVAL_MS,
+        )
+            .setMinUpdateIntervalMillis(FAR_LOCATION_MIN_UPDATE_INTERVAL_MS)
+            .setMinUpdateDistanceMeters(FAR_LOCATION_MIN_DISTANCE_METERS)
+            .setMaxUpdateDelayMillis(FAR_LOCATION_MAX_DELAY_MS)
+    }.setWaitForAccurateLocation(false).build()
+
+    /**
+     * How hard to work now. FULL while the app is open, the rider is on the
+     * bus, or the bus is close to the boarding stop; otherwise the farther the
+     * bus, the slower everything runs. With no ETA to go on it is MID, never
+     * FAR: not knowing is no reason to relax further.
+     *
+     * Each step has a wider margin on the way back out than on the way in, so
+     * an ETA wobbling around a threshold does not flip the pace (and restart
+     * the location provider) on every refresh.
+     */
+    private fun computePace(): Pace {
+        if (appInForeground || currentRideSnapshot().hasBoarded) {
+            return Pace.FULL
+        }
+        val etaSeconds = latestBoardingEtaSeconds ?: return Pace.MID
+        val fullLimit = if (pace == Pace.FULL) APPROACHING_ETA_LEAVE_SECONDS else APPROACHING_ETA_ENTER_SECONDS
+        if (etaSeconds <= fullLimit) {
+            return Pace.FULL
+        }
+        val farLimit = if (pace == Pace.FAR) FAR_ETA_LEAVE_SECONDS else FAR_ETA_ENTER_SECONDS
+        return if (etaSeconds > farLimit) Pace.FAR else Pace.MID
+    }
+
+    /** How often the refresh loop runs at the current pace. */
+    private fun pollIntervalMs(): Long = when (pace) {
+        Pace.FULL -> POLL_INTERVAL_MS
+        Pace.MID -> MID_POLL_INTERVAL_MS
+        Pace.FAR -> FAR_POLL_INTERVAL_MS
+    }
+
+    /**
+     * Re-evaluates the pace and moves everything that follows it: the location
+     * request, the refresh cadence, and whether the CPU is held awake.
+     */
+    private fun syncPace() {
+        if (session == null) {
+            return
+        }
+        val previous = pace
+        pace = computePace()
+        if (activeLocationPace != null && activeLocationPace != pace) {
+            requestLocationUpdates()
+        }
+        // Whether the lock is needed can change with the ETA alone (unknown to
+        // known-far) without the pace changing, so this is checked every time.
+        syncWakeLock()
+        if (pace != previous) {
+            // A pending slow tick must not delay the faster pace that has just
+            // started, so the loop is re-armed at the new interval.
+            startPolling()
+        }
+    }
+
+    /**
+     * Whether the CPU has to be kept awake rather than woken by alarm: only at
+     * FULL pace, or while there is no ETA to say the bus is far.
+     */
+    private fun needsWakeLock(): Boolean =
+        pace == Pace.FULL || latestBoardingEtaSeconds == null
+
+    /**
+     * Holds the wake lock when [needsWakeLock], and otherwise lets the CPU
+     * sleep and relies on [schedulePollAlarmIfUnlocked] (and the location
+     * callbacks) to wake it for the next refresh.
+     */
+    private fun syncWakeLock() {
+        if (needsWakeLock()) {
+            if (wakeLock?.isHeld != true) {
+                acquireWakeLock()
+                cancelPollAlarm()
+            }
+        } else if (wakeLock != null) {
+            // Only on the change: the polling loop keeps the alarm armed, and
+            // re-arming it on every call would keep pushing it out.
+            releaseWakeLock()
+            schedulePollAlarmIfUnlocked()
+        }
+    }
+
+    private fun createPollPendingIntent(): PendingIntent {
+        val intent = Intent(this, RouteTripMonitorService::class.java).apply {
+            action = ACTION_POLL
+        }
+        return PendingIntent.getService(
+            this,
+            POLL_ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /**
+     * Without the wake lock the handler's timer stops while the CPU sleeps, so
+     * the next refresh is also set as an inexact alarm that may fire in Doze.
+     * Doze still rations these (roughly one per several minutes), so a long
+     * motionless wait can run later than the pace asks; the rate the platform
+     * allows is the floor.
+     */
+    private fun schedulePollAlarmIfUnlocked() {
+        if (!foregroundStarted || session == null || wakeLock?.isHeld == true) {
+            return
+        }
+        runCatching {
+            val alarmManager = getSystemService(AlarmManager::class.java) ?: return
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + pollIntervalMs(),
+                createPollPendingIntent(),
+            )
+        }
+    }
+
+    private fun cancelPollAlarm() {
+        runCatching {
+            getSystemService(AlarmManager::class.java)?.cancel(createPollPendingIntent())
+        }
+    }
+
+    /** Keeps the CPU up just long enough for one alarm-driven refresh. */
+    private fun acquirePollWakeLock() {
+        val manager = getSystemService(PowerManager::class.java) ?: return
+        val lock = pollWakeLock ?: runCatching {
+            manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG + ":poll")
+        }.getOrNull()?.also {
+            it.setReferenceCounted(false)
+            pollWakeLock = it
+        } ?: return
+        runCatching { lock.acquire(POLL_WAKE_LOCK_TIMEOUT_MS) }
+    }
+
+    private fun releasePollWakeLock() {
+        val lock = pollWakeLock ?: return
+        pollWakeLock = null
+        runCatching { if (lock.isHeld) lock.release() }
+    }
+
     private fun hasLocationPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
             this,
@@ -855,11 +1180,13 @@ class RouteTripMonitorService : Service() {
         if (!foregroundStarted) {
             return
         }
-        mainHandler.postDelayed(pollingRunnable, POLL_INTERVAL_MS)
+        mainHandler.postDelayed(pollingRunnable, pollIntervalMs())
+        schedulePollAlarmIfUnlocked()
     }
 
     private fun stopPolling() {
         mainHandler.removeCallbacks(pollingRunnable)
+        cancelPollAlarm()
     }
 
     private fun refreshNotification(force: Boolean = false) {
@@ -933,11 +1260,16 @@ class RouteTripMonitorService : Service() {
         val trip = currentTrip() ?: return
         val trackedSession = trip.session
         if (force) {
+            // The startup notification replaces whatever is showing, so the
+            // next publish must post even if its content is what was posted
+            // before it.
+            lastPostedSnapshot = null
             // Rich notifications (including OEM integrations) are built off the
             // main thread, after foreground promotion.
             val startup = buildTrackingNotification(buildStartupSnapshot(trackedSession))
             postIfStillTracking(trackedSession) {
                 notificationManager.notify(TRACKING_NOTIFICATION_ID, startup)
+                lastPostedSnapshot = null
             }
         }
         requestLiveData(trip)
@@ -957,13 +1289,29 @@ class RouteTripMonitorService : Service() {
             latestLocation ?: createSessionLocation(trackedSession),
             ride,
         )
-        val notification = buildTrackingNotification(trackingSnapshot)
+        // Rebuilding and re-posting a notification that would read exactly the
+        // same costs more than it looks, especially for the OEM surfaces. The
+        // distances are left out of the comparison: only the alerts use them,
+        // and they change with every fix without changing what is shown.
+        val postKey = trackingSnapshot.copy(
+            boardingDistanceMeters = null,
+            destinationDistanceMeters = null,
+            nearestStopDistanceMeters = null,
+        )
+        val unchanged = lastPostedSession === trackedSession && lastPostedSnapshot == postKey
+        val notification = if (unchanged) null else buildTrackingNotification(trackingSnapshot)
         // Alerts can pause or stop the trip, so they are decided where trips
         // are replaced and the rider's answers arrive: one worked out for the
         // last trip, or from before "I am not on it", must not be acted on.
         // A snapshot overtaken by a later one is dropped there too.
         postIfStillTracking(trackedSession, ride) {
-            notificationManager.notify(TRACKING_NOTIFICATION_ID, notification)
+            if (notification != null) {
+                notificationManager.notify(TRACKING_NOTIFICATION_ID, notification)
+                lastPostedSession = trackedSession
+                lastPostedSnapshot = postKey
+            }
+            latestBoardingEtaSeconds = trackingSnapshot.boardingEtaSeconds
+            syncPace()
             // Before the alerts, which can end the trip and with it presence.
             publishTripPresence(tripPresenceOf(trackedSession, trackingSnapshot))
             maybeSendTripAlerts(trackedSession, trackingSnapshot)
@@ -1006,11 +1354,17 @@ class RouteTripMonitorService : Service() {
             if (detector !== trip.detector) {
                 return
             }
+            // A confirmed ride keeps its detector when its family changes.
+            // Don't let an older refresh recreate a feed just removed under
+            // this same lock; the updated session schedules its own refresh.
+            if (this.session !== session && this.session?.realtimeRouteIds != routeIds) {
+                return
+            }
             synchronized(refreshLock) {
                 val stopsDue = !liveStopFetchInFlight && nowElapsed >= liveStopBackoffUntilMs && (
                     cachedLiveRouteIds != routeIds ||
                         cachedLivePathId != session.pathId ||
-                        nowElapsed - cachedLiveFetchedAtMs >= LIVE_STOP_REFRESH_INTERVAL_MS
+                        nowElapsed - cachedLiveFetchedAtMs >= maxOf(LIVE_STOP_REFRESH_INTERVAL_MS, pollIntervalMs())
                     )
                 if (stopsDue) {
                     liveStopFetchInFlight = true
@@ -1019,7 +1373,7 @@ class RouteTripMonitorService : Service() {
                     val state = busFeedRefreshByRoute[routeId]
                     state == null || (state.request == null && nowElapsed >= state.retryAtElapsedMs &&
                         (state.fetchedAtElapsedMs == null ||
-                            nowElapsed - state.fetchedAtElapsedMs >= LIVE_BUS_REFRESH_INTERVAL_MS))
+                            nowElapsed - state.fetchedAtElapsedMs >= maxOf(LIVE_BUS_REFRESH_INTERVAL_MS, pollIntervalMs())))
                 }.associateWith { Any() }
                 busesDue.forEach { (routeId, request) ->
                     busFeedRefreshByRoute[routeId] =
@@ -1441,7 +1795,7 @@ class RouteTripMonitorService : Service() {
                 boardingDistanceMeters = ride.boardingStopDistanceMeters,
                 boardingVehicleId = boardingVehicleId,
                 boardingVehiclePassedStop = false,
-                boardingPromptEligible = ride.boardingPromptDue,
+                boardingQuestionId = ride.boardingCheckId.takeIf { ride.boardingPromptDue && it != 0L },
                 destinationName = destinationStop?.stopName,
                 nearestStopDistanceMeters = nearestStopDistanceMeters,
             )
@@ -1689,6 +2043,18 @@ class RouteTripMonitorService : Service() {
         }
     }
 
+    /**
+     * The island sometimes shows a question where the ongoing notification
+     * always offers a manual action. Bind both answers to the question in this
+     * snapshot, not a potentially newer one in the detector.
+     */
+    private fun TrackingSnapshot.islandBoardedIntent(manual: PendingIntent): PendingIntent? =
+        when {
+            boardingActions() == null -> null
+            boardingQuestionId != null -> createMarkBoardedPendingIntent(boardingQuestionId)
+            else -> manual
+        }
+
     /** The counterpart button, offered once a ride is being tracked. */
     private fun TrackingSnapshot.notBoardedAction(): String? {
         return if (hasBoarded) "還沒上車" else null
@@ -1863,8 +2229,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -1943,8 +2309,8 @@ class RouteTripMonitorService : Service() {
             snapshot = snapshot,
             contentIntent = openRouteIntent,
             stopIntent = stopIntent,
-            markBoardedIntent = markBoardedIntent,
-            notBoardedIntent = notBoardedIntent,
+            markBoardedIntent = snapshot.islandBoardedIntent(markBoardedIntent),
+            notBoardedIntent = snapshot.boardingQuestionId?.let(::createNotBoardedPendingIntent),
         )
     }
 
@@ -2004,6 +2370,15 @@ class RouteTripMonitorService : Service() {
             return
         }
         if (!snapshot.hasBoarded) {
+            if (
+                tripStartedAtMs > 0L &&
+                System.currentTimeMillis() - tripStartedAtMs >= WAITING_IDLE_TIMEOUT_MS
+            ) {
+                // Never boarded: a trip somebody forgot to turn off. Stop
+                // the GPS, wake lock and polling rather than run all day.
+                pauseTracking(PAUSE_REASON_WAITING_TIMEOUT)
+                return
+            }
             rearmBoardingAlertOnceTheQuestionLapses()
             maybeSendBoardingAlert(session, snapshot)
             maybeSendBoardingCheckPrompt(session, snapshot)
@@ -2091,17 +2466,23 @@ class RouteTripMonitorService : Service() {
         // question still on screen from before is given the new one's buttons
         // at once, quietly, rather than left up with buttons that do nothing
         // until the new one falls due; it then alerts when it does.
-        val alerts = ride.boardingPromptDue
-        if (alerts) {
-            if (boardingCheckAlertedId == ride.boardingCheckId) {
-                return
+        val alerts = ride.boardingPromptDue && boardingCheckAlertedId != ride.boardingCheckId
+        if (!alerts) {
+            if (boardingCheckNotificationId == 0L) return
+            if (boardingCheckNotificationId == ride.boardingCheckId) {
+                if (boardingCheckSetupId == session.tripSessionId) return
+                // The same detector can keep the question across a fresh setup.
+                // Retarget only a visible prompt, silently; don't revive a dismissed one.
+                if (notificationManager.activeNotifications.none { it.id == BOARDING_CHECK_NOTIFICATION_ID }) {
+                    boardingCheckNotificationId = 0L
+                    return
+                }
             }
-        } else if (boardingCheckNotificationId == 0L || boardingCheckNotificationId == ride.boardingCheckId) {
-            return
         }
         val boardingName = snapshot.boardingName ?: return
 
         boardingCheckNotificationId = ride.boardingCheckId
+        boardingCheckSetupId = session.tripSessionId
         if (alerts) {
             boardingCheckAlertedId = ride.boardingCheckId
             // A bus that left after the reminder went up may be the one it
@@ -2148,6 +2529,7 @@ class RouteTripMonitorService : Service() {
 
     private fun cancelBoardingCheckPrompt() {
         boardingCheckNotificationId = 0L
+        boardingCheckSetupId = null
         boardingCheckAlertedId = 0L
         notificationManager.cancel(BOARDING_CHECK_NOTIFICATION_ID)
     }
@@ -2438,9 +2820,18 @@ class RouteTripMonitorService : Service() {
         )
     }
 
+    // A new setup on the same line can keep the detector. Include both
+    // identities in the token itself: FLAG_UPDATE_CURRENT rewrites extras.
+    private fun pauseUri(forTrip: Long): Uri =
+        Uri.parse("yabus-trip-monitor://pause/$forTrip").buildUpon()
+            .appendPath(session?.tripSessionId.orEmpty()).build()
+
     private fun createStopPendingIntent(): PendingIntent {
+        val forTrip = tripId
         val intent = Intent(this, RouteTripMonitorService::class.java).apply {
             action = ACTION_PAUSE
+            data = pauseUri(forTrip)
+            putExtra(EXTRA_TRIP_ID, forTrip)
         }
         return PendingIntent.getService(
             this,
@@ -2462,6 +2853,15 @@ class RouteTripMonitorService : Service() {
     private fun createNotBoardedPendingIntent(answeredCheckId: Long = 0L): PendingIntent =
         createBoardingAnswerPendingIntent(ACTION_NOT_BOARDED, 406, 408, answeredCheckId)
 
+    // Reselecting the same stops can reuse both the detector and its question.
+    // Scope a tap to the rider's setup, just like the pause button.
+    private fun boardingUri(forTrip: Long, checkId: Long): Uri =
+        Uri.parse("yabus-trip-monitor://boarding/$forTrip/$checkId").buildUpon()
+            .appendPath(session?.tripSessionId.orEmpty()).build()
+
+    private fun isCurrentBoardingAnswer(intent: Intent): Boolean =
+        isForTheCurrentTrip(intent) && intent.data == boardingUri(tripId, answeredBoardingCheckId(intent) ?: 0L)
+
     private fun createBoardingAnswerPendingIntent(
         action: String,
         unpromptedRequestCode: Int,
@@ -2477,7 +2877,7 @@ class RouteTripMonitorService : Service() {
             // before it, and an old button would then speak for the new trip.
             // The data does tell them apart, so each trip and each question
             // gets buttons of its own.
-            data = Uri.parse("yabus-trip-monitor://boarding/$forTrip/$answeredCheckId")
+            data = boardingUri(forTrip, answeredCheckId)
             putExtra(EXTRA_TRIP_ID, forTrip)
             if (answeredCheckId != 0L) {
                 putExtra(EXTRA_BOARDING_CHECK_ID, answeredCheckId)
@@ -2494,7 +2894,7 @@ class RouteTripMonitorService : Service() {
     private fun answeredBoardingCheckId(intent: Intent): Long? =
         intent.getLongExtra(EXTRA_BOARDING_CHECK_ID, 0L).takeIf { it != 0L }
 
-    /** Whether a boarding button's [intent] was made for the trip now being tracked. */
+    /** Whether a notification button's [intent] was made for the trip now being tracked. */
     private fun isForTheCurrentTrip(intent: Intent): Boolean =
         intent.getLongExtra(EXTRA_TRIP_ID, 0L).let { it != 0L && it == tripId }
 
@@ -2529,6 +2929,12 @@ class RouteTripMonitorService : Service() {
         stopSelf(latestStartId)
         foregroundStarted = false
         latestLocation = null
+        activeLocationPace = null
+        pace = Pace.FULL
+        lastPostedSession = null
+        lastPostedSnapshot = null
+        latestBoardingEtaSeconds = null
+        tripStartedAtMs = 0L
         boardingAlertSent = false
         openBoardingCheckId = 0L
         boardingAlertPostedAtMs = 0L
@@ -2553,6 +2959,8 @@ class RouteTripMonitorService : Service() {
         forgetLiveFeeds()
         cancelBoardingCheckPrompt()
         releaseWakeLock()
+        releasePollWakeLock()
+        cancelPollAlarm()
         mainHandler.removeCallbacksAndMessages(null)
         runCatching {
             if (::fusedLocationClient.isInitialized) {
@@ -2817,6 +3225,72 @@ class RouteTripMonitorService : Service() {
             tripPresenceListener?.invoke(value)
         }
 
+        /** The service while it exists, for asking what it is tracking. */
+        @Volatile
+        private var runningInstance: WeakReference<RouteTripMonitorService>? = null
+
+        /**
+         * Starts the app is waiting to hear the outcome of, by token. Each is
+         * told once, from [onStartCommand] (the main thread), or at once when
+         * Android would not deliver the start at all.
+         */
+        private val startOutcomeListeners = ConcurrentHashMap<String, (TripStartOutcome) -> Unit>()
+
+        private fun deliverStartOutcome(token: String?, outcome: TripStartOutcome) {
+            token ?: return
+            startOutcomeListeners.remove(token)?.invoke(outcome)
+        }
+
+        /**
+         * The trip a new one would have to replace — the one tracked, or a
+         * ride paused on board for want of a destination — or null.
+         */
+        fun activeTrip(context: Context, nowMs: Long = System.currentTimeMillis()): ActiveTrip? {
+            runningInstance?.get()?.let { return it.currentActiveTrip(nowMs) }
+            return activeTripOf(
+                session = null,
+                tripId = 0L,
+                hasBoarded = false,
+                paused = AppRuntimeStateStore.loadPausedTripMonitor(context),
+                nowMs = nowMs,
+            )
+        }
+
+        /**
+         * Starts [session] as [startOrUpdate] does, and says what became of
+         * it through [onOutcome]: tracked (naming the setting-up now tracked),
+         * held off by a pause, refused because another trip is active, or
+         * failed. With [guardActiveTrip], an active trip other than this one
+         * is left alone unless it is the one [replaceTripKey] names.
+         */
+        fun startChecked(
+            context: Context,
+            session: Map<String, Any?>,
+            token: String,
+            guardActiveTrip: Boolean,
+            replaceTripKey: String?,
+            onOutcome: (TripStartOutcome) -> Unit,
+        ) {
+            startOutcomeListeners[token] = onOutcome
+            val intent = Intent(context, RouteTripMonitorService::class.java).apply {
+                action = ACTION_START_OR_UPDATE
+                putExtra(EXTRA_SESSION_JSON, JSONObject(session).toString())
+                putExtra(EXTRA_START_TOKEN, token)
+                putExtra(EXTRA_GUARD_ACTIVE_TRIP, guardActiveTrip)
+                replaceTripKey?.let { putExtra(EXTRA_REPLACE_TRIP_KEY, it) }
+            }
+            runCatching {
+                ContextCompat.startForegroundService(context, intent)
+            }.onFailure { error ->
+                deliverStartOutcome(token, TripStartOutcome.failed(TripStartOutcome.reasonFor(error)))
+            }
+        }
+
+        /** Stops waiting for [token]'s outcome; one delivered later goes nowhere. */
+        fun abandonStartOutcome(token: String) {
+            startOutcomeListeners.remove(token)
+        }
+
         private const val ACTION_START_OR_UPDATE =
             "tw.avianjay.taiwanbus.flutter.action.START_OR_UPDATE_TRIP_MONITOR"
         private const val ACTION_SET_APP_FOREGROUND =
@@ -2831,12 +3305,20 @@ class RouteTripMonitorService : Service() {
             "tw.avianjay.taiwanbus.flutter.action.RESUME_TRIP_MONITOR"
         private const val ACTION_STOP =
             "tw.avianjay.taiwanbus.flutter.action.STOP_TRIP_MONITOR"
+        private const val ACTION_RELEASE =
+            "tw.avianjay.taiwanbus.flutter.action.RELEASE_TRIP_MONITOR"
+        private const val ACTION_POLL =
+            "tw.avianjay.taiwanbus.flutter.action.POLL_TRIP_MONITOR"
 
         private const val EXTRA_SESSION_JSON = "session_json"
         private const val EXTRA_APP_IN_FOREGROUND = "app_in_foreground"
         private const val EXTRA_PAUSE_REASON = "pause_reason"
         private const val EXTRA_BOARDING_CHECK_ID = "boarding_check_id"
         private const val EXTRA_TRIP_ID = "trip_id"
+        private const val EXTRA_START_TOKEN = "start_token"
+        private const val EXTRA_GUARD_ACTIVE_TRIP = "guard_active_trip"
+        private const val EXTRA_REPLACE_TRIP_KEY = "replace_trip_key"
+        private const val EXTRA_TRIP_SESSION_IDS = "trip_session_ids"
 
         private const val LEGACY_TRACKING_CHANNEL_ID = "trip_monitor_tracking"
         private const val TRACKING_CHANNEL_ID = "trip_monitor_tracking_v2"
@@ -2853,18 +3335,55 @@ class RouteTripMonitorService : Service() {
         private const val MIN_REFRESH_INTERVAL_MS = 2_000L
         private const val LOCATION_UPDATE_INTERVAL_MS = 12_000L
         private const val LOCATION_MIN_UPDATE_INTERVAL_MS = 6_000L
-        private const val BACKGROUND_AUTO_PAUSE_GRACE_MS = 90_000L
 
         /**
-         * How long after pausing for a destination the same ride may still be
-         * picked up. A city ride is rarely longer; past this the rider is
-         * re-detected from their movement like anyone else.
+         * While the rider is only waiting with the screen away, GPS is not
+         * needed to tell "at the stop" from "on the bus" often enough to be
+         * worth its drain: network/fused fixes at a slower pace do. The full
+         * rate comes back the moment the app is open or the rider boards.
          */
-        private const val BOARDED_RIDE_RESUME_WINDOW_MS = 60 * 60 * 1000L
+        private const val WAITING_LOCATION_UPDATE_INTERVAL_MS = 20_000L
+        private const val WAITING_LOCATION_MIN_UPDATE_INTERVAL_MS = 10_000L
+        private const val WAITING_LOCATION_MIN_DISTANCE_METERS = 10f
+        private const val WAITING_LOCATION_MAX_DELAY_MS = 40_000L
+
+        /** Bus far off (see [Pace.FAR]): the slowest location request. */
+        private const val FAR_LOCATION_UPDATE_INTERVAL_MS = 60_000L
+        private const val FAR_LOCATION_MIN_UPDATE_INTERVAL_MS = 30_000L
+        private const val FAR_LOCATION_MIN_DISTANCE_METERS = 15f
+        private const val FAR_LOCATION_MAX_DELAY_MS = 120_000L
+
+        /** Refresh cadence by pace; FULL is [POLL_INTERVAL_MS]. */
+        private const val MID_POLL_INTERVAL_MS = 30_000L
+        private const val FAR_POLL_INTERVAL_MS = 60_000L
+
+        /** Background waiting: FULL pace from this ETA down (3 min)... */
+        private const val APPROACHING_ETA_ENTER_SECONDS = 180
+
+        /** ...and back out only once the ETA is past this (5 min). */
+        private const val APPROACHING_ETA_LEAVE_SECONDS = 300
+
+        /** FAR pace from this ETA up (10 min)... */
+        private const val FAR_ETA_ENTER_SECONDS = 600
+
+        /** ...and back out to MID only once the ETA is at or under this (8 min). */
+        private const val FAR_ETA_LEAVE_SECONDS = 480
+
+        private const val POLL_ALARM_REQUEST_CODE = 409
+        private const val POLL_WAKE_LOCK_TIMEOUT_MS = 30_000L
+
+        /**
+         * A trip still waiting to be boarded this long after it was set up is
+         * a forgotten one; it is paused so the GPS, the wake lock and the
+         * polling stop. Setting the trip up again starts it afresh.
+         */
+        private const val WAITING_IDLE_TIMEOUT_MS = 90 * 60 * 1000L
+        private const val BACKGROUND_AUTO_PAUSE_GRACE_MS = 90_000L
+
         private const val WAKE_LOCK_TAG = "YABus::TripMonitor"
         // The lock is renewed on every start, so this only bounds a session that
         // was never cleaned up; it is not the expected trip length.
-        private const val WAKE_LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
+        private const val WAKE_LOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L
         private const val PROGRESS_POINT_UNIT = 100
         private const val PROGRESS_POINT_COLOR = 0x80000000.toInt()
         private const val OVERSHOOT_CONFIRM_DELAY_MS = 45_000L
@@ -2883,6 +3402,7 @@ class RouteTripMonitorService : Service() {
         private const val PAUSE_REASON_USER = "user"
         private const val PAUSE_REASON_ARRIVED = "arrived"
         private const val PAUSE_REASON_OVERSHOT = "overshot"
+        private const val PAUSE_REASON_WAITING_TIMEOUT = "waiting_timeout"
         // Bare values like 13:45 are often scheduled clock times from ETA messages,
         // so only explicitly wrapped strings should render as a countdown chronometer.
         private val SHORT_CRITICAL_COUNTDOWN_REGEX = Regex("^\\(([0-9]{2}):([0-9]{2})\\)$")
@@ -3014,6 +3534,35 @@ class RouteTripMonitorService : Service() {
                 // The paused flag must be lifted even when the service cannot
                 // be reached (e.g. app momentarily backgrounded).
                 AppRuntimeStateStore.clearPausedTripMonitor(context)
+            }
+        }
+
+        // MainActivity dispatches this on the same main thread as onStartCommand.
+        // Compare and stop together: a late reply must not end a newer setup
+        // or clear a ride paused while the screen was leaving.
+        fun stopIfCurrent(tripKey: String) {
+            val service = runningInstance?.get() ?: return
+            if (service.session != null && service.currentActiveTrip()?.key == tripKey) {
+                service.stopTracking()
+            }
+        }
+
+        /**
+         * Stops the trip being tracked if it was set up as one of
+         * [tripSessionIds], or forgets that it was paused, for a screen that
+         * has no more use for them.
+         *
+         * A command like the starts, so it is taken in turn with them: a start
+         * the screen sent just before is stopped too, not missed for being
+         * still on its way.
+         */
+        fun release(context: Context, tripSessionIds: Collection<String>) {
+            val intent = Intent(context, RouteTripMonitorService::class.java).apply {
+                action = ACTION_RELEASE
+                putExtra(EXTRA_TRIP_SESSION_IDS, tripSessionIds.toTypedArray())
+            }
+            runCatching {
+                context.startService(intent)
             }
         }
 
@@ -3166,7 +3715,8 @@ data class TrackingSnapshot(
     val boardingDistanceMeters: Double? = null,
     val boardingVehicleId: String? = null,
     val boardingVehiclePassedStop: Boolean = false,
-    val boardingPromptEligible: Boolean = false,
+    /** The specific departure being asked about, never an unseen, pending question. */
+    val boardingQuestionId: Long? = null,
     val destinationName: String? = null,
     /**
      * Stops left to the destination on board. Where the ride's position is

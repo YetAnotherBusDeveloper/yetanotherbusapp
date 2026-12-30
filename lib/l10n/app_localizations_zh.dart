@@ -12,7 +12,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
-  String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
+  String get christmasThemeEnabledMessage => '聖誕快樂！已自動開啟聖誕主題';
+
+  @override
+  String get winterSnowEnabledMessage => '已自動開啟冬季飄雪';
+
+  @override
+  String get winterEffectsTurnOff => '關閉';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12/1～12/25 換上松綠與莓紅的聖誕配色。';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12/1～12/25 限定配色';
+
+  @override
+  String get winterSnowTitle => '冬季飄雪';
+
+  @override
+  String get winterSnowDescription => '12/1～隔年 1/31 在首頁顯示飄雪。';
+
+  @override
+  String get winterSnowDescriptionCompact => '12/1～隔年 1/31';
+
+  @override
+  String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
+
+  @override
+  String get settingsAppearanceDescription => '語言、主題、介面大小、首頁版面與個人化';
 
   @override
   String get settingsUsageDescription => '到站資訊更新、智慧推薦與使用偏好';
@@ -248,6 +278,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compactModeDescription => '關閉後顯示完整說明；桌面首頁固定精簡。';
 
   @override
+  String get classicHomeTitle => '使用舊版公車首頁';
+
+  @override
+  String get classicHomeDescription =>
+      '開啟後，手機版會顯示原本的四張功能卡。關閉時，首頁會直接顯示收藏站牌的到站時間。';
+
+  @override
+  String get classicHomeDescriptionCompact => '手機版以四張功能卡取代即時到站列表。';
+
+  @override
   String get showWeatherTitle => '顯示天氣';
 
   @override
@@ -351,6 +391,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transitBusHomePresence => '公車首頁';
 
   @override
+  String get homeLayoutNoticeTitle => '公車首頁改版了';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      '新版直接顯示收藏站牌的到站時間。習慣原本的四張功能卡？隨時可以到「設定 → 外觀」切換。';
+
+  @override
+  String get homeLayoutUseClassic => '切回舊版';
+
+  @override
+  String get homeLayoutKeepNew => '保留新版';
+
+  @override
   String get homeSearchTitle => '搜尋路線';
 
   @override
@@ -373,6 +426,40 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String homeNextBus(String route) {
+    return '下一班 $route';
+  }
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String homeLastUpdated(String time) {
+    return '上次更新 $time，下拉可更新';
+  }
+
+  @override
+  String get homeBusMapShortcut => '公車地圖';
+
+  @override
+  String get homeManageFavorites => '管理最愛';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String get homeFindNearby => '找附近的站牌';
 
   @override
   String get homeOverviewTitle => '總覽';
@@ -861,6 +948,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundTripTitle => '背景乘車提醒';
 
   @override
+  String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';
+
+  @override
+  String get foregroundTripPromptsDescription =>
+      '啟用背景乘車提醒後，在這台裝置顯示來自 Discord 等已連結服務的要求。每趟都要由你確認。';
+
+  @override
   String get backgroundTripDescription =>
       '開啟後可在乘車追蹤期間，切到其他 App 或鎖定螢幕時繼續接收搭車狀態提醒。需要通知與定位權限，背景執行也可能受系統省電設定限制；關閉會停止目前的背景追蹤。';
 
@@ -1141,38 +1235,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingLocationServiceDisabled => '定位服務尚未開啓。你仍可手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationPermissionDenied => '沒有取得定位權限。請改為手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationUnavailable => '定位權限已授權，但暫時無法取得位置。請改為手動選擇資料庫。';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return '已自動選擇最近的資料庫：$provider。';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return '定位設定失敗（$error）。請改為手動選擇資料庫。';
-  }
-
-  @override
   String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
-
-  @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -1184,62 +1247,83 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
+  String get onboardingStart => '開始';
 
   @override
-  String get onboardingLocationTitle => '定位權限';
+  String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingLocationDescription => '我們需要定位權限來取得最近的站牌資訊。';
+  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
 
   @override
-  String get onboardingLocationConsent => '允許即代表你同意將定位資訊提供給程式進行處理。（用於取得最近站牌）';
-
-  @override
-  String get onboardingLocationServerUse => '僅在無資料庫可用時才會將位置提供給伺服器。';
-
-  @override
-  String get onboardingProcessing => '處理中...';
-
-  @override
-  String get onboardingAllowContinue => '授權並繼續';
-
-  @override
-  String get onboardingChooseManually => '手動選擇資料庫';
-
-  @override
-  String get onboardingDownloadTitle => '下載資料庫';
-
-  @override
-  String get onboardingDownloadDescription => '可複選要在這台裝置使用的縣市資料庫。';
-
-  @override
-  String get onboardingRegionList => '縣市清單';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return '最近建議：$provider';
+  String onboardingProgress(int step, int total) {
+    return '第 $step 步，共 $total 步';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return '預設資料來源：$provider';
+  String get onboardingStopWelcome => '歡迎';
+
+  @override
+  String get onboardingStopCity => '你的縣市';
+
+  @override
+  String get onboardingStopFavorite => '常搭的站牌';
+
+  @override
+  String get onboardingCityTitle => '你在哪裡搭車？';
+
+  @override
+  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
+
+  @override
+  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+
+  @override
+  String get onboardingLocationUse =>
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+
+  @override
+  String get onboardingLocating => '正在找你的位置…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return '$city，繼續';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return '已選資料庫：$providers';
+  String get onboardingChooseCity => '自己選縣市';
+
+  @override
+  String get onboardingCitySheetTitle => '選擇縣市';
+
+  @override
+  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+
+  @override
+  String get onboardingStopTitle => '你常搭哪個站牌？';
+
+  @override
+  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+
+  @override
+  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+
+  @override
+  String get onboardingSignIn => '已有帳號？登入還原最愛';
+
+  @override
+  String get onboardingLookAround => '先逛逛';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return '離線資料在背景下載 $percent%，可以先用';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return '已下載 $downloaded / $total 份資料庫';
-  }
+  String get onboardingDownloaded => '離線資料下載好了';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return '下載失敗：$error';
-  }
+  String get onboardingDownloadProblem => '離線資料沒有下載完';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {
@@ -3063,6 +3147,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accountProviderGoogle => 'Google';
 
   @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => '使用 Apple 登入';
+
+  @override
+  String get accountDeleteTitle => '刪除帳號';
+
+  @override
+  String get accountDeleteDescription => '永久刪除這個帳號，以及存在雲端上的帳號資料。';
+
+  @override
+  String get accountDeleteConfirmTitle => '要刪除帳號嗎？';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      '雲端同步的收藏與偏好設定、意見回饋、公告表情回應、AI 收藏授權，以及所有裝置的登入狀態都會永久刪除，無法復原。\n\n這台裝置上的本機資料會保留。';
+
+  @override
+  String get accountDeleteConfirmAction => '永久刪除';
+
+  @override
+  String get accountDeleted => '帳號已刪除。';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return '無法刪除帳號：$error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
+
+  @override
+  String get accountLinkSignInAgain => '登入已過期，請重新登入後再連結帳號。';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google 登入未完成。若你沒有取消，請重試或改用其他方式登入。';
+
+  @override
   String get accountProviderOAuth => 'OAuth';
 
   @override
@@ -3212,13 +3336,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get metroSystem => '捷運系統';
+  String get metroChooseSystem => '先選擇城市，再挑選路線。';
 
   @override
-  String get metroNoLineSelected => '尚未選擇路線';
-
-  @override
-  String get metroUpdateEta => '更新 ETA';
+  String get metroMapHint => '點選站點即可查看最近班次；拖曳地圖可以瀏覽整條路線。';
 
   @override
   String get metroNoLines => '這個捷運系統目前沒有可用路線。';
@@ -3250,16 +3371,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get metroNoStationSequence => '這條路線目前沒有站序資料。';
 
   @override
-  String get metroRouteMap => '路線地圖';
-
-  @override
-  String get metroViewEta => '看 ETA';
-
-  @override
   String get metroNoCoordinates => '這條捷運路線目前沒有可用站點座標。';
-
-  @override
-  String get metroTravelDirection => '行駛方向';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -3423,11 +3535,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => '班次';
 
   @override
@@ -3460,9 +3567,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get traViewTomorrow => '看明天的班次';
-
-  @override
-  String get traViewServices => '看班次';
 
   @override
   String get traMapHint => '點站牌可設為出發站或到達站，點紅色列車標記看估算中的列車位置。';
@@ -3515,27 +3619,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get thsrSeatOverview => '座位即時概況';
-
-  @override
   String get thsrObservedStation => '觀察車站';
 
   @override
   String get thsrChooseStation => '選擇車站';
 
   @override
-  String get thsrSelectStationForSeats => '先選一個車站，再看最近幾班高鐵的座位狀況。';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return '目前沒有 $station 的座位即時資料。';
-  }
-
-  @override
   String get thsrSearchServices => '查詢班次';
-
-  @override
-  String get thsrNotSearched => '尚未查詢班次';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -3549,12 +3639,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thsrDayDeparted => '這一天的班次都開完了。';
 
   @override
-  String get thsrSeatTitle => '自由座與商務車座位';
-
-  @override
-  String get thsrQueryStation => '查詢站點';
-
-  @override
   String get thsrSelectStationSeats => '先選一個站，再看各班次座位餘量。';
 
   @override
@@ -3562,9 +3646,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get thsrMapTitle => '站點地圖';
-
-  @override
-  String get thsrViewSeats => '看座位';
 
   @override
   String get thsrMapNoCoordinates => '高鐵站點目前沒有可用座標。';
@@ -3593,12 +3674,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get thsrNotProvided => '未提供';
 
   @override
-  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
+  String get thsrSeatAvailable => '有座位';
 
   @override
-  String thsrDepartureTime(String time) {
-    return '$time 發車';
-  }
+  String get thsrSeatLimited => '座位有限';
+
+  @override
+  String get thsrSeatSoldOut => '已售完';
+
+  @override
+  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
 
   @override
   String get stopActionEtaAccuracy => '預估準不準';
@@ -3680,6 +3765,66 @@ class AppLocalizationsZh extends AppLocalizations {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
+
+  @override
+  String get remoteTripVerifyFailed =>
+      '無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。';
+
+  @override
+  String get remoteTripReplaceTitle => '要改追蹤新的行程嗎？';
+
+  @override
+  String remoteTripReplaceBody(String current, String requested) {
+    return '目前正在追蹤：\n$current\n\n新的要求：\n$requested\n\n一次只能追蹤一趟行程。';
+  }
+
+  @override
+  String get remoteTripReplaceKeep => '保留目前行程';
+
+  @override
+  String get remoteTripReplaceConfirm => '改追蹤新行程';
+
+  @override
+  String get remoteTripKeptCurrent => '已保留目前追蹤中的行程，並婉拒這個要求。';
+
+  @override
+  String get remoteTripNotStarted => '沒有開始乘車追蹤，已回報給要求來源。';
+
+  @override
+  String remoteTripRouteWithPath(String route, String path) {
+    return '$route（$path）';
+  }
+
+  @override
+  String remoteTripStops(String board, String destination) {
+    return '$board → $destination';
+  }
+
+  @override
+  String get remoteTripNoStop => '未設定';
+
+  @override
+  String get remoteTripOnBoard => '已上車';
+
+  @override
+  String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -3690,7 +3835,37 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get appTitle => 'YetAnotherBusApp';
 
   @override
-  String get settingsAppearanceDescription => '語言、主題、介面大小與個人化';
+  String get christmasThemeEnabledMessage => '聖誕快樂！已自動開啟聖誕主題';
+
+  @override
+  String get winterSnowEnabledMessage => '已自動開啟冬季飄雪';
+
+  @override
+  String get winterEffectsTurnOff => '關閉';
+
+  @override
+  String get christmasThemeTitle => '聖誕節主題';
+
+  @override
+  String get christmasThemeDescription => '12/1～12/25 換上松綠與莓紅的聖誕配色。';
+
+  @override
+  String get christmasThemeDescriptionCompact => '12/1～12/25 限定配色';
+
+  @override
+  String get winterSnowTitle => '冬季飄雪';
+
+  @override
+  String get winterSnowDescription => '12/1～隔年 1/31 在首頁顯示飄雪。';
+
+  @override
+  String get winterSnowDescriptionCompact => '12/1～隔年 1/31';
+
+  @override
+  String get personalizationColorChristmasOverride => '關閉聖誕主題後，就會套用你選的配色。';
+
+  @override
+  String get settingsAppearanceDescription => '語言、主題、介面大小、首頁版面與個人化';
 
   @override
   String get settingsUsageDescription => '到站資訊更新、智慧推薦與使用偏好';
@@ -3926,6 +4101,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get compactModeDescription => '關閉後顯示完整說明；桌面首頁固定精簡。';
 
   @override
+  String get classicHomeTitle => '使用舊版公車首頁';
+
+  @override
+  String get classicHomeDescription =>
+      '開啟後，手機版會顯示原本的四張功能卡。關閉時，首頁會直接顯示收藏站牌的到站時間。';
+
+  @override
+  String get classicHomeDescriptionCompact => '手機版以四張功能卡取代即時到站列表。';
+
+  @override
   String get showWeatherTitle => '顯示天氣';
 
   @override
@@ -4029,6 +4214,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get transitBusHomePresence => '公車首頁';
 
   @override
+  String get homeLayoutNoticeTitle => '公車首頁改版了';
+
+  @override
+  String get homeLayoutNoticeBody =>
+      '新版直接顯示收藏站牌的到站時間。習慣原本的四張功能卡？隨時可以到「設定 → 外觀」切換。';
+
+  @override
+  String get homeLayoutUseClassic => '切回舊版';
+
+  @override
+  String get homeLayoutKeepNew => '保留新版';
+
+  @override
   String get homeSearchTitle => '搜尋路線';
 
   @override
@@ -4051,6 +4249,40 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get homeBusMapDescription => '看整個縣市的公車現在開到哪，點一輛就能看它的路線與站牌。';
+
+  @override
+  String get homeUsualTag => '常搭';
+
+  @override
+  String homeNextBus(String route) {
+    return '下一班 $route';
+  }
+
+  @override
+  String get homeAutoUpdating => '自動更新中';
+
+  @override
+  String get homeAutoUpdateOff => '自動更新已關閉';
+
+  @override
+  String homeLastUpdated(String time) {
+    return '上次更新 $time，下拉可更新';
+  }
+
+  @override
+  String get homeBusMapShortcut => '公車地圖';
+
+  @override
+  String get homeManageFavorites => '管理最愛';
+
+  @override
+  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
+
+  @override
+  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+
+  @override
+  String get homeFindNearby => '找附近的站牌';
 
   @override
   String get homeOverviewTitle => '總覽';
@@ -4539,6 +4771,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get backgroundTripTitle => '背景乘車提醒';
 
   @override
+  String get foregroundTripPromptsTitle => '開啟 App 時詢問遠端乘車要求';
+
+  @override
+  String get foregroundTripPromptsDescription =>
+      '啟用背景乘車提醒後，在這台裝置顯示來自 Discord 等已連結服務的要求。每趟都要由你確認。';
+
+  @override
   String get backgroundTripDescription =>
       '開啟後可在乘車追蹤期間，切到其他 App 或鎖定螢幕時繼續接收搭車狀態提醒。需要通知與定位權限，背景執行也可能受系統省電設定限制；關閉會停止目前的背景追蹤。';
 
@@ -4819,38 +5058,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingLocationServiceDisabled => '定位服務尚未開啓。你仍可手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationPermissionDenied => '沒有取得定位權限。請改為手動選擇資料庫。';
-
-  @override
-  String get onboardingLocationUnavailable => '定位權限已授權，但暫時無法取得位置。請改為手動選擇資料庫。';
-
-  @override
-  String onboardingProviderSelected(String provider) {
-    return '已自動選擇最近的資料庫：$provider。';
-  }
-
-  @override
-  String onboardingLocationFailed(String error) {
-    return '定位設定失敗（$error）。請改為手動選擇資料庫。';
-  }
-
-  @override
   String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
-  String get onboardingSearchDescription => '輸入公車名稱或號碼，直接打開即時站牌頁。';
-
-  @override
-  String get onboardingFavoritesTitle => '收藏站牌';
-
-  @override
-  String get onboardingFavoritesDescription => '把常搭的站牌分群保存，下次一鍵回來。';
-
-  @override
-  String get onboardingNearbyDescription => '配合定位權限快速找周邊站點。';
 
   @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
@@ -4862,62 +5070,83 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingLegalSuffix => '。';
 
   @override
-  String get onboardingStart => '開始設定';
+  String get onboardingStart => '開始';
 
   @override
-  String get onboardingLocationTitle => '定位權限';
+  String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingLocationDescription => '我們需要定位權限來取得最近的站牌資訊。';
+  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
 
   @override
-  String get onboardingLocationConsent => '允許即代表你同意將定位資訊提供給程式進行處理。（用於取得最近站牌）';
-
-  @override
-  String get onboardingLocationServerUse => '僅在無資料庫可用時才會將位置提供給伺服器。';
-
-  @override
-  String get onboardingProcessing => '處理中...';
-
-  @override
-  String get onboardingAllowContinue => '授權並繼續';
-
-  @override
-  String get onboardingChooseManually => '手動選擇資料庫';
-
-  @override
-  String get onboardingDownloadTitle => '下載資料庫';
-
-  @override
-  String get onboardingDownloadDescription => '可複選要在這台裝置使用的縣市資料庫。';
-
-  @override
-  String get onboardingRegionList => '縣市清單';
-
-  @override
-  String onboardingNearestSuggestion(String provider) {
-    return '最近建議：$provider';
+  String onboardingProgress(int step, int total) {
+    return '第 $step 步，共 $total 步';
   }
 
   @override
-  String onboardingDefaultSource(String provider) {
-    return '預設資料來源：$provider';
+  String get onboardingStopWelcome => '歡迎';
+
+  @override
+  String get onboardingStopCity => '你的縣市';
+
+  @override
+  String get onboardingStopFavorite => '常搭的站牌';
+
+  @override
+  String get onboardingCityTitle => '你在哪裡搭車？';
+
+  @override
+  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
+
+  @override
+  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+
+  @override
+  String get onboardingLocationUse =>
+      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+
+  @override
+  String get onboardingLocating => '正在找你的位置…';
+
+  @override
+  String onboardingContinueIn(String city) {
+    return '$city，繼續';
   }
 
   @override
-  String onboardingSelectedDatabases(String providers) {
-    return '已選資料庫：$providers';
+  String get onboardingChooseCity => '自己選縣市';
+
+  @override
+  String get onboardingCitySheetTitle => '選擇縣市';
+
+  @override
+  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+
+  @override
+  String get onboardingStopTitle => '你常搭哪個站牌？';
+
+  @override
+  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+
+  @override
+  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+
+  @override
+  String get onboardingSignIn => '已有帳號？登入還原最愛';
+
+  @override
+  String get onboardingLookAround => '先逛逛';
+
+  @override
+  String onboardingDownloading(int percent) {
+    return '離線資料在背景下載 $percent%，可以先用';
   }
 
   @override
-  String onboardingDatabaseProgress(int downloaded, int total) {
-    return '已下載 $downloaded / $total 份資料庫';
-  }
+  String get onboardingDownloaded => '離線資料下載好了';
 
   @override
-  String onboardingDownloadFailed(String error) {
-    return '下載失敗：$error';
-  }
+  String get onboardingDownloadProblem => '離線資料沒有下載完';
 
   @override
   String shellWebUpdateAvailable(String version, String buildNumber) {
@@ -6741,6 +6970,46 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get accountProviderGoogle => 'Google';
 
   @override
+  String get accountProviderApple => 'Apple';
+
+  @override
+  String get accountSignInWithApple => '使用 Apple 登入';
+
+  @override
+  String get accountDeleteTitle => '刪除帳號';
+
+  @override
+  String get accountDeleteDescription => '永久刪除這個帳號，以及存在雲端上的帳號資料。';
+
+  @override
+  String get accountDeleteConfirmTitle => '要刪除帳號嗎？';
+
+  @override
+  String get accountDeleteConfirmMessage =>
+      '雲端同步的收藏與偏好設定、意見回饋、公告表情回應、AI 收藏授權，以及所有裝置的登入狀態都會永久刪除，無法復原。\n\n這台裝置上的本機資料會保留。';
+
+  @override
+  String get accountDeleteConfirmAction => '永久刪除';
+
+  @override
+  String get accountDeleted => '帳號已刪除。';
+
+  @override
+  String accountDeleteFailed(String error) {
+    return '無法刪除帳號：$error';
+  }
+
+  @override
+  String get accountDeleteSignInAgain => '登入已過期，請重新登入後再刪除帳號。';
+
+  @override
+  String get accountLinkSignInAgain => '登入已過期，請重新登入後再連結帳號。';
+
+  @override
+  String get accountGoogleSignInIncomplete =>
+      'Google 登入未完成。若你沒有取消，請重試或改用其他方式登入。';
+
+  @override
   String get accountProviderOAuth => 'OAuth';
 
   @override
@@ -6890,13 +7159,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get metroSystem => '捷運系統';
+  String get metroChooseSystem => '先選擇城市，再挑選路線。';
 
   @override
-  String get metroNoLineSelected => '尚未選擇路線';
-
-  @override
-  String get metroUpdateEta => '更新 ETA';
+  String get metroMapHint => '點選站點即可查看最近班次；拖曳地圖可以瀏覽整條路線。';
 
   @override
   String get metroNoLines => '這個捷運系統目前沒有可用路線。';
@@ -6928,16 +7194,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get metroNoStationSequence => '這條路線目前沒有站序資料。';
 
   @override
-  String get metroRouteMap => '路線地圖';
-
-  @override
-  String get metroViewEta => '看 ETA';
-
-  @override
   String get metroNoCoordinates => '這條捷運路線目前沒有可用站點座標。';
-
-  @override
-  String get metroTravelDirection => '行駛方向';
 
   @override
   String metroDirectionHeading(String destination) {
@@ -7101,11 +7358,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String railTimeRange(String departure, String arrival) {
-    return '$departure → $arrival';
-  }
-
-  @override
   String get traServices => '班次';
 
   @override
@@ -7138,9 +7390,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get traViewTomorrow => '看明天的班次';
-
-  @override
-  String get traViewServices => '看班次';
 
   @override
   String get traMapHint => '點站牌可設為出發站或到達站，點紅色列車標記看估算中的列車位置。';
@@ -7193,27 +7442,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get thsrSeatOverview => '座位即時概況';
-
-  @override
   String get thsrObservedStation => '觀察車站';
 
   @override
   String get thsrChooseStation => '選擇車站';
 
   @override
-  String get thsrSelectStationForSeats => '先選一個車站，再看最近幾班高鐵的座位狀況。';
-
-  @override
-  String thsrNoStationSeats(String station) {
-    return '目前沒有 $station 的座位即時資料。';
-  }
-
-  @override
   String get thsrSearchServices => '查詢班次';
-
-  @override
-  String get thsrNotSearched => '尚未查詢班次';
 
   @override
   String thsrServicesSummary(int upcoming, int total) {
@@ -7227,12 +7462,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get thsrDayDeparted => '這一天的班次都開完了。';
 
   @override
-  String get thsrSeatTitle => '自由座與商務車座位';
-
-  @override
-  String get thsrQueryStation => '查詢站點';
-
-  @override
   String get thsrSelectStationSeats => '先選一個站，再看各班次座位餘量。';
 
   @override
@@ -7240,9 +7469,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get thsrMapTitle => '站點地圖';
-
-  @override
-  String get thsrViewSeats => '看座位';
 
   @override
   String get thsrMapNoCoordinates => '高鐵站點目前沒有可用座標。';
@@ -7271,12 +7497,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get thsrNotProvided => '未提供';
 
   @override
-  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
+  String get thsrSeatAvailable => '有座位';
 
   @override
-  String thsrDepartureTime(String time) {
-    return '$time 發車';
-  }
+  String get thsrSeatLimited => '座位有限';
+
+  @override
+  String get thsrSeatSoldOut => '已售完';
+
+  @override
+  String get thsrStationNoSeats => '這個站目前沒有可顯示的座位資料。';
 
   @override
   String get stopActionEtaAccuracy => '預估準不準';
@@ -7358,4 +7588,64 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String etaAccuracyNoticeLate(int minutes) {
     return '這個方向的車通常比預估晚約 $minutes 分到';
   }
+
+  @override
+  String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
+
+  @override
+  String get remoteTripPromptTitle => '開始乘車追蹤？';
+
+  @override
+  String remoteTripPromptBody(String route, String board, String destination) {
+    return '$route：$board → $destination\n這是從其他裝置（例如 Discord）送來的要求。';
+  }
+
+  @override
+  String get remoteTripPromptDecline => '暫不';
+
+  @override
+  String get remoteTripPromptStart => '開始';
+
+  @override
+  String get remoteTripVerifyFailed =>
+      '無法向伺服器確認這個乘車追蹤要求（可能沒有網路或尚未登入），所以沒有開始追蹤。';
+
+  @override
+  String get remoteTripReplaceTitle => '要改追蹤新的行程嗎？';
+
+  @override
+  String remoteTripReplaceBody(String current, String requested) {
+    return '目前正在追蹤：\n$current\n\n新的要求：\n$requested\n\n一次只能追蹤一趟行程。';
+  }
+
+  @override
+  String get remoteTripReplaceKeep => '保留目前行程';
+
+  @override
+  String get remoteTripReplaceConfirm => '改追蹤新行程';
+
+  @override
+  String get remoteTripKeptCurrent => '已保留目前追蹤中的行程，並婉拒這個要求。';
+
+  @override
+  String get remoteTripNotStarted => '沒有開始乘車追蹤，已回報給要求來源。';
+
+  @override
+  String remoteTripRouteWithPath(String route, String path) {
+    return '$route（$path）';
+  }
+
+  @override
+  String remoteTripStops(String board, String destination) {
+    return '$board → $destination';
+  }
+
+  @override
+  String get remoteTripNoStop => '未設定';
+
+  @override
+  String get remoteTripOnBoard => '已上車';
+
+  @override
+  String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
 }
