@@ -4664,7 +4664,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get packGuideUse =>
-      'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the restore icon to return to the original layout.';
+      'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the up arrow to hide the pack toolbar. Tap the down arrow beside YABus to bring it back, then tap the restore icon to return to the original layout.';
+
+  @override
+  String get packHideToolbar => 'Hide home pack toolbar';
+
+  @override
+  String get packShowToolbar => 'Show home pack toolbar';
+
+  @override
+  String get packToolbarHint =>
+      'Applies to all packs on this device. When hidden, tap the down arrow beside YABus to bring back the shortcuts and restore button.';
 
   @override
   String get packGuideSubmit =>

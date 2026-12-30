@@ -21,10 +21,16 @@ import 'pack_widgets.dart';
 /// The trust boundary. App navigation, permissions, user data and recovery
 /// controls live here, not in pack documents or the editor.
 class PackHome extends StatefulWidget {
-  const PackHome({required this.entry, required this.selectMode, super.key});
+  const PackHome({
+    required this.entry,
+    required this.selectMode,
+    required this.onHideToolbar,
+    super.key,
+  });
 
   final PackActivation entry;
   final ValueChanged<TransitMode> selectMode;
+  final VoidCallback? onHideToolbar;
 
   @override
   State<PackHome> createState() => _PackHomeState();
@@ -105,56 +111,64 @@ class _PackHomeState extends State<PackHome> {
     return Column(
       children: [
         // Outside both the pack theme and its scrolling viewport.
-        Material(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          child: SafeArea(
-            top: false,
-            bottom: false,
-            child: Row(
-              children: [
-                PopupMenuButton<PackAction>(
-                  tooltip: l10n.packShortcuts,
-                  icon: const Icon(Icons.apps_rounded),
-                  onSelected: _open,
-                  itemBuilder: (_) => [
-                    for (final action in const [
-                      PackAction.search,
-                      PackAction.favorites,
-                      PackAction.nearby,
-                      PackAction.map,
-                    ])
-                      PopupMenuItem(
-                        value: action,
-                        child: Text(action.label(l10n)),
+        if (widget.onHideToolbar case final hideToolbar?)
+          Material(
+            key: const ValueKey('pack-home-toolbar'),
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Row(
+                children: [
+                  PopupMenuButton<PackAction>(
+                    tooltip: l10n.packShortcuts,
+                    icon: const Icon(Icons.apps_rounded),
+                    onSelected: _open,
+                    itemBuilder: (_) => [
+                      for (final action in const [
+                        PackAction.search,
+                        PackAction.favorites,
+                        PackAction.nearby,
+                        PackAction.map,
+                      ])
+                        PopupMenuItem(
+                          value: action,
+                          child: Text(action.label(l10n)),
+                        ),
+                    ],
+                  ),
+                  Expanded(
+                    child: TextButton.icon(
+                      onPressed: () => openPackStudio(context),
+                      icon: const Icon(
+                        Icons.dashboard_customize_outlined,
+                        size: 18,
                       ),
-                  ],
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () => openPackStudio(context),
-                    icon: const Icon(
-                      Icons.dashboard_customize_outlined,
-                      size: 18,
-                    ),
-                    label: Text(
-                      pack.name.inLanguage(
-                        Localizations.localeOf(context).languageCode,
+                      label: Text(
+                        pack.name.inLanguage(
+                          Localizations.localeOf(context).languageCode,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                IconButton(
-                  key: const ValueKey('pack-restore'),
-                  tooltip: l10n.packRestore,
-                  onPressed: _restore,
-                  icon: const Icon(Icons.settings_backup_restore_rounded),
-                ),
-              ],
+                  IconButton(
+                    key: const ValueKey('pack-toolbar-hide'),
+                    tooltip: l10n.packHideToolbar,
+                    onPressed: hideToolbar,
+                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  ),
+                  IconButton(
+                    key: const ValueKey('pack-restore'),
+                    tooltip: l10n.packRestore,
+                    onPressed: _restore,
+                    icon: const Icon(Icons.settings_backup_restore_rounded),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
         if (hasError)
           TextButton.icon(
             onPressed: _loadFavorites,
@@ -162,6 +176,7 @@ class _PackHomeState extends State<PackHome> {
             label: Text(l10n.commonRetry),
           ),
         Expanded(
+          key: const ValueKey('pack-home-content'),
           child: PackView(
             pack: pack,
             data: (

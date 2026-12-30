@@ -7541,8 +7541,26 @@ abstract class AppLocalizations {
   /// No description provided for @packGuideUse.
   ///
   /// In en, this message translates to:
-  /// **'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the restore icon to return to the original layout.'**
+  /// **'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the up arrow to hide the pack toolbar. Tap the down arrow beside YABus to bring it back, then tap the restore icon to return to the original layout.'**
   String get packGuideUse;
+
+  /// No description provided for @packHideToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide home pack toolbar'**
+  String get packHideToolbar;
+
+  /// No description provided for @packShowToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Show home pack toolbar'**
+  String get packShowToolbar;
+
+  /// No description provided for @packToolbarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to all packs on this device. When hidden, tap the down arrow beside YABus to bring back the shortcuts and restore button.'**
+  String get packToolbarHint;
 
   /// No description provided for @packGuideSubmit.
   ///

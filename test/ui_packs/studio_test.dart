@@ -718,6 +718,109 @@ void main() {
   });
 
   testWidgets(
+    'hide the whole home toolbar without restarting live arrivals or losing the chosen page',
+    (tester) async {
+      await pump(tester, selected: 'platform');
+      final home = find.byType(PackView);
+      final state = tester.state(home);
+      final arrivals = tester.state(find.byType(HomeFavoritesView));
+      final activation = controller.uiPacks.activation!;
+      final before = tester.getTopLeft(home).dy;
+      final height = tester.getSize(key('pack-home-toolbar')).height;
+      expect(height, greaterThan(0));
+      expect(key('pack-toolbar-show'), findsNothing);
+      expect(find.byTooltip(l10n.packHideToolbar), findsOneWidget);
+      await tap(tester, key('pack-toolbar-hide'));
+      expect(key('pack-home-toolbar'), findsNothing);
+      expect(key('pack-restore'), findsNothing);
+      expect(find.byTooltip(l10n.packShortcuts), findsNothing);
+      expect(find.byTooltip(l10n.packShowToolbar), findsOneWidget);
+      expect(tester.getTopLeft(home).dy, closeTo(before - height, .5));
+      expect(
+        tester.getSize(key('pack-toolbar-show')).width,
+        greaterThanOrEqualTo(48),
+      );
+      await tap(tester, key('pack-toolbar-show'));
+      expect(tester.getTopLeft(home).dy, closeTo(before, .5));
+      expect(tester.state(home), same(state));
+      expect(tester.state(find.byType(HomeFavoritesView)), same(arrivals));
+      expect(controller.uiPacks.activation, same(activation));
+      expect(repository.liveRequests, 1);
+      await tap(tester, find.text('轉乘'));
+      await tap(tester, key('pack-toolbar-hide'));
+      expect(find.text('下一段旅程'), findsOneWidget);
+      await tap(tester, key('pack-toolbar-show'));
+      expect(find.text('下一段旅程'), findsOneWidget);
+      expect(repository.liveRequests, 1);
+      await tap(tester, key('pack-restore'));
+      expect(key('pack-toolbar-show'), findsNothing);
+      expect(key('pack-toolbar-hide'), findsNothing);
+      expect(find.text(l10n.homeFavoritesTitle), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'hidden toolbar survives restart, Studio can reveal it without changing the pack or preferences',
+    (tester) async {
+      await pump(tester, selected: 'layers');
+      await tap(tester, key('pack-toolbar-hide'));
+      final digest = controller.uiPacks.active!.pack.digest;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(tester);
+      expect(key('pack-home-toolbar'), findsNothing);
+      expect(key('pack-toolbar-show').hitTestable(), findsOneWidget);
+      await openStudio(tester);
+      final toggle = key('pack-toolbar-setting');
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      await tap(tester, toggle);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      expect(controller.uiPacks.active!.pack.digest, digest);
+      for (var i = 0; i < 4 && !tester.any(find.byType(PackHome)); i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      expect(key('pack-restore').hitTestable(), findsOneWidget);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('app_settings'), prefs['app_settings']);
+      expect(
+        preferences.getString('favorite_groups'),
+        prefs['favorite_groups'],
+      );
+      expect(repository.liveRequests, 0);
+    },
+  );
+
+  testWidgets(
+    'the native reveal button survives narrow, large text, and desktop layouts',
+    (tester) async {
+      await pump(
+        tester,
+        selected: 'layers',
+        size: const Size(320, 610),
+        scale: 2,
+        locale: const Locale('en'),
+      );
+      await tap(tester, key('pack-toolbar-hide'));
+      for (final size in const [
+        Size(320, 610),
+        Size(1350, 830),
+        Size(390, 780),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Show home pack toolbar').hitTestable(),
+          findsOneWidget,
+        );
+        expect(key('pack-home-toolbar'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+      await tap(tester, key('pack-toolbar-show'));
+      expect(key('pack-restore').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'resize across both breakpoints without restarting the ETA island',
     (tester) async {
       await pump(tester, selected: 'platform', size: const Size(600, 850));

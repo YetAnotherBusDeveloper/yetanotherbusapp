@@ -330,7 +330,8 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final active = _library.active;
+    final activation = _library.activation;
+    final active = activation?.entry;
     final available = <_PackCard>[];
     for (final pack in snapshot.data?.packs ?? const <UiPack>[]) {
       if (!_matches(pack)) continue;
@@ -396,13 +397,25 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (active != null)
+                if (activation != null) ...[
                   TextButton.icon(
-                    onPressed: () => _change(_library.useOriginal),
+                    onPressed: () => _change(
+                      () => _library.useOriginal(ifCurrent: activation),
+                    ),
                     icon: const Icon(Icons.settings_backup_restore_rounded),
                     label: Text(l10n.packRestore),
-                  )
-                else ...[
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('pack-toolbar-setting'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.packShowToolbar),
+                    subtitle: Text(l10n.packToolbarHint),
+                    value: !_library.homeToolbarHidden,
+                    onChanged: (show) => _change(
+                      () => _library.setHomeToolbarHidden(activation, !show),
+                    ),
+                  ),
+                ] else ...[
                   const SizedBox(height: 6),
                   Text(l10n.packStudioHint, style: theme.textTheme.bodyMedium),
                 ],

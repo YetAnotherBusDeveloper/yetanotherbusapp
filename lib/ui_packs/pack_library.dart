@@ -110,6 +110,7 @@ class PackLibrary extends ChangeNotifier {
   static const maxInstalls = 8;
   static const _prefix = 'ui_packs.v1.';
   static const _selection = '${_prefix}active';
+  static const _homeToolbar = '${_prefix}home_toolbar';
   static String _key(int slot) => '${_prefix}slot.$slot';
 
   final PackStore _store;
@@ -122,10 +123,12 @@ class PackLibrary extends ChangeNotifier {
   bool _pending = false;
   bool _loaded = false;
   bool _recovered = false;
+  bool? _toolbarHidden;
 
   InstalledPack? get active => _activation?.entry;
   PackActivation? get activation => _activation;
   bool get recovered => _recovered;
+  bool get homeToolbarHidden => _toolbarHidden == true;
   List<InstalledPack> get installed => List.unmodifiable(_slots.values);
   List<int> get damaged => List.unmodifiable(_damaged);
 
@@ -188,12 +191,40 @@ class PackLibrary extends ChangeNotifier {
   });
 
   Future<void> _arm(InstalledPack entry) async {
+    // A device preference, not part of the document or activation marker.
+    // No additional startup read for people using the original interface.
+    if (_toolbarHidden == null) {
+      try {
+        _toolbarHidden = await _store.read(_homeToolbar) == 'hidden';
+      } catch (_) {
+        _toolbarHidden = false;
+      }
+    }
     await _store.write(_selection, '!${entry.slot}');
     _pending = true;
     _activation = PackActivation._(entry);
     _recovered = false;
     _changed();
   }
+
+  /// Only host controls can request this. Do not replace the activation:
+  /// that would reset navigation, open cards and live departure polling.
+  Future<void> setHomeToolbarHidden(PackActivation attempt, bool hidden) =>
+      _serial(() async {
+        if (!identical(_activation, attempt) || hidden == homeToolbarHidden) {
+          return;
+        }
+        // Reveal first, even if storage is full. Only hide after saving.
+        if (!hidden) {
+          _toolbarHidden = false;
+          _changed();
+        }
+        await _store.write(_homeToolbar, hidden ? 'hidden' : null);
+        if (hidden) {
+          _toolbarHidden = true;
+          _changed();
+        }
+      });
 
   Future<void> acknowledge(PackActivation attempt) => _serial(() async {
     if (!_pending || !identical(_activation, attempt)) return;

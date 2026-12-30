@@ -4224,7 +4224,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get packGuideUse =>
-      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點右上方的還原圖示就能回到原版。';
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點向上箭頭可收起介面包工具列，點 YABus 旁的向下箭頭可重新顯示。點工具列的還原圖示就能回到原版。';
+
+  @override
+  String get packHideToolbar => '隱藏首頁介面包工具列';
+
+  @override
+  String get packShowToolbar => '顯示首頁介面包工具列';
+
+  @override
+  String get packToolbarHint => '適用於這台裝置上的所有介面包。收起後，點公車首頁左上角的向下箭頭，就能叫回捷徑與還原按鈕。';
 
   @override
   String get packGuideSubmit =>
@@ -9118,7 +9127,16 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packGuideUse =>
-      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點右上方的還原圖示就能回到原版。';
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點向上箭頭可收起介面包工具列，點 YABus 旁的向下箭頭可重新顯示。點工具列的還原圖示就能回到原版。';
+
+  @override
+  String get packHideToolbar => '隱藏首頁介面包工具列';
+
+  @override
+  String get packShowToolbar => '顯示首頁介面包工具列';
+
+  @override
+  String get packToolbarHint => '適用於這台裝置上的所有介面包。收起後，點公車首頁左上角的向下箭頭，就能叫回捷徑與還原按鈕。';
 
   @override
   String get packGuideSubmit =>

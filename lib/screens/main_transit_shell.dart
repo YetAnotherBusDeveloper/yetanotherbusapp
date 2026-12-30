@@ -39,7 +39,13 @@ class _MainTransitShellState extends State<MainTransitShell>
   final _pages =
       <
         TransitMode,
-        ({bool active, bool mobile, PackActivation? entry, Widget page})
+        ({
+          bool active,
+          bool mobile,
+          PackActivation? entry,
+          bool toolbarHidden,
+          Widget page,
+        })
       >{};
   late final AnimationController _modeTransitionController;
 
@@ -178,10 +184,14 @@ class _MainTransitShellState extends State<MainTransitShell>
     required PackActivation? entry,
   }) {
     final active = mode == _currentMode;
+    final toolbarHidden =
+        entry != null &&
+        AppControllerScope.read(context).uiPacks.homeToolbarHidden;
     final cached = _pages[mode];
     if (cached != null &&
         cached.active == active &&
         cached.mobile == isMobile &&
+        cached.toolbarHidden == toolbarHidden &&
         identical(cached.entry, entry)) {
       return cached.page;
     }
@@ -189,7 +199,11 @@ class _MainTransitShellState extends State<MainTransitShell>
       TransitMode.bus =>
         entry == null
             ? const HomeScreen()
-            : HomeScreen.withPack(entry: entry, selectMode: _setMode),
+            : HomeScreen.withPack(
+                entry: entry,
+                selectMode: _setMode,
+                toolbarHidden: toolbarHidden,
+              ),
       TransitMode.metro => MetroScreen(
         isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
@@ -208,7 +222,13 @@ class _MainTransitShellState extends State<MainTransitShell>
       ),
     };
     final page = BackgroundImageWrapper(pageKey: 'bus', child: screen);
-    _pages[mode] = (active: active, mobile: isMobile, entry: entry, page: page);
+    _pages[mode] = (
+      active: active,
+      mobile: isMobile,
+      entry: entry,
+      toolbarHidden: toolbarHidden,
+      page: page,
+    );
     return page;
   }
 

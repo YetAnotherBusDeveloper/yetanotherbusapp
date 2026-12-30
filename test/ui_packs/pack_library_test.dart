@@ -13,10 +13,14 @@ class _Memory implements PackStore {
   final reads = <String>[];
   bool failSelection = false;
   bool failSlot = false;
+  bool failToolbarRead = false;
 
   @override
   Future<String?> read(String key) async {
     reads.add(key);
+    if (failToolbarRead && key.endsWith('.home_toolbar')) {
+      throw StateError('unreadable preference');
+    }
     return data[key];
   }
 
@@ -76,7 +80,11 @@ void main() {
       await library.acknowledge(library.activation!);
       store.reads.clear();
       final again = await start();
-      expect(store.reads.length, 2);
+      expect(store.reads, [
+        'ui_packs.v1.active',
+        'ui_packs.v1.slot.${saved.slot}',
+        'ui_packs.v1.home_toolbar',
+      ]);
       expect(again.active!.pack.id, saved.pack.id);
       // Process dies before the first frame of this launch.
       final fallback = await start();
@@ -85,6 +93,67 @@ void main() {
       await fallback.load();
       expect(fallback.installed.single.pack.name.zh, '月台時計');
       expect((await start()).recovered, isFalse);
+    },
+  );
+
+  test(
+    'home toolbar is a device choice, not a pack field or activation',
+    () async {
+      final library = await start();
+      final one = await library.install(example('ticket'), local);
+      final two = await library.install(example('radar'), PackOrigin.catalog);
+      await library.activate(one);
+      final first = library.activation!;
+      await library.acknowledge(first);
+      final stored = Map.of(store.data);
+      expect(library.homeToolbarHidden, isFalse);
+      await library.setHomeToolbarHidden(first, true);
+      expect(library.activation, same(first));
+      expect(store.data, {...stored, 'ui_packs.v1.home_toolbar': 'hidden'});
+      await library.activate(two);
+      final second = library.activation!;
+      await library.setHomeToolbarHidden(first, false);
+      expect(library.homeToolbarHidden, isTrue);
+      await library.acknowledge(second);
+      final restart = await start();
+      expect(restart.active!.pack.source, two.pack.source);
+      expect(restart.homeToolbarHidden, isTrue);
+      await restart.setHomeToolbarHidden(restart.activation!, false);
+      expect(store.data.containsKey('ui_packs.v1.home_toolbar'), isFalse);
+      await restart.acknowledge(restart.activation!);
+      expect((await start()).homeToolbarHidden, isFalse);
+    },
+  );
+
+  test(
+    'a failing toolbar preference never removes the recovery path',
+    () async {
+      final library = await start();
+      await library.activate(await library.install(example('focus'), local));
+      final active = library.activation!;
+      await library.acknowledge(active);
+      store.failSlot = true;
+      await expectLater(
+        library.setHomeToolbarHidden(active, true),
+        throwsA(PackLibraryError.storage),
+      );
+      expect(library.homeToolbarHidden, isFalse);
+      store.failSlot = false;
+      await library.setHomeToolbarHidden(active, true);
+      store.failSlot = true;
+      await expectLater(
+        library.setHomeToolbarHidden(active, false),
+        throwsA(PackLibraryError.storage),
+      );
+      expect(library.homeToolbarHidden, isFalse);
+      expect(library.activation, same(active));
+      store.failToolbarRead = true;
+      final restart = await start();
+      expect(restart.homeToolbarHidden, isFalse);
+      expect(restart.active!.pack.id, 'yabus.focus');
+      expect(restart.recovered, isFalse);
+      await restart.useOriginal();
+      expect(restart.active, isNull);
     },
   );
 
