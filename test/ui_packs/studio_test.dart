@@ -27,6 +27,10 @@ import 'package:taiwanbus_flutter/ui_packs/pack_search.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_station.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_studio.dart';
 import 'package:taiwanbus_flutter/ui_packs/pack_view.dart';
+import 'package:taiwanbus_flutter/ui_packs/route_sample.dart';
+import 'package:taiwanbus_flutter/ui_packs/transit_editor.dart';
+import 'package:taiwanbus_flutter/ui_packs/transit_view.dart';
+import 'package:taiwanbus_flutter/widgets/eta_badge.dart';
 import 'package:taiwanbus_flutter/widgets/transit_drawer.dart';
 import 'package:taiwanbus_flutter/widgets/transit_navigation.dart';
 
@@ -510,6 +514,117 @@ void main() {
       expect(detail.initialStopId, 1);
       expect(detail.initialDestinationStopId, 15);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final name in ['radar', 'ticket']) {
+    testWidgets(
+      '$name rearranges the same two live arrivals and keeps the saved trip',
+      (tester) async {
+        await pump(tester, selected: name, size: const Size(420, 950));
+        expect(repository.liveRouteIds, [
+          ['TPE1', 'TPE2'],
+        ]);
+        expect(location.checks + location.requests, 0);
+        expect(find.byType(TransitTile), findsNWidgets(2));
+        final first = find.byType(TransitTile).first;
+        final badge = find.descendant(
+          of: first,
+          matching: find.byType(EtaBadge),
+        );
+        final title = find.descendant(of: first, matching: find.text('204'));
+        final etaX = tester.getCenter(badge).dx;
+        final nameX = tester.getCenter(title).dx;
+        expect(etaX, name == 'radar' ? greaterThan(nameX) : lessThan(nameX));
+        expect(find.text('3分'), findsOneWidget);
+        expect(find.text('6分'), findsOneWidget);
+        await tester.ensureVisible(first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('3分'));
+        final screen =
+            (pushes.last! as MaterialPageRoute<void>).builder(
+                  tester.element(find.byType(HomeFavoritesView)),
+                )
+                as RouteDetailScreen;
+        expect(screen.routeKey, 1);
+        expect(screen.initialPathId, 0);
+        expect(screen.initialStopId, 1);
+        expect(screen.initialDestinationStopId, 15);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets(
+    'a route review can play journeys, change direction and inspect actions offline',
+    (tester) async {
+      final radar = example('radar');
+      await pump(
+        tester,
+        studio: true,
+        release: radar.digest,
+        size: const Size(390, 844),
+      );
+      await tap(tester, key('pack-preview-route'));
+      expect(find.byType(PackRoutePreview), findsOneWidget);
+      expect(find.byType(RouteDetailScreen), findsNothing);
+      expect(key('route-pack-fleet'), findsOneWidget);
+      await tap(tester, key('route-sample-status'));
+      await tap(tester, key('route-sample-quiet'));
+      expect(find.text(l10n.packNoVehicles), findsOneWidget);
+      await tap(tester, key('route-pack-picker'));
+      await tap(tester, key('route-pack-path-1'));
+      expect(key('route-sample-stop-1-0'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip(l10n.packDetails));
+      expect(find.text(l10n.packRouteHint), findsOneWidget);
+      expect(find.text(l10n.packArrivalHint), findsOneWidget);
+      expect(find.text(l10n.packRouteChanges), findsOneWidget);
+      expect(repository.liveRequests, 0);
+      expect(location.checks + location.requests, 0);
+      expect(controller.uiPacks.active, isNull);
+      expect(controller.uiPacks.installed, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'create, compose, undo in the parent, inspect JSON, preview and install the exact layout',
+    (tester) async {
+      await pump(tester, studio: true, size: const Size(420, 900));
+      await tap(tester, key('pack-create'));
+      await tap(tester, key('pack-components'));
+      expect(find.byType(TransitEditor), findsOneWidget);
+      await tap(tester, key('tree-start'));
+      await tap(tester, key('tree-layout'));
+      await tap(tester, key('piece-directions-bottom'));
+      await tap(tester, key('piece-apply'));
+      await tap(tester, key('tree-done'));
+      await tester.drag(find.byType(ListView).first, const Offset(0, 550));
+      await tester.pumpAndSettle();
+      await tap(tester, key('pack-undo'));
+      await tap(tester, key('pack-editor-preview'));
+      expect(key('pack-preview-route'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, key('pack-redo'));
+      await tap(tester, key('pack-editor-switch'));
+      final text = tester
+          .widget<TextField>(find.byType(TextField).last)
+          .controller!
+          .text;
+      final pack = UiPack.decode(text);
+      expect(pack.route!.directions, DirectionStrip.bottom);
+      await tap(tester, key('pack-editor-preview'));
+      await tap(tester, key('pack-preview-route'));
+      expect(find.byType(PackRoutePreview), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, key('pack-primary'));
+      await tap(tester, key('pack-install-only'));
+      expect(controller.uiPacks.active, isNull);
+      expect(controller.uiPacks.installed.single.pack.digest, pack.digest);
+      expect(repository.liveRequests, 0);
     },
   );
 

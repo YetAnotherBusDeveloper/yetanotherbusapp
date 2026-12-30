@@ -6,7 +6,9 @@ import '../l10n/app_localizations.dart';
 import 'pack.dart';
 import 'pack_draft.dart';
 import 'pack_flow_editor.dart';
+import 'pack_messages.dart';
 import 'pack_widgets.dart';
+import 'transit_editor.dart';
 
 part 'pack_block_dialog.dart';
 
@@ -72,6 +74,60 @@ class _PackComposerState extends State<PackComposer> {
           ? 0
           : same,
     );
+  }
+
+  Future<void> _components() async {
+    final l10n = AppLocalizations.of(context);
+    final original = jsonEncode(_draft);
+    late UiPack initial;
+    try {
+      initial = UiPack.decode(original);
+    } on PackFormatException catch (error) {
+      // The author may have removed the last departures block on another
+      // page. Never silently discard a linked arrival template.
+      if (error.issue != PackIssue.unreachable ||
+          error.path != 'surfaces.arrival') {
+        packFailure(context, error);
+        return;
+      }
+      final attach = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text(l10n.packArrival),
+          content: Text(l10n.packTreeUnlinked),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(l10n.commonCancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(l10n.commonOkay),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || attach != true) return;
+      final fixed = jsonDecode(original) as _Json;
+      fixed['surfaces']['station'] = <String, dynamic>{};
+      try {
+        initial = UiPack.decode(jsonEncode(fixed));
+      } on PackFormatException catch (other) {
+        packFailure(context, other);
+        return;
+      }
+    }
+    if (!mounted) return;
+    final result = await Navigator.of(context).push<_Json>(
+      MaterialPageRoute(builder: (_) => TransitEditor(initial: initial)),
+    );
+    if (!mounted || result == null || jsonEncode(result) == original) return;
+    _change(() {
+      _draft
+        ..clear()
+        ..addAll(result);
+    });
   }
 
   List<dynamic> get _pages => _draft['pages'] as List;
@@ -189,6 +245,20 @@ class _PackComposerState extends State<PackComposer> {
         Text(
           '${_draft['id']} · v${_draft['version']}',
           style: theme.textTheme.labelMedium,
+        ),
+        const SizedBox(height: 14),
+        Material(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            key: const ValueKey('pack-components'),
+            leading: const Icon(Icons.view_quilt_outlined),
+            title: Text(l10n.packWorkbench),
+            subtitle: Text(l10n.packWorkbenchHint),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _components,
+          ),
         ),
         const SizedBox(height: 20),
         Text(l10n.packAppearance, style: theme.textTheme.titleMedium),
