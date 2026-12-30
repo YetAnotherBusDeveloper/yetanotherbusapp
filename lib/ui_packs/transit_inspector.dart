@@ -17,6 +17,7 @@ String _kindName(AppLocalizations l, PieceKind kind) => switch (kind) {
   PieceKind.icon => l.packSymbol,
   PieceKind.rule => l.packDivider,
   PieceKind.button => l.packButton,
+  PieceKind.choose => l.packChoose,
   PieceKind.use => l.packReuse,
 };
 
@@ -31,6 +32,7 @@ IconData _kindIcon(PieceKind kind) => switch (kind) {
   PieceKind.icon => Icons.emoji_symbols_rounded,
   PieceKind.rule => Icons.horizontal_rule_rounded,
   PieceKind.button => Icons.touch_app_outlined,
+  PieceKind.choose => Icons.call_split_rounded,
   PieceKind.use => Icons.link_rounded,
 };
 
@@ -76,6 +78,7 @@ String _description(AppLocalizations l, PieceJson node, TransitScope scope) {
           .byName(node['action'])
           .label(l, arrival: scope == TransitScope.arrival),
     PieceKind.use => '$name · ${node['id']}',
+    PieceKind.choose => '$name · ${_conditionName(l, node['test'])}',
     PieceKind.eta => '$name · ${node['size'] ?? 58}',
     _ when kind.container => '$name · ${(node['children'] as List).length}',
     _ => name,
@@ -440,6 +443,34 @@ class _InspectorState extends State<_Inspector> {
             l.packEditEveryUse(widget.component!),
             style: Theme.of(context).textTheme.labelLarge,
           ),
+        if (kind == PieceKind.choose) ...[
+          Text(l.packChooseHint),
+          _choices(
+            context,
+            l.packChoose,
+            'test',
+            {
+              for (final test in TransitTest.values.where(scope.acceptsTest))
+                test.name: _testName(l, test),
+            },
+            (draft['test'] as String).replaceFirst('!', ''),
+            (v) => _write(
+              'test',
+              (draft['test'] as String).startsWith('!') ? '!$v' : v,
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.packInverse),
+            value: (draft['test'] as String).startsWith('!'),
+            onChanged: (value) => _write(
+              'test',
+              value
+                  ? '!${draft['test']}'
+                  : (draft['test'] as String).substring(1),
+            ),
+          ),
+        ],
         if (kind.container) ...[
           options('type', l.packAppearance, {
             for (final type in PieceKind.values.where((k) => k.container))

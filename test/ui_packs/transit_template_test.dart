@@ -433,6 +433,119 @@ void main() {
     },
   );
 
+  test(
+    'mutually exclusive alternatives can reorder live fields but cannot drop them',
+    () {
+      Map branch(Object yes, Object no) => {
+        'type': 'choose',
+        'test': 'destination',
+        'children': [yes, no],
+      };
+      final legal = decode(
+        data(
+          row: [
+            branch(
+              group([
+                stop,
+                {...eta, 'size': 76},
+                open,
+              ]),
+              group([
+                eta,
+                stop,
+                open,
+                {'type': 'button', 'action': 'favorite'},
+              ]),
+            ),
+            extra,
+          ],
+          options: {'tap': 'expand'},
+        ),
+      );
+      expect(legal.transitActions, contains(TransitAction.favorite));
+      expect(legal.route!.item.tests, contains(TransitTest.destination));
+      expect(
+        (legal.route!.item.root as PieceGroup).children.first,
+        isA<PieceChoice>(),
+      );
+      for (final malformed in [
+        branch(eta, rule),
+        branch(stop, rule),
+        branch(eta, stop),
+        branch({'type': 'vehicles'}, rule),
+        branch(eta, branch(eta, rule)),
+        branch(rule, {'type': 'button', 'action': 'external'}),
+        {...branch(rule, rule), 'test': 'lat'},
+        {
+          ...branch(rule, rule),
+          'children': [rule],
+        },
+        {...branch(rule, rule), 'when': '!dark', 'test': null},
+      ]) {
+        reject(data(row: [malformed, stop, eta]));
+      }
+      reject(
+        data(
+          row: [
+            branch(group([stop, eta]), group([stop, eta])),
+            eta,
+          ],
+        ),
+        PackIssue.duplicate,
+      );
+      reject(
+        data(
+          row: [
+            branch(group([stop, eta, open]), group([stop, eta])),
+            extra,
+          ],
+          options: {'tap': 'expand'},
+        ),
+        PackIssue.unreachable,
+      );
+      reject(
+        data(
+          row: [
+            branch(group([stop, eta, expand]), group([eta, stop])),
+            extra,
+          ],
+        ),
+        PackIssue.unreachable,
+      );
+      reject(
+        data(
+          row: [
+            {...branch(eta, eta), 'when': 'dark'},
+            stop,
+          ],
+        ),
+        PackIssue.unreachable,
+      );
+      reject(
+        data(
+          row: [branch(use, use), stop],
+          parts: [
+            {
+              'id': 'a',
+              'body': group([eta, eta]),
+            },
+          ],
+        ),
+        PackIssue.duplicate,
+      );
+      reject(
+        data(
+          row: [
+            stop,
+            eta,
+            branch(group(List.filled(5, open)), group(List.filled(5, open))),
+          ],
+        ),
+        PackIssue.limit,
+      );
+    },
+  );
+
   test('schema vocabulary and example documents track the compiler', () {
     final schema = jsonDecode(
       File('docs/ui-packs/pack-v1.schema.json').readAsStringSync(),
@@ -458,7 +571,7 @@ void main() {
       variants[0]['properties']['children']['maxItems'],
       TransitTemplate.maxChildren,
     );
-    final condition = RegExp(piece['properties']['when']['pattern']);
+    final condition = RegExp(defs['pieceTest']['pattern']);
     for (final test in TransitTest.values) {
       expect(condition.hasMatch('!${test.name}'), isTrue);
     }

@@ -4470,7 +4470,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packSampleFourth => '河堤公園';
 
   @override
-  String get packSampleFifth => '圖書館';
+  String get packSampleFifth => '美術館';
 
   @override
   String get packSampleSixth => '港口轉運站';
@@ -4811,6 +4811,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String packDirectionExample(String name) {
     return '往 $name';
   }
+
+  @override
+  String get packChoose => '依條件分岔';
+
+  @override
+  String get packChooseHint => '先複製原本的排列，再分別編輯成立和不成立時的樣子。兩邊都要保留必要資訊。';
+
+  @override
+  String get packChooseYes => '成立時';
+
+  @override
+  String get packChooseNo => '否則';
+
+  @override
+  String get packKeepYes => '只留下成立時的版面';
+
+  @override
+  String get packKeepNo => '只留下否則的版面';
+
+  @override
+  String get packBoardHere => '上車站';
+
+  @override
+  String get packExitHere => '下車站';
+
+  @override
+  String get packVehiclesOnMap => '車輛回報';
+
+  @override
+  String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9279,7 +9309,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get packSampleFourth => '河堤公園';
 
   @override
-  String get packSampleFifth => '圖書館';
+  String get packSampleFifth => '美術館';
 
   @override
   String get packSampleSixth => '港口轉運站';
@@ -9620,4 +9650,34 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String packDirectionExample(String name) {
     return '往 $name';
   }
+
+  @override
+  String get packChoose => '依條件分岔';
+
+  @override
+  String get packChooseHint => '先複製原本的排列，再分別編輯成立和不成立時的樣子。兩邊都要保留必要資訊。';
+
+  @override
+  String get packChooseYes => '成立時';
+
+  @override
+  String get packChooseNo => '否則';
+
+  @override
+  String get packKeepYes => '只留下成立時的版面';
+
+  @override
+  String get packKeepNo => '只留下否則的版面';
+
+  @override
+  String get packBoardHere => '上車站';
+
+  @override
+  String get packExitHere => '下車站';
+
+  @override
+  String get packVehiclesOnMap => '車輛回報';
+
+  @override
+  String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
 }

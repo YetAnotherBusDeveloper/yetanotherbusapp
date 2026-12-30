@@ -4926,7 +4926,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packSampleFourth => 'Riverfront';
 
   @override
-  String get packSampleFifth => 'Library';
+  String get packSampleFifth => 'Art Museum';
 
   @override
   String get packSampleSixth => 'Harbor terminal';
@@ -5279,4 +5279,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String packDirectionExample(String name) {
     return 'To $name';
   }
+
+  @override
+  String get packChoose => 'Branch on a condition';
+
+  @override
+  String get packChooseHint =>
+      'Both versions start the same. Edit each side independently. Required information must stay visible in both.';
+
+  @override
+  String get packChooseYes => 'If true';
+
+  @override
+  String get packChooseNo => 'Otherwise';
+
+  @override
+  String get packKeepYes => 'Keep only the first branch';
+
+  @override
+  String get packKeepNo => 'Keep only the second branch';
+
+  @override
+  String get packBoardHere => 'Boarding stop';
+
+  @override
+  String get packExitHere => 'Destination';
+
+  @override
+  String get packVehiclesOnMap => 'Reported buses';
+
+  @override
+  String get packCaseFailed =>
+      'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.';
 }

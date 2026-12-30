@@ -53,6 +53,11 @@ class _TransitEditorState extends State<TransitEditor> {
       final hint = switch (error.issue) {
         PackIssue.limit => l10n.packComponentLimit,
         PackIssue.unreachable
+            when error.path.endsWith('.bind') ||
+                error.path.endsWith('.vehicles') ||
+                error.path.endsWith('.eta') =>
+          l10n.packCaseFailed,
+        PackIssue.unreachable
             when error.path.endsWith('.expand') ||
                 error.path.endsWith('.open') =>
           l10n.packExpandRequired,
@@ -195,6 +200,7 @@ class _TransitEditorState extends State<TransitEditor> {
           for (final kind in PieceKind.values)
             if (_scope.acceptsKind(kind) &&
                 kind != PieceKind.eta &&
+                kind != PieceKind.choose &&
                 (kind != PieceKind.use || draft.names.isNotEmpty) &&
                 (kind != PieceKind.vehicles || !template.hasVehiclesSlot) &&
                 (kind != PieceKind.fleet || !template.hasFleet) &&
@@ -263,6 +269,7 @@ class _TransitEditorState extends State<TransitEditor> {
     final places = [
       for (final path in draft.paths)
         if (draft.at(path)['children'] != null &&
+            draft.at(path)['type'] != 'choose' &&
             TransitDraft.canMove(source, path))
           path,
     ];
@@ -290,16 +297,24 @@ class _TransitEditorState extends State<TransitEditor> {
   Future<void> _more(List<int> path) async {
     final draft = _draft;
     final node = draft.at(path);
-    final group = node['children'] is List;
+    final choice = node['type'] == 'choose';
+    final group = node['children'] is List && !choice;
     final link = node['type'] == 'use';
-    final brothers = path.isEmpty
+    final parent = path.isEmpty
         ? null
-        : draft.at(path.sublist(0, path.length - 1))['children'] as List;
+        : draft.at(path.sublist(0, path.length - 1));
+    final brothers = parent?['children'] as List?;
+    final removable = brothers != null && parent?['type'] != 'choose';
     final result = await _sheet<String>(
       _ToolList(
         title: _description(l10n, node, _scope),
         choices: {
           if (group) 'add': (Icons.add_rounded, l10n.packAddPiece),
+          if (choice) ...{
+            'yes': (Icons.call_made_rounded, l10n.packKeepYes),
+            'no': (Icons.call_received_rounded, l10n.packKeepNo),
+          } else
+            'branch': (Icons.call_split_rounded, l10n.packChoose),
           if (link) ...{
             'shared': (Icons.hub_outlined, l10n.packModifyAll),
             'detach': (Icons.link_off_rounded, l10n.packDetach),
@@ -308,6 +323,8 @@ class _TransitEditorState extends State<TransitEditor> {
             if (path.last > 0) 'up': (Icons.arrow_upward_rounded, l10n.packUp),
             if (path.last < brothers.length - 1)
               'down': (Icons.arrow_downward_rounded, l10n.packDown),
+          },
+          if (removable) ...{
             'move': (
               Icons.subdirectory_arrow_right_rounded,
               l10n.packMovePiece,
@@ -317,7 +334,7 @@ class _TransitEditorState extends State<TransitEditor> {
           'wrap': (Icons.dashboard_customize_outlined, l10n.packNestPiece),
           if (!link && draft.names.length < TransitTemplate.maxComponents)
             'extract': (Icons.add_link_rounded, l10n.packExtract),
-          if (brothers != null)
+          if (removable)
             'delete': (Icons.delete_outline_rounded, l10n.commonDelete),
         },
       ),
@@ -326,6 +343,23 @@ class _TransitEditorState extends State<TransitEditor> {
     switch (result) {
       case 'add':
         await _add(path);
+      case 'yes':
+      case 'no':
+        _commit((d) => d.keepBranch(path, result == 'yes' ? 0 : 1));
+      case 'branch':
+        final test = await _sheet<String>(
+          _ToolList(
+            title: l10n.packChoose,
+            choices: {
+              for (final test in TransitTest.values.where(_scope.acceptsTest))
+                if (test != TransitTest.expanded || draft.template!.expandable)
+                  test.name: (Icons.call_split_rounded, _testName(l10n, test)),
+            },
+          ),
+        );
+        if (mounted && test != null) {
+          _commit((d) => d.branch(path, TransitTest.values.byName(test)));
+        }
       case 'shared':
         setState(() => _component = node['id'] as String);
       case 'detach':
@@ -722,7 +756,13 @@ class _TransitEditorState extends State<TransitEditor> {
     final colors = theme.colorScheme;
     final code = path.isEmpty ? 'root' : path.join('-');
     final condition = node['when'] as String?;
-    final label = _description(l10n, node, _scope);
+    final branch =
+        path.isNotEmpty &&
+        draft.at(path.sublist(0, path.length - 1))['type'] == 'choose';
+    final label = [
+      if (branch) path.last == 0 ? l10n.packChooseYes : l10n.packChooseNo,
+      _description(l10n, node, _scope),
+    ].join(' · ');
     return Padding(
       padding: EdgeInsetsDirectional.only(start: path.length * 10, bottom: 4),
       child: Material(

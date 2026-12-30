@@ -274,6 +274,35 @@ void main() {
   );
 
   testWidgets(
+    'author can branch a whole stop, change just one time badge, audition and keep one branch',
+    (tester) async {
+      await show(tester, fixture(), size: const Size(1140, 900));
+      await tap(tester, 'tree-start');
+      await tap(tester, 'piece-more-root');
+      await tap(tester, 'piece-tool-branch');
+      await tap(tester, 'piece-tool-dark');
+      await tap(tester, 'piece-0-0');
+      await tap(tester, 'piece-times-ring');
+      await tap(tester, 'piece-apply');
+      expect(
+        tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times,
+        DepartureTimeStyle.filled,
+      );
+      await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EtaBadge>(find.byType(EtaBadge)).style!.times,
+        DepartureTimeStyle.ring,
+      );
+      await tap(tester, 'piece-more-root');
+      await tap(tester, 'piece-tool-yes');
+      await tap(tester, 'tree-done');
+      expect(result!.route!.item.tests, isEmpty);
+      expect(TransitDraft(result!, row).at([0])['times'], 'ring');
+    },
+  );
+
+  testWidgets(
     'invalid deletion leaves working preview and history; Back discards changes',
     (tester) async {
       await show(tester, fixture());

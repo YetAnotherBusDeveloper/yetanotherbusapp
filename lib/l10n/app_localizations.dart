@@ -8003,7 +8003,7 @@ abstract class AppLocalizations {
   /// No description provided for @packSampleFifth.
   ///
   /// In en, this message translates to:
-  /// **'Library'**
+  /// **'Art Museum'**
   String get packSampleFifth;
 
   /// No description provided for @packSampleSixth.
@@ -8671,6 +8671,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'To {name}'**
   String packDirectionExample(String name);
+
+  /// No description provided for @packChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Branch on a condition'**
+  String get packChoose;
+
+  /// No description provided for @packChooseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Both versions start the same. Edit each side independently. Required information must stay visible in both.'**
+  String get packChooseHint;
+
+  /// No description provided for @packChooseYes.
+  ///
+  /// In en, this message translates to:
+  /// **'If true'**
+  String get packChooseYes;
+
+  /// No description provided for @packChooseNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Otherwise'**
+  String get packChooseNo;
+
+  /// No description provided for @packKeepYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep only the first branch'**
+  String get packKeepYes;
+
+  /// No description provided for @packKeepNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep only the second branch'**
+  String get packKeepNo;
+
+  /// No description provided for @packBoardHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Boarding stop'**
+  String get packBoardHere;
+
+  /// No description provided for @packExitHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get packExitHere;
+
+  /// No description provided for @packVehiclesOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported buses'**
+  String get packVehiclesOnMap;
+
+  /// No description provided for @packCaseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.'**
+  String get packCaseFailed;
 }
 
 class _AppLocalizationsDelegate

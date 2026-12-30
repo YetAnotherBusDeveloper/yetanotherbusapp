@@ -69,6 +69,7 @@ enum PieceKind {
   button,
   rule,
   icon,
+  choose,
   use;
 
   bool get container => this == row || this == column || this == wrap;
@@ -226,4 +227,14 @@ final class PieceSlot extends TransitPiece {
 final class PieceUse extends TransitPiece {
   const PieceUse._(super.when, super.weight, this.body) : super._();
   final TransitPiece body;
+}
+
+/// Mutually exclusive complete alternatives. Both have been checked for the
+/// same required identity and ETA; only the selected branch is ever mounted.
+final class PieceChoice extends TransitPiece {
+  const PieceChoice._(super.when, super.weight, this.test, this.yes, this.no)
+    : super._();
+  final PieceCondition test;
+  final TransitPiece yes;
+  final TransitPiece no;
 }

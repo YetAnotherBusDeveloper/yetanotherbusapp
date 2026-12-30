@@ -1537,7 +1537,7 @@
   "packDirection": "Direction",
   "packSampleThird": "Civic Market",
   "packSampleFourth": "Riverfront",
-  "packSampleFifth": "Library",
+  "packSampleFifth": "Art Museum",
   "packSampleSixth": "Harbor terminal",
   "packSampleStatus": "Change sample journey",
   "packSampleWaiting": "Waiting for a bus",
@@ -1651,5 +1651,15 @@
   "packTreeUnlinked": "This arrival row needs a source. Enable the station board to continue? You can also cancel and restore a departures block.",
   "packKeepTree": "Apply to draft",
   "packDirectionExample": "To {name}",
-  "@packDirectionExample": {"placeholders": {"name": {"type": "String"}}}
+  "@packDirectionExample": {"placeholders": {"name": {"type": "String"}}},
+  "packChoose": "Branch on a condition",
+  "packChooseHint": "Both versions start the same. Edit each side independently. Required information must stay visible in both.",
+  "packChooseYes": "If true",
+  "packChooseNo": "Otherwise",
+  "packKeepYes": "Keep only the first branch",
+  "packKeepNo": "Keep only the second branch",
+  "packBoardHere": "Boarding stop",
+  "packExitHere": "Destination",
+  "packVehiclesOnMap": "Reported buses",
+  "packCaseFailed": "The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead."
 }

@@ -291,6 +291,65 @@ class _PackFleetState extends State<PackFleet> {
   }
 }
 
+/// Keep a visible word as well as a distinct glyph. In particular, a rider's
+/// chosen boarding stop must not look like a second live vehicle.
+class RouteSignal extends StatelessWidget {
+  const RouteSignal(
+    this.icon,
+    this.label, {
+    this.hint,
+    this.onTap,
+    this.warning = false,
+    super.key,
+  });
+  final IconData icon;
+  final String label;
+  final String? hint;
+  final bool warning;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final foreground = warning
+        ? colors.onErrorContainer
+        : colors.onSecondaryContainer;
+    return Semantics(
+      label: hint ?? label,
+      excludeSemantics: true,
+      button: onTap != null,
+      onTap: onTap,
+      child: Material(
+        color: warning ? colors.errorContainer : colors.secondaryContainer,
+        borderRadius: BorderRadius.circular(11),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: BoxConstraints(minHeight: onTap == null ? 30 : 48),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(icon, color: foreground, size: 17),
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Do not let a template filter out the trusted status line or lose vehicle
 /// details. The same structural shell is used in the isolated preview.
 class PackRouteStop extends StatelessWidget {
@@ -328,12 +387,15 @@ class PackRouteStop extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TransitTile(
-            key: identity,
-            selection: selection,
-            template: item,
-            data: data,
-            onFailure: onFailure,
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: highlight ? 5 : 0),
+            child: TransitTile(
+              key: identity,
+              selection: selection,
+              template: item,
+              data: data,
+              onFailure: onFailure,
+            ),
           ),
           if (status.isNotEmpty)
             Padding(

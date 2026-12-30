@@ -1537,7 +1537,7 @@
   "packDirection": "行駛方向",
   "packSampleThird": "市民市場",
   "packSampleFourth": "河堤公園",
-  "packSampleFifth": "圖書館",
+  "packSampleFifth": "美術館",
   "packSampleSixth": "港口轉運站",
   "packSampleStatus": "切換範例乘車狀態",
   "packSampleWaiting": "正在等車",
@@ -1651,5 +1651,15 @@
   "packTreeUnlinked": "到站列需要資料來源。要同時啟用整站看板嗎？也可以取消，改為加入收藏到站區塊。",
   "packKeepTree": "套用至草稿",
   "packDirectionExample": "往 {name}",
-  "@packDirectionExample": {"placeholders": {"name": {"type": "String"}}}
+  "@packDirectionExample": {"placeholders": {"name": {"type": "String"}}},
+  "packChoose": "依條件分岔",
+  "packChooseHint": "先複製原本的排列，再分別編輯成立和不成立時的樣子。兩邊都要保留必要資訊。",
+  "packChooseYes": "成立時",
+  "packChooseNo": "否則",
+  "packKeepYes": "只留下成立時的版面",
+  "packKeepNo": "只留下否則的版面",
+  "packBoardHere": "上車站",
+  "packExitHere": "下車站",
+  "packVehiclesOnMap": "車輛回報",
+  "packCaseFailed": "兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。"
 }

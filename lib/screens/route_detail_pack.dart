@@ -226,14 +226,6 @@ extension _RoutePackHost on _RouteDetailScreenState {
     final item = entry.pack.route!.item;
     final name = _displayStopName(context, stop);
     final host = Theme.of(context);
-    Widget signal(IconData icon, String label, {Key? key}) => Semantics(
-      label: label,
-      excludeSemantics: true,
-      child: Tooltip(
-        message: label,
-        child: Icon(icon, key: key, color: host.colorScheme.primary),
-      ),
-    );
     return Theme(
       data: theme,
       child: PackRouteStop(
@@ -246,26 +238,30 @@ extension _RoutePackHost on _RouteDetailScreenState {
         onFailure: () => unawaited(controller.uiPacks.recover(entry)),
         signals: [
           if (nearest)
-            signal(
+            RouteSignal(
               Icons.gps_fixed_rounded,
-              l10n.routeDetailNearestStopValue(name),
+              l10n.routeDetailNearestStop,
+              hint: l10n.routeDetailNearestStopValue(name),
               key: const ValueKey('route-detail-nearest-stop-status'),
             ),
           if (boarding)
-            signal(
-              Icons.directions_bus_rounded,
-              l10n.routeDetailBoardingStopValue(name),
+            RouteSignal(
+              Icons.login_rounded,
+              l10n.packBoardHere,
+              hint: l10n.routeDetailBoardingStopValue(name),
             ),
           if (destination)
-            signal(Icons.flag_rounded, l10n.routeDetailDestinationValue(name)),
+            RouteSignal(
+              Icons.flag_rounded,
+              l10n.packExitHere,
+              hint: l10n.routeDetailDestinationValue(name),
+            ),
           if (alert)
-            IconButton(
-              tooltip: l10n.routeDetailOperationsNotice,
-              onPressed: _showAlertsDialog,
-              icon: Icon(
-                Icons.warning_amber_rounded,
-                color: _alertColorForStop(stop),
-              ),
+            RouteSignal(
+              Icons.warning_amber_rounded,
+              l10n.routeDetailOperationsNotice,
+              onTap: _showAlertsDialog,
+              warning: true,
             ),
         ],
         data: TransitBindings(

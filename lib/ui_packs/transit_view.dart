@@ -258,6 +258,10 @@ class _Pieces {
       weight ??= piece.weight;
       if (piece is PieceUse) {
         piece = piece.body;
+      } else if (piece is PieceChoice) {
+        piece = flags.contains(piece.test.test) != piece.test.inverted
+            ? piece.yes
+            : piece.no;
       } else {
         if (piece is PieceSlot &&
             piece.kind == PieceKind.vehicles &&
@@ -349,7 +353,7 @@ class _Pieces {
         );
       case PieceGroup():
         return _group(piece, paint);
-      case PieceUse():
+      case PieceUse() || PieceChoice():
         // References have already been expanded and resolved for visibility.
         throw StateError('Unresolved transit reference');
     }

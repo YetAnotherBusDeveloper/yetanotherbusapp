@@ -132,6 +132,34 @@ extension _CompositionDecoder on _PackDecoder {
   }
 }
 
+/// Facts guaranteed by **all** paths reaching the current node. A choice
+/// forks just these sets, never the resource counters or capability reports.
+class _Guarantees {
+  final buttons = <TransitAction>{};
+  final fields = <TransitField>{};
+  final slots = <PieceKind>{};
+
+  _Guarantees fork() => _Guarantees()
+    ..buttons.addAll(buttons)
+    ..fields.addAll(fields)
+    ..slots.addAll(slots);
+
+  void join(_Guarantees other, String path) {
+    if (fields.length != other.fields.length ||
+        !fields.containsAll(other.fields)) {
+      _invalid('$path.bind', PackIssue.unreachable);
+    }
+    for (final slot in const [PieceKind.eta, PieceKind.vehicles]) {
+      if (slots.contains(slot) != other.slots.contains(slot)) {
+        _invalid('$path.${slot.name}', PackIssue.unreachable);
+      }
+    }
+    // Optional fleet is still subject to at most one per visible header.
+    slots.addAll(other.slots);
+    buttons.retainAll(other.buttons);
+  }
+}
+
 /// Validate references in their *actual* scope, including the ancestors'
 /// visibility. Budget before following a reference: a tiny DAG can otherwise
 /// expand exponentially, even when every edge is acyclic.
@@ -143,10 +171,11 @@ final class _TemplateCompiler {
   final TransitScope _scope;
   final _stack = <String>{};
   final _actions = <TransitAction>{};
-  final _always = <TransitAction>{};
   final _tests = <TransitTest>{};
-  final _requiredFields = <TransitField>{};
-  final _singletons = <PieceKind>{};
+  var _guarantees = _Guarantees();
+  Set<TransitAction> get _always => _guarantees.buttons;
+  Set<TransitField> get _requiredFields => _guarantees.fields;
+  Set<PieceKind> get _singletons => _guarantees.slots;
   int _nodes = 0;
   int _buttons = 0;
 
@@ -218,6 +247,24 @@ final class _TemplateCompiler {
     final weight = obj.containsKey('weight') ? range('weight', 1, 6, 1) : null;
     final gated = conditional || when != null;
     switch (kind) {
+      case PieceKind.choose:
+        allow({'test', 'children'});
+        final test = _condition(obj['test'], '$path.test');
+        final children = _reader._list(obj['children'], '$path.children', 2);
+        if (children.length != 2) _invalid('$path.children');
+        final before = _guarantees;
+        _guarantees = before.fork();
+        final yes = _piece(
+          children.first,
+          '$path.children[0]',
+          depth + 1,
+          gated,
+        );
+        final yesFacts = _guarantees;
+        _guarantees = before;
+        final no = _piece(children.last, '$path.children[1]', depth + 1, gated);
+        _guarantees.join(yesFacts, path);
+        return PieceChoice._(when, weight, test, yes, no);
       case PieceKind.use:
         allow({'id'});
         final id = _reader._identifier(obj['id'], '$path.id');

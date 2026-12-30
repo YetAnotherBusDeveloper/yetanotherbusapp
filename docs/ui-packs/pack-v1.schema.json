@@ -109,6 +109,7 @@
     },
     "gap": {"type": "integer", "minimum": 0, "maximum": 20},
     "pieceInk": {"enum": ["normal", "muted", "accent"]},
+    "pieceTest": {"type": "string", "pattern": "^!?(dark|wide|expanded|loading|hasVehicles|hasDestination|tripEnabled|paused|first|last|odd|boarding|destination|hasAlert)$"},
     "tap": {"enum": ["open", "expand"]},
     "route": {
       "type": "object", "required": ["item"], "additionalProperties": false,
@@ -134,7 +135,7 @@
       "type": "object", "required": ["type"], "unevaluatedProperties": false,
       "properties": {
         "weight": {"type": "integer", "minimum": 1, "maximum": 6},
-        "when": {"type": "string", "pattern": "^!?(dark|wide|expanded|loading|hasVehicles|hasDestination|tripEnabled|paused|first|last|odd|boarding|destination|hasAlert)$"}
+        "when": {"$ref": "#/$defs/pieceTest"}
       },
       "oneOf": [
         {
@@ -183,6 +184,13 @@
           }
         },
         {"properties": {"type": {"enum": ["rule", "vehicles", "fleet"]}}},
+        {
+          "required": ["test", "children"],
+          "properties": {
+            "type": {"const": "choose"}, "test": {"$ref": "#/$defs/pieceTest"},
+            "children": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/piece"}}
+          }
+        },
         {"required": ["id"], "properties": {"type": {"const": "use"}, "id": {"$ref": "#/$defs/key"}}}
       ]
     },

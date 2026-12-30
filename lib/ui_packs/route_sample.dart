@@ -403,19 +403,23 @@ class _RouteSample {
     onFailure: onFailure,
     signals: [
       if (index == 1)
-        Icon(
-          Icons.directions_bus_rounded,
-          semanticLabel: l10n.routeDetailBoardingStopValue(name(index)),
+        RouteSignal(
+          Icons.login_rounded,
+          l10n.packBoardHere,
+          hint: l10n.routeDetailBoardingStopValue(name(index)),
         ),
       if (index == destination)
-        Icon(
+        RouteSignal(
           Icons.flag_rounded,
-          semanticLabel: l10n.routeDetailDestinationValue(name(index)),
+          l10n.packExitHere,
+          hint: l10n.routeDetailDestinationValue(name(index)),
         ),
       if (index == 2)
-        Icon(
+        RouteSignal(
           Icons.warning_amber_rounded,
-          semanticLabel: l10n.routeDetailOperationsNotice,
+          l10n.routeDetailOperationsNotice,
+          warning: true,
+          onTap: () => packNotice(context, l10n.packSampleOnly),
         ),
     ],
     data: TransitBindings(

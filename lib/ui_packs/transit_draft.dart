@@ -64,8 +64,13 @@ class TransitDraft {
           trail: const [],
         ));
       }
-      if (piece is PieceGroup) {
-        for (final (i, child) in piece.children.indexed) {
+      final nested = switch (piece) {
+        PieceGroup() => piece.children,
+        PieceChoice() => [piece.yes, piece.no],
+        _ => null,
+      };
+      if (nested != null) {
+        for (final (i, child) in nested.indexed) {
           final result = visit(child, json['children'][i] as PieceJson, (
             component: at.component,
             trail: [...at.trail, i],
@@ -172,6 +177,22 @@ class TransitDraft {
       (at(path)['children'] as List).add(child);
   void wrap(List<int> path, PieceKind kind) =>
       replace(path, group(kind, [at(path)]));
+
+  void branch(List<int> path, TransitTest test) {
+    final source = at(path);
+    replace(path, {
+      'type': 'choose',
+      'test': test.name,
+      'children': <dynamic>[source, clone(source)],
+    });
+  }
+
+  void keepBranch(List<int> path, int index) {
+    final choice = at(path);
+    final child = choice['children'][index] as PieceJson;
+    replace(path, _applyWrapper(choice, child));
+  }
+
   void duplicate(List<int> path) =>
       _siblings(path).insert(path.last + 1, clone(at(path)));
   void swap(List<int> path, int offset) {
@@ -213,14 +234,21 @@ class TransitDraft {
 
   void detach(List<int> path) {
     final ref = at(path);
-    var body = clone(_part(ref['id'] as String)['body'] as PieceJson);
+    final body = clone(_part(ref['id'] as String)['body'] as PieceJson);
+    replace(path, _applyWrapper(ref, body));
+  }
+
+  PieceJson _applyWrapper(PieceJson ref, PieceJson body) {
     if (ref.containsKey('when') && body.containsKey('when')) {
-      body = group(PieceKind.column, [body]);
+      body = {
+        ...group(PieceKind.column, [body]),
+        'weight': ?body['weight'],
+      };
     }
     for (final key in ['weight', 'when']) {
       if (ref.containsKey(key)) body[key] = ref[key];
     }
-    replace(path, body);
+    return body;
   }
 
   /// One deliberate gesture creates an accessible interaction, not an
@@ -238,6 +266,8 @@ class TransitDraft {
       return switch (piece) {
         PieceButton() => piece.action == action,
         PieceUse() => guaranteed(piece.body, action),
+        PieceChoice() =>
+          guaranteed(piece.yes, action) && guaranteed(piece.no, action),
         PieceGroup() => piece.children.any(
           (child) => guaranteed(child, action),
         ),

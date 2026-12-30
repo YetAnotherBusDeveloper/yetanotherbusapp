@@ -13,7 +13,23 @@
     {"id":"time","body":{"type":"eta","size":52,"times":"plain"}},
     {"id":"place","body":{"type":"field","bind":"stop","style":"title","ink":"accent"}},
     {"id":"turn","body":{"type":"field","bind":"direction","style":"caption","ink":"muted"}},
-    {"id":"more","body":{"type":"button","action":"open"}}
+    {"id":"more","body":{"type":"button","action":"open"}},
+    {"id":"alight","body":{"type":"row","align":"center","tone":"tint","inset":10,"gap":8,"children":[
+      {"type":"column","gap":3,"children":[
+        {"type":"field","bind":"stop","style":"headline"},
+        {"type":"use","id":"turn"}
+      ]},
+      {"type":"eta","times":"filled","size":66},
+      {"type":"use","id":"more"}
+    ]}},
+    {"id":"normal","body":{"type":"row","align":"center","gap":10,"children":[
+      {"type":"use","id":"time"},
+      {"type":"column","gap":0,"children":[
+        {"type":"use","id":"place"},
+        {"type":"use","id":"turn","when":"expanded"}
+      ]},
+      {"type":"use","id":"more"}
+    ]}}
   ],
   "surfaces":{
     "route":{
@@ -28,13 +44,9 @@
         {"type":"button","action":"trip","look":"label","when":"!hasDestination"}
       ]},
       "item":{"type":"column","inset":6,"gap":4,"children":[
-        {"type":"row","align":"center","gap":10,"children":[
-          {"type":"use","id":"time"},
-          {"type":"column","gap":0,"children":[
-            {"type":"use","id":"place"},
-            {"type":"use","id":"turn","when":"expanded"}
-          ]},
-          {"type":"use","id":"more"}
+        {"type":"choose","test":"destination","children":[
+          {"type":"use","id":"alight"},
+          {"type":"use","id":"normal"}
         ]},
         {"type":"wrap","tone":"tint","inset":6,"gap":4,"when":"expanded","children":[
           {"type":"button","action":"remind","look":"filled","when":"tripEnabled"},
