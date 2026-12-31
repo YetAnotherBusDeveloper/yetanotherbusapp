@@ -160,7 +160,7 @@ private struct ExpandedBusBodyView: View {
     let state = context.state
     let showsBoardingPrompt = state.isWaitingPhase && state.boardingPromptActive
 
-    VStack(alignment: .leading, spacing: isDynamicIsland ? (showsBoardingPrompt ? 4 : 5) : 7) {
+    VStack(alignment: .leading, spacing: showsBoardingPrompt ? 4 : 5) {
       // Status pill + direction (in Dynamic Island) + vehicle plate row
       HStack(alignment: .center, spacing: 6) {
         HStack(spacing: 5) {
@@ -225,34 +225,36 @@ private struct ExpandedBusBodyView: View {
 
       BusTrackView(track: state.track, accent: accent, isDark: isDark)
 
-      // Where the bus is, and how old that is.
-      HStack(spacing: 5) {
-        if busCaption.isLocation {
-          Image(systemName: "bus.fill")
-            .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(accentText)
-        }
-        Text(busCaption.text)
-          .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(secondaryTextColor)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-          .truncationMode(.tail)
-        Spacer(minLength: 8)
-        (Text(state.updatedAt, style: .time) + Text(" 更新"))
-          .font(.system(size: 11, weight: .medium))
-          .monospacedDigit()
-          .foregroundStyle(secondaryTextColor)
-          .lineLimit(1)
-          .fixedSize(horizontal: true, vertical: false)
-      }
-
+      // iOS cuts the card off at 160 points, so the question takes the place of
+      // the caption.
       if showsBoardingPrompt, let promptId = state.boardingPromptId {
         BusBoardingPromptRow(
           promptId: promptId,
           isDark: isDark,
           isDynamicIsland: isDynamicIsland
         )
+      } else {
+        // Where the bus is, and how old that is.
+        HStack(spacing: 5) {
+          if busCaption.isLocation {
+            Image(systemName: "bus.fill")
+              .font(.system(size: 10.5, weight: .bold))
+              .foregroundStyle(accentText)
+          }
+          Text(busCaption.text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(secondaryTextColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .truncationMode(.tail)
+          Spacer(minLength: 8)
+          (Text(state.updatedAt, style: .time) + Text(" 更新"))
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(secondaryTextColor)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+        }
       }
     }
   }
@@ -336,7 +338,7 @@ private struct LockScreenActivityView: View {
     let accent = busPhaseAccentColor(state: context.state)
     let countdownTint = isDark ? accent : busLightModeAccent(state: context.state)
 
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 5) {
       HStack(alignment: .center) {
         HStack(spacing: 8) {
           BusRouteBadgeView(
@@ -355,7 +357,7 @@ private struct LockScreenActivityView: View {
         Spacer(minLength: 8)
         BusCountdownBlock(
           state: context.state,
-          size: 24,
+          size: 22,
           tint: countdownTint,
           captionTint: directionTextColor
         )
@@ -367,7 +369,8 @@ private struct LockScreenActivityView: View {
         isDark: isDark
       )
     }
-    .padding(14)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 11)
     .widgetURL(
       BusArrivalDeepLink.route(
         provider: context.attributes.provider,
