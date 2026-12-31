@@ -125,8 +125,9 @@ class _TraScreenState extends State<TraScreen> with NetworkRecoveryMixin {
     if (!widget.isActive) return;
     if (_pageError != null) {
       unawaited(_loadInitialData());
-    } else if (_origin != null) {
-      _applyOd();
+    } else if (_origin != null && _dest != null) {
+      unawaited(_loadOd(keepPastTrains: true));
+      unawaited(_loadBoard());
     }
   }
 
@@ -222,7 +223,7 @@ class _TraScreenState extends State<TraScreen> with NetworkRecoveryMixin {
     _ensureTimers();
   }
 
-  Future<void> _loadOd() async {
+  Future<void> _loadOd({bool keepPastTrains = false}) async {
     final origin = _origin;
     final dest = _dest;
     if (origin == null || dest == null) return;
@@ -263,7 +264,9 @@ class _TraScreenState extends State<TraScreen> with NetworkRecoveryMixin {
         // Only today has trains worth hiding. On any other date every row is
         // either all-past or all-future, so collapsing would leave the user
         // staring at a disclosure header above an empty list.
-        _showPastTrains = !_isSameDay(_date, DateTime.now());
+        if (!keepPastTrains) {
+          _showPastTrains = !_isSameDay(_date, DateTime.now());
+        }
       });
     } catch (error) {
       if (!mounted || !_odRequest.isCurrent(request)) return;

@@ -80,9 +80,67 @@ void main() {
       timeout: const Duration(milliseconds: 30),
     );
     await expectLater(api.get(uri), throwsA(isA<TimeoutException>()));
-    expect(network.retired, [0]);
     network.working = true;
     expect((await api.get(uri)).body, 'ok 1');
+  });
+
+  test('a late time-out leaves newer connections alone', () async {
+    final network = _Network();
+    final client = NetworkClient(open: network.open);
+    addTearDown(client.close);
+    final old = client.connections;
+    NetworkClient.dropAllIdle();
+    network.working = true;
+    expect((await client.get(uri)).body, 'ok 1');
+    client.dropIdle(of: old);
+    expect((await client.get(uri)).body, 'ok 1');
+  });
+
+  test('waking up does not cancel a request that is connecting', () async {
+    final network = _Network();
+    final client = NetworkClient(open: network.open);
+    addTearDown(client.close);
+    unawaited(client.get(uri).then((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    NetworkClient.dropAllIdle();
+    await pumpEventQueue();
+    expect(network.retired, isEmpty);
+    // Nor does it keep the next one waiting for that.
+    network.working = true;
+    expect((await client.get(uri)).body, 'ok 1');
+    expect(network.retired, isEmpty);
+  });
+
+  test('an answer cut off halfway is asked for again', () async {
+    var opened = 0;
+    final halfway = StreamController<List<int>>();
+    final client = NetworkClient(
+      open: () {
+        final first = opened++ == 0;
+        return NetworkConnections(
+          MockClient.streaming(
+            (request, _) async => http.StreamedResponse(
+              first ? halfway.stream : Stream.value(utf8.encode('whole')),
+              200,
+            ),
+          ),
+          retire: () {},
+          kill: () {
+            if (first) {
+              halfway.addError(http.ClientException('Connection closed'));
+              unawaited(halfway.close());
+            }
+          },
+        );
+      },
+    );
+    addTearDown(client.close);
+    final answer = TimedHttpClient(client).get(uri);
+    halfway.add(utf8.encode('wh'));
+    await pumpEventQueue();
+    NetworkClient.restartAll();
+    expect((await answer).body, 'whole');
+    expect(opened, 2);
   });
 
   test('a silent kept-alive socket is not used after a restart', () async {
@@ -162,6 +220,15 @@ void main() {
     await report(ConnectivityResult.mobile);
     await tester.pump(const Duration(seconds: 1));
     expect(signals, 2);
+
+    // Back again within a moment: the next real switch must still count.
+    await report(ConnectivityResult.wifi);
+    await report(ConnectivityResult.mobile);
+    await tester.pump(const Duration(seconds: 1));
+    expect(signals, 3);
+    await report(ConnectivityResult.wifi);
+    await tester.pump(const Duration(seconds: 1));
+    expect(signals, 4);
 
     recovery.restored.removeListener(count);
     // Closing a stream finishes in real time only.

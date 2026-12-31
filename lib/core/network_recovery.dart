@@ -47,7 +47,9 @@ class NetworkRecovery {
     final previous = _network;
     final changed = previous != null && !setEquals(previous, network);
     // The first report only says where the app started.
-    if (!changed && !_wasOffline) {
+    // Back to the old one within a moment still broke its connections.
+    final switching = _settling?.isActive ?? false;
+    if (!changed && !_wasOffline && !switching) {
       _network = network;
       return;
     }

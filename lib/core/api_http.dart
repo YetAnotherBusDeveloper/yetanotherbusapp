@@ -130,6 +130,15 @@ class TimedHttpClient extends http.BaseClient {
   }
 
   @override
+  Future<http.Response> get(Uri url, {Map<String, String>? headers}) {
+    Future<http.Response> read() => super.get(url, headers: headers);
+    return switch (_delegate) {
+      final NetworkClient client => client.retryAfterRestart(read),
+      _ => read(),
+    };
+  }
+
+  @override
   Future<http.StreamedResponse> send(http.BaseRequest request) =>
       _send(request);
 
@@ -150,6 +159,17 @@ class TimedHttpClient extends http.BaseClient {
       if (!abort.isCompleted) abort.complete();
     }
 
+    final network = switch (_delegate) {
+      final NetworkClient client => client,
+      _ => null,
+    };
+    final connections = network?.connections;
+    // The other kept-alive connections are likely as dead as the one that
+    // timed out.
+    void dropConnections() {
+      if (connections != null) network?.dropIdle(of: connections);
+    }
+
     final clock = Stopwatch()..start();
     final wrapped = _AbortableRequest(request, abort.future);
     http.StreamedResponse response;
@@ -160,8 +180,7 @@ class TimedHttpClient extends http.BaseClient {
             timeout,
             onTimeout: () {
               cancelRequest();
-              // The other kept-alive connections are likely as dead as this one.
-              if (_delegate case final NetworkClient client) client.dropIdle();
+              dropConnections();
               throw TimeoutException('API response deadline exceeded', timeout);
             },
           );
@@ -197,6 +216,7 @@ class TimedHttpClient extends http.BaseClient {
       if (finished) return;
       finished = true;
       cancelRequest();
+      dropConnections();
       output.addError(TimeoutException('API body deadline exceeded', timeout));
       unawaited(subscription?.cancel());
       unawaited(output.close());

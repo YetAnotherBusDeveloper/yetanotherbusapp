@@ -62,6 +62,9 @@ class _YouBikeScreenState extends State<YouBikeScreen>
   static const _cameraAnimationDuration = Duration(milliseconds: 320);
 
   LatLng _center = _defaultCenter;
+
+  /// The area asked for last, which may still be loading.
+  LatLng? _requestedCenter;
   LatLng _googleCameraCenter = _defaultCenter;
   double _googleCameraZoom = _defaultZoom;
   LatLng? _userLocation;
@@ -192,10 +195,13 @@ class _YouBikeScreenState extends State<YouBikeScreen>
 
   @override
   void onNetworkRestored() {
-    if (widget.isActive && !_locating) unawaited(_loadNearby(_center));
+    if (widget.isActive && !_locating) {
+      unawaited(_loadNearby(_requestedCenter ?? _center));
+    }
   }
 
   Future<void> _loadNearby(LatLng loc) async {
+    _requestedCenter = loc;
     final request = _nearbyRequest.next();
     setState(() => _loadingStations = true);
     try {

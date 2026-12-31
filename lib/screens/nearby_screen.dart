@@ -52,7 +52,12 @@ class _NearbyScreenState extends State<NearbyScreen> with NetworkRecoveryMixin {
 
   @override
   void onNetworkRestored() {
-    if (_error != null || _results.isNotEmpty) unawaited(_loadNearbyStops());
+    if (_error != null) {
+      // Asking for the location again is up to the rider.
+      if (_locationFailure == null) unawaited(_loadNearbyStops());
+    } else if (_results.isNotEmpty) {
+      unawaited(_loadEtas(_results, requestGeneration: _requestGeneration));
+    }
   }
 
   Future<void> _loadNearbyStops() async {

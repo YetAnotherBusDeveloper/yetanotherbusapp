@@ -46,78 +46,61 @@ class NetworkClient extends http.BaseClient {
   final NetworkConnections Function() _open;
   _Generation? _generation;
   bool _closed = false;
+  int _restarts = 0;
 
-  /// New requests get new connections; the ones under way may finish.
-  void dropIdle() {
+  /// Retired connections whose last answers can still be cut off.
+  final List<_Generation> _retired = [];
+  static const _maxRetired = 3;
+
+  /// The connections in use, to pass to [dropIdle].
+  Object? get connections => _generation;
+
+  /// New requests get new connections; the ones under way may finish. With
+  /// [of] given, only if those are still the ones in use: a late time-out on
+  /// old connections says nothing about the new ones.
+  void dropIdle({Object? of}) {
     final old = _generation;
+    if (old == null || (of != null && !identical(of, old))) return;
     _generation = null;
-    if (old == null) return;
-    old.connections.retire();
+    old.retire();
     _retired.add(old);
     if (_retired.length > _maxRetired) _retired.removeAt(0);
   }
 
   void _killAll() {
-    for (final old in [..._retired, ?_generation]) {
-      old.lost.complete();
-      old.connections.kill();
-    }
+    final all = [..._retired, ?_generation];
+    _restarts++;
     _retired.clear();
     _generation = null;
+    for (final generation in all) {
+      generation.kill();
+    }
   }
-
-  /// Retired connections whose last requests can still be cut off.
-  final List<_Generation> _retired = [];
-  static const _maxRetired = 3;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final generation = _current(request.url);
-    try {
-      return await _sendOn(generation, request);
-    } catch (_) {
-      // Only a request the server may safely see twice, and only when the
-      // network it was sent on is gone.
-      if (!generation.lost.isCompleted || _closed || !_isRepeatable(request)) {
-        rethrow;
-      }
-      return _sendOn(_current(request.url), _copy(request));
-    }
-  }
-
-  _Generation _current(Uri url) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
     if (_closed) {
-      throw http.ClientException('Client is already closed.', url);
+      throw http.ClientException('Client is already closed.', request.url);
     }
-    return _generation ??= _Generation(_open());
+    return (_generation ??= _Generation(_open())).send(request);
   }
 
-  Future<http.StreamedResponse> _sendOn(
-    _Generation generation,
-    http.BaseRequest request,
-  ) {
-    return Future.any([
-      generation.connections.client.send(request),
-      generation.lost.future.then<http.StreamedResponse>(
-        (_) => throw http.ClientException('Network changed', request.url),
-      ),
-    ]);
+  @override
+  Future<http.Response> get(Uri url, {Map<String, String>? headers}) =>
+      retryAfterRestart(() => super.get(url, headers: headers));
+
+  /// Runs [read] a second time if the network changed under the first one,
+  /// also when that happened halfway through the answer. Only for requests
+  /// the server may safely see twice.
+  Future<T> retryAfterRestart<T>(Future<T> Function() read) async {
+    final restarts = _restarts;
+    try {
+      return await read();
+    } catch (_) {
+      if (_restarts == restarts || _closed) rethrow;
+      return read();
+    }
   }
-
-  static bool _isRepeatable(http.BaseRequest request) =>
-      (request.method == 'GET' || request.method == 'HEAD') &&
-      (request.contentLength ?? 0) == 0;
-
-  static http.BaseRequest _copy(http.BaseRequest request) =>
-      http.AbortableRequest(
-          request.method,
-          request.url,
-          abortTrigger: request is http.Abortable ? request.abortTrigger : null,
-        )
-        ..headers.addAll(request.headers)
-        ..followRedirects = request.followRedirects
-        ..maxRedirects = request.maxRedirects
-        ..persistentConnection = request.persistentConnection;
 
   @override
   void close() {
@@ -127,8 +110,55 @@ class NetworkClient extends http.BaseClient {
 }
 
 class _Generation {
-  _Generation(this.connections);
+  _Generation(this._connections);
 
-  final NetworkConnections connections;
-  final Completer<void> lost = Completer<void>();
+  final NetworkConnections _connections;
+
+  /// Requests still waiting for the start of their answer.
+  final Set<Completer<http.StreamedResponse>> _waiting = {};
+  bool _retired = false;
+
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final answer = Completer<http.StreamedResponse>();
+    _waiting.add(answer);
+    _connections.client
+        .send(request)
+        .then(
+          (response) {
+            if (!answer.isCompleted) {
+              answer.complete(response);
+            } else {
+              // Cut off meanwhile; nobody will read this.
+              unawaited(
+                response.stream.listen((_) {}, onError: (_) {}).cancel(),
+              );
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!answer.isCompleted) answer.completeError(error, stack);
+          },
+        );
+    try {
+      return await answer.future;
+    } finally {
+      _waiting.remove(answer);
+      if (_retired && _waiting.isEmpty) _connections.retire();
+    }
+  }
+
+  /// Closing an HttpClient also cancels requests that are still connecting,
+  /// so that waits for them.
+  void retire() {
+    _retired = true;
+    if (_waiting.isEmpty) _connections.retire();
+  }
+
+  void kill() {
+    for (final answer in _waiting.toList()) {
+      if (!answer.isCompleted) {
+        answer.completeError(http.ClientException('Network changed'));
+      }
+    }
+    _connections.kill();
+  }
 }

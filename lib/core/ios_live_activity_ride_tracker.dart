@@ -184,13 +184,37 @@ int? findLiveActivityStopIndexForVehicleId(
       now: now,
     );
     if (index != null
-        ? index <= boardingIndex
+        ? index <= boardingIndex &&
+              _variantServes(boardingStop, stops[index], vehicleId)
         : !isStopRealtimeStale(boardingStop, now: now) &&
               stopEtaForVehicle(boardingStop, vehicleId) != null) {
       return (vehicleId: vehicleId, stopIndex: index);
     }
   }
   return null;
+}
+
+/// Whether the bus seen at [seenAt] is of a route variant that also stops at
+/// [boardingStop]. A merged route shows the buses of all its variants at the
+/// stops they share, and an express may skip the rider's.
+bool _variantServes(StopInfo boardingStop, StopInfo seenAt, String vehicleId) {
+  if (identical(boardingStop, seenAt) ||
+      stopEtaForVehicle(boardingStop, vehicleId) != null) {
+    return true;
+  }
+  final variants = {
+    for (final report in seenAt.routeObservations)
+      if ([
+        ...?report.memberStop?.buses.map((bus) => bus.id),
+        ...?report.memberStop?.etas.map((eta) => eta.vehicleId),
+      ].any((id) => normalizeBusVehicleId(id) == vehicleId))
+        report.routeId,
+  };
+  // Not merged: there is only one variant.
+  if (variants.isEmpty) return seenAt.routeObservations.isEmpty;
+  return boardingStop.routeObservations.any(
+    (report) => variants.contains(report.routeId),
+  );
 }
 
 /// Picks a vehicle ID for [stop], preferring live vehicles over predictions.

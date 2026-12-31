@@ -4861,10 +4861,27 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
       final shownStopsAway = shownBusIndex == null
           ? null
           : boardingIndex - shownBusIndex;
-      // The stop's own time belongs to the next bus, not to the pinned one.
-      final hasShownEta =
-          pinnedBus == null ||
-          stopEtaForVehicle(boardingStop, shownVehicleId) != null;
+      // The stop's own time and message belong to the next bus, not to the
+      // pinned one.
+      final pinnedEta = pinnedBus == null
+          ? null
+          : stopEtaForVehicle(boardingStop, shownVehicleId);
+      final pinnedMessage = pinnedEta?.msg?.trim() ?? '';
+      final shownEtaSeconds = pinnedBus == null || pinnedEta?.sec != null
+          ? effectiveStopEtaSecondsForVehicle(boardingStop, shownVehicleId)
+          : null;
+      final shownEtaMessage = pinnedBus == null
+          ? effectiveStopEtaMessageForVehicle(boardingStop, shownVehicleId)
+          : pinnedMessage.isEmpty
+          ? null
+          : pinnedMessage;
+      // The card asks about the bus it shows. For another one at the stop the
+      // notification still asks.
+      final candidateVehicleId = normalizeBusVehicleId(
+        _liveActivityRideTracker.boardingWindowCandidateVehicleId,
+      );
+      final asksAboutShownBus =
+          pinnedBus == null || candidateVehicleId == pinnedBus.vehicleId;
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
         anchorIndex: shownBusIndex ?? boardingIndex,
@@ -4885,24 +4902,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
           destinationStop: destinationStop,
           busStopsUntilBoarding: shownStopsAway,
         ),
-        etaSeconds: hasShownEta
-            ? effectiveStopEtaSecondsForVehicle(boardingStop, shownVehicleId)
-            : null,
-        etaMessage: hasShownEta
-            ? effectiveStopEtaMessageForVehicle(boardingStop, shownVehicleId)
-            : null,
+        etaSeconds: shownEtaSeconds,
+        etaMessage: shownEtaMessage,
         vehicleId: shownVehicleId,
         vehiclePinned: pinnedBus != null,
         progressValue: shownBusIndex == null ? 0 : shownBusIndex + 1,
         progressTotal: boardingIndex + 1,
-        boardingPromptId: _liveActivityRideTracker.boardingPromptId(),
+        boardingPromptId: asksAboutShownBus
+            ? _liveActivityRideTracker.boardingPromptId()
+            : null,
         alertKind: _maybeIssueLiveActivityBoardingAlert(
           busStopsUntilBoarding: shownStopsAway,
           boardingEtaText: pinnedBus == null
               ? boardingEtaText
-              : hasShownEta
-              ? _displayEtaText(boardingStop, vehicleId: shownVehicleId)
-              : '',
+              : shownEtaMessage ??
+                    (shownEtaSeconds != null && shownEtaSeconds <= 0
+                        ? AppLocalizations.of(context).etaArriving
+                        : ''),
         ),
       );
     }

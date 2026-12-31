@@ -61,6 +61,41 @@ void main() {
     test('uses an estimate when the bus is not on the line yet', () {
       expect(find(['DDD-004']), (vehicleId: 'DDD-004', stopIndex: null));
     });
+    test('skips a variant that does not stop at the boarding stop', () {
+      StopInfo merged(StopInfo base, Map<String, StopInfo> members) =>
+          base.copyWith(
+            routeObservations: [
+              for (final entry in members.entries)
+                StopRouteObservation(
+                  routeId: entry.key,
+                  memberStop: entry.value,
+                ),
+            ],
+          );
+      final local = _stop(1, 'A', buses: [_bus('LOC-001')]);
+      final express = _stop(1, 'A', buses: [_bus('EXP-001')]);
+      final both = _stop(1, 'A', buses: [_bus('LOC-001'), _bus('EXP-001')]);
+      final family = [
+        merged(both, {'local': local, 'express': express}),
+        merged(_stop(2, 'B'), {'local': _stop(2, 'B')}),
+      ];
+      expect(
+        findPinnedLiveActivityBus(
+          family,
+          boardingIndex: 1,
+          pinned: ['EXP-001'],
+        ),
+        isNull,
+      );
+      expect(
+        findPinnedLiveActivityBus(
+          family,
+          boardingIndex: 1,
+          pinned: ['LOC-001'],
+        )?.stopIndex,
+        0,
+      );
+    });
     test('finds nothing for a bus without live data', () {
       expect(find(['ZZZ-999']), isNull);
       expect(find([]), isNull);
