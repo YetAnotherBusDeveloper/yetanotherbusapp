@@ -4,10 +4,11 @@ import 'api_http.dart';
 import 'api_config.dart';
 import 'api_user_agent.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 class LegalDocumentService {
   LegalDocumentService({http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? NetworkClient();
 
   final http.Client _client;
 

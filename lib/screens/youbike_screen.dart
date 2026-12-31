@@ -12,11 +12,13 @@ import '../app/bus_app.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/app_motion.dart';
 import '../core/debouncer.dart';
+import '../core/network_recovery.dart';
 import '../core/request_sequence.dart';
 import '../core/transit_repository.dart';
 import '../core/transit_name.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/map_compass.dart';
 import '../widgets/platform_map_provider.dart';
@@ -40,7 +42,7 @@ class YouBikeScreen extends StatefulWidget {
 }
 
 class _YouBikeScreenState extends State<YouBikeScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, NetworkRecoveryMixin {
   final TransitRepository _repo = TransitRepository.shared;
   final MapController _mapController = MapController();
   late final AnimationController _osmCameraAnimation;
@@ -186,6 +188,11 @@ class _YouBikeScreenState extends State<YouBikeScreen>
     } finally {
       _locationRequestInFlight = false;
     }
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (widget.isActive && !_locating) unawaited(_loadNearby(_center));
   }
 
   Future<void> _loadNearby(LatLng loc) async {
@@ -1366,7 +1373,7 @@ class _YouBikeScreenState extends State<YouBikeScreen>
             children: [
               Expanded(
                 child: _locating
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const AppLoadingIndicator()
                     : useSplitLayout
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

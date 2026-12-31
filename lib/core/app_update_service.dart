@@ -8,6 +8,7 @@ import 'app_build_info.dart';
 import 'friendly_error.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
+import 'network_client.dart';
 
 enum AppUpdateStatus { unavailable, upToDate, updateAvailable }
 
@@ -170,7 +171,7 @@ class AppUpdateCheckResult {
 
 class AppUpdateService {
   AppUpdateService({required this.buildInfo, http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? NetworkClient();
 
   final AppBuildInfo buildInfo;
   final http.Client _client;

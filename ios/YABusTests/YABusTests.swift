@@ -384,7 +384,9 @@ class YABusTests: XCTestCase {
     XCTAssertTrue(waiting.isWaitingPhase)
     XCTAssertFalse(waiting.isBoardedPhase)
     XCTAssertEqual(waiting.currentBusStopLabel, "臺北車站")
-    XCTAssertEqual(waiting.progressFraction, 0.25, accuracy: 0.001)
+    XCTAssertEqual(waiting.phase, .waiting)
+    XCTAssertEqual(
+      waiting.track, .init(segments: 4, position: 1, isCut: false, hasTarget: true))
 
     let boarded = BusArrivalAttributes.ContentState(
       displayStopId: 102,
@@ -407,7 +409,9 @@ class YABusTests: XCTestCase {
 
     XCTAssertTrue(boarded.isBoardedPhase)
     XCTAssertFalse(boarded.isWaitingPhase)
-    XCTAssertEqual(boarded.progressFraction, 0.92, accuracy: 0.001)
+    XCTAssertEqual(boarded.phase, .boarded)
+    XCTAssertEqual(
+      boarded.track, .init(segments: 4, position: 4, isCut: false, hasTarget: true))
 
     let noBusYet = BusArrivalAttributes.ContentState(
       displayStopId: 101,
@@ -450,7 +454,7 @@ class YABusTests: XCTestCase {
     )
 
     XCTAssertNil(locatingNoBus.currentBusStopLabel)
-    XCTAssertEqual(locatingNoBus.progressFraction, 0.12, accuracy: 0.001)
+    XCTAssertNil(locatingNoBus.track.position)
   }
 
   func testJustBoardedProgressStartsNearBeginningAndCompactEtaLabelIsDeterministic() {
@@ -474,7 +478,9 @@ class YABusTests: XCTestCase {
     )
 
     XCTAssertEqual(justBoarded.progressRemainingStops, 12)
-    XCTAssertEqual(justBoarded.progressFraction, 0.08, accuracy: 0.001)
+    XCTAssertEqual(
+      justBoarded.track, .init(segments: 12, position: 0, isCut: false, hasTarget: true))
+    XCTAssertTrue(justBoarded.track.showsDots)
     XCTAssertEqual(justBoarded.compactEtaLabel, "23分")
 
     let arriving = BusArrivalAttributes.ContentState(
@@ -518,6 +524,38 @@ class YABusTests: XCTestCase {
     XCTAssertEqual(noEtaFallsBackToStops.compactEtaLabel, "12站")
   }
 
+  func testWaitingTrackCountsStopsBeforeTheRiderNotFromTheRouteStart() {
+    func waiting(_ value: Int, of total: Int, eta: Int?) -> BusArrivalAttributes.ContentState {
+      BusArrivalAttributes.ContentState(
+        displayStopId: 1,
+        displayStopName: "西門町",
+        alertStopName: nil,
+        previousStopName: nil,
+        nextStopName: nil,
+        lineStopNames: [],
+        lineCurrentStopIndex: nil,
+        lineHighlightedStopIndex: nil,
+        modeLabel: "等待上車",
+        statusText: nil,
+        etaSeconds: eta,
+        etaMessage: nil,
+        vehicleId: "851-U5",
+        vehiclePinned: true,
+        progressValue: value,
+        progressTotal: total,
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+      )
+    }
+    let fiveAway = waiting(25, of: 30, eta: 480)
+    XCTAssertEqual(fiveAway.track, .init(segments: 8, position: 3, isCut: false, hasTarget: true))
+    XCTAssertEqual(fiveAway.phase, .waiting)
+    let farAway = waiting(5, of: 30, eta: 2400)
+    XCTAssertEqual(farAway.track, .init(segments: 8, position: 0, isCut: true, hasTarget: true))
+    XCTAssertEqual(waiting(29, of: 30, eta: 200).phase, .incoming)
+    XCTAssertEqual(waiting(20, of: 30, eta: 100).phase, .incoming)
+    XCTAssertEqual(waiting(30, of: 30, eta: 0).track.fraction, 1)
+  }
+
   func testBoardedWithoutDestinationDoesNotShowStopsToTerminus() {
     let state = BusArrivalAttributes.ContentState(
       displayStopId: 47,
@@ -538,7 +576,8 @@ class YABusTests: XCTestCase {
       updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
     )
     XCTAssertNil(state.progressRemainingStops)
-    XCTAssertEqual(state.progressFraction, 4.0 / 12.0, accuracy: 0.001)
+    XCTAssertEqual(state.track.fraction, 4.0 / 12.0, accuracy: 0.001)
+    XCTAssertFalse(state.track.showsDots)
     XCTAssertFalse(state.progressIsArriving)
     XCTAssertEqual(state.compactEtaLabel, "已上車")
   }

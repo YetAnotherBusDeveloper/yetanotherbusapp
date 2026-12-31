@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
+import '../widgets/app_loading.dart';
 // import '../core/announcement_models.dart';
 import '../core/app_routes.dart';
 import '../l10n/app_localizations.dart';
@@ -80,7 +81,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
           body: AppContentTransition(
             state: (announcements.isEmpty, announcements.isEmpty && loading),
             child: loading && announcements.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const AppLoadingList()
                 : RefreshIndicator(
                     onRefresh: () => _loadAnnouncements(force: true),
                     child: ListView(

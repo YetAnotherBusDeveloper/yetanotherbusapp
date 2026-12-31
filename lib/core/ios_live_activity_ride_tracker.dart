@@ -163,6 +163,36 @@ int? findLiveActivityStopIndexForVehicleId(
   return null;
 }
 
+/// The first of the [pinned] buses that can still serve [boardingIndex].
+///
+/// `stopIndex` is null when the bus is only known from its estimate at the
+/// boarding stop. A bus that already passed the stop is of no use to a rider
+/// waiting there, so it is skipped.
+({String vehicleId, int? stopIndex})? findPinnedLiveActivityBus(
+  List<StopInfo> stops, {
+  required int boardingIndex,
+  required Iterable<String> pinned,
+  DateTime? now,
+}) {
+  final boardingStop = stops[boardingIndex];
+  for (final candidate in pinned) {
+    final vehicleId = normalizeBusVehicleId(candidate);
+    if (vehicleId == null) continue;
+    final index = findLiveActivityStopIndexForVehicleId(
+      stops,
+      vehicleId,
+      now: now,
+    );
+    if (index != null
+        ? index <= boardingIndex
+        : !isStopRealtimeStale(boardingStop, now: now) &&
+              stopEtaForVehicle(boardingStop, vehicleId) != null) {
+      return (vehicleId: vehicleId, stopIndex: index);
+    }
+  }
+  return null;
+}
+
 /// Picks a vehicle ID for [stop], preferring live vehicles over predictions.
 String? resolveLiveActivityVehicleIdForStop(StopInfo stop, {DateTime? now}) {
   final sources = _observationSources(

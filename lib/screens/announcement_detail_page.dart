@@ -6,6 +6,7 @@ import '../app/bus_app.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/announcement_content.dart';
 import '../widgets/announcement_reaction_bar.dart';
+import '../widgets/app_loading.dart';
 
 class AnnouncementDetailPage extends StatefulWidget {
   const AnnouncementDetailPage({required this.announcementId, super.key});
@@ -38,7 +39,9 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
-        final announcement = controller.findAnnouncementById(widget.announcementId);
+        final announcement = controller.findAnnouncementById(
+          widget.announcementId,
+        );
         final loading = controller.announcementsLoading;
         final error = controller.announcementsError;
 
@@ -59,7 +62,7 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
             ],
           ),
           body: announcement == null && loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const AppLoadingIndicator()
               : RefreshIndicator(
                   onRefresh: _refresh,
                   child: ListView(
@@ -74,7 +77,8 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
                               padding: const EdgeInsets.all(20),
                               child: announcement == null
                                   ? Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           l10n.announcementNotFound,
@@ -91,19 +95,22 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
                                         const SizedBox(height: 12),
                                         FilledButton.tonalIcon(
                                           onPressed: _refresh,
-                                          icon: const Icon(Icons.refresh_rounded),
-                                          label: Text(
-                                            l10n.announcementResync,
+                                          icon: const Icon(
+                                            Icons.refresh_rounded,
                                           ),
+                                          label: Text(l10n.announcementResync),
                                         ),
                                       ],
                                     )
                                   : Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         if (error != null) ...[
                                           Card(
-                                            color: theme.colorScheme.errorContainer,
+                                            color: theme
+                                                .colorScheme
+                                                .errorContainer,
                                             child: Padding(
                                               padding: const EdgeInsets.all(16),
                                               child: Text(

@@ -32,6 +32,41 @@ BusVehicle _bus(String id) {
 }
 
 void main() {
+  group('findPinnedLiveActivityBus', () {
+    final stops = [
+      _stop(1, 'A', sequence: 1, buses: [_bus('AAA-001')]),
+      _stop(2, 'B', sequence: 2, buses: [_bus('BBB-002')]),
+      _stop(
+        3,
+        'C',
+        sequence: 3,
+        sec: 60,
+        etas: const [
+          StopEta(sec: 60, vehicleId: 'BBB-002'),
+          StopEta(sec: 900, vehicleId: 'DDD-004'),
+        ],
+      ),
+      _stop(4, 'D', sequence: 4, buses: [_bus('CCC-003')]),
+    ];
+    ({String vehicleId, int? stopIndex})? find(List<String> pinned) =>
+        findPinnedLiveActivityBus(stops, boardingIndex: 2, pinned: pinned);
+
+    test('follows the pinned bus although another one is closer', () {
+      expect(find(['aaa-001']), (vehicleId: 'AAA-001', stopIndex: 0));
+    });
+    test('skips a pinned bus that already passed the stop', () {
+      expect(find(['CCC-003']), isNull);
+      expect(find(['CCC-003', 'BBB-002'])?.vehicleId, 'BBB-002');
+    });
+    test('uses an estimate when the bus is not on the line yet', () {
+      expect(find(['DDD-004']), (vehicleId: 'DDD-004', stopIndex: null));
+    });
+    test('finds nothing for a bus without live data', () {
+      expect(find(['ZZZ-999']), isNull);
+      expect(find([]), isNull);
+    });
+  });
+
   group('isLiveActivityBusAtStop and bus index resolution', () {
     test(
       'does not treat downstream ETA vehicleId as bus currently at stop',

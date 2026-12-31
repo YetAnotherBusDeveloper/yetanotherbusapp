@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/app_lifecycle_gate.dart';
+import '../core/network_recovery.dart';
 import '../core/rail_line_stations.dart';
 import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
@@ -13,6 +14,7 @@ import '../core/transit_name.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/rail_station_picker.dart';
 import '../widgets/transit_panels.dart';
@@ -38,7 +40,7 @@ class ThsrScreen extends StatefulWidget {
   State<ThsrScreen> createState() => _ThsrScreenState();
 }
 
-class _ThsrScreenState extends State<ThsrScreen> {
+class _ThsrScreenState extends State<ThsrScreen> with NetworkRecoveryMixin {
   final TransitRepository _repo = TransitRepository.shared;
 
   bool _loadingStations = true;
@@ -125,6 +127,16 @@ class _ThsrScreenState extends State<ThsrScreen> {
       }
       setState(() => _now = DateTime.now());
     });
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (!widget.isActive) return;
+    if (_pageError != null) {
+      unawaited(_loadInitialData());
+    } else if (_selectedStation != null) {
+      unawaited(_loadSeats());
+    }
   }
 
   Future<void> _loadInitialData({bool refresh = false}) async {
@@ -432,7 +444,7 @@ class _ThsrScreenState extends State<ThsrScreen> {
                     _stations.isEmpty && _pageError != null,
                   ),
                   child: _loadingStations && _stations.isEmpty
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const AppLoadingList()
                       : _pageError != null && _stations.isEmpty
                       ? TransitErrorState(
                           message: _pageError!,

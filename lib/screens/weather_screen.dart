@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../core/friendly_error.dart';
+import '../core/network_recovery.dart';
 import '../core/weather_service.dart';
 import '../l10n/app_localizations.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/weather_app_bar_title.dart';
 
 /// Full weather page: current conditions, 24 hour forecast and a week ahead.
@@ -38,7 +41,8 @@ class WeatherScreen extends StatefulWidget {
   State<WeatherScreen> createState() => _WeatherScreenState();
 }
 
-class _WeatherScreenState extends State<WeatherScreen> {
+class _WeatherScreenState extends State<WeatherScreen>
+    with NetworkRecoveryMixin {
   WeatherForecast? _forecast;
   String? _error;
   bool _loading = true;
@@ -50,7 +54,13 @@ class _WeatherScreenState extends State<WeatherScreen> {
     _load();
   }
 
-  WeatherService get _service => widget.serviceOverride ?? WeatherService.shared;
+  WeatherService get _service =>
+      widget.serviceOverride ?? WeatherService.shared;
+
+  @override
+  void onNetworkRestored() {
+    if (_error != null) unawaited(_load());
+  }
 
   Future<void> _load({bool force = false}) async {
     if (mounted) {
@@ -140,7 +150,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
             if (forecast == null && _loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 96),
-                child: Center(child: CircularProgressIndicator()),
+                child: AppLoadingIndicator(),
               ),
             if (forecast == null && !_loading) _placeholder(context),
           ],
@@ -256,9 +266,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                     context,
                     Icons.air,
                     l10n.weatherWindSpeed,
-                    l10n.speedKilometersPerHour(
-                      forecast.windSpeedKph!.round(),
-                    ),
+                    l10n.speedKilometersPerHour(forecast.windSpeedKph!.round()),
                   ),
                 if (today?.precipitationProbability != null)
                   _metric(
@@ -287,10 +295,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
       children: [
         Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
         const SizedBox(width: 4),
-        Text(
-          '$label $value',
-          style: theme.textTheme.bodyMedium,
-        ),
+        Text('$label $value', style: theme.textTheme.bodyMedium),
       ],
     );
   }
@@ -344,9 +349,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
                   // A blank line keeps every cell the same height.
                   hour.precipitationProbability == null
                       ? ''
-                      : l10n.commonPercentage(
-                          hour.precipitationProbability!,
-                        ),
+                      : l10n.commonPercentage(hour.precipitationProbability!),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.primary,
                   ),
@@ -565,11 +568,7 @@ class _WeatherScreenState extends State<WeatherScreen> {
   }
 }
 
-String _localizedDayLabel(
-  AppLocalizations l10n,
-  DateTime date,
-  int index,
-) {
+String _localizedDayLabel(AppLocalizations l10n, DateTime date, int index) {
   if (index == 0) {
     return l10n.weatherToday;
   }

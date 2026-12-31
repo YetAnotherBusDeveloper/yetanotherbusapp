@@ -5,6 +5,8 @@ import 'package:brotli/brotli.dart' as brotli;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'network_client.dart';
+
 const apiAcceptedEncodings = 'br, gzip';
 const apiCompressionHeaders = <String, String>{
   'Accept-Encoding': apiAcceptedEncodings,
@@ -158,6 +160,8 @@ class TimedHttpClient extends http.BaseClient {
             timeout,
             onTimeout: () {
               cancelRequest();
+              // The other kept-alive connections are likely as dead as this one.
+              if (_delegate case final NetworkClient client) client.dropIdle();
               throw TimeoutException('API response deadline exceeded', timeout);
             },
           );

@@ -12,10 +12,12 @@ import '../core/app_controller.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
 import '../core/nearest_city.dart';
+import '../core/network_recovery.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
@@ -31,7 +33,7 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class _SearchScreenState extends State<SearchScreen> with NetworkRecoveryMixin {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
@@ -556,6 +558,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   String _normalizeSearchText(String value) {
     return value.trim().toLowerCase().replaceAll('臺', '台');
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (_error != null) unawaited(_search(_controller.text));
   }
 
   Future<void> _search(String query) async {
@@ -1435,7 +1442,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 if (_isResolvingStopDistances) ...[
-                  const LinearProgressIndicator(),
+                  const AppLoadingBar(),
                   const SizedBox(height: 12),
                 ],
                 Expanded(
@@ -1464,7 +1471,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             children: [
                               if (resultState == 'history' &&
                                   !busController.routeHistoryReady)
-                                const Center(child: CircularProgressIndicator())
+                                const AppLoadingIndicator()
                               else if (resultState == 'history')
                                 _HistorySection(
                                   history: busController.history,
@@ -1490,9 +1497,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               else if (_isLoading)
                                 const Padding(
                                   padding: EdgeInsets.symmetric(vertical: 40),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
+                                  child: AppLoadingIndicator(),
                                 )
                               else if (_error != null)
                                 CatStateCard(

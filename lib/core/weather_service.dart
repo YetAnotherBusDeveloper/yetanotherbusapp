@@ -6,6 +6,7 @@ import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'cwa_geo_index.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 /// Key for the CWA (中央氣象署) open data platform.
 ///
@@ -237,7 +238,7 @@ CwaTownship nearestTownship(double latitude, double longitude) {
 
 /// Fetches observations and forecasts from the CWA open data platform.
 class WeatherService {
-  WeatherService({http.Client? client}) : _client = client ?? http.Client();
+  WeatherService({http.Client? client}) : _client = client ?? NetworkClient();
 
   /// Shared instance so the cache survives remounts and is reused between the
   /// app bar chip and the weather screen.
@@ -415,10 +416,7 @@ class WeatherService {
           temperatureC: temperature,
           condition: _asText(_valueOf(condition, 'Weather')),
           precipitationProbability: _asPercent(
-            _valueOf(
-              _entryCovering(rain, time),
-              'ProbabilityOfPrecipitation',
-            ),
+            _valueOf(_entryCovering(rain, time), 'ProbabilityOfPrecipitation'),
           ),
         ),
       );
@@ -960,13 +958,16 @@ SunTimes? sunTimes({
       .roundToDouble();
   final meanSolarNoon = julianJ2000 + leapSecondCorrection + west + cycle;
 
-  final meanAnomalyDeg = (357.5291 + 0.98560028 * (meanSolarNoon - julianJ2000)) % 360;
+  final meanAnomalyDeg =
+      (357.5291 + 0.98560028 * (meanSolarNoon - julianJ2000)) % 360;
   final meanAnomaly = _toRadians(meanAnomalyDeg);
   final centre =
       1.9148 * math.sin(meanAnomaly) +
       0.02 * math.sin(2 * meanAnomaly) +
       0.0003 * math.sin(3 * meanAnomaly);
-  final eclipticLongitude = _toRadians((meanAnomalyDeg + centre + 282.9372) % 360);
+  final eclipticLongitude = _toRadians(
+    (meanAnomalyDeg + centre + 282.9372) % 360,
+  );
 
   final solarTransit =
       meanSolarNoon +

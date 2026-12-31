@@ -1044,6 +1044,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller.updateEnableRouteBackgroundMonitor(value);
                 },
               ),
+            if (isIOS && controller.settings.enableRouteBackgroundMonitor)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.pinnedBusIslandTitle),
+                subtitle: Text(l10n.pinnedBusIslandDescription),
+                value: controller.settings.preferPinnedBusOnLiveActivity,
+                onChanged: controller.updatePreferPinnedBusOnLiveActivity,
+              ),
             if (isIOS || isAndroid || kIsWeb) const DevicePushSettings(),
             if (supportsRouteBackgroundMonitor && controller.isAuthenticated)
               SwitchListTile(

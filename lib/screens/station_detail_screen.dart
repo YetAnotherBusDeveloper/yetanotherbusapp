@@ -9,8 +9,10 @@ import '../widgets/app_content_transition.dart';
 import '../core/android_home_integration.dart';
 import '../core/app_routes.dart';
 import '../core/models.dart';
+import '../core/network_recovery.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_station_name.dart';
 
@@ -30,7 +32,8 @@ class StationDetailScreen extends StatefulWidget {
   State<StationDetailScreen> createState() => _StationDetailScreenState();
 }
 
-class _StationDetailScreenState extends State<StationDetailScreen> {
+class _StationDetailScreenState extends State<StationDetailScreen>
+    with NetworkRecoveryMixin {
   StationPassbyData? _station;
   String? _error;
   bool _loading = true;
@@ -67,6 +70,11 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
     if (_station == null && _loading) {
       unawaited(_load());
     }
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (!_loading) unawaited(_load());
   }
 
   Future<void> _load() async {
@@ -126,7 +134,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
             ? 'loading'
             : 'error',
         child: _loading && station == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const AppLoadingList()
             : _error != null && station == null
             ? Center(
                 child: Padding(
@@ -173,7 +181,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
               ],
             ),
           ),
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          if (_loading) const AppLoadingBar(height: 2),
           Expanded(
             child: TabBarView(
               children: [for (final side in sides) _buildSide(side)],

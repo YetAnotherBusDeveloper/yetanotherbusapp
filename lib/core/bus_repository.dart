@@ -15,6 +15,7 @@ import 'eta_accuracy.dart';
 import 'http_error_utils.dart';
 import 'models.dart';
 import 'native_sqlite_bridge.dart';
+import 'network_client.dart';
 import 'route_family.dart';
 import 'route_search_ranking.dart';
 
@@ -29,7 +30,7 @@ class DatabaseNotReadyException implements Exception {
 
 class BusRepository {
   BusRepository({http.Client? client, DateTime Function()? now})
-    : _client = TimedHttpClient(client ?? http.Client()),
+    : _client = TimedHttpClient(client ?? NetworkClient()),
       _now = now ?? DateTime.now;
 
   static const _apiBaseUrl = ApiConfig.baseUrl;

@@ -14,6 +14,7 @@ import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
@@ -1275,15 +1276,7 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
           stateKey = 'loading';
           state = _SmartRecommendationShell(
             title: l10n.smartRecommendationsTitle,
-            child: const SizedBox(
-              height: 130,
-              child: Center(
-                child: SizedBox.square(
-                  dimension: 28,
-                  child: CircularProgressIndicator(strokeWidth: 3),
-                ),
-              ),
-            ),
+            child: const SizedBox(height: 130, child: AppLoadingIndicator()),
           );
         } else if (snapshot.hasError || _preparationError != null) {
           stateKey = 'error';
@@ -1559,10 +1552,7 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
             ),
             const SizedBox(height: 16),
             if (_loading)
-              const SizedBox(
-                height: 320,
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const SizedBox(height: 320, child: AppLoadingIndicator())
             else if (_error != null)
               _DesktopNearbyMessage(
                 message: _error!,

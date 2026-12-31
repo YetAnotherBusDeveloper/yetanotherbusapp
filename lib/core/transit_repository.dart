@@ -7,6 +7,7 @@ import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'api_config.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 // import 'models.dart';
 
@@ -15,7 +16,7 @@ import 'http_error_utils.dart';
 class TransitRepository {
   TransitRepository({http.Client? client, int cacheCapacity = 64})
     : assert(cacheCapacity > 0),
-      _client = client ?? http.Client(),
+      _client = client ?? NetworkClient(),
       _cacheCapacity = cacheCapacity;
 
   /// Shared by the transit dashboards so static data survives page changes.
@@ -739,11 +740,10 @@ class RailStationOfLine {
       RailStationOfLine(
         lineId: json['line_id'] as String? ?? '',
         lineName: json['line_name'] as String? ?? '',
-        stations:
-            (json['stations'] as List<dynamic>? ?? const [])
-                .whereType<Map<String, dynamic>>()
-                .map(RailLineStop.fromJson)
-                .toList(growable: false),
+        stations: (json['stations'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(RailLineStop.fromJson)
+            .toList(growable: false),
       );
 
   final String lineId;

@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/app_content_transition.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/markdown_content_view.dart';
 
 class LegalMarkdownPage extends StatefulWidget {
@@ -84,7 +85,7 @@ class _LegalMarkdownPageState extends State<LegalMarkdownPage> {
       body: AppContentTransition(
         state: (_content == null, _content == null && _loading),
         child: _loading && _content == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const AppLoadingIndicator()
             : RefreshIndicator(
                 onRefresh: _loadDocument,
                 child: ListView(

@@ -319,6 +319,8 @@
   "smartNotificationTitle": "智慧推薦通知",
   "smartNotificationDescription": "在你平常查看某條路線的時間前後，於背景查詢你常用站牌的到站時間，有趕得上的班次時提醒你。要在不同日子的相近時間多次查看同一條路線才會開始提醒；超過兩週沒有再開啟該路線（從提醒通知點進去查看也算）就會暫停，暫停前的提醒會先告知，再次查看後恢復。需要通知權限。背景定位為選用：授權後會依你當下的位置調整站牌，離路線太遠時不提醒。系統省電限制可能延後檢查，並非每次都會發送通知。",
   "smartNotificationPermissionRequired": "需要通知權限才能啓用智慧推薦通知。",
+  "pinnedBusIslandTitle": "動態島優先顯示釘選公車",
+  "pinnedBusIslandDescription": "候車時顯示你釘選的那班車，而不是最快到站的車。釘選的車已過站或沒有即時資料時，改顯示下一班。",
   "keepScreenAwakeTitle": "進入公車頁保持亮屏",
   "keepScreenAwakeDescription": "查看路線詳細頁時，避免螢幕因閒置自動熄滅，方便候車時持續看倒數。離開路線頁後恢復一般螢幕行為；長時間保持亮屏會增加耗電。",
   "backgroundTripTitle": "背景乘車提醒",

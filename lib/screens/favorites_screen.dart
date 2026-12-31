@@ -12,9 +12,11 @@ import '../core/haptic_feedback_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/favorite_live_times.dart';
 import '../core/models.dart';
+import '../core/network_recovery.dart';
 import '../core/refresh_backoff.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/route_name_badge.dart';
@@ -47,7 +49,7 @@ class _FavoritesView extends StatefulWidget {
 }
 
 class _FavoritesScreenState extends State<_FavoritesView>
-    with TickerProviderStateMixin, RouteAware {
+    with TickerProviderStateMixin, RouteAware, NetworkRecoveryMixin {
   TabController? _tabController;
   Timer? _countdownTimer;
   final _refreshBackoff = RefreshBackoff();
@@ -176,6 +178,11 @@ class _FavoritesScreenState extends State<_FavoritesView>
     return encoded.join('|');
   }
 
+  @override
+  void onNetworkRestored() {
+    if (_tabController != null) _scheduleRefresh();
+  }
+
   void _scheduleRefresh({bool forceResolveStatic = false}) {
     if (!_isRouteVisible) {
       _forceResolveStaticOnResume =
@@ -249,7 +256,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
     return AppContentTransition(
       state: _isLoading,
       child: _isLoading
-          ? const LinearProgressIndicator(minHeight: 4)
+          ? const AppLoadingBar(height: 4)
           : AnimatedBuilder(
               animation: _countdownProgressController,
               builder: (context, child) => LinearProgressIndicator(
@@ -935,7 +942,7 @@ class _FavoritesScreenState extends State<_FavoritesView>
     }
 
     if (_isLoading && references.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppLoadingList();
     }
 
     if (references.isEmpty) {

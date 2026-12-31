@@ -1,3 +1,4 @@
+import 'app_loading.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -216,7 +217,7 @@ class _NearbyStationPickerState extends State<NearbyStationPicker> {
     if (stations == null) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
+        child: AppLoadingIndicator(),
       );
     }
     if (stations.isEmpty) return _PickerMessage(text: l10n.nearbyEmpty);

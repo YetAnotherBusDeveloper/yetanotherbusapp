@@ -330,6 +330,7 @@ class AppSettings {
     required this.enableAutoFavoriteFrequentStops,
     required this.enableSmartRouteNotifications,
     required this.keepScreenAwakeOnRouteDetail,
+    this.preferPinnedBusOnLiveActivity = true,
     required this.enableRouteBackgroundMonitor,
     required this.hasSeenRouteBackgroundMonitorPrompt,
     required this.favoriteWidgetAutoRefreshMinutes,
@@ -515,6 +516,8 @@ class AppSettings {
           json['enableSmartRouteNotifications'] as bool? ?? false,
       keepScreenAwakeOnRouteDetail:
           json['keepScreenAwakeOnRouteDetail'] as bool? ?? true,
+      preferPinnedBusOnLiveActivity:
+          json['preferPinnedBusOnLiveActivity'] as bool? ?? true,
       enableRouteBackgroundMonitor:
           json['enableRouteBackgroundMonitor'] as bool? ?? false,
       hasSeenRouteBackgroundMonitorPrompt:
@@ -611,6 +614,9 @@ class AppSettings {
   final bool enableAutoFavoriteFrequentStops;
   final bool enableSmartRouteNotifications;
   final bool keepScreenAwakeOnRouteDetail;
+
+  /// Whether the Dynamic Island follows a pinned bus instead of the next one.
+  final bool preferPinnedBusOnLiveActivity;
   final bool enableRouteBackgroundMonitor;
   final bool hasSeenRouteBackgroundMonitorPrompt;
   final int favoriteWidgetAutoRefreshMinutes;
@@ -673,6 +679,7 @@ class AppSettings {
     bool? enableAutoFavoriteFrequentStops,
     bool? enableSmartRouteNotifications,
     bool? keepScreenAwakeOnRouteDetail,
+    bool? preferPinnedBusOnLiveActivity,
     bool? enableRouteBackgroundMonitor,
     bool? hasSeenRouteBackgroundMonitorPrompt,
     int? favoriteWidgetAutoRefreshMinutes,
@@ -734,6 +741,8 @@ class AppSettings {
           enableSmartRouteNotifications ?? this.enableSmartRouteNotifications,
       keepScreenAwakeOnRouteDetail:
           keepScreenAwakeOnRouteDetail ?? this.keepScreenAwakeOnRouteDetail,
+      preferPinnedBusOnLiveActivity:
+          preferPinnedBusOnLiveActivity ?? this.preferPinnedBusOnLiveActivity,
       enableRouteBackgroundMonitor:
           enableRouteBackgroundMonitor ?? this.enableRouteBackgroundMonitor,
       hasSeenRouteBackgroundMonitorPrompt:
@@ -804,6 +813,7 @@ class AppSettings {
       'enableAutoFavoriteFrequentStops': enableAutoFavoriteFrequentStops,
       'enableSmartRouteNotifications': enableSmartRouteNotifications,
       'keepScreenAwakeOnRouteDetail': keepScreenAwakeOnRouteDetail,
+      'preferPinnedBusOnLiveActivity': preferPinnedBusOnLiveActivity,
       'enableRouteBackgroundMonitor': enableRouteBackgroundMonitor,
       'hasSeenRouteBackgroundMonitorPrompt':
           hasSeenRouteBackgroundMonitorPrompt,

@@ -20,6 +20,7 @@ class LiveActivityDisplayState {
     this.etaSeconds,
     this.etaMessage,
     this.vehicleId,
+    this.vehiclePinned = false,
     this.progressValue,
     this.progressTotal,
     this.boardingPromptId,
@@ -39,6 +40,9 @@ class LiveActivityDisplayState {
   final int? etaSeconds;
   final String? etaMessage;
   final String? vehicleId;
+
+  /// Whether [vehicleId] is a bus the rider pinned.
+  final bool vehiclePinned;
   final int? progressValue;
   final int? progressTotal;
   final String? boardingPromptId;
@@ -59,6 +63,7 @@ class LiveActivityDisplayState {
       'etaSeconds': etaSeconds,
       'etaMessage': etaMessage,
       'vehicleId': vehicleId,
+      'vehiclePinned': vehiclePinned,
       'progressValue': progressValue,
       'progressTotal': progressTotal,
       'boardingPromptActive': boardingPromptId != null,

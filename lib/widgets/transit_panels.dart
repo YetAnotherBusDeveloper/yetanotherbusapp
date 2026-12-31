@@ -4,6 +4,7 @@ import '../core/transit_repository.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
 import 'app_content_transition.dart';
+import 'app_loading.dart';
 
 /// One choice in a [TransitSegmentedControl].
 class TransitSegment<T> {
@@ -341,7 +342,7 @@ class RailRoutePicker extends StatelessWidget {
           ),
           // Equally tall, so a refresh does not move the page.
           if (busy)
-            const LinearProgressIndicator(minHeight: 2)
+            const AppLoadingBar(height: 2)
           else
             Divider(
               height: 2,

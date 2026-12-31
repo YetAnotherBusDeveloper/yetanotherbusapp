@@ -13,6 +13,7 @@ import '../core/app_routes.dart';
 import '../core/favorite_live_times.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
+import '../core/network_recovery.dart';
 import '../core/refresh_backoff.dart';
 import '../core/route_direction_label.dart';
 import '../core/storage_service.dart';
@@ -46,7 +47,7 @@ class HomeFavoritesView extends StatefulWidget {
 typedef _UsualBus = ({FavoriteResolvedItem item, RouteDetailData detail});
 
 class _HomeFavoritesViewState extends State<HomeFavoritesView>
-    with WidgetsBindingObserver, RouteAware {
+    with WidgetsBindingObserver, RouteAware, NetworkRecoveryMixin {
   final _backoff = RefreshBackoff();
 
   // Keep the choice on screen for this visit even after recording that the
@@ -295,6 +296,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
     });
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (_ticker != null) unawaited(_refresh());
   }
 
   Future<void> _refresh() async {

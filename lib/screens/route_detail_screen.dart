@@ -19,6 +19,7 @@ import '../core/haptic_feedback_service.dart';
 import '../core/app_launch_service.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
+import '../core/network_recovery.dart';
 import '../core/remote_trip_service.dart';
 import '../core/bus_repository.dart';
 import '../core/desktop_discord_presence_service.dart';
@@ -37,6 +38,7 @@ import '../core/trip_monitor_notifications.dart';
 import '../core/twbusforum.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
@@ -200,7 +202,11 @@ enum _RouteDetailStatus {
 }
 
 class _RouteDetailScreenState extends State<RouteDetailScreen>
-    with TickerProviderStateMixin, WidgetsBindingObserver, RouteAware {
+    with
+        TickerProviderStateMixin,
+        WidgetsBindingObserver,
+        RouteAware,
+        NetworkRecoveryMixin {
   static const double _wideLayoutBreakpoint = 1080;
   static const _etaAccuracyRetryDelay = Duration(minutes: 1);
 
@@ -617,6 +623,16 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         _remoteTripPhase == _RemoteTripPhase.ready) {
       unawaited(_runRemoteTripStart());
     }
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (_shouldSuspendForegroundRefreshes) {
+      // A trip on the Lock Screen must not wait for its next timer either.
+      unawaited(_maybeRefreshBackgroundTripMonitor(timerFired: true));
+      return;
+    }
+    unawaited(_refresh(setLoadingState: _detail == null));
   }
 
   Future<void> _refresh({bool setLoadingState = true}) async {
@@ -2051,7 +2067,7 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         return AppContentTransition(
           state: loading,
           child: loading
-              ? const LinearProgressIndicator(minHeight: 4)
+              ? const AppLoadingBar(height: 4)
               : AnimatedBuilder(
                   animation: _countdownProgressController,
                   builder: (context, child) => LinearProgressIndicator(
@@ -4826,9 +4842,32 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     );
 
     if (!hasBoarded) {
+      // Boarding is still detected with whichever bus is at the stop. Only
+      // what the card shows follows the pinned one.
+      final pinnedBus =
+          AppControllerScope.read(
+            context,
+          ).settings.preferPinnedBusOnLiveActivity
+          ? findPinnedLiveActivityBus(
+              pathStops,
+              boardingIndex: boardingIndex,
+              pinned: _activePinnedBusesNow().map((entry) => entry.vehicleId),
+            )
+          : null;
+      final shownBusIndex = pinnedBus == null
+          ? busIndexForBoarding
+          : pinnedBus.stopIndex;
+      final shownVehicleId = pinnedBus?.vehicleId ?? boardingVehicleId;
+      final shownStopsAway = shownBusIndex == null
+          ? null
+          : boardingIndex - shownBusIndex;
+      // The stop's own time belongs to the next bus, not to the pinned one.
+      final hasShownEta =
+          pinnedBus == null ||
+          stopEtaForVehicle(boardingStop, shownVehicleId) != null;
       final stopLine = _buildLiveActivityStopLine(
         pathStops,
-        anchorIndex: busIndexForBoarding ?? boardingIndex,
+        anchorIndex: shownBusIndex ?? boardingIndex,
         highlightedIndex: boardingIndex,
       );
       final adjacentStops = _adjacentStopNames(pathStops, boardingStop.stopId);
@@ -4844,25 +4883,26 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
         statusText: _buildWaitingBoardingText(
           boardingStop: boardingStop,
           destinationStop: destinationStop,
-          busStopsUntilBoarding: busStopsUntilBoarding,
+          busStopsUntilBoarding: shownStopsAway,
         ),
-        etaSeconds: effectiveStopEtaSecondsForVehicle(
-          boardingStop,
-          boardingVehicleId,
-        ),
-        etaMessage: effectiveStopEtaMessageForVehicle(
-          boardingStop,
-          boardingVehicleId,
-        ),
-        vehicleId: boardingVehicleId,
-        progressValue: busIndexForBoarding == null
-            ? 0
-            : busIndexForBoarding + 1,
+        etaSeconds: hasShownEta
+            ? effectiveStopEtaSecondsForVehicle(boardingStop, shownVehicleId)
+            : null,
+        etaMessage: hasShownEta
+            ? effectiveStopEtaMessageForVehicle(boardingStop, shownVehicleId)
+            : null,
+        vehicleId: shownVehicleId,
+        vehiclePinned: pinnedBus != null,
+        progressValue: shownBusIndex == null ? 0 : shownBusIndex + 1,
         progressTotal: boardingIndex + 1,
         boardingPromptId: _liveActivityRideTracker.boardingPromptId(),
         alertKind: _maybeIssueLiveActivityBoardingAlert(
-          busStopsUntilBoarding: busStopsUntilBoarding,
-          boardingEtaText: boardingEtaText,
+          busStopsUntilBoarding: shownStopsAway,
+          boardingEtaText: pinnedBus == null
+              ? boardingEtaText
+              : hasShownEta
+              ? _displayEtaText(boardingStop, vehicleId: shownVehicleId)
+              : '',
         ),
       );
     }
@@ -6522,6 +6562,12 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
     setState(() {
       _pinnedBuses = active;
     });
+    final detail = _detail;
+    final pathInfo = _currentPathInfo;
+    if (_liveActivityActive && detail != null && pathInfo != null) {
+      // Show the new choice right away, not at the next refresh.
+      unawaited(_syncLiveActivityForBackgroundMonitor(detail, pathInfo));
+    }
     _schedulePinnedBusExpiryTimer();
   }
 
@@ -8022,7 +8068,11 @@ class _RouteDetailScreenState extends State<RouteDetailScreen>
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const Expanded(
+                child: AppLoadingList(
+                  padding: EdgeInsets.fromLTRB(24, 26, 24, 20),
+                ),
+              ),
             ],
           ),
         ),
@@ -8780,7 +8830,7 @@ class _RouteInfoDialogState extends State<_RouteInfoDialog> {
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
-                child: Center(child: CircularProgressIndicator.adaptive()),
+                child: AppLoadingIndicator(),
               )
             else ...[
               if (_error != null)
@@ -9597,7 +9647,7 @@ class _StopScheduleSheetState extends State<_StopScheduleSheet> {
   Widget _buildBody(ThemeData theme, ScrollController scrollController) {
     final l10n = AppLocalizations.of(context);
     if (_loading) {
-      return const Center(child: CircularProgressIndicator.adaptive());
+      return const AppLoadingIndicator();
     }
     if (_error != null) {
       return Center(
@@ -9859,7 +9909,7 @@ class _RelatedStopRoutesSheetState extends State<_RelatedStopRoutesSheet> {
     final l10n = AppLocalizations.of(context);
     Widget content;
     if (_routes == null && _error == null) {
-      content = const Center(child: CircularProgressIndicator());
+      content = const AppLoadingIndicator();
     } else if (_error != null && (_routes == null || _routes!.isEmpty)) {
       content = Center(
         child: Padding(
@@ -9948,7 +9998,7 @@ class _RelatedStopRoutesSheetState extends State<_RelatedStopRoutesSheet> {
                 ),
               ),
             ),
-            if (_loadingEtas) const LinearProgressIndicator(minHeight: 2),
+            if (_loadingEtas) const AppLoadingBar(height: 2),
             Expanded(child: content),
           ],
         ),

@@ -8,12 +8,14 @@ import '../widgets/app_content_transition.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/metro_direction.dart';
 import '../core/nearest_metro_station.dart';
+import '../core/network_recovery.dart';
 import '../core/request_sequence.dart';
 import '../core/transit_repository.dart';
 import '../core/transit_name.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_panels.dart';
@@ -43,7 +45,7 @@ class MetroScreen extends StatefulWidget {
   State<MetroScreen> createState() => _MetroScreenState();
 }
 
-class _MetroScreenState extends State<MetroScreen> {
+class _MetroScreenState extends State<MetroScreen> with NetworkRecoveryMixin {
   late final TransitRepository _repo =
       widget.repository ?? TransitRepository.shared;
 
@@ -102,6 +104,16 @@ class _MetroScreenState extends State<MetroScreen> {
       unawaited(_loadLineEta());
     } else if (!_loading) {
       unawaited(_loadSystems());
+    }
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (!widget.isActive) return;
+    if (_pageError != null) {
+      unawaited(_loadSystems());
+    } else if (_selectedLine != null) {
+      unawaited(_loadLineEta());
     }
   }
 
@@ -670,7 +682,7 @@ class _MetroScreenState extends State<MetroScreen> {
                     _systems.isEmpty && _pageError != null,
                   ),
                   child: _loading && _systems.isEmpty
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const AppLoadingList()
                       : _pageError != null && _systems.isEmpty
                       ? TransitErrorState(
                           message: _pageError!,

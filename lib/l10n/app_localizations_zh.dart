@@ -938,6 +938,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get smartNotificationPermissionRequired => '需要通知權限才能啓用智慧推薦通知。';
 
   @override
+  String get pinnedBusIslandTitle => '動態島優先顯示釘選公車';
+
+  @override
+  String get pinnedBusIslandDescription =>
+      '候車時顯示你釘選的那班車，而不是最快到站的車。釘選的車已過站或沒有即時資料時，改顯示下一班。';
+
+  @override
   String get keepScreenAwakeTitle => '進入公車頁保持亮屏';
 
   @override
@@ -4859,6 +4866,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get smartNotificationPermissionRequired => '需要通知權限才能啓用智慧推薦通知。';
+
+  @override
+  String get pinnedBusIslandTitle => '動態島優先顯示釘選公車';
+
+  @override
+  String get pinnedBusIslandDescription =>
+      '候車時顯示你釘選的那班車，而不是最快到站的車。釘選的車已過站或沒有即時資料時，改顯示下一班。';
 
   @override
   String get keepScreenAwakeTitle => '進入公車頁保持亮屏';

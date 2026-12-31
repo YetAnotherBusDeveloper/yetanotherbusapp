@@ -4,6 +4,7 @@ import '../app/bus_app.dart';
 import '../core/app_controller.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import 'app_loading.dart';
 
 /// An unloaded collection is not an empty collection. Keep management screens
 /// out of their empty state until their authoritative local bundle is ready.
@@ -48,7 +49,7 @@ class _LocalDataGateState extends State<LocalDataGate> {
         future: _load,
         builder: (context, snapshot) {
           if (!snapshot.hasError) {
-            return const Center(child: CircularProgressIndicator());
+            return const AppLoadingList();
           }
           final l10n = AppLocalizations.of(context);
           return Center(

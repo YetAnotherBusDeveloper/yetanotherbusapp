@@ -31,6 +31,7 @@ import 'package:taiwanbus_flutter/core/storage_service.dart';
 import 'package:taiwanbus_flutter/l10n/app_localizations.dart';
 import 'package:taiwanbus_flutter/screens/announcement_detail_page.dart';
 import 'package:taiwanbus_flutter/widgets/local_data_gate.dart';
+import 'package:taiwanbus_flutter/widgets/app_loading.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -438,13 +439,13 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(AppLoadingList), findsOneWidget);
     expect(find.text('Authoritative contents'), findsNothing);
     storage.favoriteGate!.complete(storage.groups);
     await tester.pump();
     await tester.pump();
     expect(find.text('Authoritative contents'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(AppLoadingList), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });

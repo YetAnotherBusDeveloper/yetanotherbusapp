@@ -8,6 +8,7 @@ import 'api_http.dart';
 import 'api_user_agent.dart';
 import 'auth_token_store.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 /// Result of toggling a single emoji reaction on an announcement: the
 /// authoritative aggregate counts plus the caller's own reactions.
@@ -18,7 +19,7 @@ typedef AnnouncementReactionResult = ({
 
 class AnnouncementReactionService {
   AnnouncementReactionService({http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? NetworkClient();
 
   final http.Client _client;
 

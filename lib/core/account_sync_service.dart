@@ -8,9 +8,11 @@ import 'api_config.dart';
 import 'api_user_agent.dart';
 import 'auth_token_store.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 class AccountSyncService {
-  AccountSyncService({http.Client? client}) : _client = client ?? http.Client();
+  AccountSyncService({http.Client? client})
+    : _client = client ?? NetworkClient();
 
   final http.Client _client;
 

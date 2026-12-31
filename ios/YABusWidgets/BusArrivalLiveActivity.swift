@@ -10,30 +10,23 @@ struct BusArrivalLiveActivity: Widget {
       LockScreenActivityView(context: context)
     } dynamicIsland: { context in
       let accent = busPhaseAccentColor(state: context.state)
-      let badgeTint = busBadgeColor(state: context.state, accent: accent)
-      let countdownTint = busCountdownColor(state: context.state, accent: accent)
 
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           BusRouteBadgeView(
             label: expandedLeadingRouteName(context.attributes.routeName),
-            accent: badgeTint,
-            textColor: context.state.isWaitingPhase ? .black : .white
+            accent: accent,
+            textColor: busInk
           )
           .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          VStack(alignment: .trailing, spacing: 2) {
-            BusCountdownText(
-              state: context.state,
-              style: .expanded,
-              font: .system(size: 20, weight: .heavy, design: .rounded)
-            )
-            .foregroundStyle(countdownTint)
-            .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.65)
-          }
+          BusCountdownBlock(
+            state: context.state,
+            size: 20,
+            tint: accent,
+            captionTint: Color(white: 0.68)
+          )
           .padding(.trailing, 4)
         }
         DynamicIslandExpandedRegion(.bottom) {
@@ -53,7 +46,7 @@ struct BusArrivalLiveActivity: Widget {
           if !label.isEmpty {
             Text(label)
               .font(.system(size: 11, weight: .heavy, design: .rounded))
-              .foregroundStyle(context.state.isWaitingPhase ? Color.black : Color.white)
+              .foregroundStyle(busInk)
               .padding(.horizontal, 6)
               .padding(.vertical, 2)
               .background(accent)
@@ -74,15 +67,17 @@ struct BusArrivalLiveActivity: Widget {
           font: .system(size: 12, weight: .heavy, design: .rounded)
         )
         .monospacedDigit()
-        .foregroundStyle(countdownTint)
+        .foregroundStyle(accent)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
       } minimal: {
         ZStack {
           Circle()
-            .fill(accent.opacity(0.22))
+            .stroke(accent.opacity(0.3), lineWidth: 2)
           Circle()
-            .stroke(accent, lineWidth: 1.8)
+            .trim(from: 0, to: context.state.track.fraction)
+            .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            .rotationEffect(.degrees(-90))
           Image(systemName: "bus.fill")
             .font(.system(size: 10.5, weight: .bold))
             .foregroundStyle(accent)
@@ -121,7 +116,15 @@ private struct ExpandedBusBodyView: View {
     isDark ? Color(white: 0.78) : Color(red: 0.25, green: 0.29, blue: 0.36)
   }
 
+  /// The accent, dark enough to read as text on a light Lock Screen.
+  private var accentText: Color {
+    isDark ? accent : busLightModeAccent(state: context.state)
+  }
+
   private var statusLabel: String {
+    if context.state.phase == .incoming {
+      return "公車快到了"
+    }
     if let mode = busTrimmedText(context.state.modeLabel) {
       return mode
     }
@@ -132,30 +135,19 @@ private struct ExpandedBusBodyView: View {
     busTrimmedText(context.state.displayStopName) ?? "背景乘車提醒"
   }
 
-  private var headlineStopName: String {
-    if let liveBusStop = context.state.currentBusStopLabel,
-      liveBusStop != targetStopName
-    {
-      return liveBusStop
+  /// Where the bus is now, or what is known instead.
+  private var busCaption: (text: String, isLocation: Bool) {
+    if let stop = context.state.currentBusStopLabel {
+      return (stop, true)
     }
-    return targetStopName
-  }
-
-  private var bottomSubtitle: String {
     if let status = busTrimmedText(context.state.statusText) {
-      return status
+      return (status, false)
     }
-    if let path = busTrimmedText(context.attributes.pathName) {
-      return path
-    }
-    return context.state.isBoardedPhase ? "搭乘中" : "等待公車進站"
+    return (context.state.isBoardedPhase ? "搭乘中" : "還不知道公車在哪", false)
   }
 
   private var remainingStopsText: String? {
-    if let stops = context.state.progressRemainingStops {
-      if stops <= 0 {
-        return context.state.isBoardedPhase ? "即將抵達" : "即將進站"
-      }
+    if let stops = context.state.progressRemainingStops, stops > 0 {
       return "還有 \(stops) 站"
     }
     if context.state.progressIsArriving {
@@ -166,7 +158,6 @@ private struct ExpandedBusBodyView: View {
 
   var body: some View {
     let state = context.state
-    let showsVehicle = (state.progressValue ?? 0) > 0 || state.progressIsArriving
     let showsBoardingPrompt = state.isWaitingPhase && state.boardingPromptActive
 
     VStack(alignment: .leading, spacing: isDynamicIsland ? (showsBoardingPrompt ? 4 : 5) : 7) {
@@ -174,11 +165,11 @@ private struct ExpandedBusBodyView: View {
       HStack(alignment: .center, spacing: 6) {
         HStack(spacing: 5) {
           Circle()
-            .fill(accent)
+            .fill(accentText)
             .frame(width: 6, height: 6)
           Text(statusLabel)
             .font(.system(size: 11.5, weight: .bold))
-            .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
+            .foregroundStyle(accentText)
             .lineLimit(1)
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -200,120 +191,60 @@ private struct ExpandedBusBodyView: View {
 
         if let plate = busTrimmedText(state.vehicleId) {
           HStack(spacing: 4) {
-            Image(systemName: "bus.fill")
+            Image(systemName: state.vehiclePinned ? "pin.fill" : "bus.fill")
               .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(secondaryTextColor)
+              .foregroundStyle(state.vehiclePinned ? accentText : secondaryTextColor)
             Text(plate)
               .font(.system(size: 12, weight: .semibold, design: .monospaced))
               .foregroundStyle(plateTextColor)
               .lineLimit(1)
           }
           .fixedSize(horizontal: true, vertical: false)
-        } else {
-          Text(state.isBoardedPhase ? "車程" : "公車進站")
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(secondaryTextColor)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(state.vehiclePinned ? "釘選的公車 \(plate)" : plate)
+        }
+      }
+
+      // The rider's stop, at the right end of the line below, and how far it is.
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(targetStopName)
+          .font(.system(size: isDynamicIsland ? 15 : 17, weight: .bold))
+          .foregroundStyle(primaryTextColor)
+          .lineLimit(1)
+          .minimumScaleFactor(0.72)
+        Spacer(minLength: 6)
+        if let remainingText = remainingStopsText {
+          Text(remainingText)
+            .font(.system(size: isDynamicIsland ? 13.5 : 15, weight: .heavy))
+            .monospacedDigit()
+            .foregroundStyle(accentText)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
         }
       }
 
-      // Current stop / headline row
-      HStack(spacing: 7) {
-        ZStack {
-          Circle()
-            .fill(accent)
-            .frame(width: 18, height: 18)
-          Image(systemName: "mappin")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(state.isWaitingPhase ? Color.black : Color.white)
+      BusTrackView(track: state.track, accent: accent, isDark: isDark)
+
+      // Where the bus is, and how old that is.
+      HStack(spacing: 5) {
+        if busCaption.isLocation {
+          Image(systemName: "bus.fill")
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundStyle(accentText)
         }
-        Text(headlineStopName)
-          .font(.system(size: isDynamicIsland ? 15 : 16, weight: .bold))
-          .foregroundStyle(primaryTextColor)
+        Text(busCaption.text)
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(secondaryTextColor)
           .lineLimit(1)
-          .minimumScaleFactor(0.72)
-      }
-
-      // TaipeiFlow-style transit progress bar with moving bus badge
-      BusTransitProgressTrack(
-        progress: state.progressFraction,
-        accent: accent,
-        showsVehicle: showsVehicle,
-        isDark: isDark
-      )
-
-      // Bottom target stop + stops-remaining + timestamp row
-      if isDynamicIsland {
-        HStack(alignment: .center, spacing: 8) {
-          HStack(spacing: 5) {
-            Image(systemName: "bus.fill")
-              .font(.system(size: 11.5, weight: .bold))
-              .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
-            Text(targetStopName)
-              .font(.system(size: 12.5, weight: .bold))
-              .foregroundStyle(primaryTextColor)
-              .lineLimit(1)
-              .minimumScaleFactor(0.75)
-          }
-
-          Spacer(minLength: 8)
-
-          if let remainingText = remainingStopsText {
-            Text(remainingText)
-              .font(.system(size: 12.5, weight: .heavy))
-              .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
-              .lineLimit(1)
-              .fixedSize(horizontal: true, vertical: false)
-          } else {
-            Text(state.updatedAt, style: .time)
-              .font(.system(size: 11, weight: .semibold))
-              .monospacedDigit()
-              .foregroundStyle(secondaryTextColor)
-              .lineLimit(1)
-              .fixedSize(horizontal: true, vertical: false)
-          }
-        }
-        .padding(.horizontal, 4)
-      } else {
-        HStack(alignment: .bottom, spacing: 8) {
-          VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-              Image(systemName: "bus.fill")
-                .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
-              Text(targetStopName)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(primaryTextColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            }
-            Text(bottomSubtitle)
-              .font(.system(size: 11, weight: .medium))
-              .foregroundStyle(secondaryTextColor)
-              .lineLimit(1)
-              .minimumScaleFactor(0.8)
-              .truncationMode(.tail)
-          }
-
-          Spacer(minLength: 8)
-
-          VStack(alignment: .trailing, spacing: 2) {
-            if let remainingText = remainingStopsText {
-              Text(remainingText)
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(isDark ? accent : busLightModeAccent(state: state))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            }
-            Text(state.updatedAt, style: .time)
-              .font(.system(size: 11, weight: .semibold))
-              .monospacedDigit()
-              .foregroundStyle(secondaryTextColor)
-              .lineLimit(1)
-              .fixedSize(horizontal: true, vertical: false)
-          }
-        }
+          .minimumScaleFactor(0.8)
+          .truncationMode(.tail)
+        Spacer(minLength: 8)
+        (Text(state.updatedAt, style: .time) + Text(" 更新"))
+          .font(.system(size: 11, weight: .medium))
+          .monospacedDigit()
+          .foregroundStyle(secondaryTextColor)
+          .lineLimit(1)
+          .fixedSize(horizontal: true, vertical: false)
       }
 
       if showsBoardingPrompt, let promptId = state.boardingPromptId {
@@ -403,18 +334,15 @@ private struct LockScreenActivityView: View {
 
   var body: some View {
     let accent = busPhaseAccentColor(state: context.state)
-    let badgeTint = busBadgeColor(state: context.state, accent: accent)
-    let countdownTint = isDark
-      ? busCountdownColor(state: context.state, accent: accent)
-      : busLightModeAccent(state: context.state)
+    let countdownTint = isDark ? accent : busLightModeAccent(state: context.state)
 
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .center) {
         HStack(spacing: 8) {
           BusRouteBadgeView(
             label: context.attributes.routeName,
-            accent: badgeTint,
-            textColor: context.state.isWaitingPhase ? .black : .white
+            accent: accent,
+            textColor: busInk
           )
           if let dir = busTrimmedText(context.attributes.pathName) {
             Text(dir)
@@ -425,15 +353,12 @@ private struct LockScreenActivityView: View {
           }
         }
         Spacer(minLength: 8)
-        BusCountdownText(
+        BusCountdownBlock(
           state: context.state,
-          style: .expanded,
-          font: .system(size: 24, weight: .heavy, design: .rounded)
+          size: 24,
+          tint: countdownTint,
+          captionTint: directionTextColor
         )
-        .monospacedDigit()
-        .foregroundStyle(countdownTint)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
       }
 
       ExpandedBusBodyView(
@@ -483,60 +408,115 @@ private struct BusRouteBadgeView: View {
   }
 }
 
-private struct BusTransitProgressTrack: View {
-  let progress: Double
+/// The line to the rider's stop: one dot per stop, the bus where it is now,
+/// a ring at the rider's stop.
+private struct BusTrackView: View {
+  let track: BusArrivalAttributes.ContentState.Track
   let accent: Color
-  let showsVehicle: Bool
   let isDark: Bool
 
-  var body: some View {
-    let clamped = min(max(progress, 0.08), 0.92)
-    GeometryReader { geo in
-      let trackW = max(1, geo.size.width)
-      let knobSize: CGFloat = 22
-      let knobX = (trackW - knobSize) * clamped
+  private let busSize: CGFloat = 22
+  private let lineHeight: CGFloat = 6
 
-      ZStack(alignment: .leading) {
+  var body: some View {
+    GeometryReader { geo in
+      let inset = busSize / 2
+      let length = max(1, geo.size.width - busSize)
+      let midY = geo.size.height / 2
+      let step = length / CGFloat(track.segments)
+      let busX = inset + length * track.fraction
+
+      ZStack {
         Capsule()
           .fill(isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.12))
-          .frame(height: 6)
+          .frame(width: length + lineHeight, height: lineHeight)
+          .position(x: geo.size.width / 2, y: midY)
 
-        Capsule()
-          .fill(
-            LinearGradient(
-              colors: [accent.opacity(0.75), accent],
-              startPoint: .leading,
-              endPoint: .trailing
-            )
-          )
-          .frame(width: max(12, knobX + knobSize * 0.5), height: 6)
-          .opacity(showsVehicle ? 1 : 0)
-
-        HStack {
-          Spacer()
-          Circle()
-            .stroke(accent, lineWidth: 2.2)
-            .background(Circle().fill(isDark ? Color.black : Color.white))
-            .frame(width: 11, height: 11)
-        }
-
-        ZStack {
-          Circle()
+        if track.position != nil {
+          Capsule()
             .fill(accent)
-            .frame(width: knobSize, height: knobSize)
-          Circle()
-            .stroke(Color.white, lineWidth: 2)
-            .frame(width: knobSize, height: knobSize)
-          Image(systemName: "bus.fill")
-            .font(.system(size: 10.5, weight: .bold))
-            .foregroundStyle(.white)
+            .frame(width: length * track.fraction + lineHeight, height: lineHeight)
+            .position(x: inset + length * track.fraction / 2, y: midY)
         }
-        .offset(x: knobX)
-        .opacity(showsVehicle ? 1 : 0)
+
+        if track.showsDots, track.segments > 1 {
+          ForEach(1..<track.segments, id: \.self) { stop in
+            let passed = Double(stop) < (track.position ?? -1)
+            Circle()
+              .fill(passed ? busInk.opacity(0.45) : dotColor)
+              .frame(width: 3, height: 3)
+              .position(x: inset + step * CGFloat(stop), y: midY)
+          }
+        }
+
+        if track.hasTarget {
+          Circle()
+            .fill(isDark ? Color.black : Color.white)
+            .overlay(Circle().strokeBorder(accent, lineWidth: 3))
+            .frame(width: 14, height: 14)
+            .position(x: inset + length, y: midY)
+        }
+
+        if track.position != nil {
+          ZStack {
+            Circle().fill(accent)
+            Circle().strokeBorder(Color.white, lineWidth: 2)
+            Image(systemName: "bus.fill")
+              .font(.system(size: 10.5, weight: .bold))
+              .foregroundStyle(busInk)
+          }
+          .frame(width: busSize, height: busSize)
+          .position(x: busX, y: midY)
+
+          if track.isCut {
+            // Further away than the line shows: it has not started along it.
+            HStack(spacing: 2.5) {
+              ForEach(0..<3, id: \.self) { _ in
+                Image(systemName: "chevron.compact.right")
+                  .font(.system(size: 9, weight: .heavy))
+              }
+            }
+            .foregroundStyle(accent)
+            .position(x: busX + busSize / 2 + 12, y: midY)
+          }
+        }
       }
-      .frame(height: knobSize)
     }
-    .frame(height: 22)
+    .frame(height: busSize)
+    .accessibilityHidden(true)
+  }
+
+  private var dotColor: Color {
+    isDark ? Color.white.opacity(0.6) : Color.black.opacity(0.42)
+  }
+}
+
+/// The countdown with what it counts down to. On its own, "8:03" on a Lock
+/// Screen reads as a time of day.
+private struct BusCountdownBlock: View {
+  let state: BusArrivalAttributes.ContentState
+  let size: CGFloat
+  let tint: Color
+  let captionTint: Color
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: 0) {
+      BusCountdownText(
+        state: state,
+        style: .expanded,
+        font: .system(size: size, weight: .heavy, design: .rounded)
+      )
+      .monospacedDigit()
+      .foregroundStyle(tint)
+      .lineLimit(1)
+      .minimumScaleFactor(0.65)
+      if state.etaTimerInterval != nil {
+        Text(state.isBoardedPhase ? "後抵達" : "後進站")
+          .font(.system(size: 10, weight: .semibold))
+          .foregroundStyle(captionTint)
+          .lineLimit(1)
+      }
+    }
   }
 }
 
@@ -615,43 +595,31 @@ private enum BusCountdownStyle {
   case expanded
 }
 
+/// Text and symbols on top of an accent colour.
+private let busInk = Color(red: 0.05, green: 0.07, blue: 0.10)
+
+/// One colour per phase, used for everything on the card: blue while waiting,
+/// yellow once the bus is about to arrive, green on board.
 private func busPhaseAccentColor(state: BusArrivalAttributes.ContentState) -> Color {
-  if state.isBoardedPhase {
-    // Vibrant emerald green when on board the bus (TaipeiFlow riding accent)
+  switch state.phase {
+  case .waiting:
+    return Color(red: 0.38, green: 0.68, blue: 1.0)
+  case .incoming:
+    return Color(red: 1.0, green: 0.76, blue: 0.16)
+  case .boarded:
     return Color(red: 0.22, green: 0.84, blue: 0.56)
   }
-  // Warm amber-yellow when waiting for bus (TaipeiFlow waiting accent)
-  return Color(red: 0.96, green: 0.68, blue: 0.08)
-}
-
-private func busBadgeColor(
-  state: BusArrivalAttributes.ContentState,
-  accent: Color
-) -> Color {
-  if state.isWaitingPhase {
-    return accent
-  }
-  return Color(red: 0.09, green: 0.60, blue: 0.85)
-}
-
-private func busCountdownColor(
-  state: BusArrivalAttributes.ContentState,
-  accent: Color
-) -> Color {
-  if state.isWaitingPhase {
-    if let sec = state.etaSeconds, sec <= 60 {
-      return Color(red: 0.98, green: 0.45, blue: 0.20)
-    }
-    return Color(red: 0.99, green: 0.74, blue: 0.14)
-  }
-  return Color(red: 0.20, green: 0.80, blue: 0.92)
 }
 
 private func busLightModeAccent(state: BusArrivalAttributes.ContentState) -> Color {
-  if state.isBoardedPhase {
-    return Color(red: 0.05, green: 0.56, blue: 0.34)
+  switch state.phase {
+  case .waiting:
+    return Color(red: 0.04, green: 0.38, blue: 0.82)
+  case .incoming:
+    return Color(red: 0.65, green: 0.40, blue: 0.0)
+  case .boarded:
+    return Color(red: 0.05, green: 0.50, blue: 0.30)
   }
-  return Color(red: 0.76, green: 0.48, blue: 0.0)
 }
 
 private func busTrimmedText(_ value: String?) -> String? {

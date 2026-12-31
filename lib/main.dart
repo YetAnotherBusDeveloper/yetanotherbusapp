@@ -18,6 +18,7 @@ import 'core/auth_service.dart';
 import 'core/bus_repository.dart';
 import 'core/database_factory.dart';
 import 'core/friendly_error.dart';
+import 'core/network_recovery.dart';
 import 'core/storage_service.dart';
 import 'core/ad_service.dart';
 import 'core/startup_permission_service.dart';
@@ -26,6 +27,7 @@ import 'widgets/startup_transition.dart';
 Future<void> main(List<String> args) async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
+  NetworkRecovery.instance.start();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
   try {
     final (_, _, buildInfo) = await (

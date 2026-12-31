@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/app_lifecycle_gate.dart';
+import '../core/network_recovery.dart';
 import '../core/rail_line_stations.dart';
 import '../core/rail_time.dart';
 import '../core/request_sequence.dart';
@@ -13,6 +14,7 @@ import '../core/transit_name.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/rail_station_picker.dart';
 import '../widgets/transit_panels.dart';
@@ -45,7 +47,7 @@ class TraScreen extends StatefulWidget {
   State<TraScreen> createState() => _TraScreenState();
 }
 
-class _TraScreenState extends State<TraScreen> {
+class _TraScreenState extends State<TraScreen> with NetworkRecoveryMixin {
   static const _storageSystem = 'tra';
 
   final TransitRepository _repo = TransitRepository.shared;
@@ -117,6 +119,16 @@ class _TraScreenState extends State<TraScreen> {
   }
 
   // ── Loading ───────────────────────────────────────────────────────────────
+
+  @override
+  void onNetworkRestored() {
+    if (!widget.isActive) return;
+    if (_pageError != null) {
+      unawaited(_loadInitialData());
+    } else if (_origin != null) {
+      _applyOd();
+    }
+  }
 
   Future<void> _loadInitialData({bool refresh = false}) async {
     final request = _initialDataRequest.next();
@@ -446,21 +458,21 @@ class _TraScreenState extends State<TraScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-             ListTile(
-               title: TransitStationName(
-                 name: _railStationName(station),
-                 primaryStyle: const TextStyle(fontWeight: FontWeight.w700),
-               ),
+            ListTile(
+              title: TransitStationName(
+                name: _railStationName(station),
+                primaryStyle: const TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.trip_origin_rounded),
-               title: Text(l10n.traSetOrigin),
+              title: Text(l10n.traSetOrigin),
               onTap: () => Navigator.of(sheetContext).pop('origin'),
             ),
             ListTile(
               leading: const Icon(Icons.place_rounded),
-               title: Text(l10n.traSetDestination),
+              title: Text(l10n.traSetDestination),
               onTap: () => Navigator.of(sheetContext).pop('dest'),
             ),
           ],
@@ -586,7 +598,7 @@ class _TraScreenState extends State<TraScreen> {
                     _stations.isEmpty && _pageError != null,
                   ),
                   child: _loadingStations && _stations.isEmpty
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const AppLoadingList()
                       : _pageError != null && _stations.isEmpty
                       ? TransitErrorState(
                           message: _pageError!,
@@ -716,9 +728,7 @@ class _TraScreenState extends State<TraScreen> {
         else if (rows.isEmpty)
           TransitEmptyPanel(
             icon: Icons.schedule_rounded,
-            label: _loadingOd
-                ? l10n.traSearching
-                : l10n.traNoDirectServices,
+            label: _loadingOd ? l10n.traSearching : l10n.traNoDirectServices,
           )
         else ...[
           if (past.isNotEmpty) ...[
@@ -738,10 +748,7 @@ class _TraScreenState extends State<TraScreen> {
             ],
             TransitEmptyPanel(
               icon: Icons.nightlight_round,
-              label: l10n.traAllServicesDeparted(
-                _origin!.name,
-                _dest!.name,
-              ),
+              label: l10n.traAllServicesDeparted(_origin!.name, _dest!.name),
               action: FilledButton.tonalIcon(
                 onPressed: () {
                   setState(() {
@@ -790,8 +797,8 @@ class _TraScreenState extends State<TraScreen> {
           (station) => TransitMapPoint(
             id: station.stationId,
             label: station.name,
-           subtitle: station.nameEn,
-           name: _railStationName(station),
+            subtitle: station.nameEn,
+            name: _railStationName(station),
             latitude: station.lat,
             longitude: station.lon,
             badge: station.stationClass.isEmpty ? null : station.stationClass,
@@ -869,16 +876,12 @@ class _TraScreenState extends State<TraScreen> {
     );
   }
 
-  String _positionSummary(
-    AppLocalizations l10n,
-    TraTrainPosition position,
-  ) {
+  String _positionSummary(AppLocalizations l10n, TraTrainPosition position) {
     return switch (position.status) {
-      'between_stations' =>
-        l10n.railStationRange(
-          position.currentStationName,
-          position.nextStationName,
-        ),
+      'between_stations' => l10n.railStationRange(
+        position.currentStationName,
+        position.nextStationName,
+      ),
       'arrived' => l10n.traPositionArrived(position.currentStationName),
       _ => l10n.traPositionStopped(position.currentStationName),
     };

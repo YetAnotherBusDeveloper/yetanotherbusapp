@@ -31,6 +31,7 @@ struct BusArrivalAttributes: ActivityAttributes {
     let etaSeconds: Int?
     let etaMessage: String?
     let vehicleId: String?
+    let vehiclePinned: Bool
     let progressValue: Int?
     let progressTotal: Int?
     let boardingPromptActive: Bool
@@ -51,6 +52,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       etaSeconds: Int?,
       etaMessage: String?,
       vehicleId: String?,
+      vehiclePinned: Bool = false,
       progressValue: Int?,
       progressTotal: Int?,
       boardingPromptActive: Bool = false,
@@ -70,6 +72,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       self.etaSeconds = etaSeconds
       self.etaMessage = etaMessage
       self.vehicleId = vehicleId
+      self.vehiclePinned = vehiclePinned
       self.progressValue = progressValue
       self.progressTotal = progressTotal
       self.boardingPromptActive = boardingPromptActive
@@ -92,6 +95,7 @@ struct BusArrivalAttributes: ActivityAttributes {
       etaSeconds = try container.decodeIfPresent(Int.self, forKey: .etaSeconds)
       etaMessage = try container.decodeIfPresent(String.self, forKey: .etaMessage)
       vehicleId = try container.decodeIfPresent(String.self, forKey: .vehicleId)
+      vehiclePinned = try container.decodeIfPresent(Bool.self, forKey: .vehiclePinned) ?? false
       progressValue = try container.decodeIfPresent(Int.self, forKey: .progressValue)
       progressTotal = try container.decodeIfPresent(Int.self, forKey: .progressTotal)
       boardingPromptActive =
@@ -266,23 +270,73 @@ extension BusArrivalAttributes.ContentState {
     return "--"
   }
 
-  var progressFraction: Double {
-    if progressIsArriving {
-      return 0.92
+  /// What the card's colour says at a glance.
+  enum Phase: Equatable {
+    case waiting
+    case incoming
+    case boarded
+  }
+
+  var phase: Phase {
+    if isBoardedPhase { return .boarded }
+    if progressIsArriving { return .incoming }
+    if let remaining = progressRemainingStops, remaining <= 1 { return .incoming }
+    if !hasEtaMessage, let etaSeconds, etaSeconds <= 120 { return .incoming }
+    return .waiting
+  }
+
+  /// The line the bus is drawn on. One segment is one stop, always.
+  struct Track: Equatable {
+    /// Stops between the two ends; the right end is the rider's stop.
+    let segments: Int
+    /// Stops from the left end to the bus, or nil if nobody knows where it is.
+    let position: Double?
+    /// The bus is further away than the line is long.
+    let isCut: Bool
+    let hasTarget: Bool
+
+    static let waitingSegments = 8
+    /// More dots than this run into each other.
+    static let maxDots = 24
+
+    var showsDots: Bool { hasTarget && segments <= Track.maxDots }
+    var fraction: Double {
+      guard let position else { return 0 }
+      return min(max(position / Double(segments), 0), 1)
     }
-    if let total = progressTotal, total > 0, let value = progressValue, value > 0 {
-      let clamped = min(max(value, 1), total)
-      let denominator = max(total - 1, 1)
-      let ratio = Double(clamped - 1) / Double(denominator)
-      return min(max(ratio, 0.08), 0.92)
+  }
+
+  var track: Track {
+    let total = max(progressTotal ?? 0, 0)
+    let value = progressValue ?? 0
+
+    if isBoardedPhase {
+      // The ride: from the stop the rider got on to the one they get off at.
+      let segments = max(total - 1, 1)
+      let hasTarget = alertStopName != nil
+      guard value > 0, total > 0 else {
+        return Track(segments: segments, position: nil, isCut: false, hasTarget: hasTarget)
+      }
+      let position = total == 1 ? 1 : Double(min(value, total) - 1)
+      return Track(segments: segments, position: position, isCut: false, hasTarget: hasTarget)
     }
-    if !lineStopNames.isEmpty, let current = lineCurrentStopIndex,
-      let progressValue, progressValue > 0
-    {
-      let denom = max(lineStopNames.count - 1, 1)
-      let clamped = min(max(current, 0), denom)
-      return min(max(Double(clamped) / Double(denom), 0.08), 0.92)
+
+    // The last few stops before the rider's. Measuring from the first stop of
+    // the route would put a bus five stops away at the end of a long line.
+    let segments = min(max(total - 1, 1), Track.waitingSegments)
+    guard let remaining = progressRemainingStops else {
+      return Track(
+        segments: segments,
+        position: progressIsArriving ? Double(segments) - 0.5 : nil,
+        isCut: false,
+        hasTarget: true
+      )
     }
-    return 0.12
+    return Track(
+      segments: segments,
+      position: Double(max(segments - remaining, 0)),
+      isCut: remaining > segments,
+      hasTarget: true
+    )
   }
 }

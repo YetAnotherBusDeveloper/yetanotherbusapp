@@ -1797,6 +1797,18 @@ abstract class AppLocalizations {
   /// **'Notification permission is required for smart recommendation notifications.'**
   String get smartNotificationPermissionRequired;
 
+  /// No description provided for @pinnedBusIslandTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow pinned bus on Dynamic Island'**
+  String get pinnedBusIslandTitle;
+
+  /// No description provided for @pinnedBusIslandDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'While you wait, show the bus you pinned instead of the next one to arrive. The next bus is shown if the pinned one has passed or has no live data.'**
+  String get pinnedBusIslandDescription;
+
   /// No description provided for @keepScreenAwakeTitle.
   ///
   /// In en, this message translates to:

@@ -9,11 +9,13 @@ import '../app/bus_app.dart';
 import '../widgets/app_content_transition.dart';
 import '../core/bus_repository.dart';
 import '../core/models.dart';
+import '../core/network_recovery.dart';
 import '../core/route_direction_label.dart';
 import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import 'adaptive_settings_presenter.dart';
+import '../widgets/app_loading.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/eta_badge.dart';
@@ -28,7 +30,7 @@ class NearbyScreen extends StatefulWidget {
   State<NearbyScreen> createState() => _NearbyScreenState();
 }
 
-class _NearbyScreenState extends State<NearbyScreen> {
+class _NearbyScreenState extends State<NearbyScreen> with NetworkRecoveryMixin {
   bool _loading = true;
   String? _error;
   LocationFailure? _locationFailure;
@@ -46,6 +48,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadNearbyStops();
     });
+  }
+
+  @override
+  void onNetworkRestored() {
+    if (_error != null || _results.isNotEmpty) unawaited(_loadNearbyStops());
   }
 
   Future<void> _loadNearbyStops() async {
@@ -519,7 +526,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
               ? 'empty'
               : 'content',
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const AppLoadingList()
               : _error != null
               ? Center(
                   child: Padding(
@@ -624,9 +631,7 @@ class _NearbyScreenState extends State<NearbyScreen> {
                                     ),
                                     if (_loadingEtas) ...[
                                       const SizedBox(height: 10),
-                                      const LinearProgressIndicator(
-                                        minHeight: 2,
-                                      ),
+                                      const AppLoadingBar(height: 2),
                                     ],
                                     const SizedBox(height: 8),
                                     for (

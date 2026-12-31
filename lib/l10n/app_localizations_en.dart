@@ -1038,6 +1038,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Notification permission is required for smart recommendation notifications.';
 
   @override
+  String get pinnedBusIslandTitle => 'Follow pinned bus on Dynamic Island';
+
+  @override
+  String get pinnedBusIslandDescription =>
+      'While you wait, show the bus you pinned instead of the next one to arrive. The next bus is shown if the pinned one has passed or has no live data.';
+
+  @override
   String get keepScreenAwakeTitle => 'Keep screen on for bus routes';
 
   @override

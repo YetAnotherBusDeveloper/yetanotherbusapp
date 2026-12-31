@@ -2679,6 +2679,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updatePreferPinnedBusOnLiveActivity(bool value) async {
+    _settings = _settings.copyWith(preferPinnedBusOnLiveActivity: value);
+    await _persistSettings();
+    notifyListeners();
+  }
+
   Future<void> updateEnableRouteBackgroundMonitor(
     bool value, {
     bool markPromptSeen = true,
@@ -4938,6 +4944,7 @@ class AppController extends ChangeNotifier {
       _copyKnownKey(usage, merged, 'enableSmartRouteNotifications');
       _copyKnownKey(usage, merged, 'keepScreenAwakeOnRouteDetail');
       _copyKnownKey(usage, merged, 'enableRouteBackgroundMonitor');
+      _copyKnownKey(usage, merged, 'preferPinnedBusOnLiveActivity');
       _copyKnownKey(usage, merged, 'maxHistory');
     }
 
@@ -5240,6 +5247,7 @@ Map<String, dynamic> _preferencesSyncPayloadFromSettings(AppSettings settings) {
       'enableSmartRouteNotifications': json['enableSmartRouteNotifications'],
       'keepScreenAwakeOnRouteDetail': json['keepScreenAwakeOnRouteDetail'],
       'enableRouteBackgroundMonitor': json['enableRouteBackgroundMonitor'],
+      'preferPinnedBusOnLiveActivity': json['preferPinnedBusOnLiveActivity'],
       'maxHistory': json['maxHistory'],
     },
     'updates': {

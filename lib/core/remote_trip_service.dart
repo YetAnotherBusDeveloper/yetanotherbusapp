@@ -12,6 +12,7 @@ import 'api_user_agent.dart';
 import 'app_routes.dart';
 import 'auth_token_store.dart';
 import 'models.dart';
+import 'network_client.dart';
 
 /// Push message types sent by BusAPI for account features
 /// (see busapiserver `DISCORD_BOT.md`).
@@ -395,7 +396,7 @@ class RemoteTripService {
   @visibleForTesting
   http.Client? clientOverride;
 
-  late final http.Client _defaultClient = http.Client();
+  late final http.Client _defaultClient = NetworkClient();
 
   http.Client get _client => clientOverride ?? _defaultClient;
 

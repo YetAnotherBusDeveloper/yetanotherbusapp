@@ -1,3 +1,4 @@
+import 'app_loading.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -1013,7 +1014,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     return SizedBox(
       height: 3,
       child: _isRefreshing
-          ? const LinearProgressIndicator(minHeight: 3)
+          ? const AppLoadingBar(height: 3)
           : AnimatedBuilder(
               animation: _refreshProgressController,
               builder: (context, child) {
@@ -1178,7 +1179,7 @@ class _RouteBusMapSheetState extends State<RouteBusMapSheet>
     final l10n = AppLocalizations.of(context);
     final geometry = _geometry;
     if (geometry == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppLoadingIndicator();
     }
 
     if (geometry.points.isEmpty) {

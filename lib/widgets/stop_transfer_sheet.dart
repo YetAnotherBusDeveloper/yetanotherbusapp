@@ -1,3 +1,4 @@
+import 'app_loading.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -107,7 +108,7 @@ class _StopTransferSheetState extends State<StopTransferSheet> {
       maxChildSize: 0.92,
       builder: (context, scrollController) {
         if (_loading) {
-          return const Center(child: CircularProgressIndicator.adaptive());
+          return const AppLoadingIndicator();
         }
         if (_missingCoordinates) {
           return Center(

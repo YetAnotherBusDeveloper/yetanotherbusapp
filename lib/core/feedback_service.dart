@@ -8,6 +8,7 @@ import 'api_user_agent.dart';
 import 'auth_token_store.dart';
 import 'feedback_models.dart';
 import 'http_error_utils.dart';
+import 'network_client.dart';
 
 class FeedbackRateLimitException implements Exception {
   const FeedbackRateLimitException({
@@ -40,7 +41,7 @@ class FeedbackSubmissionResult {
 }
 
 class FeedbackService {
-  FeedbackService({http.Client? client}) : _client = client ?? http.Client();
+  FeedbackService({http.Client? client}) : _client = client ?? NetworkClient();
 
   final http.Client _client;
 
