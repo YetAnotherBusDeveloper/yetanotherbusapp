@@ -226,7 +226,11 @@ void main() {
       addTearDown(small.dispose);
       addTearDown(large.dispose);
 
-      expect(small.flakeCount, 14);
+      expect(small.flakeCount, 4);
+      final phone = _field();
+      addTearDown(phone.dispose);
+      expect(phone.flakeCount, inInclusiveRange(6, 12));
+      expect(phone.crystals.length, phone.flakeCount * 12);
       expect(large.flakeCount, SnowField.maxFlakes);
     });
   });

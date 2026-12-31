@@ -157,8 +157,8 @@ class _ChristmasSnowfallState extends State<ChristmasSnowfall>
                   // there.
                   flake: isDark ? Colors.white : const Color(0xFF8DB9DA),
                   drift: isDark
-                      ? const Color(0xE6FFFFFF)
-                      : const Color(0xF2F1F7FC),
+                      ? const Color(0x40FFFFFF)
+                      : const Color(0x50F1F7FC),
                   fadesIn: _ticker.isActive,
                 ),
                 size: size,
@@ -185,7 +185,6 @@ class _SnowPainter extends CustomPainter {
   final bool fadesIn;
 
   // Kept between frames, so that painting allocates nothing.
-  final _dot = Paint()..strokeCap = StrokeCap.round;
   final _arm = Paint()
     ..strokeCap = StrokeCap.round
     ..strokeWidth = 1.2;
@@ -200,13 +199,7 @@ class _SnowPainter extends CustomPainter {
     final fade = fadesIn ? (field.seconds / .8).clamp(0.0, 1.0) : 1.0;
     if (fade == 0) return;
 
-    for (var bucket = 0; bucket < SnowField.dotBuckets; bucket++) {
-      _dot
-        ..color = flake.withValues(alpha: SnowField.dotAlphas[bucket] * fade)
-        ..strokeWidth = SnowField.dotDiameters[bucket];
-      canvas.drawRawPoints(PointMode.points, field.dots[bucket], _dot);
-    }
-    _arm.color = flake.withValues(alpha: .8 * fade);
+    _arm.color = flake.withValues(alpha: .32 * fade);
     canvas.drawRawPoints(PointMode.lines, field.crystals, _arm);
 
     final heights = field.drift;
@@ -231,7 +224,7 @@ class _SnowPainter extends CustomPainter {
     canvas.drawRawPoints(
       PointMode.polygon,
       _crestPoints,
-      _crest..color = flake.withValues(alpha: .5),
+      _crest..color = flake.withValues(alpha: .25),
     );
   }
 

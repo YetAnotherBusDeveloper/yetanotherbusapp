@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -13,30 +12,15 @@ class SnowField extends ChangeNotifier {
   SnowField({int seed = 1225}) : _random = math.Random(seed) {
     for (var index = 0; index < maxFlakes; index++) {
       final depth = _random.nextDouble();
-      final isCrystal = index % 6 == 5;
-      _speed[index] = 22 + depth * 34;
-      _radius[index] = isCrystal ? 3.6 + depth * 2.2 : 1.1 + depth * 1.9;
+      _speed[index] = 14 + depth * 18;
+      _radius[index] = 4 + depth * 2;
       _sway[index] = 6 + _random.nextDouble() * 12;
       _swaySpeed[index] = .35 + _random.nextDouble() * .5;
       _phase[index] = _random.nextDouble() * math.pi * 2;
-      _bucket[index] = isCrystal
-          ? crystalBucket
-          : depth < 1 / 3
-          ? 0
-          : depth < 2 / 3
-          ? 1
-          : 2;
     }
   }
 
-  static const maxFlakes = 72;
-
-  /// Round flakes come in this many sizes, far to near. Drawing each size in
-  /// one call is what the depth costs.
-  static const dotBuckets = 3;
-  static const crystalBucket = dotBuckets;
-  static const dotDiameters = [2.8, 4.2, 5.6];
-  static const dotAlphas = [.45, .65, .85];
+  static const maxFlakes = 24;
 
   /// The drift is a row of heights, one every this many logical pixels.
   static const columnWidth = 4.0;
@@ -61,8 +45,6 @@ class SnowField extends ChangeNotifier {
   final _sway = Float32List(maxFlakes);
   final _swaySpeed = Float32List(maxFlakes);
   final _phase = Float32List(maxFlakes);
-  final _bucket = Uint8List(maxFlakes);
-  final _slot = Uint16List(maxFlakes);
 
   final _x = Float32List(maxFlakes);
   final _y = Float32List(maxFlakes);
@@ -83,9 +65,6 @@ class SnowField extends ChangeNotifier {
   double _pointerVy = 0;
   Duration _pointerAt = Duration.zero;
   double _livelyUntil = 0;
-
-  /// Centres of the round flakes of each size, as x, y pairs.
-  final List<Float32List> dots = List.filled(dotBuckets, Float32List(0));
 
   /// The arms of the six-pointed flakes, as pairs of points.
   Float32List crystals = Float32List(0);
@@ -133,12 +112,12 @@ class SnowField extends ChangeNotifier {
     }
     if (width <= 0 || height <= 0) {
       _count = 0;
-      _layOutBuffers();
+      crystals = Float32List(0);
       return;
     }
 
-    // About one flake for every patch the size of a list row.
-    final count = (width * height / 11000).round().clamp(14, maxFlakes);
+    // Roughly ten translucent crystals on a phone.
+    final count = (width * height / 32000).round().clamp(4, maxFlakes);
     for (var index = wasEmpty ? 0 : _count; index < count; index++) {
       _x[index] = _random.nextDouble() * width;
       _y[index] = _random.nextDouble() * height;
@@ -146,19 +125,8 @@ class SnowField extends ChangeNotifier {
       _vy[index] = _speed[index];
     }
     _count = count;
-    _layOutBuffers();
+    crystals = Float32List(count * 12);
     _writeBuffers();
-  }
-
-  void _layOutBuffers() {
-    final sizes = List.filled(dotBuckets + 1, 0);
-    for (var index = 0; index < _count; index++) {
-      _slot[index] = sizes[_bucket[index]]++;
-    }
-    for (var bucket = 0; bucket < dotBuckets; bucket++) {
-      dots[bucket] = Float32List(sizes[bucket] * 2);
-    }
-    crystals = Float32List(sizes[crystalBucket] * 12);
   }
 
   /// A finger, or the mouse, is at [x], [y] in the box.
@@ -361,15 +329,8 @@ class SnowField extends ChangeNotifier {
           _x[index] +
           math.sin(_time * _swaySpeed[index] + _phase[index]) * _sway[index];
       final y = _y[index];
-      final bucket = _bucket[index];
-      if (bucket != crystalBucket) {
-        final at = _slot[index] * 2;
-        dots[bucket][at] = x;
-        dots[bucket][at + 1] = y;
-        continue;
-      }
       final turn = _time * .25 * (index.isEven ? 1 : -1) + _phase[index];
-      var at = _slot[index] * 12;
+      var at = index * 12;
       for (var spoke = 0; spoke < 3; spoke++) {
         final angle = turn + spoke * math.pi / 3;
         final reachX = math.cos(angle) * _radius[index];

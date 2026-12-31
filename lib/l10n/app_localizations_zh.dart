@@ -453,10 +453,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
-
-  @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveStopsDescription => '加入你的第一台公車！';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -1329,9 +1326,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
 
   @override
@@ -1347,7 +1341,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
+  String get onboardingTagline => '查公車到站時間，收藏常搭站牌';
 
   @override
   String onboardingProgress(int step, int total) {
@@ -1355,26 +1349,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get onboardingStopWelcome => '歡迎';
-
-  @override
-  String get onboardingStopCity => '你的縣市';
-
-  @override
-  String get onboardingStopFavorite => '常搭的站牌';
-
-  @override
   String get onboardingCityTitle => '你在哪裡搭車？';
 
   @override
-  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
-
-  @override
-  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+  String get onboardingCityDescription => '使用目前位置選擇縣市。';
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      'YABus 會用你的位置查詢附近站牌和天氣。離線資料下載完成前，會將位置傳送至 YABus 伺服器。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -1385,32 +1367,32 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get onboardingChooseCity => '自己選縣市';
+  String get onboardingChooseCity => '手動選擇縣市';
 
   @override
   String get onboardingCitySheetTitle => '選擇縣市';
 
   @override
-  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+  String get onboardingCitySheetDescription => '可複選，之後可在設定中更改。';
 
   @override
-  String get onboardingStopTitle => '你常搭哪個站牌？';
+  String get onboardingStopTitle => '收藏常搭站牌';
 
   @override
-  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+  String get onboardingStopDescription => '點愛心，在首頁查看下一班車。';
 
   @override
-  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+  String get onboardingStopWithoutLocation => '搜尋路線或站牌，加入收藏後就能在首頁查看到站時間。';
 
   @override
-  String get onboardingSignIn => '已有帳號？登入還原最愛';
+  String get onboardingSignIn => '登入並還原收藏';
 
   @override
-  String get onboardingLookAround => '先逛逛';
+  String get onboardingLookAround => '暫時略過';
 
   @override
   String onboardingDownloading(int percent) {
-    return '離線資料在背景下載 $percent%，可以先用';
+    return '正在下載離線資料 $percent%';
   }
 
   @override
@@ -3865,12 +3847,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+    return '這個方向有時會提早 $minutes 分到站';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return '這個方向的車通常比預估晚約 $minutes 分到';
+    return '這個方向通常晚約 $minutes 分到站';
   }
 
   @override
@@ -4383,10 +4365,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get homeManageFavorites => '管理最愛';
 
   @override
-  String get homeSaveStopsTitle => '把常搭的站牌放在這裡';
-
-  @override
-  String get homeSaveStopsDescription => '點愛心存起來，打開 YABus 就看得到下一班車。';
+  String get homeSaveStopsDescription => '加入你的第一台公車！';
 
   @override
   String get homeFindNearby => '找附近的站牌';
@@ -5259,9 +5238,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get databaseAutoUpdateCellular => '僅行動數據自動更新';
 
   @override
-  String get onboardingWelcome => '歡迎來到 YABus';
-
-  @override
   String get onboardingLegalPrefix => '繼續即代表您同意我們的';
 
   @override
@@ -5277,7 +5253,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get onboardingContinue => '繼續';
 
   @override
-  String get onboardingTagline => '下一班公車幾分鐘到，打開就知道。';
+  String get onboardingTagline => '查公車到站時間，收藏常搭站牌';
 
   @override
   String onboardingProgress(int step, int total) {
@@ -5285,26 +5261,14 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get onboardingStopWelcome => '歡迎';
-
-  @override
-  String get onboardingStopCity => '你的縣市';
-
-  @override
-  String get onboardingStopFavorite => '常搭的站牌';
-
-  @override
   String get onboardingCityTitle => '你在哪裡搭車？';
 
   @override
-  String get onboardingCityDescription => '用目前位置選好縣市，找出附近的站牌。';
-
-  @override
-  String get onboardingCityWithoutLocation => '沒有位置也可以，選好縣市就能查公車。';
+  String get onboardingCityDescription => '使用目前位置選擇縣市。';
 
   @override
   String get onboardingLocationUse =>
-      '位置用來找附近的站牌和當地天氣。離線資料下載好之前，會傳給 YABus 伺服器查詢。';
+      'YABus 會用你的位置查詢附近站牌和天氣。離線資料下載完成前，會將位置傳送至 YABus 伺服器。';
 
   @override
   String get onboardingLocating => '正在找你的位置…';
@@ -5315,32 +5279,32 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get onboardingChooseCity => '自己選縣市';
+  String get onboardingChooseCity => '手動選擇縣市';
 
   @override
   String get onboardingCitySheetTitle => '選擇縣市';
 
   @override
-  String get onboardingCitySheetDescription => '可以選好幾個，之後也能在設定裡改。';
+  String get onboardingCitySheetDescription => '可複選，之後可在設定中更改。';
 
   @override
-  String get onboardingStopTitle => '你常搭哪個站牌？';
+  String get onboardingStopTitle => '收藏常搭站牌';
 
   @override
-  String get onboardingStopDescription => '點愛心存起來，之後一打開就看得到。';
+  String get onboardingStopDescription => '點愛心，在首頁查看下一班車。';
 
   @override
-  String get onboardingStopWithoutLocation => '搜尋常搭的路線，再把站牌加入最愛，之後一打開就看得到。';
+  String get onboardingStopWithoutLocation => '搜尋路線或站牌，加入收藏後就能在首頁查看到站時間。';
 
   @override
-  String get onboardingSignIn => '已有帳號？登入還原最愛';
+  String get onboardingSignIn => '登入並還原收藏';
 
   @override
-  String get onboardingLookAround => '先逛逛';
+  String get onboardingLookAround => '暫時略過';
 
   @override
   String onboardingDownloading(int percent) {
-    return '離線資料在背景下載 $percent%，可以先用';
+    return '正在下載離線資料 $percent%';
   }
 
   @override
@@ -7795,12 +7759,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return '這個方向的車有時比預估早 $minutes 分到，建議提早到站';
+    return '這個方向有時會提早 $minutes 分到站';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return '這個方向的車通常比預估晚約 $minutes 分到';
+    return '這個方向通常晚約 $minutes 分到站';
   }
 
   @override

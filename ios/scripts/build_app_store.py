@@ -236,19 +236,19 @@ def archive_and_export(work, profiles, identity):
     archive = work / "YABus.xcarchive"
     export = work / "export"
     options = work / "ExportOptions.plist"
-    options.write_bytes(
-        plistlib.dumps(
-            {
-                "method": "app-store-connect",
-                "destination": "export",
-                "teamID": TEAM,
-                "signingStyle": "manual",
-                "signingCertificate": identity,
-                "provisioningProfiles": names,
-                "manageAppVersionAndBuildNumber": False,
-            }
-        )
-    )
+    settings = {
+        "method": "app-store-connect",
+        "destination": "export",
+        "teamID": TEAM,
+        "signingStyle": "manual",
+        "signingCertificate": identity,
+        "provisioningProfiles": names,
+        "manageAppVersionAndBuildNumber": False,
+    }
+    if os.environ.get("TESTFLIGHT_INTERNAL_ONLY") == "true":
+        settings["testFlightInternalTestingOnly"] = True
+        print("Exporting for internal TestFlight testing only", flush=True)
+    options.write_bytes(plistlib.dumps(settings))
     # Only the four Release-YABus targets consume these overrides, not Pods.
     print("Archiving the iPhone and Apple Watch targets with Apple Distribution", flush=True)
     run(

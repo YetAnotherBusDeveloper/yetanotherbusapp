@@ -313,16 +313,15 @@ void main() {
       matching: find.byType(ClipPath),
     );
     await tester.pump();
-    // Nobody has to wait for the city to light up.
+    // The wordmark settles with the rest of the welcome screen.
     await advance(tester, 1100);
-    expect(startup.isSettled, isFalse);
+    expect(startup.isSettled, isTrue);
     await tester.tap(find.text('開始'));
     await advance(tester, 1200);
     expect(startup.isSettled, isTrue);
     await tester.tap(find.text('繼續'));
     await advance(tester, 2800);
     await tester.tap(find.text('完成'));
-    // The pages step aside first.
     for (var i = 0; i < 10 && arriving.evaluate().isEmpty; i++) {
       await advance(tester, 50);
     }

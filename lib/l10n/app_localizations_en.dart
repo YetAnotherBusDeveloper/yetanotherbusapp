@@ -508,11 +508,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeManageFavorites => 'Manage favorites';
 
   @override
-  String get homeSaveStopsTitle => 'Keep your usual stops here';
-
-  @override
-  String get homeSaveStopsDescription =>
-      'Tap a heart, and the next bus is there whenever you open YABus.';
+  String get homeSaveStopsDescription => 'Add your first bus!';
 
   @override
   String get homeFindNearby => 'Find nearby stops';
@@ -1478,9 +1474,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get databaseAutoUpdateCellular => 'Auto-update on mobile data only';
 
   @override
-  String get onboardingWelcome => 'Welcome to YABus';
-
-  @override
   String get onboardingLegalPrefix => 'By continuing, you agree to our ';
 
   @override
@@ -1496,8 +1489,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingContinue => 'Continue';
 
   @override
-  String get onboardingTagline =>
-      'See when your next bus comes. Just open the app.';
+  String get onboardingTagline => 'Check arrivals and save your stops.';
 
   @override
   String onboardingProgress(int step, int total) {
@@ -1505,28 +1497,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get onboardingStopWelcome => 'Welcome';
-
-  @override
-  String get onboardingStopCity => 'Your city';
-
-  @override
-  String get onboardingStopFavorite => 'Your stop';
-
-  @override
   String get onboardingCityTitle => 'Where do you take the bus?';
 
   @override
   String get onboardingCityDescription =>
-      'Your location picks the city and finds the stops around you.';
-
-  @override
-  String get onboardingCityWithoutLocation =>
-      'It works without your location too. Just choose your city.';
+      'Use your location to select your city.';
 
   @override
   String get onboardingLocationUse =>
-      'Your location finds nearby stops and the local weather. Until the offline data is downloaded, it is sent to the YABus server for this.';
+      'YABus uses your location for nearby stops and weather. Until offline data is ready, YABus sends your location to its server.';
 
   @override
   String get onboardingLocating => 'Finding your location…';
@@ -1537,36 +1516,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get onboardingChooseCity => 'Choose the city myself';
+  String get onboardingChooseCity => 'Choose manually';
 
   @override
   String get onboardingCitySheetTitle => 'Choose your cities';
 
   @override
   String get onboardingCitySheetDescription =>
-      'You can pick more than one, and change them later in Settings.';
+      'Select one or more. You can change this in Settings.';
 
   @override
-  String get onboardingStopTitle => 'Which stop do you use?';
+  String get onboardingStopTitle => 'Save your stops';
 
   @override
   String get onboardingStopDescription =>
-      'Tap a heart to save it. It will be there whenever you open the app.';
+      'Tap a heart to see arrivals on your home screen.';
 
   @override
   String get onboardingStopWithoutLocation =>
-      'Search for a route you use and add its stop to your favorites. It will be there whenever you open the app.';
+      'Search for a stop and save it to see arrivals on your home screen.';
 
   @override
-  String get onboardingSignIn =>
-      'Have an account? Sign in to restore your favorites';
+  String get onboardingSignIn => 'Sign in to restore favorites';
 
   @override
-  String get onboardingLookAround => 'Look around first';
+  String get onboardingLookAround => 'Skip for now';
 
   @override
   String onboardingDownloading(int percent) {
-    return 'Offline data is downloading ($percent%). You can go ahead.';
+    return 'Downloading offline data ($percent%)';
   }
 
   @override
@@ -4277,12 +4255,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String etaAccuracyNoticeEarly(int minutes) {
-    return 'Buses this way sometimes come $minutes min earlier than shown. Leave a little early.';
+    return 'Buses may arrive $minutes min early.';
   }
 
   @override
   String etaAccuracyNoticeLate(int minutes) {
-    return 'Buses this way usually come about $minutes min later than shown.';
+    return 'Buses usually arrive about $minutes min late.';
   }
 
   @override

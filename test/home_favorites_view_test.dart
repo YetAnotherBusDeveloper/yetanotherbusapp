@@ -360,45 +360,80 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('with nothing saved, a heart saves a stop around you', (
-    tester,
-  ) async {
-    final controller = await pumpHome(tester, _repository());
+  const firstBus = '加入你的第一台公車！';
 
-    expect(find.text('臺北車站'), findsOneWidget);
-    expect(find.text('捷運西門站'), findsOneWidget);
-    // The next bus of each route, soonest first.
+  Future<void> openSearch(WidgetTester tester, {bool fromHint = false}) async {
+    expect(find.text(firstBus), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('307')).dx,
-      lessThan(tester.getTopLeft(find.text('234')).dx),
-    );
-
-    await tester.tap(find.byIcon(Icons.favorite_border_rounded).last);
-    for (var i = 0; i < 8; i++) {
-      // Saving also calls platform channels, which answer in real time.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
-      await tester.pump(const Duration(milliseconds: 60));
-    }
-    expect(controller.favoriteGroupNames, ['收藏']);
-    expect(
-      controller.favoritesInGroup('收藏').single.stableKey,
-      'station:tpe:station-11',
-    );
-    expect(
-      find.byKey(const ValueKey('home-favorite-station:tpe:station-11')),
-      findsOneWidget,
+      tester.getTopLeft(find.text(firstBus)).dy,
+      greaterThan(tester.getBottomLeft(find.text('搜尋路線或站牌')).dy),
     );
     expect(find.text('臺北車站'), findsNothing);
-    await close(tester);
-  });
+    expect(find.text('找附近的站牌'), findsNothing);
+    await tester.tap(find.text(fromHint ? firstBus : '搜尋路線或站牌'));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+  }
+
+  testWidgets(
+    'with nothing saved, nearby hearts live in search on iOS',
+    (tester) async {
+      const widgets = MethodChannel(
+        'tw.avianjay.taiwanbus.flutter/ios_widgets',
+      );
+      messenger.setMockMethodCallHandler(widgets, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(widgets, null));
+      final controller = await pumpHome(
+        tester,
+        _repository(),
+        usage: _usual307(),
+      );
+      expect(find.text('307'), findsNothing);
+      await openSearch(tester, fromHint: true);
+
+      expect(find.text('臺北車站'), findsOneWidget);
+      expect(find.text('捷運西門站'), findsOneWidget);
+      // The next bus of each route, soonest first.
+      expect(
+        tester.getTopLeft(find.text('307')).dx,
+        lessThan(tester.getTopLeft(find.text('234')).dx),
+      );
+
+      await tester.tap(find.byIcon(Icons.favorite_border_rounded).last);
+      for (var i = 0; i < 8; i++) {
+        // Saving also calls platform channels, which answer in real time.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(controller.favoriteGroupNames, ['收藏']);
+      expect(
+        controller.favoritesInGroup('收藏').single.stableKey,
+        'station:tpe:station-11',
+      );
+      await tester.tap(find.byType(BackButton));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      expect(
+        find.byKey(const ValueKey('home-favorite-station:tpe:station-11')),
+        findsOneWidget,
+      );
+      expect(find.text('臺北車站'), findsNothing);
+      expect(find.text(firstBus), findsNothing);
+      await close(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets('asks for the location only when the button is tapped', (
     tester,
   ) async {
     location.permission = LocationPermission.denied;
     await pumpHome(tester, _repository());
+    await openSearch(tester);
     expect(location.requests, 0);
     expect(find.text('臺北車站'), findsNothing);
 
