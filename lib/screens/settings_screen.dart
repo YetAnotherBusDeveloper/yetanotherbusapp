@@ -74,7 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _wearSyncStatusFuture = WearOsIntegration.getStatus();
-    _loadAdToggleLockState();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _loadAdToggleLockState();
+    }
   }
 
   Future<void> _loadAdToggleLockState() async {
@@ -932,7 +934,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: controller.settings.enableHapticFeedback,
                 onChanged: controller.updateEnableHapticFeedback,
               ),
-            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            if (AdService.isSupported)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.showAdsTitle),
@@ -978,13 +980,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _adToggleLocked ? true : controller.settings.enableAds,
                 onChanged: _adToggleLocked
                     ? null
+                    : isIOS
+                    ? controller.updateEnableAds
                     : (value) => _handleAdToggle(context, controller, value),
               ),
             // 廣告濃度只在廣告開啟時才有意義，關閉廣告時整項隱藏。
-            if (!kIsWeb &&
-                defaultTargetPlatform == TargetPlatform.android &&
-                controller.settings.enableAds)
+            if (AdService.isSupported && controller.settings.enableAds)
               const AdDensitySetting(),
+            if (isIOS)
+              ValueListenableBuilder<bool>(
+                valueListenable: AdService.instance.privacyOptionsRequired,
+                builder: (context, isRequired, _) {
+                  if (!isRequired) return const SizedBox.shrink();
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.adPrivacyOptions),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final ok = await AdService.instance.showPrivacyOptions();
+                      if (!ok && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(l10n.errorGeneric)),
+                        );
+                      }
+                    },
+                  );
+                },
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.smartRecommendationsTitle),

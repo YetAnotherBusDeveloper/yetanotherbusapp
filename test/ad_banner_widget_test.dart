@@ -145,6 +145,8 @@ void main() {
     await tester.pump();
     expect(loadCount(), 1);
     expect(banners().single.adUnitId, AdService.bannerAdUnitId);
+    expect(banners().single.adUnitId, 'ca-app-pub-3940256099942544/9214589741');
+    expect(banners().single.request.nonPersonalizedAds, isNull);
     await controller.updateEnableAds(false);
     await tester.pump();
     expect(disposeCount(), 1);

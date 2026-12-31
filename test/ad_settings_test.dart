@@ -59,54 +59,63 @@ void main() {
     },
   );
 
-  testWidgets('density setting is only visible while ads are enabled', (
-    tester,
-  ) async {
-    final previousPlatform = debugDefaultTargetPlatformOverride;
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      final controller = await createAdTestController();
-      addTearDown(controller.dispose);
-      // A tall viewport keeps all controls in the usage category visible.
-      tester.view.physicalSize = const Size(900, 8000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('ad switch controls density on $platform', (tester) async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final controller = await createAdTestController();
+        addTearDown(controller.dispose);
+        // A tall viewport keeps all controls in the usage category visible.
+        tester.view.physicalSize = const Size(900, 8000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('zh', 'TW'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: AppControllerScope(
-            controller: controller,
-            child: const SettingsScreen(),
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('zh', 'TW'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AppControllerScope(
+              controller: controller,
+              child: const SettingsScreen(),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byType(AdDensitySetting), findsNothing);
-      await tester.tap(find.text('使用與更新'));
-      await tester.pumpAndSettle();
+        expect(find.byType(AdDensitySetting), findsNothing);
+        await tester.tap(find.text('使用與更新'));
+        await tester.pumpAndSettle();
 
-      expect(controller.settings.enableAds, isTrue);
-      expect(find.text('廣告濃度'), findsOneWidget);
+        expect(controller.settings.enableAds, isTrue);
+        expect(find.widgetWithText(SwitchListTile, '顯示廣告'), findsOneWidget);
+        expect(find.text('廣告濃度'), findsOneWidget);
 
-      await controller.updateEnableAds(false);
-      await tester.pumpAndSettle();
-      expect(find.text('廣告濃度'), findsNothing);
-      expect(find.byType(AdDensitySetting), findsNothing);
+        if (platform == TargetPlatform.iOS) {
+          await tester.tap(find.widgetWithText(SwitchListTile, '顯示廣告'));
+        } else {
+          await controller.updateEnableAds(false);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('廣告濃度'), findsNothing);
+        expect(find.byType(AdDensitySetting), findsNothing);
 
-      await controller.updateEnableAds(true);
-      await tester.pumpAndSettle();
-      expect(find.text('廣告濃度'), findsOneWidget);
+        if (platform == TargetPlatform.iOS) {
+          await tester.tap(find.widgetWithText(SwitchListTile, '顯示廣告'));
+        } else {
+          await controller.updateEnableAds(true);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('廣告濃度'), findsOneWidget);
 
-      expect(tester.takeException(), isNull);
-    } finally {
-      debugDefaultTargetPlatformOverride = previousPlatform;
-    }
-  });
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = previousPlatform;
+      }
+    });
+  }
 
   for (final width in [320.0, 780.0]) {
     testWidgets('selector images and text fit at width $width', (tester) async {
