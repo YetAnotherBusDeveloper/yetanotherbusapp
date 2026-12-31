@@ -290,8 +290,16 @@ class AppController extends ChangeNotifier {
   bool get checkingAppUpdate => _checkingAppUpdate;
   bool get authBusy => _authBusy;
 
-  /// Whether this build offers Sign in with Apple (App Store builds on iOS).
+  /// Native App Store sign-in on iOS, or the server's web OAuth flow.
   bool get supportsAppleSignIn => authService.supportsAppleSignIn;
+
+  Future<void> refreshAppleWebSupport() async {
+    if (!kIsWeb) return;
+    final previous = supportsAppleSignIn;
+    await authService.refreshAppleWebSupport();
+    if (!_disposed && previous != supportsAppleSignIn) notifyListeners();
+  }
+
   bool get authAccountLoading => _authAccountLoading;
   bool get accountSyncBusy => _accountSyncBusy;
   bool get announcementsLoading => _announcementsLoading;
