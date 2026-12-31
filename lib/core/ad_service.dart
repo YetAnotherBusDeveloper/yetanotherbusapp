@@ -38,7 +38,10 @@ class AdService {
             : 'ca-app-pub-3940256099942544/9214589741';
       case TargetPlatform.iOS:
         // TestFlight and the App Store share the same signed binary.
-        return release && appStoreBuild && installerStore == 'com.apple'
+        final isAppleDistribution =
+            installerStore == 'com.apple' ||
+            installerStore == 'com.apple.testflight';
+        return release && appStoreBuild && isAppleDistribution
             ? 'ca-app-pub-4517104314307871/3282598714'
             : 'ca-app-pub-3940256099942544/2435281174';
       default:

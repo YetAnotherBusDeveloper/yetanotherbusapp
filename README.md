@@ -199,8 +199,8 @@ Android、iOS 和 Web 使用 Firebase Cloud Messaging。新版使用 FlutterFire
 首次顯示廣告前會檢查 Google UMP 同意狀態。若需要讓使用者修改選擇，
 同一頁會顯示「廣告隱私設定」。
 
-- Debug、Profile、未簽署 IPA 和 TestFlight 使用 [Google 測試單元](https://developers.google.com/admob/flutter/test-ads)。正式單元只用於 `APP_BUILD_APP_STORE=true` 的 Release，且 `package_info_plus` 回報安裝來源為 `com.apple`。
-- 實機驗收請用 TestFlight 確認測試廣告標記、旋轉後尺寸、關閉後版位收合，以及重新開啟後的濃度。不要點擊正式廣告。
+- TestFlight 與 App Store 共用正式橫幅單元。僅當 Release 建置啟用 `APP_BUILD_APP_STORE=true`，且 `package_info_plus` 回報 `com.apple.testflight` 或 `com.apple` 時才使用正式單元。Debug、Profile、未簽署 IPA、模擬器及未知來源使用 Google 測試單元。
+- 用 TestFlight 驗收時，先在 AdMob [登錄測試裝置](https://developers.google.com/admob/ios/test-ads)，再確認測試廣告標記、旋轉後尺寸、關閉後版位收合及重新開啟後的濃度。不要點擊正式廣告。
 - 發布前核對 AdMob「隱私權與訊息」和 [App Store 隱私揭露](https://developers.google.com/admob/ios/privacy/data-disclosure)。上架後連結 App Store 商店頁並完成 AdMob 審核。更新 SDK 時同步核對 [SKAdNetwork 清單](https://developers.google.com/admob/ios/privacy/strategies)。
 
 ### iOS 發布至 App Store Connect / TestFlight

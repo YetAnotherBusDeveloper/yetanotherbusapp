@@ -21,7 +21,7 @@ void main() {
   const testUnit = 'ca-app-pub-3940256099942544/2435281174';
   const liveUnit = 'ca-app-pub-4517104314307871/3282598714';
 
-  test('only the iOS store release selects the live iOS banner', () {
+  test('App Store and TestFlight releases share the live iOS banner', () {
     String unit(String? store, {bool release = true, bool signed = true}) =>
         AdService.bannerUnitFor(
           TargetPlatform.iOS,
@@ -30,12 +30,14 @@ void main() {
           installerStore: store,
         );
 
-    expect(unit('com.apple'), liveUnit);
-    expect(unit('com.apple.testflight'), testUnit);
+    for (final store in ['com.apple', 'com.apple.testflight']) {
+      expect(unit(store), liveUnit);
+      expect(unit(store, signed: false), testUnit);
+      expect(unit(store, release: false), testUnit);
+    }
     expect(unit('com.apple.simulator'), testUnit);
+    expect(unit('unknown'), testUnit);
     expect(unit(null), testUnit);
-    expect(unit('com.apple', signed: false), testUnit);
-    expect(unit('com.apple', release: false), testUnit);
     expect(
       AdService.bannerUnitFor(
         TargetPlatform.android,
