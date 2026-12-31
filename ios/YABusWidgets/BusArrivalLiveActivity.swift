@@ -160,7 +160,7 @@ private struct ExpandedBusBodyView: View {
     let state = context.state
     let showsBoardingPrompt = state.isWaitingPhase && state.boardingPromptActive
 
-    VStack(alignment: .leading, spacing: showsBoardingPrompt ? 4 : 5) {
+    VStack(alignment: .leading, spacing: showsBoardingPrompt ? 3 : 5) {
       // Status pill + direction (in Dynamic Island) + vehicle plate row
       HStack(alignment: .center, spacing: 6) {
         HStack(spacing: 5) {
@@ -286,7 +286,7 @@ private struct BusBoardingPromptRow: View {
               : Color(red: 0.25, green: 0.29, blue: 0.36)
           )
           .padding(.horizontal, isDynamicIsland ? 9 : 11)
-          .padding(.vertical, isDynamicIsland ? 4 : 5)
+          .padding(.vertical, 4)
           .background(
             isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.08)
           )
@@ -299,13 +299,13 @@ private struct BusBoardingPromptRow: View {
           .font(.system(size: isDynamicIsland ? 11 : 12, weight: .bold))
           .foregroundStyle(.white)
           .padding(.horizontal, isDynamicIsland ? 10 : 12)
-          .padding(.vertical, isDynamicIsland ? 4 : 5)
+          .padding(.vertical, 4)
           .background(Color(red: 0.12, green: 0.68, blue: 0.44))
           .clipShape(Capsule())
       }
       .buttonStyle(.plain)
     }
-    .padding(.top, isDynamicIsland ? 1 : 2)
+    .padding(.top, 1)
   }
 }
 
@@ -370,7 +370,7 @@ private struct LockScreenActivityView: View {
       )
     }
     .padding(.horizontal, 14)
-    .padding(.vertical, 11)
+    .padding(.vertical, 10)
     .widgetURL(
       BusArrivalDeepLink.route(
         provider: context.attributes.provider,
