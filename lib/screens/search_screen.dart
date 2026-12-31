@@ -16,6 +16,8 @@ import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../ui_packs/pack.dart';
+import '../ui_packs/pack_search.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/cat_state_card.dart';
@@ -1300,7 +1302,21 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildRouteResultCard(
     _SearchDisplayItem item,
     AppController busController,
+    UiPack? pack,
   ) {
+    final template = pack?.search;
+    if (pack != null && template != null) {
+      final locale = Localizations.localeOf(context).toLanguageTag();
+      return PackSearchTile(
+        template: template,
+        style: pack.theme,
+        badgeName: item.route.routeName,
+        routeName: item.route.transitName.displayForLocale(locale),
+        matchedStop: item.stopSearch?.matchedStop.transitName,
+        details: _subtitleForResult(item, locale, AppLocalizations.of(context)),
+        onTap: () => _selectResult(item, busController),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Card(child: _buildRouteResultTile(item, busController)),
@@ -1342,40 +1358,52 @@ class _SearchScreenState extends State<SearchScreen> {
         maxLines: item.isStopSearchResult ? 4 : 2,
         overflow: TextOverflow.ellipsis,
       ),
-      onTap: () async {
-        final route = item.route;
-        final stopSearch = item.stopSearch;
-        final routeProvider = busProviderFromString(route.sourceProvider);
-        final resolvedStopSearchLaunch = stopSearch == null
-            ? null
-            : await _resolveStopSearchLaunch(stopSearch, busController);
-        if (!mounted) return;
-        await _openRoute(
-          provider: routeProvider,
-          routeKey: route.routeKey,
-          routeName: route.routeName,
-          routeIdHint: route.routeId,
-          initialPathId:
-              resolvedStopSearchLaunch?.pathId ??
-              stopSearch?.matchedStop.pathId ??
-              route.rtrip,
-          initialStopId: resolvedStopSearchLaunch?.stopId,
-          initialDestinationPathId: resolvedStopSearchLaunch?.destinationPathId,
-          initialDestinationStopId: resolvedStopSearchLaunch?.destinationStopId,
-          suppressAutoDestinationSelection:
-              resolvedStopSearchLaunch?.suppressAutoDestinationSelection ??
-              false,
-          route: route,
-          saveHistory: true,
-          source: stopSearch == null ? 'search_result' : 'search_stop_result',
-        );
-      },
+      onTap: () => _selectResult(item, busController),
+    );
+  }
+
+  Future<void> _selectResult(
+    _SearchDisplayItem item,
+    AppController busController,
+  ) async {
+    final route = item.route;
+    final stopSearch = item.stopSearch;
+    final routeProvider = busProviderFromString(route.sourceProvider);
+    final resolvedStopSearchLaunch = stopSearch == null
+        ? null
+        : await _resolveStopSearchLaunch(stopSearch, busController);
+    if (!mounted) return;
+    await _openRoute(
+      provider: routeProvider,
+      routeKey: route.routeKey,
+      routeName: route.routeName,
+      routeIdHint: route.routeId,
+      initialPathId:
+          resolvedStopSearchLaunch?.pathId ??
+          stopSearch?.matchedStop.pathId ??
+          route.rtrip,
+      initialStopId: resolvedStopSearchLaunch?.stopId,
+      initialDestinationPathId: resolvedStopSearchLaunch?.destinationPathId,
+      initialDestinationStopId: resolvedStopSearchLaunch?.destinationStopId,
+      suppressAutoDestinationSelection:
+          resolvedStopSearchLaunch?.suppressAutoDestinationSelection ?? false,
+      route: route,
+      saveHistory: true,
+      source: stopSearch == null ? 'search_result' : 'search_stop_result',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final busController = AppControllerScope.of(context);
+    return ListenableBuilder(
+      listenable: busController.uiPacks,
+      builder: (context, _) => _buildScreen(context, busController),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context, AppController busController) {
+    final pack = busController.uiPacks.active?.pack;
     final l10n = AppLocalizations.of(context);
     final hasSearchBackgroundImage = hasBackgroundImageForPage(
       busController.settings,
@@ -1399,26 +1427,27 @@ class _SearchScreenState extends State<SearchScreen> {
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                  child: TextField(
-                    controller: _controller,
-                    focusNode: _searchFocusNode,
-                    onChanged: _onQueryChanged,
-                    onTap: _onSearchFieldTap,
-                    readOnly: _supportsRouteKeypad && !_isUsingNativeKeyboard,
-                    showCursor: true,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: _submitNativeSearch,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: l10n.searchHint,
-                      suffixIcon: _buildSearchSuffix(),
-                    ),
+            child: PackSearchBody(
+              pack: pack,
+              input: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _searchFocusNode,
+                  onChanged: _onQueryChanged,
+                  onTap: _onSearchFieldTap,
+                  readOnly: _supportsRouteKeypad && !_isUsingNativeKeyboard,
+                  showCursor: true,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _submitNativeSearch,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hintText: l10n.searchHint,
+                    suffixIcon: _buildSearchSuffix(),
                   ),
                 ),
+              ),
+              content: [
                 if (_hasPartialStopResults && _results.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1450,6 +1479,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 _buildRouteResultCard(
                                   _results[index],
                                   busController,
+                                  pack,
                                 ),
                                 if (index == _results.length - 1)
                                   const AdBannerWidget(

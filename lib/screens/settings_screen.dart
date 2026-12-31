@@ -17,6 +17,8 @@ import '../core/app_controller.dart';
 import '../core/models.dart';
 import '../core/wear_os_integration.dart';
 import '../l10n/app_localizations.dart';
+import '../ui_packs/pack.dart';
+import '../ui_packs/pack_studio.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/app_dropdown.dart';
 import '../widgets/app_update_dialog.dart';
@@ -692,6 +694,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: _buildSettingSubtitle(l10n.compactModeDescription),
               value: controller.settings.enableCompactMode,
               onChanged: controller.updateEnableCompactMode,
+            ),
+            ListenableBuilder(
+              listenable: controller.uiPacks,
+              builder: (context, _) {
+                final pack = controller.uiPacks.active?.pack;
+                return ListTile(
+                  key: const ValueKey('open-pack-studio'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.dashboard_customize_outlined),
+                  title: Text(l10n.packStudio),
+                  subtitle: Text(
+                    pack == null
+                        ? l10n.packStudioHint
+                        : '${pack.name.inLanguage(Localizations.localeOf(context).languageCode)} · ${l10n.packClassicHint}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openPackStudio(context),
+                );
+              },
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

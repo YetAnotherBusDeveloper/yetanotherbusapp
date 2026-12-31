@@ -62,6 +62,7 @@ dependencies:
   firebase_analytics: ^13.2.0
   firebase_messaging: ^17.2.0
   image_picker: ^1.1.2
+  file_selector: ^1.1.0
   palette_generator: ^0.3.3+6
   dynamic_color: ^1.8.1
   font_awesome_flutter: ^11.0.0
@@ -112,6 +113,8 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/ui_packs/
+    - docs/ui-packs/author-brief.md
     - assets/branding/YABus-black.svg
     - assets/branding/icon.svg
     - assets/branding/icon.png

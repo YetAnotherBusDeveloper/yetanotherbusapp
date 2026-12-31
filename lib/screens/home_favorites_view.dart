@@ -10,6 +10,7 @@ import '../core/app_controller.dart';
 import '../core/app_lifecycle_gate.dart';
 import '../core/app_route_observer.dart';
 import '../core/app_routes.dart';
+import '../core/departure_style.dart';
 import '../core/favorite_live_times.dart';
 import '../core/haptic_feedback_service.dart';
 import '../core/models.dart';
@@ -32,11 +33,38 @@ import 'nearby_screen.dart';
 import 'route_detail_navigation.dart';
 import 'search_screen.dart';
 
+/// The host resolves the favorite and owns both the clock and tap target.
+/// An alternate row cannot request extra routes or observe the group key.
+typedef HomeArrivalBuilder =
+    Widget Function({
+      required String route,
+      required String stop,
+      required String details,
+      required Widget Function(double, DepartureStyle) badge,
+      required VoidCallback open,
+    });
+
 /// The home screen on phones: the saved stops with live times, so the next bus
 /// is there the moment the app opens. Search, nearby stops and the bus map stay
 /// one tap away around them.
 class HomeFavoritesView extends StatefulWidget {
-  const HomeFavoritesView({super.key});
+  const HomeFavoritesView({super.key})
+    : style = null,
+      limit = null,
+      arrival = null;
+
+  /// A native, non-scrolling island for an alternate home layout. Deliberately
+  /// excludes the layout notice, suggestions and automatic nearby lookup.
+  const HomeFavoritesView.departures({
+    required DepartureStyle this.style,
+    required int this.limit,
+    this.arrival,
+    super.key,
+  });
+
+  final DepartureStyle? style;
+  final int? limit;
+  final HomeArrivalBuilder? arrival;
 
   @override
   State<HomeFavoritesView> createState() => _HomeFavoritesViewState();
@@ -46,8 +74,12 @@ class HomeFavoritesView extends StatefulWidget {
 typedef _UsualBus = ({FavoriteResolvedItem item, RouteDetailData detail});
 
 class _HomeFavoritesViewState extends State<HomeFavoritesView>
-    with WidgetsBindingObserver, RouteAware {
+    with WidgetsBindingObserver, RouteAware, AutomaticKeepAliveClientMixin {
   final _backoff = RefreshBackoff();
+
+  // Scrolling the island in and out of view must not restart the network load.
+  @override
+  bool get wantKeepAlive => widget.style != null;
 
   // Keep the choice on screen for this visit even after recording that the
   // notice was seen. Live arrival updates mustn't make it disappear.
@@ -58,6 +90,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   final _clock = ValueNotifier<int>(0);
   Timer? _ticker;
   int _secondsToRefresh = 0;
+  int _refreshInterval = 0;
 
   /// Switched off, times are updated on opening the screen or pulling down.
   bool _autoUpdate = true;
@@ -191,6 +224,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
   }
 
   void _syncUsualBus(AppController controller) {
+    if (widget.style != null) return;
     final settings = controller.settings;
     final key = (
       settings.enableSmartRecommendations,
@@ -354,6 +388,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       errorSeconds: controller.settings.busErrorUpdateTime,
       retryAfter: controller.repository.realtimeRetryAfter,
     );
+    _refreshInterval = _secondsToRefresh;
   }
 
   void _selectGroup(String group) {
@@ -462,16 +497,32 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     return usual != null && usual.reference.sameAs(favorite) ? usual : null;
   }
 
-  Widget _buildBadge(StopInfo? stop, {required bool alwaysShowSeconds}) =>
-      ValueListenableBuilder(
-        valueListenable: _clock,
-        builder: (context, _, _) => EtaBadge(
-          stop: stop ?? _noTimes,
-          isLoading: stop == null && !_hasLoaded,
-          alwaysShowSeconds: alwaysShowSeconds,
-          size: _badgeSize(context),
-        ),
-      );
+  /// A page asking for one card wants that card to be the page.
+  bool get _hero =>
+      widget.limit == 1 && widget.style?.layout == DepartureLayout.cards;
+
+  Widget _buildBadge(
+    StopInfo? stop, {
+    required bool alwaysShowSeconds,
+    double? size,
+    DepartureStyle? style,
+  }) => ValueListenableBuilder(
+    valueListenable: _clock,
+    builder: (context, _, _) => EtaBadge(
+      stop: stop ?? _noTimes,
+      isLoading: stop == null && !_hasLoaded,
+      alwaysShowSeconds: alwaysShowSeconds,
+      size:
+          size ??
+          (widget.style == null
+              ? _badgeSize(context)
+              : packBadgeSize(context, hero: _hero)),
+      style: style ?? widget.style,
+      refreshFraction: !_autoUpdate || _refreshing || _refreshInterval == 0
+          ? null
+          : _secondsToRefresh / _refreshInterval,
+    ),
+  );
 
   Widget _buildRow(
     AppController controller,
@@ -487,34 +538,60 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       case FavoriteStop():
         final resolved = _resolvedStop(favorite);
         final destination = favorite.destinationStopName?.trim() ?? '';
-        return _FavoriteRow(
-          key: key,
-          leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
-          name:
-              resolved?.route.transitName.displayForLocale(locale) ??
-              favorite.routeName ??
-              l10n.routeIdFallback(favorite.routeKey),
-          suffix:
-              resolved?.stop.transitName.stationDisplayForLocale(locale) ??
-              favorite.stopName ??
-              l10n.stopIdFallback(favorite.stopId),
-          details: [
-            if (resolved != null)
-              routeDirectionLabelForLocale(
-                route: resolved.route,
-                pathId: favorite.pathId,
-                locale: locale,
+        final name =
+            resolved?.route.transitName.displayForLocale(locale) ??
+            favorite.routeName ??
+            l10n.routeIdFallback(favorite.routeKey);
+        final stopName =
+            resolved?.stop.transitName.stationDisplayForLocale(locale) ??
+            favorite.stopName ??
+            l10n.stopIdFallback(favorite.stopId);
+        final details = [
+          if (resolved != null)
+            routeDirectionLabelForLocale(
+              route: resolved.route,
+              pathId: favorite.pathId,
+              locale: locale,
+            ),
+          if (destination.isNotEmpty) l10n.destinationValue(destination),
+        ].join(' · ');
+        void open() => unawaited(_openStop(favorite, saved: saved));
+        final custom = widget.arrival;
+        if (custom != null) {
+          return KeyedSubtree(
+            key: key,
+            child: custom(
+              route: name,
+              stop: stopName,
+              details: details,
+              badge: (size, style) => _buildBadge(
+                resolved?.stop,
+                alwaysShowSeconds: showSeconds,
+                size: size,
+                style: style,
               ),
-            if (destination.isNotEmpty) l10n.destinationValue(destination),
-          ].join(' · '),
+              open: open,
+            ),
+          );
+        }
+        return HomeDepartureRow(
+          key: key,
+          style: widget.style,
+          hero: _hero,
+          leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
+          name: name,
+          suffix: stopName,
+          details: details,
           isUsual: isUsual,
-          onTap: () => _openStop(favorite, saved: saved),
+          onTap: open,
         );
       case FavoriteStation():
         final arrival = _live.stations[favorite.stableKey]?.nextArrival;
         final route = arrival?.result.route;
-        return _FavoriteRow(
+        return HomeDepartureRow(
           key: key,
+          style: widget.style,
+          hero: _hero,
           leading: _buildBadge(
             arrival?.result.matchedStop,
             alwaysShowSeconds: showSeconds,
@@ -536,8 +613,10 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           onTap: () => _openStation(favorite.provider, favorite.stationId),
         );
       case FavoriteRoute():
-        return _FavoriteRow(
+        return HomeDepartureRow(
           key: key,
+          style: widget.style,
+          hero: _hero,
           leading: RouteNameBadge(
             name: favorite.routeName,
             size: _badgeSize(context),
@@ -578,7 +657,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
           isUsual: true,
           saved: savedUsual != null,
         ),
-      for (final favorite in favorites)
+      for (final favorite in favorites.take(widget.limit ?? favorites.length))
         if (usual == null || !favorite.sameAs(usual))
           _buildRow(controller, favorite, isUsual: false, saved: true),
     ];
@@ -591,6 +670,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
             groups: _groupsWithFavorites(controller),
             selected: group,
             onSelected: _selectGroup,
+            onRefresh: widget.style == null ? null : _manualRefresh,
             onManage: () => _push(
               AppRoutes.favorites,
               FavoritesScreen(initialGroupName: group),
@@ -601,17 +681,24 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       ],
       AppContentTransition(
         state: group,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (index, row) in rows.indexed) ...[
-              if (index > 0) const SizedBox(height: 8),
-              StartupEntrance.block(2 + index, child: row),
+        child: switch (widget.style) {
+          // Author templates draw their own rows and rules.
+          final style? when widget.arrival == null => HomeDepartureGroup(
+            style: style,
+            children: rows,
+          ),
+          _ => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, row) in rows.indexed) ...[
+                if (index > 0) const SizedBox(height: 8),
+                StartupEntrance.block(2 + index, child: row),
+              ],
             ],
-          ],
-        ),
+          ),
+        },
       ),
-      if (group == null) ...[
+      if (group == null && widget.style == null) ...[
         if (rows.isNotEmpty) const SizedBox(height: 16),
         StartupEntrance.block(
           2,
@@ -716,11 +803,33 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     );
   }
 
+  Future<void> _manualRefresh() {
+    if (_refreshing) return Future.value();
+    _resolveStops = true;
+    return _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final controller = AppControllerScope.of(context);
     final l10n = AppLocalizations.of(context);
     final error = _preparationError;
+    if (widget.style != null) {
+      if (error != null) return _buildPreparationError(error);
+      if (!_ready) return const LinearProgressIndicator();
+      if (_groupName == null) {
+        return OutlinedButton.icon(
+          onPressed: () => _push(AppRoutes.favorites, const FavoritesScreen()),
+          icon: const Icon(Icons.favorite_outline_rounded),
+          label: Text(l10n.homeSaveStopsTitle),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [..._buildFavorites(controller), _buildUpdateSwitch()],
+      );
+    }
     // Side by side while both labels fit.
     final wideShortcuts = MediaQuery.textScalerOf(context).scale(10) <= 14;
     final shortcuts = [
@@ -807,6 +916,12 @@ const _noTimes = StopInfo(
   lon: 0,
   lat: 0,
 );
+
+/// Shared with the offline sample, so a preview has the real proportions.
+double packBadgeSize(BuildContext context, {bool hero = false}) {
+  final size = hero ? 104.0 : 60.0;
+  return MediaQuery.textScalerOf(context).scale(size).clamp(size, size * 1.3);
+}
 
 double _badgeSize(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(46).clamp(50.0, 72.0);
@@ -934,12 +1049,14 @@ class _GroupBar extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     required this.onManage,
+    this.onRefresh,
   });
 
   final List<String> groups;
   final String? selected;
   final ValueChanged<String> onSelected;
   final VoidCallback onManage;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -994,6 +1111,12 @@ class _GroupBar extends StatelessWidget {
                   ),
                 ),
         ),
+        if (onRefresh != null)
+          IconButton(
+            tooltip: l10n.commonRefresh,
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
         IconButton(
           tooltip: l10n.homeManageFavorites,
           onPressed: onManage,
@@ -1004,14 +1127,17 @@ class _GroupBar extends StatelessWidget {
   }
 }
 
-class _FavoriteRow extends StatelessWidget {
-  const _FavoriteRow({
+/// Also used in the offline preview with clearly labelled sample data.
+class HomeDepartureRow extends StatelessWidget {
+  const HomeDepartureRow({
     required this.leading,
     required this.name,
     required this.details,
     required this.onTap,
     this.suffix,
     this.isUsual = false,
+    this.style,
+    this.hero = false,
     super.key,
   });
 
@@ -1022,12 +1148,18 @@ class _FavoriteRow extends StatelessWidget {
   final String? suffix;
   final String details;
   final bool isUsual;
+  final DepartureStyle? style;
+
+  /// The only departure on the page, set large enough to read at a distance.
+  final bool hero;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final style = this.style;
+    if (style != null) return _styled(context, style);
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -1085,23 +1217,7 @@ class _FavoriteRow extends StatelessWidget {
                   ),
                   if (isUsual) ...[
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        AppLocalizations.of(context).homeUsualTag,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+                    _usualTag(context),
                   ],
                   const SizedBox(width: 4),
                   Icon(
@@ -1113,6 +1229,162 @@ class _FavoriteRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _usualTag(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        AppLocalizations.of(context).homeUsualTag,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: colors.onPrimaryContainer,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  /// Rows of a UI pack: find the route number, then read the time.
+  Widget _styled(BuildContext context, DepartureStyle style) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final cards = style.layout == DepartureLayout.cards;
+    final text = theme.textTheme;
+    // Station names are too long to be set like a route number.
+    final headline = hero ? text.displaySmall : text.titleLarge;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: headline?.copyWith(
+            color: colors.onSurface,
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+          ),
+        ),
+        if (suffix case final suffix?)
+          Text(
+            suffix,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: (hero ? text.titleLarge : text.titleSmall)?.copyWith(
+              color: colors.onSurface,
+            ),
+          ),
+        if (details.isNotEmpty)
+          Text(
+            details,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: (hero ? text.bodyLarge : text.bodySmall)?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+    // Lines read like a printed timetable, with the time in the margin.
+    final leadsWithTime = style.layout == DepartureLayout.lines;
+    return Material(
+      color: cards ? colors.surface : Colors.transparent,
+      shape: cards
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(style.radius),
+              side: style.borderWidth == 0
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: colors.outlineVariant,
+                      width: style.borderWidth,
+                    ),
+            )
+          : null,
+      clipBehavior: cards ? Clip.antiAlias : Clip.none,
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: hero
+                  ? const EdgeInsets.all(20)
+                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                spacing: 14,
+                children: [
+                  if (leadsWithTime) leading,
+                  Expanded(child: title),
+                  if (isUsual) _usualTag(context),
+                  if (!leadsWithTime) leading,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One surface for a board or a timetable, instead of a card for every row.
+class HomeDepartureGroup extends StatelessWidget {
+  const HomeDepartureGroup({
+    required this.style,
+    required this.children,
+    super.key,
+  });
+
+  final DepartureStyle style;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (style.layout == DepartureLayout.cards) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: children,
+      );
+    }
+    final rule = BorderSide(
+      color: colors.outlineVariant,
+      width: style.borderWidth == 0 ? 1 : style.borderWidth,
+    );
+    final lines = style.layout == DepartureLayout.lines;
+    return Material(
+      color: lines ? Colors.transparent : colors.surface,
+      shape: lines
+          ? Border(top: rule, bottom: rule)
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(style.radius),
+              side: style.borderWidth == 0 ? BorderSide.none : rule,
+            ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: rule.width,
+                thickness: rule.width,
+                indent: lines ? 0 : 16,
+                endIndent: lines ? 0 : 16,
+                color: rule.color,
+              ),
+            child,
+          ],
+        ],
       ),
     );
   }

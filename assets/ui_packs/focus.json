@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "id": "yabus.focus",
+  "version": 2,
+  "name": {"zh": "只看這班", "en": "One stop"},
+  "author": "YABus",
+  "description": {
+    "zh": "打開只看一班車，時間放到最大。其他運具收在底列的選單裡。",
+    "en": "One bus with the time set as large as it gets. Other modes wait in a menu."
+  },
+  "surfaces": {
+    "transit": {"mobile": "express", "rail": "end"}
+  },
+  "theme": {
+    "seed": "#C79A00",
+    "shape": "round",
+    "spacing": "regular",
+    "motion": "none",
+    "timeRadius": 28,
+    "light": {
+      "primary": "#1B1A17",
+      "onPrimary": "#FFFFFF",
+      "background": "#FFD84A",
+      "card": "#FFFDF5",
+      "text": "#1B1A17",
+      "mutedText": "#5C5230",
+      "border": "#D9B52E"
+    },
+    "dark": {
+      "primary": "#FFD84A",
+      "onPrimary": "#1B1A17",
+      "background": "#17160F",
+      "card": "#26241A",
+      "text": "#FBF6E3",
+      "mutedText": "#BDB594",
+      "border": "#45412E"
+    }
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": {"zh": "首頁", "en": "Home"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "先找一班車", "en": "Find a bus"},
+          "when": "!hasFavorites"
+        },
+        {"type": "departures", "limit": 1, "when": "hasFavorites"},
+        {
+          "type": "actions",
+          "items": ["search", "nearby"]
+        },
+        {
+          "type": "toggle",
+          "key": "more",
+          "label": {"zh": "更多選項", "en": "More options"}
+        },
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["favorites", "map", "metro", "youbike"],
+          "when": "flag.more"
+        }
+      ]
+    }
+  ]
+}

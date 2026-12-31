@@ -14,10 +14,15 @@ import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../ui_packs/pack_home.dart';
+import '../ui_packs/pack_library.dart';
+import '../ui_packs/pack_messages.dart';
+import '../ui_packs/pack_theme.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/startup_transition.dart';
+import '../widgets/transit_drawer.dart';
 import '../widgets/transit_station_map.dart';
 import '../widgets/weather_app_bar_title.dart';
 import 'adaptive_settings_presenter.dart';
@@ -32,7 +37,21 @@ import 'weather_screen.dart';
 import '../widgets/ad_banner_widget.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key})
+    : entry = null,
+      selectMode = null,
+      toolbarHidden = false;
+
+  const HomeScreen.withPack({
+    required PackActivation this.entry,
+    required ValueChanged<TransitMode> this.selectMode,
+    required this.toolbarHidden,
+    super.key,
+  });
+
+  final PackActivation? entry;
+  final ValueChanged<TransitMode>? selectMode;
+  final bool toolbarHidden;
 
   static const _desktopSidebarBreakpoint = 1100.0;
   static const _desktopSidebarWidth = 450.0;
@@ -43,6 +62,16 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _hideDatabaseForWeatherOverflow = false;
+
+  Future<void> _setToolbarHidden(PackActivation entry, bool hidden) async {
+    try {
+      await AppControllerScope.read(
+        context,
+      ).uiPacks.setHomeToolbarHidden(entry, hidden);
+    } on PackLibraryError catch (error) {
+      if (mounted) packFailure(context, error);
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -292,10 +321,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final style = widget.entry?.pack.theme;
+    final page = _buildPage(context);
+    // Dialogs and pushed pages use the outer context and keep native colors.
+    return style == null
+        ? page
+        : Theme(data: style.chrome(Theme.of(context)), child: page);
+  }
+
+  Widget _buildPage(BuildContext context) {
     final controller = AppControllerScope.of(context);
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final entry = widget.entry;
     final isDesktop =
         MediaQuery.sizeOf(context).width >=
         HomeScreen._desktopSidebarBreakpoint;
@@ -306,6 +345,17 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: hasBusBackgroundImage ? Colors.transparent : null,
       appBar: AppBar(
+        // Reuse the title's two 24 dp margins for a native reveal target.
+        // It cannot be hidden by a pack, even if its entire body fails.
+        leading: widget.toolbarHidden && entry != null
+            ? IconButton(
+                key: const ValueKey('pack-toolbar-show'),
+                tooltip: l10n.packShowToolbar,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                onPressed: () => _setToolbarHidden(entry, false),
+              )
+            : null,
+        leadingWidth: widget.toolbarHidden ? 48 : null,
         title: WeatherAppBarTitle(
           title: 'YABus',
           titleWidth: isDesktop ? 144 : 96,
@@ -329,7 +379,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ? _handleWeatherOverflow
               : null,
         ),
-        titleSpacing: 24,
+        titleSpacing: widget.toolbarHidden ? 0 : 24,
         automaticallyImplyLeading: false,
         actionsPadding: const EdgeInsets.only(right: 16),
         actions: StartupEntrance.actions([
@@ -378,6 +428,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
+          if (entry != null) {
+            return PackHome(
+              key: ObjectKey(entry),
+              entry: entry,
+              selectMode: widget.selectMode!,
+              onHideToolbar: widget.toolbarHidden
+                  ? null
+                  : () => _setToolbarHidden(entry, true),
+            );
+          }
           final isWideLayout =
               constraints.maxWidth >= HomeScreen._desktopSidebarBreakpoint;
           return StartupPanel(

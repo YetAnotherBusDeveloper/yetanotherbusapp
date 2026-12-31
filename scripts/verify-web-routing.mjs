@@ -2,6 +2,7 @@
 // Run after flutter build web; exercise Wrangler's asset router, not just the
 // Worker handler (which cannot simulate asset-first routing on its own).
 import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const port = 8793;
@@ -35,6 +36,7 @@ try {
   for (const path of [
     '/', '/?utm_source=share', '/app', '/app/', '/app/?error=access_denied',
     '/route/tpe/123?routeId=TPE123', '/station/tpe/test', '/search', '/map',
+    '/ui-packs', `/ui-packs?release=${'a'.repeat(64)}`,
   ]) {
     const response = await fetch(`${base}${path}`, { redirect: 'manual' });
     if (response.status !== 200 || !(await response.text()).includes('id="yabus-app-bootstrap"')) {
@@ -57,6 +59,31 @@ try {
     }
     console.log(`${response.status} ${path}`);
   }
+
+  // Verify the real asset router, not a simulated catalog response. A missing
+  // file on an SPA host can return the Flutter HTML shell with status 200.
+  for (const path of ['/marketplace/', '/marketplace/en']) {
+    const response = await fetch(`${base}${path}`, { redirect: 'manual' });
+    if (!response.ok || !(await response.text()).includes('class="catalog"')) {
+      throw new Error(`Missing UI Pack collection: ${path}`);
+    }
+    console.log(`${response.status} ${path}`);
+  }
+  const index = await (await fetch(`${base}/marketplace/index.json`, { redirect: 'error' })).json();
+  if (index.format !== 1 || index.schema !== 1 || !index.releases?.length) {
+    throw new Error('Missing UI Pack release index');
+  }
+  for (const { sha256, file, preview } of index.releases) {
+    if (!/^[a-f0-9]{64}$/.test(sha256) || file !== `${sha256}.json` ||
+        preview !== `/ui-packs?release=${sha256}`) {
+      throw new Error('Invalid UI Pack release reference');
+    }
+    const download = await fetch(`${base}/marketplace/${file}`, { redirect: 'error' });
+    if (!download.ok || createHash('sha256').update(await download.text()).digest('hex') !== sha256) {
+      throw new Error('UI Pack download differs from its preview');
+    }
+  }
+  console.log(`Verified ${index.releases.length} UI Pack downloads`);
 } finally {
   if (process.platform === 'win32') {
     try {

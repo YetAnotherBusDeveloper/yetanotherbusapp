@@ -1,0 +1,97 @@
+:root {
+  color-scheme: light dark;
+  --ground: #fff;
+  --text: #17201e;
+  --quiet: #55625f;
+  --edge: #dbe1df;
+  --brand: #006a60;
+  --on-brand: #fff;
+  font-family: system-ui, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  color: var(--text);
+  background: var(--ground);
+}
+* { box-sizing: border-box }
+body { width: min(1180px, 91%); margin: auto; overflow-wrap: anywhere }
+h1, h2, p { margin: 0 }
+p { line-height: 1.6 }
+a { color: inherit; text-underline-offset: .2em }
+a:focus-visible, input:focus-visible + label { outline: 3px solid var(--brand); outline-offset: 3px }
+header, nav, footer, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.4rem }
+header, footer { justify-content: space-between; padding-block: 1.2rem }
+nav a { padding-block: .7rem }
+.hero { padding-block: clamp(1.5rem, 5vw, 4rem) clamp(1.2rem, 3vw, 2.2rem) }
+h1 { font-size: clamp(2rem, 5.4vw, 3.8rem); line-height: 1.15; font-weight: 800 }
+.hero p { margin-top: .8rem; max-width: 34rem; font-size: 1.1rem; color: var(--quiet) }
+.catalog { padding-bottom: 3.5rem }
+input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+label { display: inline-block; padding: .65rem 1rem; margin: 0 .2rem .5rem 0; cursor: pointer; border-radius: .7rem }
+label:hover { background: color-mix(in srgb, var(--brand) 9%, transparent) }
+input:checked + label { font-weight: 700; color: var(--brand); background: color-mix(in srgb, var(--brand) 14%, transparent) }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 2.8rem 1.8rem; margin-top: 1.2rem }
+#live:checked ~ .grid article:not(.live),
+#routes:checked ~ .grid article:not(.routes),
+#independent:checked ~ .grid article:not(.independent),
+#split:checked ~ .grid article:not(.split),
+#timed:checked ~ .grid article:not(.timed),
+.none { display: none }
+#live:checked ~ .grid:not(:has(.live)) + .none,
+#routes:checked ~ .grid:not(:has(.routes)) + .none,
+#independent:checked ~ .grid:not(:has(.independent)) + .none,
+#split:checked ~ .grid:not(:has(.split)) + .none,
+#timed:checked ~ .grid:not(:has(.timed)) + .none { display: block }
+article { display: flex; flex-direction: column; gap: .5rem }
+article h2 { font-size: 1.35rem; margin-top: .5rem }
+article p { color: var(--quiet) }
+.by { font-size: .88rem }
+.actions { margin-top: auto; padding-top: .5rem }
+.button { padding: .7rem 1.1rem; border-radius: .7rem; font-weight: 700; text-decoration: none; color: var(--on-brand); background: var(--brand) }
+
+/* One page of each pack, drawn in its own colors. */
+.shot { text-decoration: none; border-radius: 1.4rem }
+.sketch { height: 23rem; overflow: hidden; display: flex; flex-direction: column; gap: .7rem; padding: 1.3rem 1.1rem 0; border-radius: 1.4rem; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); color: var(--ink); background: var(--page) }
+.sketch > * { flex: none }
+.sketch p { color: inherit; line-height: 1.3 }
+.sketch.serif { font-family: "Noto Serif TC", "Songti TC", PMingLiU, serif }
+.sketch.mono { font-family: ui-monospace, monospace }
+.sketch hr { width: 100%; margin: 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent) }
+.sketch .s-headline { font-size: 1.6rem; font-weight: 800 }
+.s-title { font-size: 1.15rem; font-weight: 700 }
+.s-toggle { font-size: .9rem }
+.s-panel { display: grid; gap: .5rem; padding: 1rem; border-radius: var(--corner); background: var(--card) }
+.s-panel.ink { color: var(--on-head); background: var(--head) }
+.s-panel.soft { background: color-mix(in srgb, var(--accent) 20%, var(--page)) }
+.s-actions { font-size: .88rem; font-weight: 600 }
+.s-actions span { display: block; padding: .75rem .9rem; background: var(--card) }
+.s-actions.rows { overflow: hidden; border-radius: var(--corner); background: var(--card) }
+.s-actions.rows span + span { border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent) }
+.s-actions.grid { display: grid; margin: 0; grid-template-columns: 1fr 1fr; gap: .5rem }
+.s-actions.grid span { padding-block: 1.1rem; border-radius: var(--corner) }
+.s-actions.pills { display: flex; flex-wrap: wrap; gap: .4rem }
+.s-actions.pills span { padding: .5rem .8rem; border-radius: 2rem }
+.s-times > div { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .7rem .9rem }
+.s-times span { font-size: .88rem }
+.s-times span b { display: block; font-size: 1.25rem }
+.s-times i { flex: none; display: grid; grid-auto-flow: column; place-content: center; align-items: baseline; width: 3.4rem; height: 3.4rem; font-size: .8rem; font-style: normal; font-weight: 700; border-radius: min(var(--corner), 1.2rem); background: color-mix(in srgb, var(--accent) 16%, var(--card)) }
+.s-times i b { font-size: 1.6rem; line-height: 1 }
+.s-times.filled > :first-child i { color: #000; background: #f57c00 }
+.s-times.ring i { border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); background: none }
+.s-times.plain i { color: var(--accent); background: none }
+.s-times.board { border-radius: var(--corner); background: var(--card) }
+.s-times.cards { display: grid; gap: .5rem }
+.s-times.cards > div { border-radius: var(--corner); background: var(--card) }
+.s-times.lines > div { flex-direction: row-reverse; justify-content: flex-end; border-top: 1px solid color-mix(in srgb, var(--accent) 45%, transparent) }
+.s-times.lines { border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent) }
+.s-times.single > div { padding: 1.2rem }
+.s-times.single span { font-size: 1rem }
+.s-times.single span b { font-size: 2.1rem }
+.s-times.single i { width: 6rem; height: 6rem; font-size: 1.1rem }
+.s-times.single i b { font-size: 2.9rem }
+
+.guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 2.4rem; padding-block: 2.4rem; border-top: 1px solid var(--edge) }
+.guide h2 { font-size: 1.35rem; margin-bottom: .5rem }
+.guide p { max-width: 38rem; margin-bottom: .6rem; color: var(--quiet) }
+.guide a { display: inline-block; padding-block: .4rem; margin-right: 1rem }
+footer { color: var(--quiet); border-top: 1px solid var(--edge) }
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #111514; --text: #e7edeb; --quiet: #a9b5b2; --edge: #2c3532; --brand: #7fd6c8; --on-brand: #00201c }
+}

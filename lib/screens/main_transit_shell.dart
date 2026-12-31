@@ -1,16 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../app/bus_app.dart';
 import '../core/app_motion.dart';
 import '../core/desktop_discord_presence_service.dart';
 import '../l10n/app_localizations.dart';
+import '../ui_packs/pack.dart';
+import '../ui_packs/pack_library.dart';
 import '../widgets/background_image_wrapper.dart';
 import '../widgets/christmas_decorations.dart';
-import '../widgets/startup_transition.dart';
 import '../widgets/transit_drawer.dart';
+import '../widgets/transit_navigation.dart';
 import 'home_screen.dart';
 import 'metro_dashboard_screen.dart';
 import 'thsr_dashboard_screen.dart';
@@ -32,10 +33,22 @@ class _MainTransitShellState extends State<MainTransitShell>
   TransitMode _currentMode = TransitMode.bus;
   TransitMode? _outgoingMode;
   final Set<TransitMode> _loadedModes = {TransitMode.bus};
+  // Crossing the rail breakpoint reparents the stack from Column to Row.
+  // Preserve open pages, pack-local state, and any ongoing native polling.
+  final _stackKey = GlobalKey();
+  final _pages =
+      <
+        TransitMode,
+        ({
+          bool active,
+          bool mobile,
+          PackActivation? entry,
+          bool toolbarHidden,
+          Widget page,
+        })
+      >{};
   late final AnimationController _modeTransitionController;
 
-  static const _desktopRailExtendedBreakpoint = 1280.0;
-  static const _compactNavigationHeight = 64.0;
   static const _switchDuration = AppMotion.standard;
 
   @override
@@ -53,6 +66,13 @@ class _MainTransitShellState extends State<MainTransitShell>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final library = AppControllerScope.read(context).uiPacks;
+    final selection = library.selection;
+    if (selection != null &&
+        selection.studioOnly &&
+        ModalRoute.isCurrentOf(context) != false) {
+      unawaited(library.enterHome(selection));
+    }
     if (MediaQuery.disableAnimationsOf(context)) {
       _modeTransitionController.value = 1;
     }
@@ -69,7 +89,10 @@ class _MainTransitShellState extends State<MainTransitShell>
       return;
     }
     final outgoingMode = _currentMode;
-    final animate = !MediaQuery.disableAnimationsOf(context);
+    final motion = AppControllerScope.read(
+      context,
+    ).uiPacks.active?.pack.theme.motion;
+    final animate = !AppMotion.isReduced(context) && motion != PackMotion.none;
 
     setState(() {
       _loadedModes.add(mode);
@@ -109,15 +132,29 @@ class _MainTransitShellState extends State<MainTransitShell>
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isMobile = screenWidth < kDesktopNavigationRailBreakpoint;
+    final library = AppControllerScope.read(context).uiPacks;
+    return ListenableBuilder(
+      listenable: library,
+      builder: (context, _) => library.selection?.studioOnly == true
+          ? const SizedBox.shrink()
+          : _buildShell(context, library.activation),
+    );
+  }
+
+  Widget _buildShell(BuildContext context, PackActivation? entry) {
+    // Content is keyed by mode identity, never its presentation order.
+    final isMobile =
+        MediaQuery.sizeOf(context).width < kDesktopNavigationRailBreakpoint;
     final screens = kTransitModeDestinations
         .where((destination) => _loadedModes.contains(destination.mode))
         .map(
           (destination) => (
             mode: destination.mode,
-            child: _buildScreenForMode(destination.mode, isMobile: isMobile),
+            child: _pageForMode(
+              destination.mode,
+              isMobile: isMobile,
+              entry: destination.mode == TransitMode.bus ? entry : null,
+            ),
           ),
         )
         .toList();
@@ -127,6 +164,7 @@ class _MainTransitShellState extends State<MainTransitShell>
     ];
 
     final modeStack = Stack(
+      key: _stackKey,
       fit: StackFit.expand,
       children: [
         for (final screen in orderedScreens)
@@ -138,146 +176,74 @@ class _MainTransitShellState extends State<MainTransitShell>
       ],
     );
 
-    if (isMobile) {
-      final mobileModeStack = MediaQuery.removePadding(
-        context: context,
-        removeBottom: true,
-        child: modeStack,
-      );
-      return Column(
-        children: [
-          Expanded(child: mobileModeStack),
-          StartupEntrance.bottomBar(child: _buildModeNavigation()),
-        ],
-      );
+    return TransitNavigation(
+      pack: entry?.pack,
+      selected: _currentMode,
+      onSelected: _setMode,
+      child: modeStack,
+    );
+  }
+
+  /// Adapted from #178: don't rebuild every visited transit screen at both
+  /// ends of a fade. Include the install identity for the bus page only.
+  /// TickerMode, localization, settings and other inherited inputs still flow.
+  Widget _pageForMode(
+    TransitMode mode, {
+    required bool isMobile,
+    required PackActivation? entry,
+  }) {
+    final active = mode == _currentMode;
+    final toolbarHidden =
+        entry != null &&
+        AppControllerScope.read(context).uiPacks.homeToolbarHidden;
+    final cached = _pages[mode];
+    if (cached != null &&
+        cached.active == active &&
+        cached.mobile == isMobile &&
+        cached.toolbarHidden == toolbarHidden &&
+        identical(cached.entry, entry)) {
+      return cached.page;
     }
-
-    final colorScheme = Theme.of(context).colorScheme;
-    final isExtendedRail = screenWidth >= _desktopRailExtendedBreakpoint;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NavigationRail(
-          extended: isExtendedRail,
-          minExtendedWidth: 184,
-          backgroundColor: colorScheme.surfaceContainerHigh,
-          groupAlignment: -0.82,
-          trailingAtBottom: true,
-          trailing: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SvgPicture.asset(
-              'assets/branding/icon.svg',
-              width: 48,
-              height: 48,
-              semanticsLabel: 'YABus',
-              colorFilter: ColorFilter.mode(
-                colorScheme.onSurfaceVariant,
-                BlendMode.srcIn,
+    final screen = switch (mode) {
+      TransitMode.bus =>
+        entry == null
+            ? const HomeScreen()
+            : HomeScreen.withPack(
+                entry: entry,
+                selectMode: _setMode,
+                toolbarHidden: toolbarHidden,
               ),
-            ),
-          ),
-          selectedIndex: kTransitModeDestinations.indexWhere(
-            (destination) => destination.mode == _currentMode,
-          ),
-          onDestinationSelected: (index) {
-            if (index >= 0 && index < kTransitModeDestinations.length) {
-              _setMode(kTransitModeDestinations[index].mode);
-            }
-          },
-          labelType: isExtendedRail ? null : NavigationRailLabelType.all,
-          destinations: [
-            for (final destination in kTransitModeDestinations)
-              NavigationRailDestination(
-                icon: Icon(destination.icon),
-                selectedIcon: Icon(destination.icon),
-                label: Text(_transitModeLabel(l10n, destination.mode)),
-              ),
-          ],
-        ),
-        VerticalDivider(
-          width: 1,
-          thickness: 1,
-          color: colorScheme.outlineVariant,
-        ),
-        Expanded(child: modeStack),
-      ],
-    );
-  }
-
-  Widget _buildModeNavigation() {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    // NavigationBar has its own SafeArea. The status-bar inset belongs to
-    // the page above, not to this bottom bar; keep the other insets intact.
-    return MediaQuery.removePadding(
-      context: context,
-      removeTop: true,
-      child: Material(
-        color: theme.colorScheme.surfaceContainerHigh,
-        elevation: 8,
-        shadowColor: theme.colorScheme.shadow.withValues(alpha: 0.2),
-        shape: Border(top: BorderSide(color: theme.colorScheme.outlineVariant)),
-        child: SafeArea(
-          top: false,
-          child: NavigationBar(
-            animationDuration: AppMotion.duration(context),
-            height: _compactNavigationHeight,
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            selectedIndex: kTransitModeDestinations.indexWhere(
-              (destination) => destination.mode == _currentMode,
-            ),
-            onDestinationSelected: (index) {
-              if (index >= 0 && index < kTransitModeDestinations.length) {
-                _setMode(kTransitModeDestinations[index].mode);
-              }
-            },
-            destinations: [
-              for (final destination in kTransitModeDestinations)
-                NavigationDestination(
-                  icon: Icon(destination.icon),
-                  selectedIcon: Icon(destination.icon),
-                  label: _transitModeLabel(l10n, destination.mode),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildScreenForMode(TransitMode mode, {required bool isMobile}) {
-    return switch (mode) {
-      TransitMode.bus => const HomeScreen(),
       TransitMode.metro => MetroScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.thsr => ThsrScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.tra => TraScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
       TransitMode.youbike => YouBikeScreen(
-        isActive: mode == _currentMode,
+        isActive: active,
         adMinimumDensity: isMobile ? 4 : 1,
       ),
     };
+    final page = BackgroundImageWrapper(pageKey: 'bus', child: screen);
+    _pages[mode] = (
+      active: active,
+      mobile: isMobile,
+      entry: entry,
+      toolbarHidden: toolbarHidden,
+      page: page,
+    );
+    return page;
   }
 
   Widget _buildModeLayer({required TransitMode mode, required Widget child}) {
     final isActive = mode == _currentMode;
     final isOutgoing = mode == _outgoingMode;
-    // All 5 transit modes share the 'bus' (main/home) page key
-    // so the background image is shared across the home page tabs.
-    const pageKey = 'bus';
-    final content = BackgroundImageWrapper(pageKey: pageKey, child: child);
-
     return Offstage(
       offstage: !isActive && !isOutgoing,
       child: IgnorePointer(
@@ -288,7 +254,7 @@ class _MainTransitShellState extends State<MainTransitShell>
             enabled: isActive,
             child: AnimatedBuilder(
               animation: _modeTransitionController,
-              child: content,
+              child: child,
               builder: (context, child) {
                 final opacity = isActive && _outgoingMode != null
                     ? AppMotion.curve.transform(_modeTransitionController.value)
@@ -301,14 +267,4 @@ class _MainTransitShellState extends State<MainTransitShell>
       ),
     );
   }
-}
-
-String _transitModeLabel(AppLocalizations l10n, TransitMode mode) {
-  return switch (mode) {
-    TransitMode.bus => l10n.transitBus,
-    TransitMode.metro => l10n.transitMetro,
-    TransitMode.thsr => l10n.transitThsr,
-    TransitMode.tra => l10n.transitTra,
-    TransitMode.youbike => l10n.transitYouBike,
-  };
 }

@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "id": "yabus.night-lines",
+  "version": 3,
+  "name": {"zh": "夜市散場", "en": "Night Lines"},
+  "author": "YABus",
+  "description": {
+    "zh": "白天先找附近，天黑先看回家的車。沿用 #178 夜市配色。",
+    "en": "Nearby first by day, the ride home first after dark. In the Night Market palette from #178."
+  },
+  "theme": {
+    "seed": "#b3126b",
+    "cardRadius": 22,
+    "timeRadius": 30,
+    "light": {
+      "primary": "#b3126b",
+      "background": "#fff1f8",
+      "card": "#ffffff",
+      "text": "#2b1033",
+      "mutedText": "#77537f",
+      "border": "#f3cde2",
+      "header": ["#7a1fd1", "#d6247f"]
+    },
+    "dark": {
+      "primary": "#ff4fa3",
+      "background": "#140a26",
+      "card": "#21123a",
+      "text": "#fdf2ff",
+      "mutedText": "#c3a9dd",
+      "border": "#5a3477",
+      "header": ["#521692", "#970655"]
+    }
+  },
+  "navigation": "stack",
+  "surfaces": {
+    "station": {"sides": "overview", "layout": "cards", "times": "ring"},
+    "search": {
+      "input": "bottom",
+      "layout": "cards",
+      "fields": ["stop", "route", "details"]
+    }
+  },
+  "pages": [
+    {
+      "id": "market",
+      "splitAfter": 1,
+      "title": {"zh": "夜市散場", "en": "Night Lines"},
+      "blocks": [
+        {
+          "type": "panel",
+          "tone": "ink",
+          "blocks": [
+            {
+              "type": "text",
+              "style": "headline",
+              "text": {"zh": "回家的路", "en": "Homeward bound"},
+              "when": "dark"
+            },
+            {
+              "type": "text",
+              "style": "headline",
+              "text": {"zh": "今天逛哪裡？", "en": "Out for a stroll?"},
+              "when": "!dark"
+            }
+          ]
+        },
+        {
+          "type": "actions",
+          "when": "!dark",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
+        {"type": "departures", "layout": "cards", "times": "ring", "limit": 2, "when": "hasFavorites"},
+        {
+          "type": "actions",
+          "when": "dark",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
+        {
+          "type": "actions",
+          "items": ["search", "page:transfer"]
+        }
+      ]
+    },
+    {
+      "id": "transfer",
+      "icon": "rail",
+      "title": {"zh": "換一種方式回家", "en": "Other ways home"},
+      "blocks": [
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["metro", "youbike"]
+        },
+        {
+          "type": "actions",
+          "items": ["tra", "thsr", "favorites"]
+        }
+      ]
+    }
+  ]
+}

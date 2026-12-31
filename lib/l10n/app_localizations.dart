@@ -6818,6 +6818,1194 @@ abstract class AppLocalizations {
   /// **'Buses this way usually come about {minutes} min later than shown.'**
   String etaAccuracyNoticeLate(int minutes);
 
+  /// No description provided for @packStudio.
+  ///
+  /// In en, this message translates to:
+  /// **'UI Studio'**
+  String get packStudio;
+
+  /// No description provided for @packStudioHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Design home, arrivals, route details and navigation. Keep your saved stops and original layout.'**
+  String get packStudioHint;
+
+  /// No description provided for @packOriginal.
+  ///
+  /// In en, this message translates to:
+  /// **'Original YABus'**
+  String get packOriginal;
+
+  /// No description provided for @packRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Use original'**
+  String get packRestore;
+
+  /// No description provided for @packRecoverNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The last pack could not open. The original layout is back. Your favorites and settings are intact.'**
+  String get packRecoverNote;
+
+  /// No description provided for @packClassicHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This choice takes effect when you return to the original layout.'**
+  String get packClassicHint;
+
+  /// No description provided for @packInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'In use'**
+  String get packInUse;
+
+  /// No description provided for @packOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get packOnDevice;
+
+  /// No description provided for @packShelf.
+  ///
+  /// In en, this message translates to:
+  /// **'My packs'**
+  String get packShelf;
+
+  /// No description provided for @packCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Included collection'**
+  String get packCatalog;
+
+  /// No description provided for @packCatalogHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore offline. Different home screens, the same transit data.'**
+  String get packCatalogHint;
+
+  /// No description provided for @packBundled.
+  ///
+  /// In en, this message translates to:
+  /// **'Included with YABus'**
+  String get packBundled;
+
+  /// No description provided for @packPreviouslyBundled.
+  ///
+  /// In en, this message translates to:
+  /// **'From an earlier collection'**
+  String get packPreviouslyBundled;
+
+  /// No description provided for @packLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Local import'**
+  String get packLocal;
+
+  /// No description provided for @packAuthor.
+  ///
+  /// In en, this message translates to:
+  /// **'Author'**
+  String get packAuthor;
+
+  /// No description provided for @packDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Pack details'**
+  String get packDetails;
+
+  /// No description provided for @packPages.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {1 page} other {{count} pages}}'**
+  String packPages(int count);
+
+  /// No description provided for @packFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1 {1 favorite} other {{count} favorites}}'**
+  String packFavorites(int count);
+
+  /// No description provided for @packNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get packNew;
+
+  /// No description provided for @packImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Import JSON'**
+  String get packImport;
+
+  /// No description provided for @packPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get packPreview;
+
+  /// No description provided for @packSample.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview · sample data'**
+  String get packSample;
+
+  /// No description provided for @packPreviewOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply the pack to open {label}. Services stay off in preview.'**
+  String packPreviewOnly(String label);
+
+  /// No description provided for @packSampleEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle empty favorites'**
+  String get packSampleEmpty;
+
+  /// No description provided for @packSampleStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Central Park'**
+  String get packSampleStop;
+
+  /// No description provided for @packSampleStopTwo.
+  ///
+  /// In en, this message translates to:
+  /// **'City Library'**
+  String get packSampleStopTwo;
+
+  /// No description provided for @packInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install only'**
+  String get packInstall;
+
+  /// No description provided for @packInstallUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Install & use'**
+  String get packInstallUse;
+
+  /// No description provided for @packApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this pack'**
+  String get packApply;
+
+  /// No description provided for @packUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update pack'**
+  String get packUpdate;
+
+  /// No description provided for @packUpdateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get packUpdateAvailable;
+
+  /// No description provided for @packReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review this pack'**
+  String get packReview;
+
+  /// No description provided for @packAccessNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Does not use favorites data.'**
+  String get packAccessNone;
+
+  /// No description provided for @packAccessCount.
+  ///
+  /// In en, this message translates to:
+  /// **'May display a local favorite count or adapt to saved items.'**
+  String get packAccessCount;
+
+  /// No description provided for @packAccessLive.
+  ///
+  /// In en, this message translates to:
+  /// **'YABus shows favorites and requests their live arrivals on the home screen.'**
+  String get packAccessLive;
+
+  /// No description provided for @packPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Packs cannot run code or send your data. Return to the original layout at any time.'**
+  String get packPrivacy;
+
+  /// No description provided for @packUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'The author is self-declared. Check the content and source before installing.'**
+  String get packUnverified;
+
+  /// No description provided for @packConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'This version or a newer one is installed. Increase the version or make a copy.'**
+  String get packConflict;
+
+  /// No description provided for @packSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed. Find it in My packs.'**
+  String get packSaved;
+
+  /// No description provided for @packRollBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back'**
+  String get packRollBack;
+
+  /// No description provided for @packRollbackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore v{version} and remove the current version.'**
+  String packRollbackHint(int version);
+
+  /// No description provided for @packRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Uninstall'**
+  String get packRemove;
+
+  /// No description provided for @packRemoveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'All versions on this device will be removed. If in use, the original layout will return.'**
+  String get packRemoveHint;
+
+  /// No description provided for @packDamaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Unreadable pack'**
+  String get packDamaged;
+
+  /// No description provided for @packCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 8 packs can be installed. Remove one to continue.'**
+  String get packCapacity;
+
+  /// No description provided for @packStorageError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this change. Check your storage and try again.'**
+  String get packStorageError;
+
+  /// No description provided for @packLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Some packs could not be loaded. Other packs are still available.'**
+  String get packLoadError;
+
+  /// No description provided for @packStale.
+  ///
+  /// In en, this message translates to:
+  /// **'This version has changed. Reopen the pack.'**
+  String get packStale;
+
+  /// No description provided for @packEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No blocks are visible right now.'**
+  String get packEmpty;
+
+  /// No description provided for @packShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'All bus tools'**
+  String get packShortcuts;
+
+  /// No description provided for @packShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share pack'**
+  String get packShare;
+
+  /// No description provided for @packCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy JSON'**
+  String get packCopy;
+
+  /// No description provided for @packCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied the layout JSON without your transit data.'**
+  String get packCopied;
+
+  /// No description provided for @packShareError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not share. Try copying the JSON instead.'**
+  String get packShareError;
+
+  /// No description provided for @packReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Report a problem'**
+  String get packReport;
+
+  /// No description provided for @packEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit layout'**
+  String get packEdit;
+
+  /// No description provided for @packFork.
+  ///
+  /// In en, this message translates to:
+  /// **'Remix a copy'**
+  String get packFork;
+
+  /// No description provided for @packSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit JSON'**
+  String get packSource;
+
+  /// No description provided for @packInput.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste pack JSON here'**
+  String get packInput;
+
+  /// No description provided for @packInputHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use v1 JSON up to 16 KiB. Validation and preview run locally.'**
+  String get packInputHint;
+
+  /// No description provided for @packSyntax.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid JSON. Check brackets, commas and quotes.'**
+  String get packSyntax;
+
+  /// No description provided for @packSchema.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported format. Use schema 1.'**
+  String get packSchema;
+
+  /// No description provided for @packUnknownField.
+  ///
+  /// In en, this message translates to:
+  /// **'Contains an unsupported field.'**
+  String get packUnknownField;
+
+  /// No description provided for @packInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing field, incorrect type or invalid value.'**
+  String get packInvalid;
+
+  /// No description provided for @packLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Size, count or nesting limit exceeded.'**
+  String get packLimit;
+
+  /// No description provided for @packDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate key or destination.'**
+  String get packDuplicate;
+
+  /// No description provided for @packReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Page or switch reference not found.'**
+  String get packReference;
+
+  /// No description provided for @packUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'A page cannot be reached from the first page.'**
+  String get packUnreachable;
+
+  /// No description provided for @packName.
+  ///
+  /// In en, this message translates to:
+  /// **'Pack name'**
+  String get packName;
+
+  /// No description provided for @packNewName.
+  ///
+  /// In en, this message translates to:
+  /// **'My commute'**
+  String get packNewName;
+
+  /// No description provided for @packAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout style'**
+  String get packAppearance;
+
+  /// No description provided for @packSpacing.
+  ///
+  /// In en, this message translates to:
+  /// **'Spacing'**
+  String get packSpacing;
+
+  /// No description provided for @packCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get packCompact;
+
+  /// No description provided for @packRegular.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular'**
+  String get packRegular;
+
+  /// No description provided for @packAiry.
+  ///
+  /// In en, this message translates to:
+  /// **'Airy'**
+  String get packAiry;
+
+  /// No description provided for @packMotion.
+  ///
+  /// In en, this message translates to:
+  /// **'Fade between pages'**
+  String get packMotion;
+
+  /// No description provided for @packBlocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Page blocks'**
+  String get packBlocks;
+
+  /// No description provided for @packOtherScreens.
+  ///
+  /// In en, this message translates to:
+  /// **'Other screens'**
+  String get packOtherScreens;
+
+  /// No description provided for @packAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a block'**
+  String get packAdd;
+
+  /// No description provided for @packUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get packUp;
+
+  /// No description provided for @packDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get packDown;
+
+  /// No description provided for @packActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts'**
+  String get packActions;
+
+  /// No description provided for @packText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get packText;
+
+  /// No description provided for @packTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get packTime;
+
+  /// No description provided for @packCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite count'**
+  String get packCount;
+
+  /// No description provided for @packRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Regions'**
+  String get packRegions;
+
+  /// No description provided for @packDepartures.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved departures'**
+  String get packDepartures;
+
+  /// No description provided for @packPanel.
+  ///
+  /// In en, this message translates to:
+  /// **'Panel'**
+  String get packPanel;
+
+  /// No description provided for @packSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch'**
+  String get packSwitch;
+
+  /// No description provided for @packDivider.
+  ///
+  /// In en, this message translates to:
+  /// **'Divider'**
+  String get packDivider;
+
+  /// No description provided for @packRows.
+  ///
+  /// In en, this message translates to:
+  /// **'List'**
+  String get packRows;
+
+  /// No description provided for @packGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid'**
+  String get packGrid;
+
+  /// No description provided for @packPills.
+  ///
+  /// In en, this message translates to:
+  /// **'Buttons'**
+  String get packPills;
+
+  /// No description provided for @packBoard.
+  ///
+  /// In en, this message translates to:
+  /// **'Board'**
+  String get packBoard;
+
+  /// No description provided for @packCards.
+  ///
+  /// In en, this message translates to:
+  /// **'Cards'**
+  String get packCards;
+
+  /// No description provided for @packLimitLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Items to show'**
+  String get packLimitLabel;
+
+  /// No description provided for @packDefaultColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Match app'**
+  String get packDefaultColor;
+
+  /// No description provided for @packDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard this edit?'**
+  String get packDiscard;
+
+  /// No description provided for @packDiscardAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get packDiscardAction;
+
+  /// No description provided for @packEditorHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview before installing. For advanced changes, edit the JSON.'**
+  String get packEditorHint;
+
+  /// No description provided for @packSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom search layout'**
+  String get packSearch;
+
+  /// No description provided for @packPreviewSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview search results'**
+  String get packPreviewSearch;
+
+  /// No description provided for @packSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the layout of bus search, not the query or the order of results.'**
+  String get packSearchHint;
+
+  /// No description provided for @packInputBottom.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the search box at the bottom'**
+  String get packInputBottom;
+
+  /// No description provided for @packBadgeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge on left'**
+  String get packBadgeStart;
+
+  /// No description provided for @packBadgeEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge on right'**
+  String get packBadgeEnd;
+
+  /// No description provided for @packBadgeAbove.
+  ///
+  /// In en, this message translates to:
+  /// **'Badge above'**
+  String get packBadgeAbove;
+
+  /// No description provided for @packOpenFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a .json file'**
+  String get packOpenFile;
+
+  /// No description provided for @packSaveFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Save .json file'**
+  String get packSaveFile;
+
+  /// No description provided for @packFileError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the selected file. You can paste JSON instead.'**
+  String get packFileError;
+
+  /// No description provided for @packLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle live preview'**
+  String get packLive;
+
+  /// No description provided for @packLastValid.
+  ///
+  /// In en, this message translates to:
+  /// **'Last valid preview'**
+  String get packLastValid;
+
+  /// No description provided for @packPriorThemes.
+  ///
+  /// In en, this message translates to:
+  /// **'Recover earlier themes'**
+  String get packPriorThemes;
+
+  /// No description provided for @packPriorHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview and convert themes on this device without replacing the originals.'**
+  String get packPriorHint;
+
+  /// No description provided for @packConverted.
+  ///
+  /// In en, this message translates to:
+  /// **'This earlier theme will be converted to an editable pack.'**
+  String get packConverted;
+
+  /// No description provided for @packCleaned.
+  ///
+  /// In en, this message translates to:
+  /// **'Pasted formatting was cleaned up. Sharing uses standard JSON.'**
+  String get packCleaned;
+
+  /// No description provided for @packConversionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Converted from an earlier theme. Only supported home styles carry over. Navigation, arrival warning colors and other screens remain native.'**
+  String get packConversionNote;
+
+  /// No description provided for @packErrorLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line {line}'**
+  String packErrorLine(int line);
+
+  /// No description provided for @packSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Did you mean {name}?'**
+  String packSuggestion(String name);
+
+  /// No description provided for @packFilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Filled'**
+  String get packFilled;
+
+  /// No description provided for @packRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring'**
+  String get packRing;
+
+  /// No description provided for @packPlain.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain'**
+  String get packPlain;
+
+  /// No description provided for @packFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages and navigation'**
+  String get packFlow;
+
+  /// No description provided for @packAddPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Add page'**
+  String get packAddPage;
+
+  /// No description provided for @packPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Page title'**
+  String get packPageTitle;
+
+  /// No description provided for @packRemovePage.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this page and its shortcuts? You can still cancel the navigation edit.'**
+  String get packRemovePage;
+
+  /// No description provided for @packStack.
+  ///
+  /// In en, this message translates to:
+  /// **'Drill-down navigation'**
+  String get packStack;
+
+  /// No description provided for @packStackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off uses tabs. On adds back navigation and links any unreachable pages from the first page.'**
+  String get packStackHint;
+
+  /// No description provided for @packModeOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Transit bar order'**
+  String get packModeOrder;
+
+  /// No description provided for @packVisibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Show when'**
+  String get packVisibility;
+
+  /// No description provided for @packAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get packAlways;
+
+  /// No description provided for @packIfSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Has favorites'**
+  String get packIfSaved;
+
+  /// No description provided for @packIfEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No favorites'**
+  String get packIfEmpty;
+
+  /// No description provided for @packWide.
+  ///
+  /// In en, this message translates to:
+  /// **'Wide screen'**
+  String get packWide;
+
+  /// No description provided for @packNarrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Narrow screen'**
+  String get packNarrow;
+
+  /// No description provided for @packOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get packOn;
+
+  /// No description provided for @packOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get packOff;
+
+  /// No description provided for @packInitiallyOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Initially on'**
+  String get packInitiallyOn;
+
+  /// No description provided for @packBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Body'**
+  String get packBody;
+
+  /// No description provided for @packTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get packTitle;
+
+  /// No description provided for @packHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Headline'**
+  String get packHeadline;
+
+  /// No description provided for @packEyebrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Caption'**
+  String get packEyebrow;
+
+  /// No description provided for @packSoft.
+  ///
+  /// In en, this message translates to:
+  /// **'Tinted'**
+  String get packSoft;
+
+  /// No description provided for @packInk.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get packInk;
+
+  /// No description provided for @packReplaceColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace custom palettes?'**
+  String get packReplaceColors;
+
+  /// No description provided for @packReplaceColorsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A quick color replaces both light and dark palettes in this draft. Installed versions are unchanged.'**
+  String get packReplaceColorsHint;
+
+  /// No description provided for @packAuthorChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The previous author field was “{name}”. Check the source before updating.'**
+  String packAuthorChanged(String name);
+
+  /// No description provided for @packNewAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'This version uses more favorites information'**
+  String get packNewAccess;
+
+  /// No description provided for @packMultiple.
+  ///
+  /// In en, this message translates to:
+  /// **'Multiple pages'**
+  String get packMultiple;
+
+  /// No description provided for @packIndependent.
+  ///
+  /// In en, this message translates to:
+  /// **'No favorites data'**
+  String get packIndependent;
+
+  /// No description provided for @packNoMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No packs match this filter.'**
+  String get packNoMatches;
+
+  /// No description provided for @packFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter packs'**
+  String get packFilter;
+
+  /// No description provided for @packGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Use and create packs'**
+  String get packGuide;
+
+  /// No description provided for @packGuideUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the up arrow to hide the pack toolbar. Tap the down arrow beside YABus to bring it back, then tap the restore icon to return to the original layout.'**
+  String get packGuideUse;
+
+  /// No description provided for @packHideToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide home pack toolbar'**
+  String get packHideToolbar;
+
+  /// No description provided for @packShowToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Show home pack toolbar'**
+  String get packShowToolbar;
+
+  /// No description provided for @packToolbarHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to all packs on this device. When hidden, tap the down arrow beside YABus to bring back the shortcuts and restore button.'**
+  String get packToolbarHint;
+
+  /// No description provided for @packGuideSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Remix, copy or share JSON in the preview menu. Submit an original file under assets/ui_packs/ in a YABus GitHub pull request. Reviewed packs ship with app releases.'**
+  String get packGuideSubmit;
+
+  /// No description provided for @packGuideAI.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the brief for an AI assistant, describe a layout and import the returned JSON. Only public instructions and an example are copied, not your favorites, trips or account.'**
+  String get packGuideAI;
+
+  /// No description provided for @packCopyBrief.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy AI brief'**
+  String get packCopyBrief;
+
+  /// No description provided for @packBriefCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied the brief and example.'**
+  String get packBriefCopied;
+
+  /// No description provided for @packCopyLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy preview link'**
+  String get packCopyLink;
+
+  /// No description provided for @packStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize station boards'**
+  String get packStation;
+
+  /// No description provided for @packStationHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare all sides in one view or use tabs. Every bus keeps its original direction and stop.'**
+  String get packStationHint;
+
+  /// No description provided for @packStationTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs by side'**
+  String get packStationTabs;
+
+  /// No description provided for @packStationOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'All sides'**
+  String get packStationOverview;
+
+  /// No description provided for @packPreviewStation.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview station board'**
+  String get packPreviewStation;
+
+  /// No description provided for @packExpress.
+  ///
+  /// In en, this message translates to:
+  /// **'Express navigation'**
+  String get packExpress;
+
+  /// No description provided for @packExpressHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin the first two modes on phones. Tap the third button for all modes.'**
+  String get packExpressHint;
+
+  /// No description provided for @packEndRail.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the navigation rail to the right on wide screens'**
+  String get packEndRail;
+
+  /// No description provided for @packModeMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch transit mode'**
+  String get packModeMenu;
+
+  /// No description provided for @packMoreModes.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get packMoreModes;
+
+  /// No description provided for @packRedo.
+  ///
+  /// In en, this message translates to:
+  /// **'Redo'**
+  String get packRedo;
+
+  /// No description provided for @packPanelContents.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit contents'**
+  String get packPanelContents;
+
+  /// No description provided for @packUnlinkConditions.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes a switch used elsewhere. Blocks controlled by that switch will become unconditional.'**
+  String get packUnlinkConditions;
+
+  /// No description provided for @packActionOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcut order'**
+  String get packActionOrder;
+
+  /// No description provided for @packFieldOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Search field order'**
+  String get packFieldOrder;
+
+  /// No description provided for @packFieldStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Matched stop'**
+  String get packFieldStop;
+
+  /// No description provided for @packFieldRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route name'**
+  String get packFieldRoute;
+
+  /// No description provided for @packFieldDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get packFieldDetails;
+
+  /// No description provided for @packTimed.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes by time'**
+  String get packTimed;
+
+  /// No description provided for @packTimedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Some blocks appear only at certain local times. Try each time in the preview. This does not create alarms or background tasks.'**
+  String get packTimedHint;
+
+  /// No description provided for @packNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get packNow;
+
+  /// No description provided for @packTimeStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Show from'**
+  String get packTimeStart;
+
+  /// No description provided for @packTimeEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Show until'**
+  String get packTimeEnd;
+
+  /// No description provided for @packHours.
+  ///
+  /// In en, this message translates to:
+  /// **'During'**
+  String get packHours;
+
+  /// No description provided for @packOutsideHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside this time'**
+  String get packOutsideHours;
+
+  /// No description provided for @packSetHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose time range'**
+  String get packSetHours;
+
+  /// No description provided for @packEmptyWindow.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose two different times.'**
+  String get packEmptyWindow;
+
+  /// No description provided for @packSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'Use two columns on wide screens'**
+  String get packSplit;
+
+  /// No description provided for @packSplitHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the divider to choose the second column. Phones still show everything in order.'**
+  String get packSplitHint;
+
+  /// No description provided for @packSecondLane.
+  ///
+  /// In en, this message translates to:
+  /// **'Second column starts here'**
+  String get packSecondLane;
+
+  /// No description provided for @packRegionAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the number of selected regions, not their names or your coordinates.'**
+  String get packRegionAccess;
+
+  /// No description provided for @packNewShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'New shortcuts in this version'**
+  String get packNewShortcuts;
+
+  /// No description provided for @packLocationBoundary.
+  ///
+  /// In en, this message translates to:
+  /// **'Nearby and map shortcuts open native screens only when tapped. The pack cannot access your location.'**
+  String get packLocationBoundary;
+
+  /// No description provided for @packLinkCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied. It opens a preview in versions of YABus that include this release.'**
+  String get packLinkCopied;
+
+  /// No description provided for @packReleaseMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This version of YABus does not include the shared release. No pack was applied.'**
+  String get packReleaseMissing;
+
+  /// No description provided for @packCopyError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not copy. Check clipboard access.'**
+  String get packCopyError;
+
   /// No description provided for @remoteTripRequestClosed.
   ///
   /// In en, this message translates to:
@@ -6919,6 +8107,948 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'On board, stop to get off not chosen yet'**
   String get remoteTripAwaitingDestination;
+
+  /// No description provided for @packRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route details'**
+  String get packRoute;
+
+  /// No description provided for @packRouteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Rearranges route controls and stops. YABus keeps live times, route directions, the map and trip alerts. Only you can start an action.'**
+  String get packRouteHint;
+
+  /// No description provided for @packArrival.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrival row'**
+  String get packArrival;
+
+  /// No description provided for @packArrivalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom rows for saved boarding stops or station boards. Live times and destinations cannot be changed by the pack.'**
+  String get packArrivalHint;
+
+  /// No description provided for @packPreviewRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Try route details'**
+  String get packPreviewRoute;
+
+  /// No description provided for @packRouteMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop actions'**
+  String get packRouteMenu;
+
+  /// No description provided for @packArrivalOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open arrival'**
+  String get packArrivalOpen;
+
+  /// No description provided for @packExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Show more'**
+  String get packExpand;
+
+  /// No description provided for @packCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get packCollapse;
+
+  /// No description provided for @packStopCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} stops'**
+  String packStopCount(int count);
+
+  /// No description provided for @packNextDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Next direction'**
+  String get packNextDirection;
+
+  /// No description provided for @packJumpDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to destination'**
+  String get packJumpDestination;
+
+  /// No description provided for @packVehicles.
+  ///
+  /// In en, this message translates to:
+  /// **'Buses on this route'**
+  String get packVehicles;
+
+  /// No description provided for @packVehicleStop.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} buses at {name}. Go to stop.'**
+  String packVehicleStop(int count, String name);
+
+  /// No description provided for @packNoVehicles.
+  ///
+  /// In en, this message translates to:
+  /// **'No vehicle positions reported'**
+  String get packNoVehicles;
+
+  /// No description provided for @packDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get packDirection;
+
+  /// No description provided for @packSampleThird.
+  ///
+  /// In en, this message translates to:
+  /// **'Civic Market'**
+  String get packSampleThird;
+
+  /// No description provided for @packSampleFourth.
+  ///
+  /// In en, this message translates to:
+  /// **'Riverfront'**
+  String get packSampleFourth;
+
+  /// No description provided for @packSampleFifth.
+  ///
+  /// In en, this message translates to:
+  /// **'Art Museum'**
+  String get packSampleFifth;
+
+  /// No description provided for @packSampleSixth.
+  ///
+  /// In en, this message translates to:
+  /// **'Harbor terminal'**
+  String get packSampleSixth;
+
+  /// No description provided for @packSampleStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Change sample journey'**
+  String get packSampleStatus;
+
+  /// No description provided for @packSampleWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a bus'**
+  String get packSampleWaiting;
+
+  /// No description provided for @packSampleRiding.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination selected'**
+  String get packSampleRiding;
+
+  /// No description provided for @packSamplePaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts paused'**
+  String get packSamplePaused;
+
+  /// No description provided for @packSampleLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Getting arrivals'**
+  String get packSampleLoading;
+
+  /// No description provided for @packSampleQuiet.
+  ///
+  /// In en, this message translates to:
+  /// **'No vehicle reports'**
+  String get packSampleQuiet;
+
+  /// No description provided for @packSampleBus.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample bus · {name}'**
+  String packSampleBus(String name);
+
+  /// No description provided for @packRouteTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Route tools'**
+  String get packRouteTools;
+
+  /// No description provided for @packRouteChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'This pack can display whether you chose a stop or paused an alert on this screen. It cannot read coordinates or change tracking in the background.'**
+  String get packRouteChanges;
+
+  /// No description provided for @packSampleOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample only. Nothing was saved or started.'**
+  String get packSampleOnly;
+
+  /// No description provided for @packWorkbench.
+  ///
+  /// In en, this message translates to:
+  /// **'Component workshop'**
+  String get packWorkbench;
+
+  /// No description provided for @packWorkbenchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Design the inside of a stop, arrival or route header. Tap a field in the sample to edit it.'**
+  String get packWorkbenchHint;
+
+  /// No description provided for @packRouteHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Route header'**
+  String get packRouteHeader;
+
+  /// No description provided for @packRouteItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop row'**
+  String get packRouteItem;
+
+  /// No description provided for @packEnableItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrange the name, ETA, live vehicles and actions for each stop. YABus keeps the list in route order.'**
+  String get packEnableItem;
+
+  /// No description provided for @packEnableHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a heading, live vehicle strip and controls above the stop list. Creating a header also enables stop rows.'**
+  String get packEnableHeader;
+
+  /// No description provided for @packEnableStation.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no departures block. Starting this row also enables a station board.'**
+  String get packEnableStation;
+
+  /// No description provided for @packStartTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Start composing'**
+  String get packStartTree;
+
+  /// No description provided for @packDisableTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove customization'**
+  String get packDisableTree;
+
+  /// No description provided for @packDisableRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove both the route header and stop layout? Your home and arrivals will stay as they are.'**
+  String get packDisableRoute;
+
+  /// No description provided for @packTreeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Component tree'**
+  String get packTreeTitle;
+
+  /// No description provided for @packEditComponent.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit component'**
+  String get packEditComponent;
+
+  /// No description provided for @packTreeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a row to edit. Use ⋮ to nest, move or reuse it. Time and stop name must stay visible.'**
+  String get packTreeHint;
+
+  /// No description provided for @packPickInPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Select directly in the sample'**
+  String get packPickInPreview;
+
+  /// No description provided for @packTryInteractions.
+  ///
+  /// In en, this message translates to:
+  /// **'Try interactions'**
+  String get packTryInteractions;
+
+  /// No description provided for @packEditEveryUse.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing all uses of {name}'**
+  String packEditEveryUse(String name);
+
+  /// No description provided for @packTreeRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to layout'**
+  String get packTreeRoot;
+
+  /// No description provided for @packReuse.
+  ///
+  /// In en, this message translates to:
+  /// **'Reuse a component'**
+  String get packReuse;
+
+  /// No description provided for @packExtract.
+  ///
+  /// In en, this message translates to:
+  /// **'Make reusable'**
+  String get packExtract;
+
+  /// No description provided for @packComponentId.
+  ///
+  /// In en, this message translates to:
+  /// **'Component ID'**
+  String get packComponentId;
+
+  /// No description provided for @packIdentifierHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Start with a lowercase letter. Use a–z, 0–9 and hyphens, up to 24 characters.'**
+  String get packIdentifierHint;
+
+  /// No description provided for @packDetach.
+  ///
+  /// In en, this message translates to:
+  /// **'Make a local copy'**
+  String get packDetach;
+
+  /// No description provided for @packModifyAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit shared content'**
+  String get packModifyAll;
+
+  /// No description provided for @packClonePiece.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate'**
+  String get packClonePiece;
+
+  /// No description provided for @packNestPiece.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrap in a group'**
+  String get packNestPiece;
+
+  /// No description provided for @packMovePiece.
+  ///
+  /// In en, this message translates to:
+  /// **'Move into…'**
+  String get packMovePiece;
+
+  /// No description provided for @packAddPiece.
+  ///
+  /// In en, this message translates to:
+  /// **'Add component'**
+  String get packAddPiece;
+
+  /// No description provided for @packNoContainer.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrap a component in a group first.'**
+  String get packNoContainer;
+
+  /// No description provided for @packRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Row'**
+  String get packRow;
+
+  /// No description provided for @packColumn.
+  ///
+  /// In en, this message translates to:
+  /// **'Column'**
+  String get packColumn;
+
+  /// No description provided for @packWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Flow'**
+  String get packWrap;
+
+  /// No description provided for @packDataField.
+  ///
+  /// In en, this message translates to:
+  /// **'Data field'**
+  String get packDataField;
+
+  /// No description provided for @packSymbol.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon'**
+  String get packSymbol;
+
+  /// No description provided for @packButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Action button'**
+  String get packButton;
+
+  /// No description provided for @packFleet.
+  ///
+  /// In en, this message translates to:
+  /// **'Vehicle strip'**
+  String get packFleet;
+
+  /// No description provided for @packStopVehicles.
+  ///
+  /// In en, this message translates to:
+  /// **'Vehicles at stop'**
+  String get packStopVehicles;
+
+  /// No description provided for @packStopLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop name'**
+  String get packStopLabel;
+
+  /// No description provided for @packOrdinal.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop number'**
+  String get packOrdinal;
+
+  /// No description provided for @packStopsTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop count'**
+  String get packStopsTotal;
+
+  /// No description provided for @packBranch.
+  ///
+  /// In en, this message translates to:
+  /// **'Condition'**
+  String get packBranch;
+
+  /// No description provided for @packInverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Show when false'**
+  String get packInverse;
+
+  /// No description provided for @packConditionDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark mode'**
+  String get packConditionDark;
+
+  /// No description provided for @packConditionExpanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Expanded'**
+  String get packConditionExpanded;
+
+  /// No description provided for @packConditionVehicle.
+  ///
+  /// In en, this message translates to:
+  /// **'Vehicles reported'**
+  String get packConditionVehicle;
+
+  /// No description provided for @packConditionTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts available'**
+  String get packConditionTrip;
+
+  /// No description provided for @packConditionDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'At selected destination'**
+  String get packConditionDestination;
+
+  /// No description provided for @packConditionBoarding.
+  ///
+  /// In en, this message translates to:
+  /// **'At chosen boarding stop'**
+  String get packConditionBoarding;
+
+  /// No description provided for @packConditionAlert.
+  ///
+  /// In en, this message translates to:
+  /// **'Service alert'**
+  String get packConditionAlert;
+
+  /// No description provided for @packConditionFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First stop'**
+  String get packConditionFirst;
+
+  /// No description provided for @packConditionLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last stop'**
+  String get packConditionLast;
+
+  /// No description provided for @packConditionOdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Odd stop number'**
+  String get packConditionOdd;
+
+  /// No description provided for @packSurface.
+  ///
+  /// In en, this message translates to:
+  /// **'Surface'**
+  String get packSurface;
+
+  /// No description provided for @packOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'Outline'**
+  String get packOutline;
+
+  /// No description provided for @packInset.
+  ///
+  /// In en, this message translates to:
+  /// **'Padding'**
+  String get packInset;
+
+  /// No description provided for @packRadius.
+  ///
+  /// In en, this message translates to:
+  /// **'Corner radius'**
+  String get packRadius;
+
+  /// No description provided for @packWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Flexible width in row'**
+  String get packWeight;
+
+  /// No description provided for @packAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get packAuto;
+
+  /// No description provided for @packFold.
+  ///
+  /// In en, this message translates to:
+  /// **'Stack below this width'**
+  String get packFold;
+
+  /// No description provided for @packAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Alignment'**
+  String get packAlign;
+
+  /// No description provided for @packStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get packStart;
+
+  /// No description provided for @packCenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Center'**
+  String get packCenter;
+
+  /// No description provided for @packEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End'**
+  String get packEnd;
+
+  /// No description provided for @packSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get packSize;
+
+  /// No description provided for @packCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Caption'**
+  String get packCaption;
+
+  /// No description provided for @packInkRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Foreground'**
+  String get packInkRole;
+
+  /// No description provided for @packMuted.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtle'**
+  String get packMuted;
+
+  /// No description provided for @packLabelButton.
+  ///
+  /// In en, this message translates to:
+  /// **'With label'**
+  String get packLabelButton;
+
+  /// No description provided for @packSelectTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose up to three. Select in display order.'**
+  String get packSelectTool;
+
+  /// No description provided for @packTapAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a row'**
+  String get packTapAction;
+
+  /// No description provided for @packTapOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open directly'**
+  String get packTapOpen;
+
+  /// No description provided for @packTapExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Unfold actions'**
+  String get packTapExpand;
+
+  /// No description provided for @packTapExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Unfolding adds missing controls. The native menu stays available.'**
+  String get packTapExplain;
+
+  /// No description provided for @packDirectionsPlacement.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction switcher'**
+  String get packDirectionsPlacement;
+
+  /// No description provided for @packAbove.
+  ///
+  /// In en, this message translates to:
+  /// **'Top'**
+  String get packAbove;
+
+  /// No description provided for @packBelow.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom'**
+  String get packBelow;
+
+  /// No description provided for @packSelector.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get packSelector;
+
+  /// No description provided for @packMapPlacement.
+  ///
+  /// In en, this message translates to:
+  /// **'Map on wide screens'**
+  String get packMapPlacement;
+
+  /// No description provided for @packLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get packLeft;
+
+  /// No description provided for @packRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get packRight;
+
+  /// No description provided for @packRouteOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout and gestures'**
+  String get packRouteOptions;
+
+  /// No description provided for @packProtectedFields.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep one visible stop name and ETA. Arrival rows also require the route and direction. Move these fields instead of deleting or hiding them.'**
+  String get packProtectedFields;
+
+  /// No description provided for @packExpandRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep a visible way to open the stop and content that changes when expanded.'**
+  String get packExpandRequired;
+
+  /// No description provided for @packComponentLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'This tree is too deep or large. Try fewer layers or extract a group first.'**
+  String get packComponentLimit;
+
+  /// No description provided for @packInvalidTemplate.
+  ///
+  /// In en, this message translates to:
+  /// **'That change cannot be applied'**
+  String get packInvalidTemplate;
+
+  /// No description provided for @packTapSample.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a field to edit'**
+  String get packTapSample;
+
+  /// No description provided for @packAddExpansion.
+  ///
+  /// In en, this message translates to:
+  /// **'Expandable group'**
+  String get packAddExpansion;
+
+  /// No description provided for @packBackToTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to components'**
+  String get packBackToTree;
+
+  /// No description provided for @packBare.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get packBare;
+
+  /// No description provided for @packAccent.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent'**
+  String get packAccent;
+
+  /// No description provided for @packArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrow'**
+  String get packArrow;
+
+  /// No description provided for @packTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer'**
+  String get packTransfer;
+
+  /// No description provided for @packFlag.
+  ///
+  /// In en, this message translates to:
+  /// **'Flag'**
+  String get packFlag;
+
+  /// No description provided for @packWalk.
+  ///
+  /// In en, this message translates to:
+  /// **'Walk'**
+  String get packWalk;
+
+  /// No description provided for @packRail.
+  ///
+  /// In en, this message translates to:
+  /// **'Rail'**
+  String get packRail;
+
+  /// No description provided for @packStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Typography'**
+  String get packStyle;
+
+  /// No description provided for @packSourceField.
+  ///
+  /// In en, this message translates to:
+  /// **'Display'**
+  String get packSourceField;
+
+  /// No description provided for @packToolAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Action'**
+  String get packToolAction;
+
+  /// No description provided for @packTreeUnlinked.
+  ///
+  /// In en, this message translates to:
+  /// **'This arrival row needs a source. Enable the station board to continue? You can also cancel and restore a departures block.'**
+  String get packTreeUnlinked;
+
+  /// No description provided for @packKeepTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to draft'**
+  String get packKeepTree;
+
+  /// No description provided for @packDirectionExample.
+  ///
+  /// In en, this message translates to:
+  /// **'To {name}'**
+  String packDirectionExample(String name);
+
+  /// No description provided for @packChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Branch on a condition'**
+  String get packChoose;
+
+  /// No description provided for @packChooseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Both versions start the same. Edit each side independently. Required information must stay visible in both.'**
+  String get packChooseHint;
+
+  /// No description provided for @packChooseYes.
+  ///
+  /// In en, this message translates to:
+  /// **'If true'**
+  String get packChooseYes;
+
+  /// No description provided for @packChooseNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Otherwise'**
+  String get packChooseNo;
+
+  /// No description provided for @packKeepYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep only the first branch'**
+  String get packKeepYes;
+
+  /// No description provided for @packKeepNo.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep only the second branch'**
+  String get packKeepNo;
+
+  /// No description provided for @packBoardHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Boarding stop'**
+  String get packBoardHere;
+
+  /// No description provided for @packExitHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get packExitHere;
+
+  /// No description provided for @packVehiclesOnMap.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported buses'**
+  String get packVehiclesOnMap;
+
+  /// No description provided for @packCaseFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.'**
+  String get packCaseFailed;
+
+  /// No description provided for @packLayers.
+  ///
+  /// In en, this message translates to:
+  /// **'Display layers'**
+  String get packLayers;
+
+  /// No description provided for @packLayerHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Display only, for this visit. No settings or trips change.'**
+  String get packLayerHint;
+
+  /// No description provided for @packNewLayer.
+  ///
+  /// In en, this message translates to:
+  /// **'New display switch'**
+  String get packNewLayer;
+
+  /// No description provided for @packLayerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Display name'**
+  String get packLayerTitle;
+
+  /// No description provided for @packLayerChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch: {name}'**
+  String packLayerChoice(String name);
+
+  /// No description provided for @packLayerInitial.
+  ///
+  /// In en, this message translates to:
+  /// **'Show initially'**
+  String get packLayerInitial;
+
+  /// No description provided for @packLayerRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Removing its last use also removes the switch.'**
+  String get packLayerRemove;
+
+  /// No description provided for @packBoardView.
+  ///
+  /// In en, this message translates to:
+  /// **'Change how stops are shown'**
+  String get packBoardView;
+
+  /// No description provided for @packReplaceComponent.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace with a shared component'**
+  String get packReplaceComponent;
+
+  /// No description provided for @packTextWeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Text weight'**
+  String get packTextWeight;
+
+  /// No description provided for @packBold.
+  ///
+  /// In en, this message translates to:
+  /// **'Bold'**
+  String get packBold;
+
+  /// No description provided for @packLayerSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Display layers: {count}. They only affect this visit.'**
+  String packLayerSummary(int count);
+
+  /// No description provided for @packSourceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'This field comes from YABus. Change its appearance or move it, but keep it visible.'**
+  String get packSourceRequired;
+
+  /// No description provided for @packUsesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a surface to preview this component there. Counts include hidden branches.'**
+  String get packUsesHint;
+
+  /// No description provided for @packSampleChooseStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a sample stop'**
+  String get packSampleChooseStop;
+
+  /// No description provided for @packSampleDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Trip reminders off'**
+  String get packSampleDisabled;
+
+  /// No description provided for @packSampleAllStops.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all six sample stops'**
+  String get packSampleAllStops;
 }
 
 class _AppLocalizationsDelegate

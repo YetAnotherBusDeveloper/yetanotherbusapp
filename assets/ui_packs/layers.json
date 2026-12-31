@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "id": "yabus.layers",
+  "version": 2,
+  "name": {"zh": "車窗筆記", "en": "Window Notes"},
+  "author": "YABus",
+  "description": {
+    "zh": "陌生路線用大字看站名和方向；熟悉之後，點圖層改成速讀清單，另可展開全線的時刻與收藏操作。不用先收藏。",
+    "en": "Read the stops like a guide. Use Layers to switch the whole route to a compact list or add controls to every stop. No favorites needed."
+  },
+  "theme": {
+    "seed": "#1D5C8A",
+    "shape": "square",
+    "timeRadius": 14,
+    "cardRadius": 16,
+    "spacing": "regular",
+    "light": {
+      "primary": "#1A5480",
+      "onPrimary": "#FFFFFF",
+      "background": "#D6E9F6",
+      "card": "#FFFFFF",
+      "text": "#10283A",
+      "mutedText": "#46606F",
+      "border": "#B4D0E2"
+    },
+    "dark": {
+      "primary": "#97CDF3",
+      "onPrimary": "#06243A",
+      "background": "#0D151B",
+      "card": "#18242D",
+      "text": "#E4F0F8",
+      "mutedText": "#A5B8C5",
+      "border": "#30434F"
+    }
+  },
+  "surfaces": {
+    "route": {
+      "layers": [
+        {
+          "key": "compact",
+          "label": {"zh": "速讀清單", "en": "Compact list"}
+        },
+        {
+          "key": "tools",
+          "label": {"zh": "每站顯示常用操作", "en": "Tools on each stop"}
+        }
+      ],
+      "directions": "top",
+      "dock": ["map", "info"],
+      "gap": 6,
+      "header": {
+        "type": "column",
+        "gap": 8,
+        "children": [
+          {"type": "use", "id": "guide", "when": "!layer.compact"},
+          {
+            "type": "wrap",
+            "gap": 6,
+            "when": "layer.tools",
+            "children": [
+              {"type": "button", "action": "saveRoute", "look": "label"},
+              {"type": "button", "action": "trip", "look": "label", "when": "tripEnabled"}
+            ]
+          }
+        ]
+      },
+      "item": {
+        "type": "column",
+        "gap": 4,
+        "children": [
+          {
+            "type": "choose",
+            "test": "layer.compact",
+            "children": [
+              {"type": "use", "id": "line"},
+              {"type": "use", "id": "card"}
+            ]
+          },
+          {"type": "use", "id": "shortcuts", "when": "layer.tools"}
+        ]
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "guide",
+      "body": {
+        "type": "row",
+        "align": "center",
+        "tone": "ink",
+        "inset": 14,
+        "gap": 12,
+        "children": [
+          {"type": "icon", "name": "bus", "size": 32},
+          {"type": "field", "bind": "route", "style": "headline", "weight": 2},
+          {"type": "field", "bind": "stops", "style": "title"},
+          {"type": "button", "action": "nextDirection"}
+        ]
+      }
+    },
+    {
+      "id": "line",
+      "body": {
+        "type": "row",
+        "gap": 12,
+        "align": "center",
+        "children": [
+          {"type": "eta", "times": "plain", "size": 48},
+          {"type": "field", "bind": "stop", "style": "body"},
+          {"type": "icon", "name": "arrow", "ink": "muted"}
+        ]
+      }
+    },
+    {
+      "id": "card",
+      "body": {
+        "type": "column",
+        "inset": 14,
+        "tone": "card",
+        "gap": 12,
+        "children": [
+          {
+            "type": "row",
+            "gap": 14,
+            "align": "center",
+            "children": [
+              {
+                "type": "column",
+                "gap": 4,
+                "children": [
+                  {"type": "field", "bind": "number", "ink": "muted", "style": "caption"},
+                  {"type": "field", "bind": "stop", "style": "headline"}
+                ]
+              },
+              {"type": "eta", "size": 66}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "shortcuts",
+      "body": {
+        "type": "wrap",
+        "gap": 4,
+        "children": [
+          {"type": "button", "action": "schedule", "look": "label"},
+          {"type": "button", "action": "favorite"},
+          {"type": "button", "action": "remind", "when": "tripEnabled"}
+        ]
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "explore",
+      "title": {"zh": "認識路線", "en": "Explore"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "從哪一站出發？", "en": "Where to start?"}
+        },
+        {
+          "type": "actions",
+          "items": ["nearby", "map", "search"]
+        },
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["metro", "tra", "thsr", "youbike"]
+        }
+      ]
+    }
+  ]
+}

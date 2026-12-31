@@ -29,10 +29,15 @@ jobs:
   verify:
     name: Verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up patched Node.js
         uses: actions/setup-node@v5
@@ -58,6 +63,19 @@ jobs:
       - name: Analyze
         run: flutter analyze
 
+      - name: Check immutable UI Pack versions against the PR base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git cat-file -e "$BASE_COMMIT^{commit}"
+          if git cat-file -e "$BASE_COMMIT:assets/ui_packs" 2>/dev/null; then
+            baseline="$(mktemp -d)"
+            git archive "$BASE_COMMIT" assets/ui_packs | tar -xf - -C "$baseline"
+            dart run tool/build_ui_pack_marketplace.dart --check-versions "$baseline/assets/ui_packs"
+          fi
+
       - name: Test
         run: flutter test
 
@@ -68,12 +86,17 @@ jobs:
           test/favorite_groups_sync_test.dart
           test/onboarding_screen_test.dart
           test/settings_navigation_test.dart
+          test/ui_packs/studio_test.dart
+          test/ui_packs/pack_library_test.dart
 
       - name: Test iOS signing checks without credentials
         run: python3 -m unittest discover -s ios/scripts
 
-      - name: Test route geometry and geolocation on Web
-        run: flutter test --platform chrome test/route_path_points_test.dart test/web/user_location_browser.dart
+      - name: Test route geometry, geolocation and UI packs on Web
+        run: >-
+          flutter test --platform chrome
+          test/route_path_points_test.dart test/web/user_location_browser.dart
+          test/ui_packs/pack_portability_test.dart
 
   build-android:
     name: Build Android APK
@@ -375,6 +398,9 @@ jobs:
           --dart-define=YABUS_GOOGLE_WEB_CLIENT_ID=${{ env.YABUS_GOOGLE_WEB_CLIENT_ID }}
           --dart-define=YABUS_GOOGLE_IOS_CLIENT_ID=${{ env.YABUS_GOOGLE_IOS_CLIENT_ID }}
           --dart-define=APP_NIGHTLY_ARTIFACT=web-release
+
+      - name: Build reviewed UI Pack Marketplace
+        run: dart run tool/build_ui_pack_marketplace.dart
 
       - name: Stamp web build (sw.js cache version + version.json)
         shell: bash

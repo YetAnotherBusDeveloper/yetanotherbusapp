@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "id": "yabus.shifts",
+  "version": 2,
+  "name": {"zh": "通勤三幕", "en": "Three shifts"},
+  "author": "YABus",
+  "description": {
+    "zh": "早上先看常搭的車，白天從附近出發，傍晚把轉乘排上來。",
+    "en": "Saved rides in the morning, nearby stops by day, connections after work."
+  },
+  "theme": {
+    "seed": "#0B6E69",
+    "shape": "soft",
+    "spacing": "compact",
+    "timeRadius": 16,
+    "light": {
+      "primary": "#0B5F5B",
+      "onPrimary": "#FFFFFF",
+      "background": "#D5EAE6",
+      "card": "#FFFFFF",
+      "text": "#0E2B2A",
+      "mutedText": "#44605E",
+      "border": "#B7D5D0"
+    },
+    "dark": {
+      "primary": "#82D5CB",
+      "onPrimary": "#06302D",
+      "background": "#0C1817",
+      "card": "#172725",
+      "text": "#E2F2EF",
+      "mutedText": "#A2BBB7",
+      "border": "#2F4744"
+    }
+  },
+  "surfaces": {
+    "transit": {"mobile": "express"},
+    "search": {"input": "bottom", "badge": "trailing"},
+    "station": {"sides": "overview", "layout": "board"}
+  },
+  "pages": [
+    {
+      "id": "today",
+      "title": {"zh": "今天", "en": "Today"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "早安，車快來了", "en": "Good morning"},
+          "when": "time:05:30-10:00"
+        },
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "出去走走", "en": "Out and about"},
+          "when": "time:10:00-17:00"
+        },
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "下班回家", "en": "Heading home"},
+          "when": "time:17:00-05:30"
+        },
+        {
+          "type": "actions",
+          "when": "time:10:00-17:00",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
+        {"type": "departures", "layout": "board", "limit": 3, "when": "hasFavorites"},
+        {
+          "type": "actions",
+          "when": "!hasFavorites",
+          "items": ["favorites"]
+        },
+        {
+          "type": "actions",
+          "when": "time:17:00-05:30",
+          "layout": "pills",
+          "items": ["metro", "tra", "youbike"]
+        },
+        {
+          "type": "actions",
+          "items": ["search", "nearby", "map"],
+          "when": "!time:10:00-17:00"
+        },
+        {
+          "type": "actions",
+          "items": ["search"],
+          "when": "time:10:00-17:00"
+        },
+        {
+          "type": "toggle",
+          "key": "extra",
+          "label": {"zh": "其他工具", "en": "More tools"}
+        },
+        {
+          "type": "actions",
+          "when": "flag.extra",
+          "items": ["thsr", "favorites"]
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../ui_packs/pack_library.dart';
 import 'android_home_integration.dart';
 import 'announcement_models.dart';
 import 'announcement_reaction_service.dart';
@@ -18,6 +19,7 @@ import 'android_trip_monitor.dart';
 import 'app_analytics.dart';
 import 'app_build_info.dart';
 import 'app_launch_service.dart';
+import 'app_routes.dart';
 import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
@@ -97,6 +99,9 @@ class AppController extends ChangeNotifier {
 
   final BusRepository repository;
   final StorageService storage;
+  // Device-local appearance only. The shell listens independently of account
+  // sync, transit data and rootRevision.
+  final uiPacks = PackLibrary();
   final AppAnalytics analytics;
   final AppBuildInfo buildInfo;
   final AppUpdateService appUpdateService;
@@ -362,13 +367,21 @@ class AppController extends ChangeNotifier {
   }
 
   /// Only authoritative appearance and entry decisions belong before runApp.
-  Future<void> initializeForFirstFrame() =>
-      _bootstrapFuture ??= _loadBootstrap();
+  Future<void> initializeForFirstFrame({String? initialRoute}) =>
+      _bootstrapFuture ??= _loadBootstrap(initialRoute);
 
-  Future<void> _loadBootstrap() async {
+  Future<void> _loadBootstrap(String? initialRoute) async {
     _settings = await storage.loadSettings();
     AppHaptics.setEnabled(_settings.enableHapticFeedback);
     _settingsLastModifiedAtMs = await storage.loadSettingsLastModifiedAtMs();
+    if (!_disposed && !needsOnboarding) {
+      await uiPacks.restore(
+        studioOnly:
+            initialRoute != null &&
+            initialRoute != AppRoutes.home &&
+            parseAppRoute(initialRoute).kind == AppRouteKind.uiPacks,
+      );
+    }
     if (_disposed) return;
     _initialized = true;
     notifyListeners();
@@ -2780,6 +2793,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
+    await uiPacks.restore();
     _settings = _settings.copyWith(
       hasCompletedOnboarding: true,
       repeatsOnboarding: false,
@@ -5037,6 +5051,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    uiPacks.dispose();
     _cancelScheduledAccountSync();
     _wearEventSubscription?.cancel();
     _rootRevision.dispose();

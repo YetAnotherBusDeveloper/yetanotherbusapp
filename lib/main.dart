@@ -46,7 +46,9 @@ Future<void> main(List<String> args) async {
       authService: AuthService(),
       accountSyncService: AccountSyncService(),
     );
-    await controller.initializeForFirstFrame();
+    await controller.initializeForFirstFrame(
+      initialRoute: widgetsBinding.platformDispatcher.defaultRouteName,
+    );
     final automaticSeedPath = automaticBackgroundColorPath(controller.settings);
     final cachedSeed = await controller.storage.loadBackgroundColorCache(
       automaticSeedPath,

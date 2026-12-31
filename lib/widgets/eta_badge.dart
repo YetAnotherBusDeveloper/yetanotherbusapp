@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/departure_style.dart';
+import '../core/readability.dart';
 import '../core/models.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
@@ -12,6 +14,8 @@ class EtaBadge extends StatefulWidget {
     required this.alwaysShowSeconds,
     this.size = 58,
     this.isLoading = false,
+    this.style,
+    this.refreshFraction,
     super.key,
   });
 
@@ -19,6 +23,8 @@ class EtaBadge extends StatefulWidget {
   final bool alwaysShowSeconds;
   final double size;
   final bool isLoading;
+  final DepartureStyle? style;
+  final double? refreshFraction;
 
   @override
   State<EtaBadge> createState() => _EtaBadgeState();
@@ -78,7 +84,51 @@ class _EtaBadgeState extends State<EtaBadge> {
       minutesText: l10n.etaMinutes,
       minutesSecondsText: l10n.etaMinutesSeconds,
     );
-    final fontSize = size * 0.24;
+    final style = widget.style;
+    final ring = style?.times == DepartureTimeStyle.ring;
+    final plain = style?.times == DepartureTimeStyle.plain;
+    // Packs lead with the number; the native list keeps its compact label.
+    final fontSize = size * (style == null ? .24 : .3);
+    final base = isLoading
+        ? theme.colorScheme.surfaceContainerHighest
+        : eta.backgroundColor;
+    final ink = isLoading
+        ? theme.colorScheme.onSurfaceVariant
+        : eta.foregroundColor;
+    // Plain times sit on a card or directly on the page.
+    final face = ring || plain
+        ? _standaloneInk(base, theme.colorScheme, [
+            theme.colorScheme.surface,
+            if (plain) theme.scaffoldBackgroundColor,
+          ])
+        : null;
+    final foreground = style == null ? ink : face ?? legibleInk(base, ink);
+    final radius = (style?.timeRadius ?? size * (ring ? .5 : .31)).clamp(
+      0.0,
+      size / 2,
+    );
+    final remaining = widget.refreshFraction;
+    final text = isLoading ? l10n.etaLoading : eta.text;
+    final label = AnimatedSwitcher(
+      duration: AppMotion.duration(context),
+      switchInCurve: AppMotion.curve,
+      switchOutCurve: AppMotion.curve,
+      child: _EtaBadgeText(
+        key: ValueKey((isLoading, text)),
+        text: text,
+        numeralScale: style == null
+            ? null
+            : plain
+            ? 1.8
+            : 1.45,
+        style: TextStyle(
+          color: foreground,
+          fontWeight: FontWeight.w700,
+          fontSize: fontSize,
+          height: 1.1,
+        ),
+      ),
+    );
 
     final updatedAt = stopRealtimeUpdatedAt(stop);
     return Tooltip(
@@ -94,36 +144,52 @@ class _EtaBadgeState extends State<EtaBadge> {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isLoading
-              ? theme.colorScheme.surfaceContainerHighest
-              : eta.backgroundColor,
-          borderRadius: BorderRadius.circular(size * 0.31),
+          color: plain
+              ? Colors.transparent
+              : ring
+              ? theme.colorScheme.surface
+              : base,
+          borderRadius: BorderRadius.circular(radius),
+          border: ring ? Border.all(color: face!, width: 2) : null,
         ),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: size * 0.08),
-          child: AnimatedSwitcher(
-            duration: AppMotion.duration(context),
-            switchInCurve: AppMotion.curve,
-            switchOutCurve: AppMotion.curve,
-            child: _EtaBadgeText(
-              key: ValueKey((
-                isLoading,
-                isLoading ? l10n.etaLoading : eta.text,
-              )),
-              text: isLoading ? l10n.etaLoading : eta.text,
-              style: TextStyle(
-                color: isLoading
-                    ? theme.colorScheme.onSurfaceVariant
-                    : eta.foregroundColor,
-                fontWeight: FontWeight.w700,
-                fontSize: fontSize,
-                height: 1.1,
-              ),
-            ),
-          ),
+          // Progress follows the existing one-second clock; no second timer
+          // or frame-by-frame animation for a row of stops.
+          child: ring && remaining != null && !AppMotion.isReduced(context)
+              ? Stack(
+                  alignment: Alignment.center,
+                  fit: StackFit.expand,
+                  children: [
+                    label,
+                    Align(
+                      alignment: const Alignment(0, .78),
+                      child: SizedBox(
+                        width: size * .45 * remaining.clamp(0.0, 1.0),
+                        height: 2,
+                        child: ColoredBox(color: foreground),
+                      ),
+                    ),
+                  ],
+                )
+              : label,
         ),
       ),
     );
+  }
+
+  // Keep the host's red/orange urgency cues when removing the badge fill.
+  // A light background may need a darker shade of the same warning color.
+  Color _standaloneInk(Color base, ColorScheme colors, List<Color> grounds) {
+    if (base == colors.surfaceContainerHighest) return colors.onSurfaceVariant;
+    if (base == colors.primaryContainer) return colors.primary;
+    for (final step in [0.0, .25, .5, .75]) {
+      final candidate = Color.lerp(base, colors.onSurface, step)!;
+      if (grounds.every((ground) => colorContrast(candidate, ground) >= 4.5)) {
+        return candidate;
+      }
+    }
+    return colors.onSurface;
   }
 }
 
@@ -194,14 +260,51 @@ class GenericEtaBadge extends StatelessWidget {
 }
 
 class _EtaBadgeText extends StatelessWidget {
-  const _EtaBadgeText({required this.text, required this.style, super.key});
+  const _EtaBadgeText({
+    required this.text,
+    required this.style,
+    this.numeralScale,
+    super.key,
+  });
+
+  static final _amount = RegExp(r'^(\d+)(\D+)$');
 
   final String text;
+
+  /// Enlarges the number of a "6 min" label over its unit.
+  final double? numeralScale;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
     final hasNewline = text.contains('\n');
+    final amount = numeralScale == null ? null : _amount.firstMatch(text);
+    if (amount != null) {
+      final size = style.fontSize!;
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: amount[1],
+                style: TextStyle(
+                  fontSize: size * numeralScale!,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              TextSpan(
+                text: amount[2],
+                style: TextStyle(fontSize: size * .8),
+              ),
+            ],
+          ),
+          softWrap: false,
+          maxLines: 1,
+          style: style.copyWith(height: 1),
+        ),
+      );
+    }
     final isSingleToken = !text.contains(RegExp(r'\s'));
     if (isSingleToken || hasNewline) {
       return FittedBox(

@@ -3867,6 +3867,617 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get packStudio => '介面工坊';
+
+  @override
+  String get packStudioHint => '自訂首頁、到站列、路線詳情與運具導覽。原本的收藏和版面都保留。';
+
+  @override
+  String get packOriginal => 'YABus 原版';
+
+  @override
+  String get packRestore => '回到原版';
+
+  @override
+  String get packRecoverNote => '上次的介面包未能正常開啟，已回到原版。收藏與設定都還在。';
+
+  @override
+  String get packClassicHint => '經典卡片的選擇會在切回原版後生效。';
+
+  @override
+  String get packInUse => '使用中';
+
+  @override
+  String get packOnDevice => '已安裝';
+
+  @override
+  String get packShelf => '我的介面包';
+
+  @override
+  String get packCatalog => '隨附精選';
+
+  @override
+  String get packCatalogHint => '離線也能預覽。不同的首頁，共用同一份乘車資料。';
+
+  @override
+  String get packBundled => '隨 App 提供';
+
+  @override
+  String get packPreviouslyBundled => '先前收錄的版本';
+
+  @override
+  String get packLocal => '本機匯入';
+
+  @override
+  String get packAuthor => '作者';
+
+  @override
+  String get packDetails => '介面包資訊';
+
+  @override
+  String packPages(int count) {
+    return '$count 頁';
+  }
+
+  @override
+  String packFavorites(int count) {
+    return '$count 筆收藏';
+  }
+
+  @override
+  String get packNew => '製作介面';
+
+  @override
+  String get packImport => '匯入 JSON';
+
+  @override
+  String get packPreview => '預覽';
+
+  @override
+  String get packSample => '互動預覽・範例資料';
+
+  @override
+  String packPreviewOnly(String label) {
+    return '套用後可開啟「$label」。預覽不會開啟其他服務。';
+  }
+
+  @override
+  String get packSampleEmpty => '切換空白收藏';
+
+  @override
+  String get packSampleStop => '中央公園';
+
+  @override
+  String get packSampleStopTwo => '市立圖書館';
+
+  @override
+  String get packInstall => '只安裝';
+
+  @override
+  String get packInstallUse => '安裝並使用';
+
+  @override
+  String get packApply => '使用這個介面';
+
+  @override
+  String get packUpdate => '更新介面包';
+
+  @override
+  String get packUpdateAvailable => '有更新';
+
+  @override
+  String get packReview => '確認介面與資料';
+
+  @override
+  String get packAccessNone => '不使用收藏資料。';
+
+  @override
+  String get packAccessCount => '可在裝置上顯示收藏數量或依有無收藏調整版面。';
+
+  @override
+  String get packAccessLive => 'YABus 會在首頁顯示收藏及查詢即時到站。';
+
+  @override
+  String get packPrivacy => '介面包不能執行程式或傳送你的資料。可隨時切回原版。';
+
+  @override
+  String get packUnverified => '作者資訊由檔案提供，未經驗證。請先確認內容與來源。';
+
+  @override
+  String get packConflict => '已安裝相同或較新的版本。請提高版號或另存一份。';
+
+  @override
+  String get packSaved => '已安裝，可在「我的介面包」中使用。';
+
+  @override
+  String get packRollBack => '退回前一版';
+
+  @override
+  String packRollbackHint(int version) {
+    return '將退回 v$version，並移除目前版本。';
+  }
+
+  @override
+  String get packRemove => '解除安裝';
+
+  @override
+  String get packRemoveHint => '此裝置上的兩個版本都會移除。使用中的介面將切回原版。';
+
+  @override
+  String get packDamaged => '無法讀取的介面包';
+
+  @override
+  String get packCapacity => '最多可安裝 8 個介面包，請先移除一個。';
+
+  @override
+  String get packStorageError => '無法儲存介面變更。請檢查可用空間後重試。';
+
+  @override
+  String get packLoadError => '部分介面無法載入，其他介面仍可使用。';
+
+  @override
+  String get packStale => '版本已變更，請重新開啟介面包。';
+
+  @override
+  String get packEmpty => '目前沒有可顯示的區塊。';
+
+  @override
+  String get packShortcuts => '所有公車功能';
+
+  @override
+  String get packShare => '分享介面包';
+
+  @override
+  String get packCopy => '複製 JSON';
+
+  @override
+  String get packCopied => '已複製介面 JSON，不含你的乘車資料。';
+
+  @override
+  String get packShareError => '無法分享，請改用複製 JSON。';
+
+  @override
+  String get packReport => '回報介面問題';
+
+  @override
+  String get packEdit => '編輯版面';
+
+  @override
+  String get packFork => '另存並改編';
+
+  @override
+  String get packSource => '編輯 JSON';
+
+  @override
+  String get packInput => '在這裡貼上介面包 JSON';
+
+  @override
+  String get packInputHint => '僅接受 16 KiB 以內的 v1 JSON。驗證與預覽都在本機進行。';
+
+  @override
+  String get packSyntax => '無法解析 JSON。請檢查括號、逗號和引號。';
+
+  @override
+  String get packSchema => '不支援此規格版本。請使用 schema 1。';
+
+  @override
+  String get packUnknownField => '含有未支援的欄位。';
+
+  @override
+  String get packInvalid => '欄位遺漏、型別或內容不正確。';
+
+  @override
+  String get packLimit => '超過大小、數量或巢狀層數限制。';
+
+  @override
+  String get packDuplicate => '名稱或目的地重複。';
+
+  @override
+  String get packReference => '找不到參照的頁面或開關。';
+
+  @override
+  String get packUnreachable => '有頁面無法從首頁到達。';
+
+  @override
+  String get packName => '介面名稱';
+
+  @override
+  String get packNewName => '我的通勤頁';
+
+  @override
+  String get packAppearance => '版面風格';
+
+  @override
+  String get packSpacing => '間距';
+
+  @override
+  String get packCompact => '緊湊';
+
+  @override
+  String get packRegular => '標準';
+
+  @override
+  String get packAiry => '寬鬆';
+
+  @override
+  String get packMotion => '切頁淡入';
+
+  @override
+  String get packBlocks => '頁面區塊';
+
+  @override
+  String get packOtherScreens => '其他畫面';
+
+  @override
+  String get packAdd => '加入區塊';
+
+  @override
+  String get packUp => '往上移';
+
+  @override
+  String get packDown => '往下移';
+
+  @override
+  String get packActions => '捷徑';
+
+  @override
+  String get packText => '文字';
+
+  @override
+  String get packTime => '目前時間';
+
+  @override
+  String get packCount => '收藏數量';
+
+  @override
+  String get packRegions => '選取的地區';
+
+  @override
+  String get packDepartures => '收藏到站';
+
+  @override
+  String get packPanel => '群組';
+
+  @override
+  String get packSwitch => '開關';
+
+  @override
+  String get packDivider => '分隔線';
+
+  @override
+  String get packRows => '清單';
+
+  @override
+  String get packGrid => '方格';
+
+  @override
+  String get packPills => '按鈕';
+
+  @override
+  String get packBoard => '看板';
+
+  @override
+  String get packCards => '卡片';
+
+  @override
+  String get packLimitLabel => '顯示筆數';
+
+  @override
+  String get packDefaultColor => '跟隨 App';
+
+  @override
+  String get packDiscard => '放棄這次編輯？';
+
+  @override
+  String get packDiscardAction => '放棄';
+
+  @override
+  String get packEditorHint => '預覽後再決定是否安裝。進階設定可直接編輯 JSON。';
+
+  @override
+  String get packSearch => '自訂搜尋頁';
+
+  @override
+  String get packPreviewSearch => '預覽搜尋結果';
+
+  @override
+  String get packSearchHint => '調整公車搜尋頁的排版，不改變查詢內容與結果順序。';
+
+  @override
+  String get packInputBottom => '將搜尋框放在底部';
+
+  @override
+  String get packBadgeStart => '路線在左';
+
+  @override
+  String get packBadgeEnd => '路線在右';
+
+  @override
+  String get packBadgeAbove => '路線在上';
+
+  @override
+  String get packOpenFile => '選擇 .json 檔案';
+
+  @override
+  String get packSaveFile => '儲存 .json 檔案';
+
+  @override
+  String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
+
+  @override
+  String get packLive => '顯示或隱藏即時預覽';
+
+  @override
+  String get packLastValid => '上一次有效的預覽';
+
+  @override
+  String get packPriorThemes => '找回舊版主題';
+
+  @override
+  String get packPriorHint => '這台裝置有舊版主題。可逐一預覽轉換，不會覆寫原稿。';
+
+  @override
+  String get packConverted => '偵測到舊主題，將轉成可編輯的介面包。';
+
+  @override
+  String get packCleaned => '已整理貼上的格式，分享時會使用標準 JSON。';
+
+  @override
+  String get packConversionNote => '已轉換舊主題。僅套用首頁能支援的樣式；底列、到站警示色及其他頁面維持原生設定。';
+
+  @override
+  String packErrorLine(int line) {
+    return '第 $line 行';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return '是否想寫 $name？';
+  }
+
+  @override
+  String get packFilled => '底色';
+
+  @override
+  String get packRing => '外框';
+
+  @override
+  String get packPlain => '純文字';
+
+  @override
+  String get packFlow => '頁面與導覽';
+
+  @override
+  String get packAddPage => '新增頁面';
+
+  @override
+  String get packPageTitle => '頁面名稱';
+
+  @override
+  String get packRemovePage => '移除此頁和前往它的捷徑？離開導覽編輯器前可取消變更。';
+
+  @override
+  String get packStack => '逐頁進入';
+
+  @override
+  String get packStackHint => '關閉時使用頁籤。開啟時可按返回鍵，無入口的頁面會在第一頁加入捷徑。';
+
+  @override
+  String get packModeOrder => '運具列順序';
+
+  @override
+  String get packVisibility => '顯示條件';
+
+  @override
+  String get packAlways => '一律顯示';
+
+  @override
+  String get packIfSaved => '有收藏';
+
+  @override
+  String get packIfEmpty => '沒有收藏';
+
+  @override
+  String get packWide => '寬螢幕';
+
+  @override
+  String get packNarrow => '窄螢幕';
+
+  @override
+  String get packOn => '開';
+
+  @override
+  String get packOff => '關';
+
+  @override
+  String get packInitiallyOn => '預設開啟';
+
+  @override
+  String get packBody => '內文';
+
+  @override
+  String get packTitle => '標題';
+
+  @override
+  String get packHeadline => '大標題';
+
+  @override
+  String get packEyebrow => '小標';
+
+  @override
+  String get packSoft => '淺色底';
+
+  @override
+  String get packInk => '主色底';
+
+  @override
+  String get packReplaceColors => '取代自訂配色？';
+
+  @override
+  String get packReplaceColorsHint => '快速配色會取代這份草稿的亮色與暗色設定。已安裝的版本不會變動。';
+
+  @override
+  String packAuthorChanged(String name) {
+    return '原作者欄位是「$name」。請確認來源後再更新。';
+  }
+
+  @override
+  String get packNewAccess => '這一版使用更多收藏資訊';
+
+  @override
+  String get packMultiple => '多頁導覽';
+
+  @override
+  String get packIndependent => '不使用收藏資料';
+
+  @override
+  String get packNoMatches => '沒有符合條件的介面包。';
+
+  @override
+  String get packFilter => '篩選介面包';
+
+  @override
+  String get packGuide => '使用與創作說明';
+
+  @override
+  String get packGuideUse =>
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點向上箭頭可收起介面包工具列，點 YABus 旁的向下箭頭可重新顯示。點工具列的還原圖示就能回到原版。';
+
+  @override
+  String get packHideToolbar => '隱藏首頁介面包工具列';
+
+  @override
+  String get packShowToolbar => '顯示首頁介面包工具列';
+
+  @override
+  String get packToolbarHint => '適用於這台裝置上的所有介面包。收起後，點公車首頁左上角的向下箭頭，就能叫回捷徑與還原按鈕。';
+
+  @override
+  String get packGuideSubmit =>
+      '在預覽選單改編、複製或分享 JSON。投稿請將原創檔案放進 YABus 專案的 assets/ui_packs/ 並提出 GitHub PR，通過審查後隨 App 發行。';
+
+  @override
+  String get packGuideAI =>
+      '也可複製規格給 AI，描述想要的功能，再匯入回傳的 JSON。只複製公開規格與範例，不傳送收藏、行程或帳號。';
+
+  @override
+  String get packCopyBrief => '複製 AI 創作說明';
+
+  @override
+  String get packBriefCopied => '已複製規格與範例。';
+
+  @override
+  String get packCopyLink => '複製預覽連結';
+
+  @override
+  String get packStation => '自訂整站看板';
+
+  @override
+  String get packStationHint => '一次比較各側來車，或分頁查看。每班車保留原來的方向及站位。';
+
+  @override
+  String get packStationTabs => '依站位分頁';
+
+  @override
+  String get packStationOverview => '同時看各側';
+
+  @override
+  String get packPreviewStation => '預覽整站看板';
+
+  @override
+  String get packExpress => '精簡運具列';
+
+  @override
+  String get packExpressHint => '手機底列常駐前兩項運具，點第三格可選擇全部運具。';
+
+  @override
+  String get packEndRail => '寬螢幕導覽列靠右';
+
+  @override
+  String get packModeMenu => '切換運具';
+
+  @override
+  String get packMoreModes => '更多';
+
+  @override
+  String get packRedo => '重做';
+
+  @override
+  String get packPanelContents => '編輯群組內容';
+
+  @override
+  String get packUnlinkConditions => '即將移除其他區塊用到的開關。這些區塊會改成不受此開關限制。';
+
+  @override
+  String get packActionOrder => '捷徑順序';
+
+  @override
+  String get packFieldOrder => '搜尋結果欄位順序';
+
+  @override
+  String get packFieldStop => '符合的站名';
+
+  @override
+  String get packFieldRoute => '路線名稱';
+
+  @override
+  String get packFieldDetails => '補充資訊';
+
+  @override
+  String get packTimed => '依時段變換';
+
+  @override
+  String get packTimedHint => '部分區塊只在指定的本地時段顯示。可在預覽逐一試看，不會設定鬧鐘或背景工作。';
+
+  @override
+  String get packNow => '現在';
+
+  @override
+  String get packTimeStart => '選擇開始時間';
+
+  @override
+  String get packTimeEnd => '選擇結束時間';
+
+  @override
+  String get packHours => '指定時段';
+
+  @override
+  String get packOutsideHours => '在此時段以外顯示';
+
+  @override
+  String get packSetHours => '選擇時段';
+
+  @override
+  String get packEmptyWindow => '開始和結束時間不可相同。';
+
+  @override
+  String get packSplit => '寬螢幕分成兩欄';
+
+  @override
+  String get packSplitHint => '移動分欄線來安排右欄。手機仍會依序顯示。';
+
+  @override
+  String get packSecondLane => '右欄從這裡開始';
+
+  @override
+  String get packRegionAccess => '可顯示已選地區的數量，不能取得地區名稱或你的座標。';
+
+  @override
+  String get packNewShortcuts => '這一版新增的捷徑';
+
+  @override
+  String get packLocationBoundary => '附近與地圖捷徑只在點擊後開啟原生頁面，介面包無法取得定位。';
+
+  @override
+  String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
+
+  @override
+  String get packReleaseMissing => '目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。';
+
+  @override
+  String get packCopyError => '無法複製，請檢查剪貼簿權限。';
+
+  @override
   String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
 
   @override
@@ -3925,6 +4536,492 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
+
+  @override
+  String get packRoute => '路線詳情';
+
+  @override
+  String get packRouteHint => '重排路線操作與站牌。即時到站、方向、地圖與乘車提醒仍由 YABus 管理，只有你能啟動操作。';
+
+  @override
+  String get packArrival => '到站列';
+
+  @override
+  String get packArrivalHint => '自訂收藏站牌或整站看板的排列，介面包無法改寫到站時間或點擊目的地。';
+
+  @override
+  String get packPreviewRoute => '預覽路線詳情';
+
+  @override
+  String get packRouteMenu => '站牌操作';
+
+  @override
+  String get packArrivalOpen => '查看這班車';
+
+  @override
+  String get packExpand => '展開操作';
+
+  @override
+  String get packCollapse => '收起操作';
+
+  @override
+  String packStopCount(int count) {
+    return '共 $count 站';
+  }
+
+  @override
+  String get packNextDirection => '切換到下一方向';
+
+  @override
+  String get packJumpDestination => '跳到下車站';
+
+  @override
+  String get packVehicles => '沿線車輛';
+
+  @override
+  String packVehicleStop(int count, String name) {
+    return '$name 有 $count 輛車，跳到此站';
+  }
+
+  @override
+  String get packNoVehicles => '暫無車輛位置資料';
+
+  @override
+  String get packDirection => '行駛方向';
+
+  @override
+  String get packSampleThird => '市民市場';
+
+  @override
+  String get packSampleFourth => '河堤公園';
+
+  @override
+  String get packSampleFifth => '美術館';
+
+  @override
+  String get packSampleSixth => '港口轉運站';
+
+  @override
+  String get packSampleStatus => '切換範例乘車狀態';
+
+  @override
+  String get packSampleWaiting => '正在等車';
+
+  @override
+  String get packSampleRiding => '已選下車站';
+
+  @override
+  String get packSamplePaused => '提醒暫停中';
+
+  @override
+  String get packSampleLoading => '查詢到站中';
+
+  @override
+  String get packSampleQuiet => '無車輛回報';
+
+  @override
+  String packSampleBus(String name) {
+    return '範例車輛 · $name';
+  }
+
+  @override
+  String get packRouteTools => '路線工具';
+
+  @override
+  String get packRouteChanges => '此包可依本頁是否選站、暫停提醒調整顯示。無法讀取座標或在背景變更追蹤。';
+
+  @override
+  String get packSampleOnly => '這是範例，沒有儲存或啟動任何服務。';
+
+  @override
+  String get packWorkbench => '元件工作台';
+
+  @override
+  String get packWorkbenchHint => '設計路線的站牌、到站列和頁首。點選預覽中的欄位就能編輯。';
+
+  @override
+  String get packRouteHeader => '路線頁首';
+
+  @override
+  String get packRouteItem => '路線站牌';
+
+  @override
+  String get packEnableItem => '安排每一站的名稱、時間、即時車輛和操作。站序由 YABus 保留。';
+
+  @override
+  String get packEnableHeader => '在站牌前加入標題、車流及操作。建立頁首也會啟用路線站牌。';
+
+  @override
+  String get packEnableStation => '目前沒有收藏到站區塊。開始製作此列會一併啟用整站看板。';
+
+  @override
+  String get packStartTree => '開始組合';
+
+  @override
+  String get packDisableTree => '移除此自訂版面';
+
+  @override
+  String get packDisableRoute => '移除路線頁首和站牌版面？首頁與到站列會保留。';
+
+  @override
+  String get packTreeTitle => '元件結構';
+
+  @override
+  String get packEditComponent => '編輯元件';
+
+  @override
+  String get packTreeHint => '點元件調整內容，用 ⋮ 包成一組、移動或共用。時間和站名必須一直可見。';
+
+  @override
+  String get packPickInPreview => '直接點選範例編輯';
+
+  @override
+  String get packTryInteractions => '試用互動';
+
+  @override
+  String packEditEveryUse(String name) {
+    return '正在編輯所有引用 $name 的位置';
+  }
+
+  @override
+  String get packTreeRoot => '回到版面';
+
+  @override
+  String get packReuse => '引用元件';
+
+  @override
+  String get packExtract => '建立共用元件';
+
+  @override
+  String get packComponentId => '元件代號';
+
+  @override
+  String get packIdentifierHint => '小寫英文開頭，限小寫英數與連字號，最多 24 字。';
+
+  @override
+  String get packDetach => '拆成獨立副本';
+
+  @override
+  String get packModifyAll => '編輯共用內容';
+
+  @override
+  String get packClonePiece => '複製一份';
+
+  @override
+  String get packNestPiece => '包成一組';
+
+  @override
+  String get packMovePiece => '移到其他群組';
+
+  @override
+  String get packAddPiece => '加入元件';
+
+  @override
+  String get packNoContainer => '請先把其他元件包成一組。';
+
+  @override
+  String get packRow => '橫排';
+
+  @override
+  String get packColumn => '直排';
+
+  @override
+  String get packWrap => '自動換行';
+
+  @override
+  String get packDataField => '資料欄位';
+
+  @override
+  String get packSymbol => '圖示';
+
+  @override
+  String get packButton => '操作按鈕';
+
+  @override
+  String get packFleet => '沿線車流';
+
+  @override
+  String get packStopVehicles => '本站車輛';
+
+  @override
+  String get packStopLabel => '站名';
+
+  @override
+  String get packOrdinal => '站序';
+
+  @override
+  String get packStopsTotal => '站數';
+
+  @override
+  String get packBranch => '條件';
+
+  @override
+  String get packInverse => '反向顯示';
+
+  @override
+  String get packConditionDark => '深色模式';
+
+  @override
+  String get packConditionExpanded => '已展開';
+
+  @override
+  String get packConditionVehicle => '有車輛回報';
+
+  @override
+  String get packConditionTrip => '提醒可用';
+
+  @override
+  String get packConditionDestination => '這是下車站';
+
+  @override
+  String get packConditionBoarding => '這是手動選的上車站';
+
+  @override
+  String get packConditionAlert => '有營運公告';
+
+  @override
+  String get packConditionFirst => '起站';
+
+  @override
+  String get packConditionLast => '末站';
+
+  @override
+  String get packConditionOdd => '單數站序';
+
+  @override
+  String get packSurface => '底色';
+
+  @override
+  String get packOutline => '外框';
+
+  @override
+  String get packInset => '內距';
+
+  @override
+  String get packRadius => '圓角';
+
+  @override
+  String get packWeight => '橫排寬度比例';
+
+  @override
+  String get packAuto => '自動';
+
+  @override
+  String get packFold => '低於此寬度改直排';
+
+  @override
+  String get packAlign => '對齊';
+
+  @override
+  String get packStart => '起點';
+
+  @override
+  String get packCenter => '置中';
+
+  @override
+  String get packEnd => '終點';
+
+  @override
+  String get packSize => '尺寸';
+
+  @override
+  String get packCaption => '小字';
+
+  @override
+  String get packInkRole => '前景色';
+
+  @override
+  String get packMuted => '次要';
+
+  @override
+  String get packLabelButton => '含文字';
+
+  @override
+  String get packSelectTool => '依顯示順序選擇，最多三個。';
+
+  @override
+  String get packTapAction => '點按整列';
+
+  @override
+  String get packTapOpen => '直接開啟';
+
+  @override
+  String get packTapExpand => '展開操作';
+
+  @override
+  String get packTapExplain => '展開模式會補齊必要按鍵，也保留原生選單。';
+
+  @override
+  String get packDirectionsPlacement => '方向選擇器';
+
+  @override
+  String get packAbove => '上方';
+
+  @override
+  String get packBelow => '下方';
+
+  @override
+  String get packSelector => '選單';
+
+  @override
+  String get packMapPlacement => '寬螢幕地圖位置';
+
+  @override
+  String get packLeft => '左側';
+
+  @override
+  String get packRight => '右側';
+
+  @override
+  String get packRouteOptions => '版面與手勢';
+
+  @override
+  String get packProtectedFields =>
+      '請保留一個可見站名與到站時間，到站列也要有路線和方向。可以移動這些欄位，不能刪除或隱藏。';
+
+  @override
+  String get packExpandRequired => '請保留可見的開啟按鈕，以及展開時會改變的內容。';
+
+  @override
+  String get packComponentLimit => '此結構層次過深或元件過多。請減少層次，或先把群組設成共用元件。';
+
+  @override
+  String get packInvalidTemplate => '無法套用這個變更';
+
+  @override
+  String get packTapSample => '點選欄位即可編輯';
+
+  @override
+  String get packAddExpansion => '可展開群組';
+
+  @override
+  String get packBackToTree => '回到元件';
+
+  @override
+  String get packBare => '無';
+
+  @override
+  String get packAccent => '主色';
+
+  @override
+  String get packArrow => '箭頭';
+
+  @override
+  String get packTransfer => '轉乘';
+
+  @override
+  String get packFlag => '旗幟';
+
+  @override
+  String get packWalk => '步行';
+
+  @override
+  String get packRail => '鐵道';
+
+  @override
+  String get packStyle => '字體層級';
+
+  @override
+  String get packSourceField => '顯示內容';
+
+  @override
+  String get packToolAction => '觸發動作';
+
+  @override
+  String get packTreeUnlinked => '到站列需要資料來源。要同時啟用整站看板嗎？也可以取消，改為加入收藏到站區塊。';
+
+  @override
+  String get packKeepTree => '套用至草稿';
+
+  @override
+  String packDirectionExample(String name) {
+    return '往 $name';
+  }
+
+  @override
+  String get packChoose => '依條件分岔';
+
+  @override
+  String get packChooseHint => '先複製原本的排列，再分別編輯成立和不成立時的樣子。兩邊都要保留必要資訊。';
+
+  @override
+  String get packChooseYes => '成立時';
+
+  @override
+  String get packChooseNo => '否則';
+
+  @override
+  String get packKeepYes => '只留下成立時的版面';
+
+  @override
+  String get packKeepNo => '只留下否則的版面';
+
+  @override
+  String get packBoardHere => '上車站';
+
+  @override
+  String get packExitHere => '下車站';
+
+  @override
+  String get packVehiclesOnMap => '車輛回報';
+
+  @override
+  String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
+
+  @override
+  String get packLayers => '顯示圖層';
+
+  @override
+  String get packLayerHint => '只影響本次路線畫面，不會變更偏好或行程。';
+
+  @override
+  String get packNewLayer => '新增顯示開關';
+
+  @override
+  String get packLayerTitle => '顯示名稱';
+
+  @override
+  String packLayerChoice(String name) {
+    return '顯示開關：$name';
+  }
+
+  @override
+  String get packLayerInitial => '開啟時就顯示';
+
+  @override
+  String get packLayerRemove => '移除最後一個引用時，開關也會移除。';
+
+  @override
+  String get packBoardView => '切換整列站牌顯示方式';
+
+  @override
+  String get packReplaceComponent => '改用共用元件';
+
+  @override
+  String get packTextWeight => '文字粗細';
+
+  @override
+  String get packBold => '粗體';
+
+  @override
+  String packLayerSummary(int count) {
+    return '可切換 $count 個顯示圖層，選擇只在本次開啟有效。';
+  }
+
+  @override
+  String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
+
+  @override
+  String get packUsesHint => '點選使用位置可切換預覽。引用次數包含尚未顯示的分支。';
+
+  @override
+  String get packSampleChooseStop => '選擇範例站牌';
+
+  @override
+  String get packSampleDisabled => '未啟用乘車提醒';
+
+  @override
+  String get packSampleAllStops => '並列檢查六個範例站牌';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7790,6 +8887,617 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get packStudio => '介面工坊';
+
+  @override
+  String get packStudioHint => '自訂首頁、到站列、路線詳情與運具導覽。原本的收藏和版面都保留。';
+
+  @override
+  String get packOriginal => 'YABus 原版';
+
+  @override
+  String get packRestore => '回到原版';
+
+  @override
+  String get packRecoverNote => '上次的介面包未能正常開啟，已回到原版。收藏與設定都還在。';
+
+  @override
+  String get packClassicHint => '經典卡片的選擇會在切回原版後生效。';
+
+  @override
+  String get packInUse => '使用中';
+
+  @override
+  String get packOnDevice => '已安裝';
+
+  @override
+  String get packShelf => '我的介面包';
+
+  @override
+  String get packCatalog => '隨附精選';
+
+  @override
+  String get packCatalogHint => '離線也能預覽。不同的首頁，共用同一份乘車資料。';
+
+  @override
+  String get packBundled => '隨 App 提供';
+
+  @override
+  String get packPreviouslyBundled => '先前收錄的版本';
+
+  @override
+  String get packLocal => '本機匯入';
+
+  @override
+  String get packAuthor => '作者';
+
+  @override
+  String get packDetails => '介面包資訊';
+
+  @override
+  String packPages(int count) {
+    return '$count 頁';
+  }
+
+  @override
+  String packFavorites(int count) {
+    return '$count 筆收藏';
+  }
+
+  @override
+  String get packNew => '製作介面';
+
+  @override
+  String get packImport => '匯入 JSON';
+
+  @override
+  String get packPreview => '預覽';
+
+  @override
+  String get packSample => '互動預覽・範例資料';
+
+  @override
+  String packPreviewOnly(String label) {
+    return '套用後可開啟「$label」。預覽不會開啟其他服務。';
+  }
+
+  @override
+  String get packSampleEmpty => '切換空白收藏';
+
+  @override
+  String get packSampleStop => '中央公園';
+
+  @override
+  String get packSampleStopTwo => '市立圖書館';
+
+  @override
+  String get packInstall => '只安裝';
+
+  @override
+  String get packInstallUse => '安裝並使用';
+
+  @override
+  String get packApply => '使用這個介面';
+
+  @override
+  String get packUpdate => '更新介面包';
+
+  @override
+  String get packUpdateAvailable => '有更新';
+
+  @override
+  String get packReview => '確認介面與資料';
+
+  @override
+  String get packAccessNone => '不使用收藏資料。';
+
+  @override
+  String get packAccessCount => '可在裝置上顯示收藏數量或依有無收藏調整版面。';
+
+  @override
+  String get packAccessLive => 'YABus 會在首頁顯示收藏及查詢即時到站。';
+
+  @override
+  String get packPrivacy => '介面包不能執行程式或傳送你的資料。可隨時切回原版。';
+
+  @override
+  String get packUnverified => '作者資訊由檔案提供，未經驗證。請先確認內容與來源。';
+
+  @override
+  String get packConflict => '已安裝相同或較新的版本。請提高版號或另存一份。';
+
+  @override
+  String get packSaved => '已安裝，可在「我的介面包」中使用。';
+
+  @override
+  String get packRollBack => '退回前一版';
+
+  @override
+  String packRollbackHint(int version) {
+    return '將退回 v$version，並移除目前版本。';
+  }
+
+  @override
+  String get packRemove => '解除安裝';
+
+  @override
+  String get packRemoveHint => '此裝置上的兩個版本都會移除。使用中的介面將切回原版。';
+
+  @override
+  String get packDamaged => '無法讀取的介面包';
+
+  @override
+  String get packCapacity => '最多可安裝 8 個介面包，請先移除一個。';
+
+  @override
+  String get packStorageError => '無法儲存介面變更。請檢查可用空間後重試。';
+
+  @override
+  String get packLoadError => '部分介面無法載入，其他介面仍可使用。';
+
+  @override
+  String get packStale => '版本已變更，請重新開啟介面包。';
+
+  @override
+  String get packEmpty => '目前沒有可顯示的區塊。';
+
+  @override
+  String get packShortcuts => '所有公車功能';
+
+  @override
+  String get packShare => '分享介面包';
+
+  @override
+  String get packCopy => '複製 JSON';
+
+  @override
+  String get packCopied => '已複製介面 JSON，不含你的乘車資料。';
+
+  @override
+  String get packShareError => '無法分享，請改用複製 JSON。';
+
+  @override
+  String get packReport => '回報介面問題';
+
+  @override
+  String get packEdit => '編輯版面';
+
+  @override
+  String get packFork => '另存並改編';
+
+  @override
+  String get packSource => '編輯 JSON';
+
+  @override
+  String get packInput => '在這裡貼上介面包 JSON';
+
+  @override
+  String get packInputHint => '僅接受 16 KiB 以內的 v1 JSON。驗證與預覽都在本機進行。';
+
+  @override
+  String get packSyntax => '無法解析 JSON。請檢查括號、逗號和引號。';
+
+  @override
+  String get packSchema => '不支援此規格版本。請使用 schema 1。';
+
+  @override
+  String get packUnknownField => '含有未支援的欄位。';
+
+  @override
+  String get packInvalid => '欄位遺漏、型別或內容不正確。';
+
+  @override
+  String get packLimit => '超過大小、數量或巢狀層數限制。';
+
+  @override
+  String get packDuplicate => '名稱或目的地重複。';
+
+  @override
+  String get packReference => '找不到參照的頁面或開關。';
+
+  @override
+  String get packUnreachable => '有頁面無法從首頁到達。';
+
+  @override
+  String get packName => '介面名稱';
+
+  @override
+  String get packNewName => '我的通勤頁';
+
+  @override
+  String get packAppearance => '版面風格';
+
+  @override
+  String get packSpacing => '間距';
+
+  @override
+  String get packCompact => '緊湊';
+
+  @override
+  String get packRegular => '標準';
+
+  @override
+  String get packAiry => '寬鬆';
+
+  @override
+  String get packMotion => '切頁淡入';
+
+  @override
+  String get packBlocks => '頁面區塊';
+
+  @override
+  String get packOtherScreens => '其他畫面';
+
+  @override
+  String get packAdd => '加入區塊';
+
+  @override
+  String get packUp => '往上移';
+
+  @override
+  String get packDown => '往下移';
+
+  @override
+  String get packActions => '捷徑';
+
+  @override
+  String get packText => '文字';
+
+  @override
+  String get packTime => '目前時間';
+
+  @override
+  String get packCount => '收藏數量';
+
+  @override
+  String get packRegions => '選取的地區';
+
+  @override
+  String get packDepartures => '收藏到站';
+
+  @override
+  String get packPanel => '群組';
+
+  @override
+  String get packSwitch => '開關';
+
+  @override
+  String get packDivider => '分隔線';
+
+  @override
+  String get packRows => '清單';
+
+  @override
+  String get packGrid => '方格';
+
+  @override
+  String get packPills => '按鈕';
+
+  @override
+  String get packBoard => '看板';
+
+  @override
+  String get packCards => '卡片';
+
+  @override
+  String get packLimitLabel => '顯示筆數';
+
+  @override
+  String get packDefaultColor => '跟隨 App';
+
+  @override
+  String get packDiscard => '放棄這次編輯？';
+
+  @override
+  String get packDiscardAction => '放棄';
+
+  @override
+  String get packEditorHint => '預覽後再決定是否安裝。進階設定可直接編輯 JSON。';
+
+  @override
+  String get packSearch => '自訂搜尋頁';
+
+  @override
+  String get packPreviewSearch => '預覽搜尋結果';
+
+  @override
+  String get packSearchHint => '調整公車搜尋頁的排版，不改變查詢內容與結果順序。';
+
+  @override
+  String get packInputBottom => '將搜尋框放在底部';
+
+  @override
+  String get packBadgeStart => '路線在左';
+
+  @override
+  String get packBadgeEnd => '路線在右';
+
+  @override
+  String get packBadgeAbove => '路線在上';
+
+  @override
+  String get packOpenFile => '選擇 .json 檔案';
+
+  @override
+  String get packSaveFile => '儲存 .json 檔案';
+
+  @override
+  String get packFileError => '無法讀取選取的檔案。你也可以直接貼上 JSON。';
+
+  @override
+  String get packLive => '顯示或隱藏即時預覽';
+
+  @override
+  String get packLastValid => '上一次有效的預覽';
+
+  @override
+  String get packPriorThemes => '找回舊版主題';
+
+  @override
+  String get packPriorHint => '這台裝置有舊版主題。可逐一預覽轉換，不會覆寫原稿。';
+
+  @override
+  String get packConverted => '偵測到舊主題，將轉成可編輯的介面包。';
+
+  @override
+  String get packCleaned => '已整理貼上的格式，分享時會使用標準 JSON。';
+
+  @override
+  String get packConversionNote => '已轉換舊主題。僅套用首頁能支援的樣式；底列、到站警示色及其他頁面維持原生設定。';
+
+  @override
+  String packErrorLine(int line) {
+    return '第 $line 行';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return '是否想寫 $name？';
+  }
+
+  @override
+  String get packFilled => '底色';
+
+  @override
+  String get packRing => '外框';
+
+  @override
+  String get packPlain => '純文字';
+
+  @override
+  String get packFlow => '頁面與導覽';
+
+  @override
+  String get packAddPage => '新增頁面';
+
+  @override
+  String get packPageTitle => '頁面名稱';
+
+  @override
+  String get packRemovePage => '移除此頁和前往它的捷徑？離開導覽編輯器前可取消變更。';
+
+  @override
+  String get packStack => '逐頁進入';
+
+  @override
+  String get packStackHint => '關閉時使用頁籤。開啟時可按返回鍵，無入口的頁面會在第一頁加入捷徑。';
+
+  @override
+  String get packModeOrder => '運具列順序';
+
+  @override
+  String get packVisibility => '顯示條件';
+
+  @override
+  String get packAlways => '一律顯示';
+
+  @override
+  String get packIfSaved => '有收藏';
+
+  @override
+  String get packIfEmpty => '沒有收藏';
+
+  @override
+  String get packWide => '寬螢幕';
+
+  @override
+  String get packNarrow => '窄螢幕';
+
+  @override
+  String get packOn => '開';
+
+  @override
+  String get packOff => '關';
+
+  @override
+  String get packInitiallyOn => '預設開啟';
+
+  @override
+  String get packBody => '內文';
+
+  @override
+  String get packTitle => '標題';
+
+  @override
+  String get packHeadline => '大標題';
+
+  @override
+  String get packEyebrow => '小標';
+
+  @override
+  String get packSoft => '淺色底';
+
+  @override
+  String get packInk => '主色底';
+
+  @override
+  String get packReplaceColors => '取代自訂配色？';
+
+  @override
+  String get packReplaceColorsHint => '快速配色會取代這份草稿的亮色與暗色設定。已安裝的版本不會變動。';
+
+  @override
+  String packAuthorChanged(String name) {
+    return '原作者欄位是「$name」。請確認來源後再更新。';
+  }
+
+  @override
+  String get packNewAccess => '這一版使用更多收藏資訊';
+
+  @override
+  String get packMultiple => '多頁導覽';
+
+  @override
+  String get packIndependent => '不使用收藏資料';
+
+  @override
+  String get packNoMatches => '沒有符合條件的介面包。';
+
+  @override
+  String get packFilter => '篩選介面包';
+
+  @override
+  String get packGuide => '使用與創作說明';
+
+  @override
+  String get packGuideUse =>
+      '預覽使用範例資料。選擇「只安裝」可留到稍後使用。套用後，在公車首頁點向上箭頭可收起介面包工具列，點 YABus 旁的向下箭頭可重新顯示。點工具列的還原圖示就能回到原版。';
+
+  @override
+  String get packHideToolbar => '隱藏首頁介面包工具列';
+
+  @override
+  String get packShowToolbar => '顯示首頁介面包工具列';
+
+  @override
+  String get packToolbarHint => '適用於這台裝置上的所有介面包。收起後，點公車首頁左上角的向下箭頭，就能叫回捷徑與還原按鈕。';
+
+  @override
+  String get packGuideSubmit =>
+      '在預覽選單改編、複製或分享 JSON。投稿請將原創檔案放進 YABus 專案的 assets/ui_packs/ 並提出 GitHub PR，通過審查後隨 App 發行。';
+
+  @override
+  String get packGuideAI =>
+      '也可複製規格給 AI，描述想要的功能，再匯入回傳的 JSON。只複製公開規格與範例，不傳送收藏、行程或帳號。';
+
+  @override
+  String get packCopyBrief => '複製 AI 創作說明';
+
+  @override
+  String get packBriefCopied => '已複製規格與範例。';
+
+  @override
+  String get packCopyLink => '複製預覽連結';
+
+  @override
+  String get packStation => '自訂整站看板';
+
+  @override
+  String get packStationHint => '一次比較各側來車，或分頁查看。每班車保留原來的方向及站位。';
+
+  @override
+  String get packStationTabs => '依站位分頁';
+
+  @override
+  String get packStationOverview => '同時看各側';
+
+  @override
+  String get packPreviewStation => '預覽整站看板';
+
+  @override
+  String get packExpress => '精簡運具列';
+
+  @override
+  String get packExpressHint => '手機底列常駐前兩項運具，點第三格可選擇全部運具。';
+
+  @override
+  String get packEndRail => '寬螢幕導覽列靠右';
+
+  @override
+  String get packModeMenu => '切換運具';
+
+  @override
+  String get packMoreModes => '更多';
+
+  @override
+  String get packRedo => '重做';
+
+  @override
+  String get packPanelContents => '編輯群組內容';
+
+  @override
+  String get packUnlinkConditions => '即將移除其他區塊用到的開關。這些區塊會改成不受此開關限制。';
+
+  @override
+  String get packActionOrder => '捷徑順序';
+
+  @override
+  String get packFieldOrder => '搜尋結果欄位順序';
+
+  @override
+  String get packFieldStop => '符合的站名';
+
+  @override
+  String get packFieldRoute => '路線名稱';
+
+  @override
+  String get packFieldDetails => '補充資訊';
+
+  @override
+  String get packTimed => '依時段變換';
+
+  @override
+  String get packTimedHint => '部分區塊只在指定的本地時段顯示。可在預覽逐一試看，不會設定鬧鐘或背景工作。';
+
+  @override
+  String get packNow => '現在';
+
+  @override
+  String get packTimeStart => '選擇開始時間';
+
+  @override
+  String get packTimeEnd => '選擇結束時間';
+
+  @override
+  String get packHours => '指定時段';
+
+  @override
+  String get packOutsideHours => '在此時段以外顯示';
+
+  @override
+  String get packSetHours => '選擇時段';
+
+  @override
+  String get packEmptyWindow => '開始和結束時間不可相同。';
+
+  @override
+  String get packSplit => '寬螢幕分成兩欄';
+
+  @override
+  String get packSplitHint => '移動分欄線來安排右欄。手機仍會依序顯示。';
+
+  @override
+  String get packSecondLane => '右欄從這裡開始';
+
+  @override
+  String get packRegionAccess => '可顯示已選地區的數量，不能取得地區名稱或你的座標。';
+
+  @override
+  String get packNewShortcuts => '這一版新增的捷徑';
+
+  @override
+  String get packLocationBoundary => '附近與地圖捷徑只在點擊後開啟原生頁面，介面包無法取得定位。';
+
+  @override
+  String get packLinkCopied => '已複製連結。收錄此版本的 YABus 可開啟預覽。';
+
+  @override
+  String get packReleaseMissing => '目前的 YABus 未收錄連結指定的版本，沒有套用任何介面。';
+
+  @override
+  String get packCopyError => '無法複製，請檢查剪貼簿權限。';
+
+  @override
   String get remoteTripRequestClosed => '這個乘車追蹤要求已失效（已取消、被取代或已過期）。';
 
   @override
@@ -7848,4 +9556,490 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get remoteTripAwaitingDestination => '已上車，尚未選下車站';
+
+  @override
+  String get packRoute => '路線詳情';
+
+  @override
+  String get packRouteHint => '重排路線操作與站牌。即時到站、方向、地圖與乘車提醒仍由 YABus 管理，只有你能啟動操作。';
+
+  @override
+  String get packArrival => '到站列';
+
+  @override
+  String get packArrivalHint => '自訂收藏站牌或整站看板的排列，介面包無法改寫到站時間或點擊目的地。';
+
+  @override
+  String get packPreviewRoute => '預覽路線詳情';
+
+  @override
+  String get packRouteMenu => '站牌操作';
+
+  @override
+  String get packArrivalOpen => '查看這班車';
+
+  @override
+  String get packExpand => '展開操作';
+
+  @override
+  String get packCollapse => '收起操作';
+
+  @override
+  String packStopCount(int count) {
+    return '共 $count 站';
+  }
+
+  @override
+  String get packNextDirection => '切換到下一方向';
+
+  @override
+  String get packJumpDestination => '跳到下車站';
+
+  @override
+  String get packVehicles => '沿線車輛';
+
+  @override
+  String packVehicleStop(int count, String name) {
+    return '$name 有 $count 輛車，跳到此站';
+  }
+
+  @override
+  String get packNoVehicles => '暫無車輛位置資料';
+
+  @override
+  String get packDirection => '行駛方向';
+
+  @override
+  String get packSampleThird => '市民市場';
+
+  @override
+  String get packSampleFourth => '河堤公園';
+
+  @override
+  String get packSampleFifth => '美術館';
+
+  @override
+  String get packSampleSixth => '港口轉運站';
+
+  @override
+  String get packSampleStatus => '切換範例乘車狀態';
+
+  @override
+  String get packSampleWaiting => '正在等車';
+
+  @override
+  String get packSampleRiding => '已選下車站';
+
+  @override
+  String get packSamplePaused => '提醒暫停中';
+
+  @override
+  String get packSampleLoading => '查詢到站中';
+
+  @override
+  String get packSampleQuiet => '無車輛回報';
+
+  @override
+  String packSampleBus(String name) {
+    return '範例車輛 · $name';
+  }
+
+  @override
+  String get packRouteTools => '路線工具';
+
+  @override
+  String get packRouteChanges => '此包可依本頁是否選站、暫停提醒調整顯示。無法讀取座標或在背景變更追蹤。';
+
+  @override
+  String get packSampleOnly => '這是範例，沒有儲存或啟動任何服務。';
+
+  @override
+  String get packWorkbench => '元件工作台';
+
+  @override
+  String get packWorkbenchHint => '設計路線的站牌、到站列和頁首。點選預覽中的欄位就能編輯。';
+
+  @override
+  String get packRouteHeader => '路線頁首';
+
+  @override
+  String get packRouteItem => '路線站牌';
+
+  @override
+  String get packEnableItem => '安排每一站的名稱、時間、即時車輛和操作。站序由 YABus 保留。';
+
+  @override
+  String get packEnableHeader => '在站牌前加入標題、車流及操作。建立頁首也會啟用路線站牌。';
+
+  @override
+  String get packEnableStation => '目前沒有收藏到站區塊。開始製作此列會一併啟用整站看板。';
+
+  @override
+  String get packStartTree => '開始組合';
+
+  @override
+  String get packDisableTree => '移除此自訂版面';
+
+  @override
+  String get packDisableRoute => '移除路線頁首和站牌版面？首頁與到站列會保留。';
+
+  @override
+  String get packTreeTitle => '元件結構';
+
+  @override
+  String get packEditComponent => '編輯元件';
+
+  @override
+  String get packTreeHint => '點元件調整內容，用 ⋮ 包成一組、移動或共用。時間和站名必須一直可見。';
+
+  @override
+  String get packPickInPreview => '直接點選範例編輯';
+
+  @override
+  String get packTryInteractions => '試用互動';
+
+  @override
+  String packEditEveryUse(String name) {
+    return '正在編輯所有引用 $name 的位置';
+  }
+
+  @override
+  String get packTreeRoot => '回到版面';
+
+  @override
+  String get packReuse => '引用元件';
+
+  @override
+  String get packExtract => '建立共用元件';
+
+  @override
+  String get packComponentId => '元件代號';
+
+  @override
+  String get packIdentifierHint => '小寫英文開頭，限小寫英數與連字號，最多 24 字。';
+
+  @override
+  String get packDetach => '拆成獨立副本';
+
+  @override
+  String get packModifyAll => '編輯共用內容';
+
+  @override
+  String get packClonePiece => '複製一份';
+
+  @override
+  String get packNestPiece => '包成一組';
+
+  @override
+  String get packMovePiece => '移到其他群組';
+
+  @override
+  String get packAddPiece => '加入元件';
+
+  @override
+  String get packNoContainer => '請先把其他元件包成一組。';
+
+  @override
+  String get packRow => '橫排';
+
+  @override
+  String get packColumn => '直排';
+
+  @override
+  String get packWrap => '自動換行';
+
+  @override
+  String get packDataField => '資料欄位';
+
+  @override
+  String get packSymbol => '圖示';
+
+  @override
+  String get packButton => '操作按鈕';
+
+  @override
+  String get packFleet => '沿線車流';
+
+  @override
+  String get packStopVehicles => '本站車輛';
+
+  @override
+  String get packStopLabel => '站名';
+
+  @override
+  String get packOrdinal => '站序';
+
+  @override
+  String get packStopsTotal => '站數';
+
+  @override
+  String get packBranch => '條件';
+
+  @override
+  String get packInverse => '反向顯示';
+
+  @override
+  String get packConditionDark => '深色模式';
+
+  @override
+  String get packConditionExpanded => '已展開';
+
+  @override
+  String get packConditionVehicle => '有車輛回報';
+
+  @override
+  String get packConditionTrip => '提醒可用';
+
+  @override
+  String get packConditionDestination => '這是下車站';
+
+  @override
+  String get packConditionBoarding => '這是手動選的上車站';
+
+  @override
+  String get packConditionAlert => '有營運公告';
+
+  @override
+  String get packConditionFirst => '起站';
+
+  @override
+  String get packConditionLast => '末站';
+
+  @override
+  String get packConditionOdd => '單數站序';
+
+  @override
+  String get packSurface => '底色';
+
+  @override
+  String get packOutline => '外框';
+
+  @override
+  String get packInset => '內距';
+
+  @override
+  String get packRadius => '圓角';
+
+  @override
+  String get packWeight => '橫排寬度比例';
+
+  @override
+  String get packAuto => '自動';
+
+  @override
+  String get packFold => '低於此寬度改直排';
+
+  @override
+  String get packAlign => '對齊';
+
+  @override
+  String get packStart => '起點';
+
+  @override
+  String get packCenter => '置中';
+
+  @override
+  String get packEnd => '終點';
+
+  @override
+  String get packSize => '尺寸';
+
+  @override
+  String get packCaption => '小字';
+
+  @override
+  String get packInkRole => '前景色';
+
+  @override
+  String get packMuted => '次要';
+
+  @override
+  String get packLabelButton => '含文字';
+
+  @override
+  String get packSelectTool => '依顯示順序選擇，最多三個。';
+
+  @override
+  String get packTapAction => '點按整列';
+
+  @override
+  String get packTapOpen => '直接開啟';
+
+  @override
+  String get packTapExpand => '展開操作';
+
+  @override
+  String get packTapExplain => '展開模式會補齊必要按鍵，也保留原生選單。';
+
+  @override
+  String get packDirectionsPlacement => '方向選擇器';
+
+  @override
+  String get packAbove => '上方';
+
+  @override
+  String get packBelow => '下方';
+
+  @override
+  String get packSelector => '選單';
+
+  @override
+  String get packMapPlacement => '寬螢幕地圖位置';
+
+  @override
+  String get packLeft => '左側';
+
+  @override
+  String get packRight => '右側';
+
+  @override
+  String get packRouteOptions => '版面與手勢';
+
+  @override
+  String get packProtectedFields =>
+      '請保留一個可見站名與到站時間，到站列也要有路線和方向。可以移動這些欄位，不能刪除或隱藏。';
+
+  @override
+  String get packExpandRequired => '請保留可見的開啟按鈕，以及展開時會改變的內容。';
+
+  @override
+  String get packComponentLimit => '此結構層次過深或元件過多。請減少層次，或先把群組設成共用元件。';
+
+  @override
+  String get packInvalidTemplate => '無法套用這個變更';
+
+  @override
+  String get packTapSample => '點選欄位即可編輯';
+
+  @override
+  String get packAddExpansion => '可展開群組';
+
+  @override
+  String get packBackToTree => '回到元件';
+
+  @override
+  String get packBare => '無';
+
+  @override
+  String get packAccent => '主色';
+
+  @override
+  String get packArrow => '箭頭';
+
+  @override
+  String get packTransfer => '轉乘';
+
+  @override
+  String get packFlag => '旗幟';
+
+  @override
+  String get packWalk => '步行';
+
+  @override
+  String get packRail => '鐵道';
+
+  @override
+  String get packStyle => '字體層級';
+
+  @override
+  String get packSourceField => '顯示內容';
+
+  @override
+  String get packToolAction => '觸發動作';
+
+  @override
+  String get packTreeUnlinked => '到站列需要資料來源。要同時啟用整站看板嗎？也可以取消，改為加入收藏到站區塊。';
+
+  @override
+  String get packKeepTree => '套用至草稿';
+
+  @override
+  String packDirectionExample(String name) {
+    return '往 $name';
+  }
+
+  @override
+  String get packChoose => '依條件分岔';
+
+  @override
+  String get packChooseHint => '先複製原本的排列，再分別編輯成立和不成立時的樣子。兩邊都要保留必要資訊。';
+
+  @override
+  String get packChooseYes => '成立時';
+
+  @override
+  String get packChooseNo => '否則';
+
+  @override
+  String get packKeepYes => '只留下成立時的版面';
+
+  @override
+  String get packKeepNo => '只留下否則的版面';
+
+  @override
+  String get packBoardHere => '上車站';
+
+  @override
+  String get packExitHere => '下車站';
+
+  @override
+  String get packVehiclesOnMap => '車輛回報';
+
+  @override
+  String get packCaseFailed => '兩種版面要保留相同的必要欄位、到站時間和車輛操作。試試改變位置和樣式。';
+
+  @override
+  String get packLayers => '顯示圖層';
+
+  @override
+  String get packLayerHint => '只影響本次路線畫面，不會變更偏好或行程。';
+
+  @override
+  String get packNewLayer => '新增顯示開關';
+
+  @override
+  String get packLayerTitle => '顯示名稱';
+
+  @override
+  String packLayerChoice(String name) {
+    return '顯示開關：$name';
+  }
+
+  @override
+  String get packLayerInitial => '開啟時就顯示';
+
+  @override
+  String get packLayerRemove => '移除最後一個引用時，開關也會移除。';
+
+  @override
+  String get packBoardView => '切換整列站牌顯示方式';
+
+  @override
+  String get packReplaceComponent => '改用共用元件';
+
+  @override
+  String get packTextWeight => '文字粗細';
+
+  @override
+  String get packBold => '粗體';
+
+  @override
+  String packLayerSummary(int count) {
+    return '可切換 $count 個顯示圖層，選擇只在本次開啟有效。';
+  }
+
+  @override
+  String get packSourceRequired => '此欄位來自 YABus。可改變外觀或移動，但要保留顯示。';
+
+  @override
+  String get packUsesHint => '點選使用位置可切換預覽。引用次數包含尚未顯示的分支。';
+
+  @override
+  String get packSampleChooseStop => '選擇範例站牌';
+
+  @override
+  String get packSampleDisabled => '未啟用乘車提醒';
+
+  @override
+  String get packSampleAllStops => '並列檢查六個範例站牌';
 }

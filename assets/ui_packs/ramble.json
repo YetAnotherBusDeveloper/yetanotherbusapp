@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "id": "yabus.ramble",
+  "version": 3,
+  "name": {"zh": "慢遊城市", "en": "Ramble"},
+  "author": "YABus",
+  "description": {
+    "zh": "還沒決定要搭什麼，就從附近、地圖或 YouBike 開始。不用先有收藏。",
+    "en": "Not sure what to ride? Start from what is nearby, the map or a YouBike. No saved stops needed."
+  },
+  "theme": {
+    "seed": "#3E7D32",
+    "shape": "round",
+    "spacing": "regular",
+    "light": {
+      "primary": "#2C6A24",
+      "onPrimary": "#FFFFFF",
+      "background": "#DDEBC8",
+      "card": "#FBFDF4",
+      "text": "#1C2B14",
+      "mutedText": "#51614A",
+      "border": "#C2D5AA"
+    },
+    "dark": {
+      "primary": "#A9D88F",
+      "onPrimary": "#14240D",
+      "background": "#12180E",
+      "card": "#1E281A",
+      "text": "#E9F1E1",
+      "mutedText": "#AEBCA3",
+      "border": "#3A4A32"
+    }
+  },
+  "navigation": "stack",
+  "modes": ["bus", "youbike", "metro", "tra", "thsr"],
+  "surfaces": {
+    "search": {
+      "badge": "above",
+      "fields": ["stop", "details", "route"]
+    }
+  },
+  "pages": [
+    {
+      "id": "go",
+      "title": {"zh": "出發", "en": "Start"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "今天想去哪？", "en": "Where to?"}
+        },
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["nearby", "map", "page:ride", "page:rail", "youbike", "search"]
+        }
+      ]
+    },
+    {
+      "id": "ride",
+      "icon": "bus",
+      "title": {"zh": "搭公車去", "en": "By bus"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "找一條路線", "en": "Find a route"}
+        },
+        {
+          "type": "actions",
+          "items": ["search", "favorites", "nearby", "map"]
+        },
+        {
+          "type": "actions",
+          "layout": "pills",
+          "items": ["page:rail"]
+        }
+      ]
+    },
+    {
+      "id": "rail",
+      "icon": "rail",
+      "title": {"zh": "搭火車或捷運", "en": "By rail"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "沿著軌道走", "en": "Follow the tracks"}
+        },
+        {
+          "type": "actions",
+          "items": ["metro", "tra", "thsr"]
+        },
+        {
+          "type": "actions",
+          "layout": "pills",
+          "items": ["page:ride"]
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,9 @@ import '../core/app_routes.dart';
 import '../core/models.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
+import '../ui_packs/pack.dart';
+import '../ui_packs/pack_library.dart';
+import '../ui_packs/pack_station.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/transit_station_name.dart';
 
@@ -144,7 +147,10 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
                   ),
                 ),
               )
-            : _buildStation(station!),
+            : ListenableBuilder(
+                listenable: AppControllerScope.read(context).uiPacks,
+                builder: (context, _) => _buildStation(station!),
+              ),
       ),
     );
   }
@@ -155,6 +161,41 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
     if (sides.isEmpty) {
       return Center(child: Text(l10n.stationNoSides));
     }
+    final activation = AppControllerScope.read(context).uiPacks.activation;
+    final pack = activation?.pack;
+    if (pack != null && pack.station != null) {
+      final overview = pack.station!.sides == PackStationSides.overview;
+      final total = sides.fold<int>(0, (n, side) => n + side.routes.length);
+      final groups = <PackStationSide>[];
+      var before = 0;
+      for (final side in sides) {
+        final offset = before;
+        groups.add((
+          title: _title(l10n, side),
+          empty: l10n.stationSideNoRoutes(side.label),
+          count: side.routes.length,
+          row: (context, index) => _arrival(
+            context,
+            side,
+            index,
+            activation: activation,
+            // An overview is one board, not one set of ads per heading.
+            position: overview ? offset + index : index,
+            count: overview ? total : side.routes.length,
+          ),
+        ));
+        before += side.routes.length;
+      }
+      return PackStationBody(
+        key: ObjectKey(activation),
+        pack: pack,
+        sides: groups,
+        refreshing: _loading,
+        onRefresh: () async {
+          if (!_loading) await _load();
+        },
+      );
+    }
     return DefaultTabController(
       length: sides.length,
       child: Column(
@@ -163,14 +204,7 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
             color: Theme.of(context).colorScheme.surface,
             child: TabBar(
               isScrollable: sides.length > 3,
-              tabs: [
-                for (final side in sides)
-                  Tab(
-                    text: side.direction?.isNotEmpty == true
-                        ? l10n.stationSideDirection(side.label, side.direction!)
-                        : l10n.stationSideLabel(side.label),
-                  ),
-              ],
+              tabs: [for (final side in sides) Tab(text: _title(l10n, side))],
             ),
           ),
           if (_loading) const LinearProgressIndicator(minHeight: 2),
@@ -184,6 +218,11 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
     );
   }
 
+  String _title(AppLocalizations l10n, StationSideData side) =>
+      side.direction?.isNotEmpty == true
+      ? l10n.stationSideDirection(side.label, side.direction!)
+      : l10n.stationSideLabel(side.label);
+
   Widget _buildSide(StationSideData side) {
     final l10n = AppLocalizations.of(context);
     if (side.routes.isEmpty) {
@@ -195,57 +234,83 @@ class _StationDetailScreenState extends State<StationDetailScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         itemCount: side.routes.length,
         separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final arrival = side.routes[index];
-          final route = arrival.result.route;
-          final stop = arrival.result.matchedStop;
-          return Column(
-            children: [
-              Card(
-                child: ListTile(
-                  leading: EtaBadge(
-                    stop: stop,
-                    alwaysShowSeconds: AppControllerScope.read(
-                      context,
-                    ).settings.alwaysShowSeconds,
-                  ),
-                  title: TransitStationName(
-                    name: route.transitName,
-                    primaryMaxLines: 1,
-                    secondaryMaxLines: 1,
-                  ),
-                  subtitle: TransitDirectionLabel(
-                    label:
-                        route.description.trim().isNotEmpty ||
-                            (route.pathNameEn?.trim().isNotEmpty ?? false)
-                        ? localizedRouteDirectionForRoute(
-                            l10n,
-                            route: route,
-                            pathId: stop.pathId,
-                          )
-                        : (side.direction ?? l10n.stationSideLabel(side.label)),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).pushNamed(
-                    AppRoutes.routeDetailPath(
-                      provider: widget.provider,
-                      routeKey: route.routeKey,
-                      routeId: route.routeId,
-                      pathId: stop.pathId,
-                      stopId: stop.stopId,
-                    ),
-                  ),
-                ),
-              ),
-              if (side.routes.length > 1 &&
-                  index == (side.routes.length / 2).ceil() - 1)
-                const AdBannerWidget(minimumDensity: 3, isInline: true),
-              if (index == side.routes.length - 1)
-                const AdBannerWidget(minimumDensity: 3, isInline: true),
-            ],
-          );
-        },
+        itemBuilder: (context, index) => _arrival(
+          context,
+          side,
+          index,
+          position: index,
+          count: side.routes.length,
+        ),
       ),
+    );
+  }
+
+  Widget _arrival(
+    BuildContext context,
+    StationSideData side,
+    int index, {
+    required int position,
+    required int count,
+    PackActivation? activation,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final result = side.routes[index].result;
+    final route = result.route;
+    final stop = result.matchedStop;
+    final direction =
+        route.description.trim().isNotEmpty ||
+            (route.pathNameEn?.trim().isNotEmpty ?? false)
+        ? localizedRouteDirectionForRoute(
+            l10n,
+            route: route,
+            pathId: stop.pathId,
+          )
+        : (side.direction ?? l10n.stationSideLabel(side.label));
+    final controller = AppControllerScope.read(context);
+    final seconds = controller.settings.alwaysShowSeconds;
+    void open() {
+      if (activation != null &&
+          !identical(activation, controller.uiPacks.activation)) {
+        return;
+      }
+      Navigator.of(context).pushNamed(
+        AppRoutes.routeDetailPath(
+          provider: widget.provider,
+          routeKey: route.routeKey,
+          routeId: route.routeId,
+          pathId: stop.pathId,
+          stopId: stop.stopId,
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        if (activation == null)
+          Card(
+            child: ListTile(
+              leading: EtaBadge(stop: stop, alwaysShowSeconds: seconds),
+              title: TransitStationName(name: route.transitName),
+              subtitle: TransitDirectionLabel(label: direction),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: open,
+            ),
+          )
+        else
+          PackStationTile(
+            pack: activation.pack,
+            route: route.transitName,
+            direction: direction,
+            stop: stop,
+            alwaysShowSeconds: seconds,
+            onTap: open,
+            onFailure: () => unawaited(controller.uiPacks.recover(activation)),
+          ),
+        if (count > 1 && position == (count / 2).ceil() - 1)
+          const AdBannerWidget(minimumDensity: 3, isInline: true),
+        if (position == count - 1)
+          const AdBannerWidget(minimumDensity: 3, isInline: true),
+      ],
     );
   }
 }

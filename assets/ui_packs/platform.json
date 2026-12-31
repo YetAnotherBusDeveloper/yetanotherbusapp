@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "id": "yabus.platform",
+  "version": 3,
+  "name": {"zh": "月台時計", "en": "Platform"},
+  "author": "YABus",
+  "description": {
+    "zh": "月台大鐘配到站看板，轉乘收在第二頁。打開整站可以同時看馬路兩側。",
+    "en": "A platform clock over a departure board, with connections on a second tab. Compare both sides of a stop at once."
+  },
+  "theme": {
+    "seed": "#1F4FA3",
+    "shape": "square",
+    "spacing": "compact",
+    "timeRadius": 6,
+    "light": {
+      "primary": "#173E86",
+      "onPrimary": "#FFFFFF",
+      "background": "#DCE5F3",
+      "card": "#FFFFFF",
+      "text": "#10213F",
+      "mutedText": "#4A5A78",
+      "border": "#C4D0E4",
+      "header": ["#10254D"]
+    },
+    "dark": {
+      "primary": "#8FB4FF",
+      "onPrimary": "#0C1A36",
+      "background": "#0B1220",
+      "card": "#152038",
+      "text": "#E8EEFB",
+      "mutedText": "#A3B1CC",
+      "border": "#2B3A58",
+      "header": ["#1C3568"]
+    }
+  },
+  "navigation": "tabs",
+  "surfaces": {
+    "station": {"sides": "overview", "layout": "board", "times": "ring"},
+    "search": {
+      "input": "bottom",
+      "layout": "lines",
+      "badge": "trailing",
+      "fields": ["route", "stop", "details"]
+    }
+  },
+  "pages": [
+    {
+      "id": "board",
+      "splitAfter": 1,
+      "title": {"zh": "到站看板", "en": "Departures"},
+      "blocks": [
+        {
+          "type": "panel",
+          "tone": "ink",
+          "blocks": [
+            {"type": "text", "style": "headline", "bind": "clock"}
+          ]
+        },
+        {"type": "departures", "layout": "board", "limit": 6},
+        {
+          "type": "actions",
+          "layout": "pills",
+          "items": ["search", "nearby", "map"]
+        },
+        {
+          "type": "text",
+          "when": "!hasFavorites",
+          "text": {"zh": "先搜尋路線，再將上車站加入收藏。", "en": "Search for a route and save your boarding stop to get started."}
+        }
+      ]
+    },
+    {
+      "id": "connections",
+      "title": {"zh": "轉乘", "en": "Connections"},
+      "blocks": [
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "下一段搭什麼？", "en": "What is next?"}
+        },
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["metro", "tra", "thsr", "youbike"]
+        },
+        {
+          "type": "actions",
+          "items": ["map", "favorites"]
+        }
+      ]
+    }
+  ]
+}

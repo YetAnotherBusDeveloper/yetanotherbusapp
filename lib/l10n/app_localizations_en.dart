@@ -4279,6 +4279,664 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get packStudio => 'UI Studio';
+
+  @override
+  String get packStudioHint =>
+      'Design home, arrivals, route details and navigation. Keep your saved stops and original layout.';
+
+  @override
+  String get packOriginal => 'Original YABus';
+
+  @override
+  String get packRestore => 'Use original';
+
+  @override
+  String get packRecoverNote =>
+      'The last pack could not open. The original layout is back. Your favorites and settings are intact.';
+
+  @override
+  String get packClassicHint =>
+      'This choice takes effect when you return to the original layout.';
+
+  @override
+  String get packInUse => 'In use';
+
+  @override
+  String get packOnDevice => 'Installed';
+
+  @override
+  String get packShelf => 'My packs';
+
+  @override
+  String get packCatalog => 'Included collection';
+
+  @override
+  String get packCatalogHint =>
+      'Explore offline. Different home screens, the same transit data.';
+
+  @override
+  String get packBundled => 'Included with YABus';
+
+  @override
+  String get packPreviouslyBundled => 'From an earlier collection';
+
+  @override
+  String get packLocal => 'Local import';
+
+  @override
+  String get packAuthor => 'Author';
+
+  @override
+  String get packDetails => 'Pack details';
+
+  @override
+  String packPages(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pages',
+      one: '1 page',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String packFavorites(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count favorites',
+      one: '1 favorite',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get packNew => 'Create';
+
+  @override
+  String get packImport => 'Import JSON';
+
+  @override
+  String get packPreview => 'Preview';
+
+  @override
+  String get packSample => 'Preview · sample data';
+
+  @override
+  String packPreviewOnly(String label) {
+    return 'Apply the pack to open $label. Services stay off in preview.';
+  }
+
+  @override
+  String get packSampleEmpty => 'Toggle empty favorites';
+
+  @override
+  String get packSampleStop => 'Central Park';
+
+  @override
+  String get packSampleStopTwo => 'City Library';
+
+  @override
+  String get packInstall => 'Install only';
+
+  @override
+  String get packInstallUse => 'Install & use';
+
+  @override
+  String get packApply => 'Use this pack';
+
+  @override
+  String get packUpdate => 'Update pack';
+
+  @override
+  String get packUpdateAvailable => 'Update available';
+
+  @override
+  String get packReview => 'Review this pack';
+
+  @override
+  String get packAccessNone => 'Does not use favorites data.';
+
+  @override
+  String get packAccessCount =>
+      'May display a local favorite count or adapt to saved items.';
+
+  @override
+  String get packAccessLive =>
+      'YABus shows favorites and requests their live arrivals on the home screen.';
+
+  @override
+  String get packPrivacy =>
+      'Packs cannot run code or send your data. Return to the original layout at any time.';
+
+  @override
+  String get packUnverified =>
+      'The author is self-declared. Check the content and source before installing.';
+
+  @override
+  String get packConflict =>
+      'This version or a newer one is installed. Increase the version or make a copy.';
+
+  @override
+  String get packSaved => 'Installed. Find it in My packs.';
+
+  @override
+  String get packRollBack => 'Roll back';
+
+  @override
+  String packRollbackHint(int version) {
+    return 'Restore v$version and remove the current version.';
+  }
+
+  @override
+  String get packRemove => 'Uninstall';
+
+  @override
+  String get packRemoveHint =>
+      'All versions on this device will be removed. If in use, the original layout will return.';
+
+  @override
+  String get packDamaged => 'Unreadable pack';
+
+  @override
+  String get packCapacity =>
+      'Up to 8 packs can be installed. Remove one to continue.';
+
+  @override
+  String get packStorageError =>
+      'Could not save this change. Check your storage and try again.';
+
+  @override
+  String get packLoadError =>
+      'Some packs could not be loaded. Other packs are still available.';
+
+  @override
+  String get packStale => 'This version has changed. Reopen the pack.';
+
+  @override
+  String get packEmpty => 'No blocks are visible right now.';
+
+  @override
+  String get packShortcuts => 'All bus tools';
+
+  @override
+  String get packShare => 'Share pack';
+
+  @override
+  String get packCopy => 'Copy JSON';
+
+  @override
+  String get packCopied => 'Copied the layout JSON without your transit data.';
+
+  @override
+  String get packShareError => 'Could not share. Try copying the JSON instead.';
+
+  @override
+  String get packReport => 'Report a problem';
+
+  @override
+  String get packEdit => 'Edit layout';
+
+  @override
+  String get packFork => 'Remix a copy';
+
+  @override
+  String get packSource => 'Edit JSON';
+
+  @override
+  String get packInput => 'Paste pack JSON here';
+
+  @override
+  String get packInputHint =>
+      'Use v1 JSON up to 16 KiB. Validation and preview run locally.';
+
+  @override
+  String get packSyntax => 'Invalid JSON. Check brackets, commas and quotes.';
+
+  @override
+  String get packSchema => 'Unsupported format. Use schema 1.';
+
+  @override
+  String get packUnknownField => 'Contains an unsupported field.';
+
+  @override
+  String get packInvalid => 'Missing field, incorrect type or invalid value.';
+
+  @override
+  String get packLimit => 'Size, count or nesting limit exceeded.';
+
+  @override
+  String get packDuplicate => 'Duplicate key or destination.';
+
+  @override
+  String get packReference => 'Page or switch reference not found.';
+
+  @override
+  String get packUnreachable => 'A page cannot be reached from the first page.';
+
+  @override
+  String get packName => 'Pack name';
+
+  @override
+  String get packNewName => 'My commute';
+
+  @override
+  String get packAppearance => 'Layout style';
+
+  @override
+  String get packSpacing => 'Spacing';
+
+  @override
+  String get packCompact => 'Compact';
+
+  @override
+  String get packRegular => 'Regular';
+
+  @override
+  String get packAiry => 'Airy';
+
+  @override
+  String get packMotion => 'Fade between pages';
+
+  @override
+  String get packBlocks => 'Page blocks';
+
+  @override
+  String get packOtherScreens => 'Other screens';
+
+  @override
+  String get packAdd => 'Add a block';
+
+  @override
+  String get packUp => 'Move up';
+
+  @override
+  String get packDown => 'Move down';
+
+  @override
+  String get packActions => 'Shortcuts';
+
+  @override
+  String get packText => 'Text';
+
+  @override
+  String get packTime => 'Clock';
+
+  @override
+  String get packCount => 'Favorite count';
+
+  @override
+  String get packRegions => 'Regions';
+
+  @override
+  String get packDepartures => 'Saved departures';
+
+  @override
+  String get packPanel => 'Panel';
+
+  @override
+  String get packSwitch => 'Switch';
+
+  @override
+  String get packDivider => 'Divider';
+
+  @override
+  String get packRows => 'List';
+
+  @override
+  String get packGrid => 'Grid';
+
+  @override
+  String get packPills => 'Buttons';
+
+  @override
+  String get packBoard => 'Board';
+
+  @override
+  String get packCards => 'Cards';
+
+  @override
+  String get packLimitLabel => 'Items to show';
+
+  @override
+  String get packDefaultColor => 'Match app';
+
+  @override
+  String get packDiscard => 'Discard this edit?';
+
+  @override
+  String get packDiscardAction => 'Discard';
+
+  @override
+  String get packEditorHint =>
+      'Preview before installing. For advanced changes, edit the JSON.';
+
+  @override
+  String get packSearch => 'Custom search layout';
+
+  @override
+  String get packPreviewSearch => 'Preview search results';
+
+  @override
+  String get packSearchHint =>
+      'Changes the layout of bus search, not the query or the order of results.';
+
+  @override
+  String get packInputBottom => 'Keep the search box at the bottom';
+
+  @override
+  String get packBadgeStart => 'Badge on left';
+
+  @override
+  String get packBadgeEnd => 'Badge on right';
+
+  @override
+  String get packBadgeAbove => 'Badge above';
+
+  @override
+  String get packOpenFile => 'Choose a .json file';
+
+  @override
+  String get packSaveFile => 'Save .json file';
+
+  @override
+  String get packFileError =>
+      'Could not read the selected file. You can paste JSON instead.';
+
+  @override
+  String get packLive => 'Toggle live preview';
+
+  @override
+  String get packLastValid => 'Last valid preview';
+
+  @override
+  String get packPriorThemes => 'Recover earlier themes';
+
+  @override
+  String get packPriorHint =>
+      'Preview and convert themes on this device without replacing the originals.';
+
+  @override
+  String get packConverted =>
+      'This earlier theme will be converted to an editable pack.';
+
+  @override
+  String get packCleaned =>
+      'Pasted formatting was cleaned up. Sharing uses standard JSON.';
+
+  @override
+  String get packConversionNote =>
+      'Converted from an earlier theme. Only supported home styles carry over. Navigation, arrival warning colors and other screens remain native.';
+
+  @override
+  String packErrorLine(int line) {
+    return 'Line $line';
+  }
+
+  @override
+  String packSuggestion(String name) {
+    return 'Did you mean $name?';
+  }
+
+  @override
+  String get packFilled => 'Filled';
+
+  @override
+  String get packRing => 'Ring';
+
+  @override
+  String get packPlain => 'Plain';
+
+  @override
+  String get packFlow => 'Pages and navigation';
+
+  @override
+  String get packAddPage => 'Add page';
+
+  @override
+  String get packPageTitle => 'Page title';
+
+  @override
+  String get packRemovePage =>
+      'Remove this page and its shortcuts? You can still cancel the navigation edit.';
+
+  @override
+  String get packStack => 'Drill-down navigation';
+
+  @override
+  String get packStackHint =>
+      'Off uses tabs. On adds back navigation and links any unreachable pages from the first page.';
+
+  @override
+  String get packModeOrder => 'Transit bar order';
+
+  @override
+  String get packVisibility => 'Show when';
+
+  @override
+  String get packAlways => 'Always';
+
+  @override
+  String get packIfSaved => 'Has favorites';
+
+  @override
+  String get packIfEmpty => 'No favorites';
+
+  @override
+  String get packWide => 'Wide screen';
+
+  @override
+  String get packNarrow => 'Narrow screen';
+
+  @override
+  String get packOn => 'On';
+
+  @override
+  String get packOff => 'Off';
+
+  @override
+  String get packInitiallyOn => 'Initially on';
+
+  @override
+  String get packBody => 'Body';
+
+  @override
+  String get packTitle => 'Title';
+
+  @override
+  String get packHeadline => 'Headline';
+
+  @override
+  String get packEyebrow => 'Caption';
+
+  @override
+  String get packSoft => 'Tinted';
+
+  @override
+  String get packInk => 'Accent';
+
+  @override
+  String get packReplaceColors => 'Replace custom palettes?';
+
+  @override
+  String get packReplaceColorsHint =>
+      'A quick color replaces both light and dark palettes in this draft. Installed versions are unchanged.';
+
+  @override
+  String packAuthorChanged(String name) {
+    return 'The previous author field was “$name”. Check the source before updating.';
+  }
+
+  @override
+  String get packNewAccess => 'This version uses more favorites information';
+
+  @override
+  String get packMultiple => 'Multiple pages';
+
+  @override
+  String get packIndependent => 'No favorites data';
+
+  @override
+  String get packNoMatches => 'No packs match this filter.';
+
+  @override
+  String get packFilter => 'Filter packs';
+
+  @override
+  String get packGuide => 'Use and create packs';
+
+  @override
+  String get packGuideUse =>
+      'Previews use sample data. Choose Install only to keep a pack for later. On the bus home screen, tap the up arrow to hide the pack toolbar. Tap the down arrow beside YABus to bring it back, then tap the restore icon to return to the original layout.';
+
+  @override
+  String get packHideToolbar => 'Hide home pack toolbar';
+
+  @override
+  String get packShowToolbar => 'Show home pack toolbar';
+
+  @override
+  String get packToolbarHint =>
+      'Applies to all packs on this device. When hidden, tap the down arrow beside YABus to bring back the shortcuts and restore button.';
+
+  @override
+  String get packGuideSubmit =>
+      'Remix, copy or share JSON in the preview menu. Submit an original file under assets/ui_packs/ in a YABus GitHub pull request. Reviewed packs ship with app releases.';
+
+  @override
+  String get packGuideAI =>
+      'Copy the brief for an AI assistant, describe a layout and import the returned JSON. Only public instructions and an example are copied, not your favorites, trips or account.';
+
+  @override
+  String get packCopyBrief => 'Copy AI brief';
+
+  @override
+  String get packBriefCopied => 'Copied the brief and example.';
+
+  @override
+  String get packCopyLink => 'Copy preview link';
+
+  @override
+  String get packStation => 'Customize station boards';
+
+  @override
+  String get packStationHint =>
+      'Compare all sides in one view or use tabs. Every bus keeps its original direction and stop.';
+
+  @override
+  String get packStationTabs => 'Tabs by side';
+
+  @override
+  String get packStationOverview => 'All sides';
+
+  @override
+  String get packPreviewStation => 'Preview station board';
+
+  @override
+  String get packExpress => 'Express navigation';
+
+  @override
+  String get packExpressHint =>
+      'Pin the first two modes on phones. Tap the third button for all modes.';
+
+  @override
+  String get packEndRail =>
+      'Move the navigation rail to the right on wide screens';
+
+  @override
+  String get packModeMenu => 'Switch transit mode';
+
+  @override
+  String get packMoreModes => 'More';
+
+  @override
+  String get packRedo => 'Redo';
+
+  @override
+  String get packPanelContents => 'Edit contents';
+
+  @override
+  String get packUnlinkConditions =>
+      'This removes a switch used elsewhere. Blocks controlled by that switch will become unconditional.';
+
+  @override
+  String get packActionOrder => 'Shortcut order';
+
+  @override
+  String get packFieldOrder => 'Search field order';
+
+  @override
+  String get packFieldStop => 'Matched stop';
+
+  @override
+  String get packFieldRoute => 'Route name';
+
+  @override
+  String get packFieldDetails => 'Details';
+
+  @override
+  String get packTimed => 'Changes by time';
+
+  @override
+  String get packTimedHint =>
+      'Some blocks appear only at certain local times. Try each time in the preview. This does not create alarms or background tasks.';
+
+  @override
+  String get packNow => 'Now';
+
+  @override
+  String get packTimeStart => 'Show from';
+
+  @override
+  String get packTimeEnd => 'Show until';
+
+  @override
+  String get packHours => 'During';
+
+  @override
+  String get packOutsideHours => 'Outside this time';
+
+  @override
+  String get packSetHours => 'Choose time range';
+
+  @override
+  String get packEmptyWindow => 'Choose two different times.';
+
+  @override
+  String get packSplit => 'Use two columns on wide screens';
+
+  @override
+  String get packSplitHint =>
+      'Move the divider to choose the second column. Phones still show everything in order.';
+
+  @override
+  String get packSecondLane => 'Second column starts here';
+
+  @override
+  String get packRegionAccess =>
+      'Shows the number of selected regions, not their names or your coordinates.';
+
+  @override
+  String get packNewShortcuts => 'New shortcuts in this version';
+
+  @override
+  String get packLocationBoundary =>
+      'Nearby and map shortcuts open native screens only when tapped. The pack cannot access your location.';
+
+  @override
+  String get packLinkCopied =>
+      'Link copied. It opens a preview in versions of YABus that include this release.';
+
+  @override
+  String get packReleaseMissing =>
+      'This version of YABus does not include the shared release. No pack was applied.';
+
+  @override
+  String get packCopyError => 'Could not copy. Check clipboard access.';
+
+  @override
   String get remoteTripRequestClosed =>
       'This trip request is no longer active (it was cancelled, replaced or expired).';
 
@@ -4341,4 +4999,510 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remoteTripAwaitingDestination =>
       'On board, stop to get off not chosen yet';
+
+  @override
+  String get packRoute => 'Route details';
+
+  @override
+  String get packRouteHint =>
+      'Rearranges route controls and stops. YABus keeps live times, route directions, the map and trip alerts. Only you can start an action.';
+
+  @override
+  String get packArrival => 'Arrival row';
+
+  @override
+  String get packArrivalHint =>
+      'Custom rows for saved boarding stops or station boards. Live times and destinations cannot be changed by the pack.';
+
+  @override
+  String get packPreviewRoute => 'Try route details';
+
+  @override
+  String get packRouteMenu => 'Stop actions';
+
+  @override
+  String get packArrivalOpen => 'Open arrival';
+
+  @override
+  String get packExpand => 'Show more';
+
+  @override
+  String get packCollapse => 'Show less';
+
+  @override
+  String packStopCount(int count) {
+    return '$count stops';
+  }
+
+  @override
+  String get packNextDirection => 'Next direction';
+
+  @override
+  String get packJumpDestination => 'Jump to destination';
+
+  @override
+  String get packVehicles => 'Buses on this route';
+
+  @override
+  String packVehicleStop(int count, String name) {
+    return '$count buses at $name. Go to stop.';
+  }
+
+  @override
+  String get packNoVehicles => 'No vehicle positions reported';
+
+  @override
+  String get packDirection => 'Direction';
+
+  @override
+  String get packSampleThird => 'Civic Market';
+
+  @override
+  String get packSampleFourth => 'Riverfront';
+
+  @override
+  String get packSampleFifth => 'Art Museum';
+
+  @override
+  String get packSampleSixth => 'Harbor terminal';
+
+  @override
+  String get packSampleStatus => 'Change sample journey';
+
+  @override
+  String get packSampleWaiting => 'Waiting for a bus';
+
+  @override
+  String get packSampleRiding => 'Destination selected';
+
+  @override
+  String get packSamplePaused => 'Alerts paused';
+
+  @override
+  String get packSampleLoading => 'Getting arrivals';
+
+  @override
+  String get packSampleQuiet => 'No vehicle reports';
+
+  @override
+  String packSampleBus(String name) {
+    return 'Sample bus · $name';
+  }
+
+  @override
+  String get packRouteTools => 'Route tools';
+
+  @override
+  String get packRouteChanges =>
+      'This pack can display whether you chose a stop or paused an alert on this screen. It cannot read coordinates or change tracking in the background.';
+
+  @override
+  String get packSampleOnly => 'Sample only. Nothing was saved or started.';
+
+  @override
+  String get packWorkbench => 'Component workshop';
+
+  @override
+  String get packWorkbenchHint =>
+      'Design the inside of a stop, arrival or route header. Tap a field in the sample to edit it.';
+
+  @override
+  String get packRouteHeader => 'Route header';
+
+  @override
+  String get packRouteItem => 'Stop row';
+
+  @override
+  String get packEnableItem =>
+      'Arrange the name, ETA, live vehicles and actions for each stop. YABus keeps the list in route order.';
+
+  @override
+  String get packEnableHeader =>
+      'Add a heading, live vehicle strip and controls above the stop list. Creating a header also enables stop rows.';
+
+  @override
+  String get packEnableStation =>
+      'There is no departures block. Starting this row also enables a station board.';
+
+  @override
+  String get packStartTree => 'Start composing';
+
+  @override
+  String get packDisableTree => 'Remove customization';
+
+  @override
+  String get packDisableRoute =>
+      'Remove both the route header and stop layout? Your home and arrivals will stay as they are.';
+
+  @override
+  String get packTreeTitle => 'Component tree';
+
+  @override
+  String get packEditComponent => 'Edit component';
+
+  @override
+  String get packTreeHint =>
+      'Tap a row to edit. Use ⋮ to nest, move or reuse it. Time and stop name must stay visible.';
+
+  @override
+  String get packPickInPreview => 'Select directly in the sample';
+
+  @override
+  String get packTryInteractions => 'Try interactions';
+
+  @override
+  String packEditEveryUse(String name) {
+    return 'Editing all uses of $name';
+  }
+
+  @override
+  String get packTreeRoot => 'Back to layout';
+
+  @override
+  String get packReuse => 'Reuse a component';
+
+  @override
+  String get packExtract => 'Make reusable';
+
+  @override
+  String get packComponentId => 'Component ID';
+
+  @override
+  String get packIdentifierHint =>
+      'Start with a lowercase letter. Use a–z, 0–9 and hyphens, up to 24 characters.';
+
+  @override
+  String get packDetach => 'Make a local copy';
+
+  @override
+  String get packModifyAll => 'Edit shared content';
+
+  @override
+  String get packClonePiece => 'Duplicate';
+
+  @override
+  String get packNestPiece => 'Wrap in a group';
+
+  @override
+  String get packMovePiece => 'Move into…';
+
+  @override
+  String get packAddPiece => 'Add component';
+
+  @override
+  String get packNoContainer => 'Wrap a component in a group first.';
+
+  @override
+  String get packRow => 'Row';
+
+  @override
+  String get packColumn => 'Column';
+
+  @override
+  String get packWrap => 'Flow';
+
+  @override
+  String get packDataField => 'Data field';
+
+  @override
+  String get packSymbol => 'Icon';
+
+  @override
+  String get packButton => 'Action button';
+
+  @override
+  String get packFleet => 'Vehicle strip';
+
+  @override
+  String get packStopVehicles => 'Vehicles at stop';
+
+  @override
+  String get packStopLabel => 'Stop name';
+
+  @override
+  String get packOrdinal => 'Stop number';
+
+  @override
+  String get packStopsTotal => 'Stop count';
+
+  @override
+  String get packBranch => 'Condition';
+
+  @override
+  String get packInverse => 'Show when false';
+
+  @override
+  String get packConditionDark => 'Dark mode';
+
+  @override
+  String get packConditionExpanded => 'Expanded';
+
+  @override
+  String get packConditionVehicle => 'Vehicles reported';
+
+  @override
+  String get packConditionTrip => 'Alerts available';
+
+  @override
+  String get packConditionDestination => 'At selected destination';
+
+  @override
+  String get packConditionBoarding => 'At chosen boarding stop';
+
+  @override
+  String get packConditionAlert => 'Service alert';
+
+  @override
+  String get packConditionFirst => 'First stop';
+
+  @override
+  String get packConditionLast => 'Last stop';
+
+  @override
+  String get packConditionOdd => 'Odd stop number';
+
+  @override
+  String get packSurface => 'Surface';
+
+  @override
+  String get packOutline => 'Outline';
+
+  @override
+  String get packInset => 'Padding';
+
+  @override
+  String get packRadius => 'Corner radius';
+
+  @override
+  String get packWeight => 'Flexible width in row';
+
+  @override
+  String get packAuto => 'Auto';
+
+  @override
+  String get packFold => 'Stack below this width';
+
+  @override
+  String get packAlign => 'Alignment';
+
+  @override
+  String get packStart => 'Start';
+
+  @override
+  String get packCenter => 'Center';
+
+  @override
+  String get packEnd => 'End';
+
+  @override
+  String get packSize => 'Size';
+
+  @override
+  String get packCaption => 'Caption';
+
+  @override
+  String get packInkRole => 'Foreground';
+
+  @override
+  String get packMuted => 'Subtle';
+
+  @override
+  String get packLabelButton => 'With label';
+
+  @override
+  String get packSelectTool => 'Choose up to three. Select in display order.';
+
+  @override
+  String get packTapAction => 'Tap a row';
+
+  @override
+  String get packTapOpen => 'Open directly';
+
+  @override
+  String get packTapExpand => 'Unfold actions';
+
+  @override
+  String get packTapExplain =>
+      'Unfolding adds missing controls. The native menu stays available.';
+
+  @override
+  String get packDirectionsPlacement => 'Direction switcher';
+
+  @override
+  String get packAbove => 'Top';
+
+  @override
+  String get packBelow => 'Bottom';
+
+  @override
+  String get packSelector => 'Menu';
+
+  @override
+  String get packMapPlacement => 'Map on wide screens';
+
+  @override
+  String get packLeft => 'Left';
+
+  @override
+  String get packRight => 'Right';
+
+  @override
+  String get packRouteOptions => 'Layout and gestures';
+
+  @override
+  String get packProtectedFields =>
+      'Keep one visible stop name and ETA. Arrival rows also require the route and direction. Move these fields instead of deleting or hiding them.';
+
+  @override
+  String get packExpandRequired =>
+      'Keep a visible way to open the stop and content that changes when expanded.';
+
+  @override
+  String get packComponentLimit =>
+      'This tree is too deep or large. Try fewer layers or extract a group first.';
+
+  @override
+  String get packInvalidTemplate => 'That change cannot be applied';
+
+  @override
+  String get packTapSample => 'Tap a field to edit';
+
+  @override
+  String get packAddExpansion => 'Expandable group';
+
+  @override
+  String get packBackToTree => 'Back to components';
+
+  @override
+  String get packBare => 'None';
+
+  @override
+  String get packAccent => 'Accent';
+
+  @override
+  String get packArrow => 'Arrow';
+
+  @override
+  String get packTransfer => 'Transfer';
+
+  @override
+  String get packFlag => 'Flag';
+
+  @override
+  String get packWalk => 'Walk';
+
+  @override
+  String get packRail => 'Rail';
+
+  @override
+  String get packStyle => 'Typography';
+
+  @override
+  String get packSourceField => 'Display';
+
+  @override
+  String get packToolAction => 'Action';
+
+  @override
+  String get packTreeUnlinked =>
+      'This arrival row needs a source. Enable the station board to continue? You can also cancel and restore a departures block.';
+
+  @override
+  String get packKeepTree => 'Apply to draft';
+
+  @override
+  String packDirectionExample(String name) {
+    return 'To $name';
+  }
+
+  @override
+  String get packChoose => 'Branch on a condition';
+
+  @override
+  String get packChooseHint =>
+      'Both versions start the same. Edit each side independently. Required information must stay visible in both.';
+
+  @override
+  String get packChooseYes => 'If true';
+
+  @override
+  String get packChooseNo => 'Otherwise';
+
+  @override
+  String get packKeepYes => 'Keep only the first branch';
+
+  @override
+  String get packKeepNo => 'Keep only the second branch';
+
+  @override
+  String get packBoardHere => 'Boarding stop';
+
+  @override
+  String get packExitHere => 'Destination';
+
+  @override
+  String get packVehiclesOnMap => 'Reported buses';
+
+  @override
+  String get packCaseFailed =>
+      'The alternatives must each contain the same required fields, ETA and vehicle controls. Change their style or position instead.';
+
+  @override
+  String get packLayers => 'Display layers';
+
+  @override
+  String get packLayerHint =>
+      'Display only, for this visit. No settings or trips change.';
+
+  @override
+  String get packNewLayer => 'New display switch';
+
+  @override
+  String get packLayerTitle => 'Display name';
+
+  @override
+  String packLayerChoice(String name) {
+    return 'Switch: $name';
+  }
+
+  @override
+  String get packLayerInitial => 'Show initially';
+
+  @override
+  String get packLayerRemove =>
+      'Removing its last use also removes the switch.';
+
+  @override
+  String get packBoardView => 'Change how stops are shown';
+
+  @override
+  String get packReplaceComponent => 'Replace with a shared component';
+
+  @override
+  String get packTextWeight => 'Text weight';
+
+  @override
+  String get packBold => 'Bold';
+
+  @override
+  String packLayerSummary(int count) {
+    return 'Display layers: $count. They only affect this visit.';
+  }
+
+  @override
+  String get packSourceRequired =>
+      'This field comes from YABus. Change its appearance or move it, but keep it visible.';
+
+  @override
+  String get packUsesHint =>
+      'Select a surface to preview this component there. Counts include hidden branches.';
+
+  @override
+  String get packSampleChooseStop => 'Choose a sample stop';
+
+  @override
+  String get packSampleDisabled => 'Trip reminders off';
+
+  @override
+  String get packSampleAllStops => 'Show all six sample stops';
 }

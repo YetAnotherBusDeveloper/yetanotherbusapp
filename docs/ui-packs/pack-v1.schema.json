@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "YABus UI Pack v1",
+  "description": "Editor aid. The Dart compiler additionally enforces UTF-8 and resource budgets, uniqueness, cross-references and reachability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "name", "author", "pages"],
+  "properties": {
+    "schema": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9.-]{0,47}$"},
+    "version": {"type": "integer", "minimum": 1, "maximum": 999999},
+    "name": {"$ref": "#/$defs/localized", "maxLength": 48, "additionalProperties": {"maxLength": 48}},
+    "author": {"$ref": "#/$defs/string", "maxLength": 40},
+    "description": {"$ref": "#/$defs/localized"},
+    "navigation": {"enum": ["tabs", "stack"]},
+    "modes": {
+      "type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true,
+      "items": {"enum": ["bus", "metro", "thsr", "tra", "youbike"]}
+    },
+    "theme": {"$ref": "#/$defs/theme"},
+    "components": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["id", "body"], "additionalProperties": false,
+        "properties": {"id": {"$ref": "#/$defs/key"}, "body": {"$ref": "#/$defs/piece"}}
+      }
+    },
+    "surfaces": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "search": {"$ref": "#/$defs/search"},
+        "station": {"$ref": "#/$defs/station"},
+        "transit": {"$ref": "#/$defs/transit"},
+        "arrival": {"$ref": "#/$defs/arrival"},
+        "route": {"$ref": "#/$defs/route"}
+      }
+    },
+    "pages": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"$ref": "#/$defs/page"}}
+  },
+  "$defs": {
+    "string": {
+      "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ud800-\\udfff]"}
+    },
+    "localized": {
+      "oneOf": [
+        {"$ref": "#/$defs/string"},
+        {
+          "type": "object", "additionalProperties": false, "required": ["zh", "en"],
+          "properties": {"zh": {"$ref": "#/$defs/string"}, "en": {"$ref": "#/$defs/string"}}
+        }
+      ]
+    },
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,23}$"},
+    "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
+    "palette": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "primary": {"$ref": "#/$defs/color"}, "onPrimary": {"$ref": "#/$defs/color"},
+        "background": {"$ref": "#/$defs/color"}, "surface": {"$ref": "#/$defs/color"},
+        "card": {"$ref": "#/$defs/color"}, "border": {"$ref": "#/$defs/color"},
+        "text": {"$ref": "#/$defs/color"}, "mutedText": {"$ref": "#/$defs/color"},
+        "headerText": {"$ref": "#/$defs/color"},
+        "header": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"$ref": "#/$defs/color"}}
+      }
+    },
+    "theme": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "seed": {"$ref": "#/$defs/color"},
+        "shape": {"enum": ["square", "soft", "round"]},
+        "spacing": {"enum": ["compact", "regular", "airy"]},
+        "motion": {"enum": ["fade", "none"]},
+        "font": {"enum": ["system", "serif", "mono"]},
+        "bold": {"type": "boolean"},
+        "scale": {"type": "integer", "minimum": 100, "maximum": 130},
+        "cardRadius": {"type": "integer", "minimum": 0, "maximum": 40},
+        "timeRadius": {"type": "integer", "minimum": 0, "maximum": 40},
+        "borderWidth": {"type": "integer", "minimum": 0, "maximum": 4},
+        "light": {"$ref": "#/$defs/palette"}, "dark": {"$ref": "#/$defs/palette"}
+      }
+    },
+    "search": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "input": {"enum": ["top", "bottom"]},
+        "layout": {"enum": ["cards", "lines"]},
+        "badge": {"enum": ["leading", "trailing", "above"]},
+        "fields": {
+          "type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true,
+          "items": {"enum": ["stop", "route", "details"]}
+        }
+      }
+    },
+    "transit": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mobile": {"enum": ["bar", "express"]},
+        "rail": {"enum": ["start", "end"]}
+      }
+    },
+    "station": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "sides": {"enum": ["tabs", "overview"]},
+        "layout": {"enum": ["cards", "board", "lines"]},
+        "times": {"enum": ["filled", "ring", "plain"]}
+      }
+    },
+    "gap": {"type": "integer", "minimum": 0, "maximum": 20},
+    "pieceInk": {"enum": ["normal", "muted", "accent"]},
+    "pieceTest": {"type": "string", "pattern": "^!?(layer\\.[a-z][a-z0-9-]{0,23}|dark|wide|expanded|loading|hasVehicles|hasDestination|tripEnabled|paused|first|last|odd|boarding|destination|hasAlert)$"},
+    "tap": {"enum": ["open", "expand"]},
+    "route": {
+      "type": "object", "required": ["item"], "additionalProperties": false,
+      "properties": {
+        "item": {"$ref": "#/$defs/piece"},
+        "header": {"$ref": "#/$defs/piece"},
+        "tap": {"$ref": "#/$defs/tap"},
+        "gap": {"$ref": "#/$defs/gap"},
+        "map": {"enum": ["start", "end"]},
+        "directions": {"enum": ["top", "bottom", "picker"]},
+        "layers": {
+          "type": "array", "minItems": 1, "maxItems": 3,
+          "items": {
+            "type": "object", "required": ["key", "label"], "additionalProperties": false,
+            "properties": {
+              "key": {"$ref": "#/$defs/key"},
+              "label": {"$ref": "#/$defs/localized", "maxLength": 24, "additionalProperties": {"maxLength": 24}},
+              "initial": {"type": "boolean"}
+            }
+          }
+        },
+        "dock": {
+          "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,
+          "items": {"enum": ["map", "info", "saveRoute", "trip", "nextDirection", "jumpDestination"]}
+        }
+      }
+    },
+    "arrival": {
+      "type": "object", "required": ["item"], "additionalProperties": false,
+      "properties": {"item": {"$ref": "#/$defs/piece"}, "tap": {"$ref": "#/$defs/tap"}}
+    },
+    "piece": {
+      "description": "Each reference is expanded in its host scope. The compiler checks required fields, eligibility, unconditional access and expanded budgets.",
+      "type": "object", "required": ["type"], "unevaluatedProperties": false,
+      "properties": {
+        "weight": {"type": "integer", "minimum": 1, "maximum": 6},
+        "when": {"$ref": "#/$defs/pieceTest"}
+      },
+      "oneOf": [
+        {
+          "required": ["children"],
+          "properties": {
+            "type": {"enum": ["row", "column", "wrap"]},
+            "children": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"$ref": "#/$defs/piece"}},
+            "tone": {"enum": ["plain", "card", "tint", "ink", "outline"]},
+            "align": {"enum": ["start", "center", "end"]},
+            "inset": {"$ref": "#/$defs/gap"}, "gap": {"$ref": "#/$defs/gap"},
+            "radius": {"type": "integer", "minimum": 0, "maximum": 32}
+          },
+          "if": {"properties": {"type": {"const": "row"}}},
+          "then": {"properties": {"fold": {"type": "integer", "minimum": 0, "maximum": 900}}}
+        },
+        {
+          "required": ["bind"],
+          "properties": {
+            "type": {"const": "field"},
+            "bind": {"enum": ["route", "direction", "stop", "number", "stops"]},
+            "ink": {"$ref": "#/$defs/pieceInk"},
+            "size": {"type": "integer", "minimum": 12, "maximum": 34},
+            "bold": {"type": "boolean"},
+            "align": {"enum": ["start", "center", "end"]},
+            "style": {"enum": ["caption", "body", "title", "headline"]}
+          }
+        },
+        {
+          "properties": {
+            "type": {"const": "eta"}, "times": {"enum": ["filled", "ring", "plain"]},
+            "size": {"type": "integer", "minimum": 48, "maximum": 76}
+          }
+        },
+        {
+          "required": ["action"],
+          "properties": {
+            "type": {"const": "button"},
+            "action": {"enum": ["open", "expand", "map", "info", "saveRoute", "trip", "nextDirection", "jumpDestination", "favorite", "schedule", "remind"]},
+            "look": {"enum": ["icon", "label", "filled"]}
+          }
+        },
+        {
+          "required": ["name"],
+          "properties": {
+            "type": {"const": "icon"},
+            "name": {"enum": ["bus", "stop", "clock", "arrow", "transfer", "flag", "walk", "rail"]},
+            "ink": {"$ref": "#/$defs/pieceInk"},
+            "size": {"type": "integer", "minimum": 16, "maximum": 40}
+          }
+        },
+        {"properties": {"type": {"enum": ["rule", "vehicles", "fleet"]}}},
+        {
+          "required": ["test", "children"],
+          "properties": {
+            "type": {"const": "choose"}, "test": {"$ref": "#/$defs/pieceTest"},
+            "children": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/piece"}}
+          }
+        },
+        {"required": ["id"], "properties": {"type": {"const": "use"}, "id": {"$ref": "#/$defs/key"}}}
+      ]
+    },
+    "page": {
+      "type": "object", "additionalProperties": false, "required": ["id", "title", "blocks"],
+      "properties": {
+        "id": {"$ref": "#/$defs/key"},
+        "splitAfter": {"type": "integer", "minimum": 1, "maximum": 15},
+        "title": {"$ref": "#/$defs/localized", "maxLength": 32, "additionalProperties": {"maxLength": 32}},
+        "icon": {"enum": ["page", "bus", "rail", "clock", "walk", "bike"]},
+        "blocks": {
+          "type": "array", "minItems": 1, "maxItems": 16,
+          "items": {"oneOf": [{"$ref": "#/$defs/leaf"}, {"$ref": "#/$defs/panel"}, {"$ref": "#/$defs/departures"}]},
+          "contains": {"$ref": "#/$defs/departures"}, "minContains": 0, "maxContains": 1
+        }
+      }
+    },
+    "when": {"type": "string", "pattern": "^!?(dark|wide|hasFavorites|flag\\.[a-z][a-z0-9-]{0,23}|time:([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9])$"},
+    "panel": {
+      "type": "object", "additionalProperties": false, "required": ["type", "blocks"],
+      "properties": {
+        "type": {"const": "panel"}, "when": {"$ref": "#/$defs/when"},
+        "tone": {"enum": ["card", "soft", "ink"]},
+        "blocks": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"$ref": "#/$defs/leaf"}}
+      }
+    },
+    "departures": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": {
+        "type": {"const": "departures"}, "when": {"$ref": "#/$defs/when"},
+        "layout": {"enum": ["cards", "board", "lines"]},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+        "times": {"enum": ["filled", "ring", "plain"]}
+      }
+    },
+    "leaf": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "oneOf": [{"required": ["text"]}, {"required": ["bind"]}],
+          "properties": {
+            "type": {"const": "text"}, "when": {"$ref": "#/$defs/when"},
+            "style": {"enum": ["eyebrow", "headline", "title", "body"]},
+            "text": {"$ref": "#/$defs/localized", "maxLength": 140, "additionalProperties": {"maxLength": 140}},
+            "bind": {"enum": ["clock", "favorites.count", "regions.count"]}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "items"],
+          "properties": {
+            "type": {"const": "actions"}, "when": {"$ref": "#/$defs/when"},
+            "layout": {"enum": ["rows", "grid", "pills"]},
+            "items": {
+              "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+              "items": {"oneOf": [
+                {"enum": ["search", "favorites", "nearby", "map", "metro", "thsr", "tra", "youbike"]},
+                {"type": "string", "pattern": "^page:[a-z][a-z0-9-]{0,23}$"}
+              ]}
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "label", "key"],
+          "properties": {
+            "type": {"const": "toggle"}, "when": {"$ref": "#/$defs/when"},
+            "key": {"$ref": "#/$defs/key"}, "initial": {"type": "boolean"},
+            "label": {"$ref": "#/$defs/localized", "maxLength": 64, "additionalProperties": {"maxLength": 64}}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type"],
+          "properties": {"type": {"const": "divider"}, "when": {"$ref": "#/$defs/when"}}
+        }
+      ]
+    }
+  }
+}

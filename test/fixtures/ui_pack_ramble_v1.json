@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "yabus.ramble",
+  "version": 1,
+  "name": {"zh": "慢遊城市", "en": "Ramble"},
+  "author": "YABus",
+  "description": {
+    "zh": "從附近出發，或選一條鐵道路線。點進下一頁探索，不必先有收藏。",
+    "en": "Start nearby or take the train. A branching city guide that needs no saved stops."
+  },
+  "theme": {"seed": "#006853", "shape": "round", "spacing": "airy"},
+  "navigation": "stack",
+  "modes": ["bus", "youbike", "metro", "tra", "thsr"],
+  "surfaces": {
+    "search": {
+      "badge": "above",
+      "fields": ["stop", "details", "route"]
+    }
+  },
+  "pages": [
+    {
+      "id": "go",
+      "title": {"zh": "出發", "en": "Start"},
+      "blocks": [
+        {
+          "type": "panel",
+          "tone": "soft",
+          "blocks": [
+            {"type": "text", "style": "eyebrow", "text": {"zh": "城市散步  /  01", "en": "CITY WALKS  /  01"}},
+            {"type": "text", "style": "headline", "text": {"zh": "今天想去哪？", "en": "Where to?"}},
+            {"type": "text", "bind": "regions.count"},
+            {"type": "actions", "layout": "grid", "items": ["nearby", "map"]}
+          ]
+        },
+        {"type": "actions", "items": ["page:ride", "page:rail"]},
+        {"type": "toggle", "key": "bike", "label": {"zh": "顯示單車接駁", "en": "Show bike connections"}},
+        {"type": "actions", "when": "flag.bike", "items": ["youbike"]},
+        {"type": "actions", "when": "wide", "layout": "pills", "items": ["search", "favorites"]}
+      ]
+    },
+    {
+      "id": "ride",
+      "icon": "bus",
+      "title": {"zh": "搭公車去", "en": "By bus"},
+      "blocks": [
+        {"type": "text", "style": "headline", "text": {"zh": "找一條路線", "en": "Find a route"}},
+        {"type": "actions", "items": ["search", "favorites", "nearby", "map"]},
+        {"type": "actions", "layout": "pills", "items": ["page:rail"]}
+      ]
+    },
+    {
+      "id": "rail",
+      "icon": "rail",
+      "title": {"zh": "搭火車或捷運", "en": "By rail"},
+      "blocks": [
+        {"type": "text", "style": "headline", "text": {"zh": "沿著軌道走", "en": "Follow the tracks"}},
+        {"type": "actions", "items": ["metro", "tra", "thsr"]},
+        {"type": "actions", "layout": "pills", "items": ["page:ride"]}
+      ]
+    }
+  ]
+}
