@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -86,6 +88,8 @@ void main() {
 
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
+      final firstFrame = Completer<void>();
+      AdService.instance.deferUntil(firstFrame.future);
       await tester.pumpWidget(
         MaterialApp(
           home: AppControllerScope(
@@ -94,6 +98,10 @@ void main() {
           ),
         ),
       );
+      await tester.pump();
+      expect(calls, isEmpty);
+      firstFrame.complete();
+      await tester.pump();
       await tester.pump();
       expect(calls, contains('ConsentInformation#canRequestAds'));
       expect(calls, isNot(contains('MobileAds#initialize')));
@@ -127,6 +135,7 @@ void main() {
       expect(banners, hasLength(1));
       expect(AdService.instance.isAvailable, isFalse);
     } finally {
+      AdService.instance.deferUntil(null);
       await tester.pumpWidget(const SizedBox.shrink());
       debugDefaultTargetPlatformOverride = null;
       messenger.setMockMethodCallHandler(instanceManager.channel, null);
