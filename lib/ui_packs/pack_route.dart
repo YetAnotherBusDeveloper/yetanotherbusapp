@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import 'pack.dart';
+import 'pack_theme.dart';
 import 'route_layers.dart';
 import 'transit_actions.dart';
 import 'transit_view.dart';
@@ -324,11 +325,19 @@ class PackRouteStop extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final status = [if (!item.hasVehiclesSlot) ?data.vehicles, ...signals];
+    // Loose chips between two stops could belong to either. One surface ties
+    // a vehicle, notice or trip marker to its own stop.
+    final grouped = highlight || status.isNotEmpty;
+    final radius = Theme.of(context).extension<PackInk>()?.style.radius ?? 16;
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: grouped ? colors.surface : null,
+        borderRadius: grouped ? BorderRadius.circular(radius) : null,
         border: highlight
-            ? BorderDirectional(
-                start: BorderSide(width: 4, color: colors.primary),
+            ? Border.all(
+                width: 2,
+                color: colors.primary,
+                strokeAlign: BorderSide.strokeAlignOutside,
               )
             : null,
       ),
@@ -336,19 +345,16 @@ class PackRouteStop extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: EdgeInsetsDirectional.only(start: highlight ? 5 : 0),
-            child: TransitTile(
-              key: identity,
-              selection: selection,
-              template: item,
-              data: data,
-              onFailure: onFailure,
-            ),
+          TransitTile(
+            key: identity,
+            selection: selection,
+            template: item,
+            data: data,
+            onFailure: onFailure,
           ),
           if (status.isNotEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 8, 4),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 8, 10),
               child: Wrap(
                 spacing: 8,
                 runSpacing: 4,

@@ -88,6 +88,7 @@ class _PackRoutePreviewState extends State<PackRoutePreview>
     final plan = widget.pack.route!;
     final host = Theme.of(context);
     final theme = widget.pack.theme.resolve(host);
+    final chrome = widget.pack.theme.chrome(host);
     final paths = [l10n.packSampleSixth, l10n.packSampleStop];
     final samples = [
       for (var i = 0; i < 2; i++)
@@ -123,12 +124,21 @@ class _PackRoutePreviewState extends State<PackRoutePreview>
       mapVisible: false,
       command: samples[_path].commands(),
     );
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
-        title: Text(
-          '307 · ${l10n.packSample}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('307'),
+            Text(
+              '${l10n.packSample}（${_ride.label(l10n)}）',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: chrome.textTheme.bodySmall?.copyWith(
+                color: chrome.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
         actions: [
           PopupMenuButton<SampleRide>(
@@ -200,23 +210,12 @@ class _PackRoutePreviewState extends State<PackRoutePreview>
                 ),
               ),
               if (plan.directions == DirectionStrip.bottom) strip,
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 6,
-                  horizontal: 12,
-                ),
-                child: Text(
-                  _ride.label(l10n),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: host.textTheme.labelLarge,
-                ),
-              ),
             ],
           ),
         ),
       ),
     );
+    return Theme(data: chrome, child: page);
   }
 }
 

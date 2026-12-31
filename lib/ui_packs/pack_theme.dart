@@ -106,12 +106,41 @@ extension PackStyle on PackTheme {
       ? BorderSide.none
       : BorderSide(color: color, width: borderWidth.toDouble());
 
-  ColorScheme colors(ThemeData base) => seed == null
-      ? base.colorScheme
-      : ColorScheme.fromSeed(
-          seedColor: Color(seed!),
-          brightness: base.brightness,
-        );
+  /// A palette without a seed still needs matching containers, switches and
+  /// badges, so its own primary color takes the seed's place.
+  ColorScheme colors(ThemeData base) {
+    final palette = base.brightness == Brightness.dark ? dark : light;
+    final source = seed ?? palette?.colors[PackColor.primary];
+    return source == null
+        ? base.colorScheme
+        : ColorScheme.fromSeed(
+            seedColor: Color(source),
+            brightness: base.brightness,
+          );
+  }
+
+  /// Colors for the native bars around a pack, so the page reads as one
+  /// surface. Type, shape and scale stay native, and [resolve] has already
+  /// replaced every unreadable pair: recovery controls remain legible.
+  ThemeData chrome(ThemeData base) {
+    final resolved = resolve(base);
+    final ground = resolved.scaffoldBackgroundColor;
+    final colors = resolved.colorScheme;
+    return base.copyWith(
+      colorScheme: colors.copyWith(surfaceContainerHigh: colors.surface),
+      scaffoldBackgroundColor: ground,
+      textTheme: base.textTheme.apply(
+        bodyColor: colors.onSurface,
+        displayColor: colors.onSurface,
+      ),
+      appBarTheme: base.appBarTheme.copyWith(
+        backgroundColor: ground,
+        foregroundColor: colors.onSurface,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+      ),
+    );
+  }
 
   /// All user-supplied colors are opaque. Choose a compatible foreground, or
   /// lose the decoration, never the labels. A pack cannot switch system mode.
@@ -132,10 +161,13 @@ extension PackStyle on PackTheme {
         : fallback;
     final background = amoled
         ? Colors.black
-        : surface(role(PackColor.background), source.surface);
+        : surface(
+            role(PackColor.background),
+            night ? source.surface : source.surfaceContainer,
+          );
     final card = surface(
       role(PackColor.card) ?? role(PackColor.surface),
-      source.surface,
+      night ? source.surfaceContainerHigh : source.surfaceContainerLowest,
     );
     final grounds = [background, card];
     final text =

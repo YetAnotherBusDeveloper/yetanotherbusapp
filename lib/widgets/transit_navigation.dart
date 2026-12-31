@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../core/app_motion.dart';
 import '../l10n/app_localizations.dart';
 import '../ui_packs/pack.dart';
+import '../ui_packs/pack_theme.dart';
 import 'startup_transition.dart';
 import 'transit_drawer.dart';
 
@@ -28,7 +29,6 @@ class TransitNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final order = pack?.modes;
     // All modes stay reachable. The stack remains keyed by mode, never by
     // index in a user-specified order, preserving loaded maps and rail state.
@@ -51,14 +51,15 @@ class TransitNavigation extends StatelessWidget {
         children: [
           Expanded(child: mobileModeStack),
           StartupEntrance.bottomBar(
-            child: _buildModeNavigation(context, destinations),
+            child: _tinted(
+              context,
+              (context) => _buildModeNavigation(context, destinations),
+            ),
           ),
         ],
       );
     }
 
-    final colorScheme = Theme.of(context).colorScheme;
-    final isExtendedRail = screenWidth >= _desktopRailExtendedBreakpoint;
     final end = pack?.transit?.rail == PackRailSide.end;
     return Row(
       // Change placement without reparenting live screens or reversing text.
@@ -69,50 +70,70 @@ class TransitNavigation extends StatelessWidget {
           : TextDirection.ltr,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        NavigationRail(
-          extended: isExtendedRail,
-          scrollable: pack != null,
-          minExtendedWidth: 184,
-          backgroundColor: colorScheme.surfaceContainerHigh,
-          groupAlignment: -0.82,
-          trailingAtBottom: true,
-          trailing: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SvgPicture.asset(
-              'assets/branding/icon.svg',
-              width: 48,
-              height: 48,
-              semanticsLabel: 'YABus',
-              colorFilter: ColorFilter.mode(
-                colorScheme.onSurfaceVariant,
-                BlendMode.srcIn,
-              ),
-            ),
-          ),
-          selectedIndex: destinations.indexWhere(
-            (destination) => destination.mode == selected,
-          ),
-          onDestinationSelected: (index) {
-            if (index >= 0 && index < destinations.length) {
-              onSelected(destinations[index].mode);
-            }
-          },
-          labelType: isExtendedRail ? null : NavigationRailLabelType.all,
-          destinations: [
-            for (final destination in destinations)
-              NavigationRailDestination(
-                icon: Icon(destination.icon),
-                selectedIcon: Icon(destination.icon),
-                label: Text(_transitModeLabel(l10n, destination.mode)),
-              ),
-          ],
-        ),
+        _tinted(context, (context) => _rail(context, destinations)),
         VerticalDivider(
           width: 1,
           thickness: 1,
-          color: colorScheme.outlineVariant,
+          color: Theme.of(context).colorScheme.outlineVariant,
         ),
         Expanded(child: child),
+      ],
+    );
+  }
+
+  /// Other modes keep their native pages, so the bar goes back with them.
+  Widget _tinted(BuildContext context, WidgetBuilder bar) {
+    final style = selected == TransitMode.bus ? pack?.theme : null;
+    return Theme(
+      data: style?.chrome(Theme.of(context)) ?? Theme.of(context),
+      child: Builder(builder: bar),
+    );
+  }
+
+  Widget _rail(
+    BuildContext context,
+    List<TransitModeDestination> destinations,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final isExtendedRail =
+        MediaQuery.sizeOf(context).width >= _desktopRailExtendedBreakpoint;
+    return NavigationRail(
+      extended: isExtendedRail,
+      scrollable: pack != null,
+      minExtendedWidth: 184,
+      backgroundColor: colorScheme.surfaceContainerHigh,
+      groupAlignment: -0.82,
+      trailingAtBottom: true,
+      trailing: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SvgPicture.asset(
+          'assets/branding/icon.svg',
+          width: 48,
+          height: 48,
+          semanticsLabel: 'YABus',
+          colorFilter: ColorFilter.mode(
+            colorScheme.onSurfaceVariant,
+            BlendMode.srcIn,
+          ),
+        ),
+      ),
+      selectedIndex: destinations.indexWhere(
+        (destination) => destination.mode == selected,
+      ),
+      onDestinationSelected: (index) {
+        if (index >= 0 && index < destinations.length) {
+          onSelected(destinations[index].mode);
+        }
+      },
+      labelType: isExtendedRail ? null : NavigationRailLabelType.all,
+      destinations: [
+        for (final destination in destinations)
+          NavigationRailDestination(
+            icon: Icon(destination.icon),
+            selectedIcon: Icon(destination.icon),
+            label: Text(_transitModeLabel(l10n, destination.mode)),
+          ),
       ],
     );
   }

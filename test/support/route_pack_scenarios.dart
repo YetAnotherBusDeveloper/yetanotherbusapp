@@ -265,7 +265,7 @@ void _routePackScenarios() {
         List<EtaBadge> times() =>
             tester.widgetList<EtaBadge>(find.byType(EtaBadge)).toList();
         expect(times().length, greaterThan(1));
-        expect(times().every((b) => b.size == 62), isTrue);
+        expect(times().every((b) => b.size == 66), isTrue);
         await toggle('compact');
         expect(times().every((b) => b.size == 48), isTrue);
         expect(find.byTooltip('收藏此站牌'), findsNothing);
@@ -279,7 +279,7 @@ void _routePackScenarios() {
         final anchor = find.byType(PackRouteStop).hitTestable().first;
         final kept = tester.widget<PackRouteStop>(anchor).key!;
         await toggle('compact');
-        expect(times().every((b) => b.size == 62), isTrue);
+        expect(times().every((b) => b.size == 66), isTrue);
         expect(find.byKey(kept), findsOneWidget);
         await tester.tap(find.text('去程'));
         await _frames(tester, 7);
@@ -295,7 +295,7 @@ void _routePackScenarios() {
         await book.activate(entry);
         await _frames(tester, 2);
         expect(find.byTooltip('收藏此站牌'), findsNothing);
-        expect(times().every((b) => b.size == 62), isTrue);
+        expect(times().every((b) => b.size == 66), isTrue);
       },
     );
     _screenTest(

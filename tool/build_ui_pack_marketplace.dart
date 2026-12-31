@@ -118,9 +118,10 @@ Map<String, String> marketplaceFiles(List<UiPack> packs) {
     File('tool/ui_pack_marketplace.css').readAsStringSync(),
   );
   for (final (i, pack) in packs.indexed) {
-    final rgb = (pack.theme.seed ?? 0x0b7285) & 0xffffff;
+    css.writeln('.entry-$i { ${_colors(pack, pack.theme.light)} }');
     css.writeln(
-      '.entry-$i { --line: #${rgb.toRadixString(16).padLeft(6, '0')}; }',
+      '@media (prefers-color-scheme: dark) '
+      '{ .entry-$i { ${_colors(pack, pack.theme.dark, night: true)} } }',
     );
   }
   return {
@@ -138,6 +139,107 @@ Map<String, String> marketplaceFiles(List<UiPack> packs) {
     }),
     for (final pack in packs) _download(pack): pack.source,
   };
+}
+
+/// Colors were decoded to integers, so nothing an author typed reaches CSS.
+String _colors(UiPack pack, PackPalette? palette, {bool night = false}) {
+  String hex(int argb) =>
+      '#${(argb & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+  final seed = hex(pack.theme.seed ?? 0x0b7285);
+  final base = night ? '#121212' : '#ffffff';
+  String role(PackColor role, String fallback) {
+    final value = palette?.colors[role];
+    return value == null ? fallback : hex(value);
+  }
+
+  final accent = role(
+    PackColor.primary,
+    night ? 'color-mix(in srgb, $seed 45%, white)' : seed,
+  );
+  final header = palette?.header.map(hex).toList() ?? const <String>[];
+  return [
+    '--page: ${role(PackColor.background, 'color-mix(in srgb, $seed 14%, $base)')};',
+    '--card: ${role(PackColor.card, 'color-mix(in srgb, $seed 4%, $base)')};',
+    '--ink: ${role(PackColor.text, night ? '#f2f2f2' : '#1a1a1a')};',
+    '--accent: $accent;',
+    '--on-accent: ${role(PackColor.onPrimary, night ? '#111111' : '#ffffff')};',
+    '--head: ${switch (header.length) {
+      0 => accent,
+      1 => header.single,
+      _ => 'linear-gradient(135deg, ${header.join(', ')})',
+    }};',
+    if (header.isNotEmpty)
+      '--on-head: #ffffff;'
+    else
+      '--on-head: var(--on-accent);',
+    '--corner: ${switch (pack.theme.cardRadius) {
+          final radius? => radius,
+          null => switch (pack.theme.shape) {
+            PackShape.square => 8,
+            PackShape.soft => 18,
+            PackShape.round => 28,
+          },
+        } / 20}rem;',
+  ].join(' ');
+}
+
+/// A sketch of the first page in document order, with sample departures. It
+/// shows the arrangement; the exact rendering is what the preview is for.
+String _sketch(UiPack pack, {required bool english}) {
+  String t(String zh, String en) => english ? en : zh;
+  bool shown(PackBlock block) {
+    final when = block.when;
+    if (when == null) return true;
+    final result = switch (when.test) {
+      PackTest.dark || PackTest.wide => false,
+      PackTest.hasFavorites => true,
+      PackTest.flag => pack.initialFlags[when.flag] ?? false,
+      PackTest.time => when.window!.contains(17 * 60 + 40),
+    };
+    return result != when.inverted;
+  }
+
+  String target(PackTarget item) => switch (item.action) {
+    PackAction.search => t('搜尋路線', 'Search routes'),
+    PackAction.favorites => t('我的最愛', 'Favorites'),
+    PackAction.nearby => t('附近站牌', 'Nearby stops'),
+    PackAction.map => t('公車地圖', 'Bus map'),
+    PackAction.metro => t('捷運', 'Metro'),
+    PackAction.thsr => t('高鐵', 'THSR'),
+    PackAction.tra => t('台鐵', 'TRA'),
+    PackAction.youbike => 'YouBike',
+    PackAction.page => htmlEscape.convert(
+      pack.pages
+          .firstWhere((page) => page.id == item.page)
+          .title
+          .inLanguage(english ? 'en' : 'zh'),
+    ),
+  };
+  String draw(PackBlock block) => switch (block) {
+    PackLabel() =>
+      '<p class="s-${block.style.name}">${switch (block.binding) {
+        PackBinding.clock => '17:40',
+        PackBinding.favorites => t('2 筆收藏', '2 favorites'),
+        PackBinding.regions => t('已選 2 個地區', '2 regions'),
+        null => htmlEscape.convert(block.text!.inLanguage(english ? 'en' : 'zh')),
+      }}</p>',
+    PackPanel() =>
+      '<div class="s-panel ${block.tone.name}">'
+          '${block.blocks.where(shown).map(draw).join()}</div>',
+    PackActions() =>
+      '<div class="s-actions ${block.layout.name}">'
+          '${block.items.map((item) => '<span>${target(item)}</span>').join()}</div>',
+    PackToggle() =>
+      '<p class="s-toggle">${htmlEscape.convert(block.label.inLanguage(english ? 'en' : 'zh'))}</p>',
+    PackDepartures() =>
+      '<div class="s-times ${block.layout.name} ${block.times.name}'
+          '${block.limit == 1 ? ' single' : ''}">${[('307', t('中央公園', 'Central Park'), 2), ('21', t('市立圖書館', 'City Library'), 6)].take(block.limit).map((row) => '<div><span><b>${row.$1}</b>${row.$2}</span>'
+              '<i><b>${row.$3}</b>${t('分', 'm')}</i></div>').join()}</div>',
+    PackDivider() => '<hr>',
+  };
+  final page = pack.pages.first;
+  return '<div class="sketch ${pack.theme.font.name}" aria-hidden="true">'
+      '${page.blocks.where(shown).map(draw).join()}</div>';
 }
 
 Map<String, Object?> _metadata(UiPack pack) => {
@@ -190,38 +292,15 @@ String _page(List<UiPack> packs, {required bool english}) {
       if (pack.hasSplit) 'split',
       if (pack.timeChanges.isNotEmpty) 'timed',
     ];
-    final tags = [
-      t(
-        '${pack.pages.length} 頁',
-        '${pack.pages.length} ${pack.pages.length == 1 ? 'page' : 'pages'}',
-      ),
-      if (pack.hasDepartures)
-        t('即時到站', 'Live arrivals')
-      else if (pack.usesFavorites)
-        t('收藏數量', 'Favorite count')
-      else
-        t('不需收藏', 'No favorites needed'),
-      if (pack.search != null) t('搜尋', 'Search'),
-      if (pack.station != null) t('整站', 'Station'),
-      if (pack.route != null) t('路線詳情', 'Route details'),
-      if (pack.arrival != null) t('自訂到站列', 'Arrival template'),
-      if (pack.timeChanges.isNotEmpty) t('時段', 'Timed'),
-      if (pack.hasSplit) t('雙欄', 'Two columns'),
-    ];
     return '''
 <article class="entry-$i ${classes.join(' ')}">
-  <div class="ticket">
-    <span class="code">${(i + 1).toString().padLeft(2, '0')} &nbsp; / &nbsp; ${pack.id}</span>
-    <h2>${text(pack.name)}</h2>
-    <span>${htmlEscape.convert(pack.author)} &nbsp; · &nbsp; v${pack.version}</span>
-  </div>
-  <div class="body">
-    <p>${pack.description == null ? '' : text(pack.description!)}</p>
-    <ul>${tags.map((tag) => '<li>$tag</li>').join()}</ul>
-    <div class="actions">
-      <a class="button" href="${_preview(pack)}">${t('互動預覽', 'Try it')} ↗</a>
-      <a download="yabus-${pack.id}-v${pack.version}.json" href="${_download(pack)}">↓ JSON</a>
-    </div>
+  <a class="shot" href="${_preview(pack)}" tabindex="-1" aria-hidden="true">${_sketch(pack, english: english)}</a>
+  <h2>${text(pack.name)}</h2>
+  <p>${pack.description == null ? '' : text(pack.description!)}</p>
+  <p class="by">${t('作者', 'By')} ${htmlEscape.convert(pack.author)}${english ? ', version ' : '，第 '}${pack.version}${english ? '' : ' 版'}</p>
+  <div class="actions">
+    <a class="button" href="${_preview(pack)}">${t('開啟預覽', 'Open preview')}</a>
+    <a download="yabus-${pack.id}-v${pack.version}.json" href="${_download(pack)}">${t('下載 JSON', 'Download JSON')}</a>
   </div>
 </article>''';
   }
@@ -233,20 +312,18 @@ String _page(List<UiPack> packs, {required bool english}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<title>YABus — ${t('介面市集', 'UI Pack Marketplace')}</title>
+<title>${t('YABus 介面市集', 'YABus UI Pack Marketplace')}</title>
 <link rel="stylesheet" href="collection.css">
 </head>
 <body>
-<header><strong>YABus<span> / ${t('介面市集', 'UI Packs')}</span></strong>
+<header><strong>YABus ${t('介面市集', 'UI Packs')}</strong>
   <nav><a href="${t('en.html', 'index.html')}">${t('English', '繁體中文')}</a>
-  <a href="/ui-packs">${t('開啟介面工坊', 'Open Studio')} ↗</a></nav>
+  <a href="/ui-packs">${t('開啟介面工坊', 'Open Studio')}</a></nav>
 </header>
 <main>
   <section class="hero">
-    <div class="rail" aria-hidden="true"><i></i><i></i><i></i></div>
-    <span class="code">YABUS &nbsp; / &nbsp; UI PACKS &nbsp; + &nbsp; ${packs.length.toString().padLeft(2, '0')}</span>
-    <h1>${t('你的路線，你的介面。', 'Your ride, your layout.')}</h1>
-    <p>${t('先用範例班次試搭，再決定要不要安裝。原本的收藏和版面都保留。', 'Try a layout with sample journeys before installing. Keep your saved stops and your original home screen.')}</p>
+    <h1>${t('換一個看公車的方式', 'Another way to see your bus')}</h1>
+    <p>${t('先用範例班次預覽，喜歡再安裝。收藏不會變，隨時可以回到原版。', 'Preview with sample departures and install what you like. Your favorites stay, and so does the way back.')}</p>
   </section>
   <section class="catalog" aria-label="${t('本期精選', 'Included collection')}">
     ${[for (final entry in filters.entries) '<input type="radio" name="filter" id="${entry.key}"${entry.key == 'all' ? ' checked' : ''}><label for="${entry.key}">${entry.value}</label>'].join('\n    ')}
@@ -256,17 +333,18 @@ String _page(List<UiPack> packs, {required bool english}) {
   <section class="guide">
     <div>
       <h2>${t('怎麼安裝？', 'How do I install one?')}</h2>
-      <p>${t('互動預覽會在同版 YABus 中開啟，不會自動套用。也能下載 JSON，於「設定 → 外觀 → 介面工坊 → 匯入 JSON」開啟。外部檔案一律列為本機來源。', 'Try it opens the exact release in a compatible YABus. Or download JSON, then use Settings → Appearance → UI Studio → Import JSON. Imported files are treated as local, not verified.')}</p>
+      <p>${t('預覽會在同版 YABus 中開啟，不會自動套用。也能下載 JSON，於「設定 → 外觀 → 介面工坊 → 匯入 JSON」開啟。外部檔案一律列為本機來源。', 'The preview opens the exact release in a compatible YABus. Or download JSON, then use Settings → Appearance → UI Studio → Import JSON. Imported files are treated as local, not verified.')}</p>
     </div>
     <div>
       <h2>${t('分享你的設計', 'Share your design')}</h2>
       <p>${t('在工坊改編並匯出原創作品。以 GitHub PR 投稿至 assets/ui_packs/，人工審查後隨 App 發行。問題可在預覽選單回報。', 'Remix and export your own work in Studio. Submit a GitHub PR under assets/ui_packs/ for review and inclusion with YABus. Report issues in the preview menu.')}</p>
-      <a href="https://github.com/YetAnotherBusDeveloper/yetanotherbusapp">${t('專案', 'Project')} ↗</a> ·
-      <a href="pack-v1.schema.json" download>Schema</a> · <a href="author-brief.md" download>${t('AI 創作規格', 'AI brief')}</a>
+      <a href="https://github.com/YetAnotherBusDeveloper/yetanotherbusapp">${t('專案', 'Project')}</a>
+      <a href="pack-v1.schema.json" download>Schema</a>
+      <a href="author-brief.md" download>${t('AI 創作規格', 'AI brief')}</a>
     </div>
   </section>
 </main>
-<footer><strong>YABus</strong> <a href="index.json">${t('發行索引', 'Release index')} · JSON</a></footer>
+<footer><strong>YABus</strong> <a href="index.json">${t('發行索引（JSON）', 'Release index (JSON)')}</a></footer>
 </body>
 </html>
 ''';

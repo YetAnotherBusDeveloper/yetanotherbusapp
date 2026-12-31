@@ -1,19 +1,36 @@
 {
   "schema": 1,
   "id": "yabus.shifts",
-  "version": 1,
+  "version": 2,
   "name": {"zh": "通勤三幕", "en": "Three shifts"},
   "author": "YABus",
   "description": {
-    "zh": "早上先看常搭的車，白天從附近出發，傍晚多看轉乘。選預覽的時間就能試看。",
-    "en": "Saved rides for the morning, nearby stops by day, connections after work. Try each shift in preview."
+    "zh": "早上先看常搭的車，白天從附近出發，傍晚把轉乘排上來。",
+    "en": "Saved rides in the morning, nearby stops by day, connections after work."
   },
   "theme": {
-    "seed": "#006B68",
+    "seed": "#0B6E69",
     "shape": "soft",
     "spacing": "compact",
-    "light": {"header": ["#073248", "#08655A"]},
-    "dark": {"header": ["#143B4C", "#224143"]}
+    "timeRadius": 16,
+    "light": {
+      "primary": "#0B5F5B",
+      "onPrimary": "#FFFFFF",
+      "background": "#D5EAE6",
+      "card": "#FFFFFF",
+      "text": "#0E2B2A",
+      "mutedText": "#44605E",
+      "border": "#B7D5D0"
+    },
+    "dark": {
+      "primary": "#82D5CB",
+      "onPrimary": "#06302D",
+      "background": "#0C1817",
+      "card": "#172725",
+      "text": "#E2F2EF",
+      "mutedText": "#A2BBB7",
+      "border": "#2F4744"
+    }
   },
   "surfaces": {
     "transit": {"mobile": "express"},
@@ -26,23 +43,61 @@
       "title": {"zh": "今天", "en": "Today"},
       "blocks": [
         {
-          "type": "panel",
-          "tone": "ink",
-          "blocks": [
-            {"type": "text", "when": "time:05:30-10:00", "style": "eyebrow", "text": {"zh": "01    /    早安，準備出門", "en": "01    /    GOOD MORNING"}},
-            {"type": "text", "when": "time:10:00-17:00", "style": "eyebrow", "text": {"zh": "02    /    在城市裡走走", "en": "02    /    AROUND TOWN"}},
-            {"type": "text", "when": "time:17:00-05:30", "style": "eyebrow", "text": {"zh": "03    /    回程與轉乘", "en": "03    /    HOMEWARD"}},
-            {"type": "text", "bind": "clock", "style": "headline"}
-          ]
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "早安，車快來了", "en": "Good morning"},
+          "when": "time:05:30-10:00"
         },
-        {"type": "actions", "when": "time:10:00-17:00", "layout": "grid", "items": ["nearby", "map"]},
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "出去走走", "en": "Out and about"},
+          "when": "time:10:00-17:00"
+        },
+        {
+          "type": "text",
+          "style": "headline",
+          "text": {"zh": "下班回家", "en": "Heading home"},
+          "when": "time:17:00-05:30"
+        },
+        {
+          "type": "actions",
+          "when": "time:10:00-17:00",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
         {"type": "departures", "layout": "board", "limit": 3, "when": "hasFavorites"},
-        {"type": "actions", "when": "!hasFavorites", "items": ["favorites"]},
-        {"type": "actions", "when": "time:17:00-05:30", "layout": "pills", "items": ["metro", "tra", "youbike"]},
-        {"type": "actions", "items": ["search"]},
-        {"type": "actions", "when": "!time:10:00-17:00", "layout": "pills", "items": ["nearby", "map"]},
-        {"type": "toggle", "key": "extra", "label": {"zh": "其他工具", "en": "More tools"}},
-        {"type": "actions", "when": "flag.extra", "items": ["thsr", "favorites"]}
+        {
+          "type": "actions",
+          "when": "!hasFavorites",
+          "items": ["favorites"]
+        },
+        {
+          "type": "actions",
+          "when": "time:17:00-05:30",
+          "layout": "pills",
+          "items": ["metro", "tra", "youbike"]
+        },
+        {
+          "type": "actions",
+          "items": ["search", "nearby", "map"],
+          "when": "!time:10:00-17:00"
+        },
+        {
+          "type": "actions",
+          "items": ["search"],
+          "when": "time:10:00-17:00"
+        },
+        {
+          "type": "toggle",
+          "key": "extra",
+          "label": {"zh": "其他工具", "en": "More tools"}
+        },
+        {
+          "type": "actions",
+          "when": "flag.extra",
+          "items": ["thsr", "favorites"]
+        }
       ]
     }
   ]

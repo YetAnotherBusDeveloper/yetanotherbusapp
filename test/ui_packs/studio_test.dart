@@ -118,6 +118,20 @@ void main() {
 
   Finder key(String value) => find.byKey(ValueKey(value));
   Future<void> tap(WidgetTester tester, Finder target) async {
+    if (target.evaluate().isEmpty) {
+      // Lazy lists do not build what a rider has yet to scroll to.
+      await tester.scrollUntilVisible(
+        target,
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .first,
+      );
+    }
     await tester.ensureVisible(target);
     await tester.pumpAndSettle();
     await tester.tap(target);
@@ -223,7 +237,7 @@ void main() {
       release: fixture().digest,
     );
     expect(find.text(l10n.packReleaseMissing), findsOneWidget);
-    expect(find.byType(PackSample), findsNothing);
+    expect(key('pack-primary'), findsNothing);
     expect(controller.uiPacks.active, isNull);
     await tap(tester, key('pack-card-local-community.rider'));
     await tap(tester, key('pack-tools'));
@@ -599,20 +613,20 @@ void main() {
           find.descendant(of: row, matching: target);
       Finder time() => inside(find.byType(EtaBadge));
       await tap(tester, time());
-      expect(tester.widget<EtaBadge>(time()).size, 52);
+      expect(tester.widget<EtaBadge>(time()).size, 60);
       await tap(tester, inside(find.text(l10n.stopActionSetDestination)));
       expect(tester.widget<EtaBadge>(time()).size, 66);
       expect(inside(find.text(l10n.packExitHere)), findsOneWidget);
-      expect(find.text(l10n.packSampleRiding), findsOneWidget);
+      expect(find.textContaining(l10n.packSampleRiding), findsOneWidget);
       await tap(tester, find.text(l10n.packJumpDestination));
       expect(time().hitTestable(), findsOneWidget);
       await tap(
         tester,
         inside(find.text(l10n.routeDetailClearDestinationAlert)),
       );
-      expect(tester.widget<EtaBadge>(time()).size, 52);
+      expect(tester.widget<EtaBadge>(time()).size, 60);
       expect(inside(find.text(l10n.packExitHere)), findsNothing);
-      expect(find.text(l10n.packSampleWaiting), findsOneWidget);
+      expect(find.textContaining(l10n.packSampleWaiting), findsOneWidget);
       await tap(tester, key('route-sample-status'));
       await tap(tester, key('route-sample-disabled'));
       expect(inside(find.text(l10n.stopActionSetDestination)), findsNothing);
@@ -637,7 +651,7 @@ void main() {
       await tap(tester, key('piece-directions-bottom'));
       await tap(tester, key('piece-apply'));
       await tap(tester, key('tree-done'));
-      await tester.drag(find.byType(ListView).first, const Offset(0, 550));
+      await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
       await tester.pumpAndSettle();
       await tap(tester, key('pack-undo'));
       await tap(tester, key('pack-editor-preview'));
@@ -748,9 +762,9 @@ void main() {
       expect(repository.liveRequests, 1);
       await tap(tester, find.text('轉乘'));
       await tap(tester, key('pack-toolbar-hide'));
-      expect(find.text('下一段旅程'), findsOneWidget);
+      expect(find.text('下一段搭什麼？'), findsOneWidget);
       await tap(tester, key('pack-toolbar-show'));
-      expect(find.text('下一段旅程'), findsOneWidget);
+      expect(find.text('下一段搭什麼？'), findsOneWidget);
       expect(repository.liveRequests, 1);
       await tap(tester, key('pack-restore'));
       expect(key('pack-toolbar-show'), findsNothing);
@@ -886,7 +900,7 @@ void main() {
         expect(tester.state(find.byType(HomeFavoritesView)), same(arrivals));
         expect(repository.liveRequests, 1);
         final time = tester.getTopLeft(find.text('3分'));
-        final title = tester.getTopLeft(find.text('01  /  現在時間'));
+        final title = tester.getTopLeft(find.text(l10n.homeFavoritesTitle));
         if (width >= 840) {
           expect(time.dx, greaterThan(width * .55));
           expect(find.byType(SliverCrossAxisGroup), findsOneWidget);
@@ -899,7 +913,7 @@ void main() {
       await tap(tester, find.text('轉乘'));
       tester.view.physicalSize = const Size(390, 850);
       await tester.pumpAndSettle();
-      expect(find.text('下一段旅程'), findsOneWidget);
+      expect(find.text('下一段搭什麼？'), findsOneWidget);
       expect(find.byType(HomeFavoritesView), findsNothing);
     },
   );
@@ -1206,15 +1220,27 @@ void main() {
       await tap(tester, find.text('其他工具'));
       final view = tester.state(find.byType(PackView));
       await tap(tester, key('pack-time-600'));
-      expect(find.textContaining('在城市裡走走'), findsOneWidget);
-      expect(find.textContaining('回程與轉乘'), findsNothing);
+      await tester.drag(find.byType(PackView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('出去走走'), findsOneWidget);
+      expect(find.textContaining('下班回家'), findsNothing);
       expect(
         tester.getCenter(find.text(l10n.homeNearbyTitle)).dy,
         lessThan(tester.getCenter(find.byType(HomeDepartureRow).first).dy),
       );
       await tap(tester, key('pack-time-1020'));
-      expect(find.textContaining('回程與轉乘'), findsOneWidget);
+      expect(find.textContaining('下班回家'), findsOneWidget);
       expect(tester.state(find.byType(PackView)), same(view));
+      await tester.scrollUntilVisible(
+        find.text('其他工具'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(PackView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isTrue,

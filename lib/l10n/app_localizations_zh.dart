@@ -3992,6 +3992,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get packBlocks => '頁面區塊';
 
   @override
+  String get packOtherScreens => '其他畫面';
+
+  @override
   String get packAdd => '加入區塊';
 
   @override
@@ -8893,6 +8896,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get packBlocks => '頁面區塊';
+
+  @override
+  String get packOtherScreens => '其他畫面';
 
   @override
   String get packAdd => '加入區塊';

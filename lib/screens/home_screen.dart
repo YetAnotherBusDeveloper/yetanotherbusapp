@@ -17,6 +17,7 @@ import '../l10n/localized_labels.dart';
 import '../ui_packs/pack_home.dart';
 import '../ui_packs/pack_library.dart';
 import '../ui_packs/pack_messages.dart';
+import '../ui_packs/pack_theme.dart';
 import '../widgets/eta_badge.dart';
 import '../widgets/auto_favorited_snack_bar.dart';
 import '../widgets/background_image_wrapper.dart';
@@ -320,6 +321,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final style = widget.entry?.pack.theme;
+    final page = _buildPage(context);
+    // Dialogs and pushed pages use the outer context and keep native colors.
+    return style == null
+        ? page
+        : Theme(data: style.chrome(Theme.of(context)), child: page);
+  }
+
+  Widget _buildPage(BuildContext context) {
     final controller = AppControllerScope.of(context);
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);

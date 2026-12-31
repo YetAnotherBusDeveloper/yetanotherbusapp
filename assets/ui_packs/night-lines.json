@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "id": "yabus.night-lines",
-  "version": 2,
+  "version": 3,
   "name": {"zh": "夜市散場", "en": "Night Lines"},
   "author": "YABus",
   "description": {
-    "zh": "亮色先找附近，暗色先看回家常搭的車。沿用 #178 夜市配色，提供單手搜尋。",
-    "en": "Nearby first in light mode, saved rides first in dark mode. A one-handed layout in the Night Market palette from #178."
+    "zh": "白天先找附近，天黑先看回家的車。沿用 #178 夜市配色。",
+    "en": "Nearby first by day, the ride home first after dark. In the Night Market palette from #178."
   },
   "theme": {
     "seed": "#b3126b",
-    "cardRadius": 20,
-    "timeRadius": 18,
+    "cardRadius": 22,
+    "timeRadius": 30,
     "light": {
       "primary": "#b3126b",
       "background": "#fff1f8",
@@ -34,7 +34,11 @@
   "navigation": "stack",
   "surfaces": {
     "station": {"sides": "overview", "layout": "cards", "times": "ring"},
-    "search": {"input": "bottom", "layout": "cards", "fields": ["stop", "route", "details"]}
+    "search": {
+      "input": "bottom",
+      "layout": "cards",
+      "fields": ["stop", "route", "details"]
+    }
   },
   "pages": [
     {
@@ -46,16 +50,37 @@
           "type": "panel",
           "tone": "ink",
           "blocks": [
-            {"type": "text", "style": "eyebrow", "text": "NIGHT LINES   /   夜市"},
-            {"type": "text", "style": "headline", "when": "dark", "text": {"zh": "回家的路", "en": "Homeward bound"}},
-            {"type": "text", "style": "headline", "when": "!dark", "text": {"zh": "今天逛哪裡？", "en": "Out for a stroll?"}},
-            {"type": "text", "bind": "clock", "style": "title"}
+            {
+              "type": "text",
+              "style": "headline",
+              "text": {"zh": "回家的路", "en": "Homeward bound"},
+              "when": "dark"
+            },
+            {
+              "type": "text",
+              "style": "headline",
+              "text": {"zh": "今天逛哪裡？", "en": "Out for a stroll?"},
+              "when": "!dark"
+            }
           ]
         },
-        {"type": "actions", "when": "!dark", "layout": "grid", "items": ["nearby", "map"]},
+        {
+          "type": "actions",
+          "when": "!dark",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
         {"type": "departures", "layout": "cards", "times": "ring", "limit": 2, "when": "hasFavorites"},
-        {"type": "actions", "when": "dark", "layout": "grid", "items": ["nearby", "map"]},
-        {"type": "actions", "items": ["search", "page:transfer"]}
+        {
+          "type": "actions",
+          "when": "dark",
+          "layout": "grid",
+          "items": ["nearby", "map"]
+        },
+        {
+          "type": "actions",
+          "items": ["search", "page:transfer"]
+        }
       ]
     },
     {
@@ -63,8 +88,15 @@
       "icon": "rail",
       "title": {"zh": "換一種方式回家", "en": "Other ways home"},
       "blocks": [
-        {"type": "actions", "layout": "grid", "items": ["metro", "youbike"]},
-        {"type": "actions", "items": ["tra", "thsr", "favorites"]}
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["metro", "youbike"]
+        },
+        {
+          "type": "actions",
+          "items": ["tra", "thsr", "favorites"]
+        }
       ]
     }
   ]

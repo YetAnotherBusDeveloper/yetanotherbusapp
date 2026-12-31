@@ -1376,6 +1376,7 @@
   "packAiry": "Airy",
   "packMotion": "Fade between pages",
   "packBlocks": "Page blocks",
+  "packOtherScreens": "Other screens",
   "packAdd": "Add a block",
   "packUp": "Move up",
   "packDown": "Move down",

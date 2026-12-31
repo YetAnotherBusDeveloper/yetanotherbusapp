@@ -4422,6 +4422,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get packBlocks => 'Page blocks';
 
   @override
+  String get packOtherScreens => 'Other screens';
+
+  @override
   String get packAdd => 'Add a block';
 
   @override

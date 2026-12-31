@@ -313,13 +313,13 @@ void main() {
       await library.activate(curated);
       await library.acknowledge(library.activation!);
       final localCopy = await library.install(
-        example('focus', version: 3),
+        example('focus', version: 4),
         local,
       );
       expect(library.active, same(curated));
       expect(localCopy.slot, isNot(curated.slot));
       final newer = await library.install(
-        example('focus', version: 2),
+        example('focus', version: 3),
         PackOrigin.catalog,
       );
       expect(library.active, same(newer));
@@ -329,10 +329,10 @@ void main() {
       final again = await start();
       await again.load();
       await again.rollBack(again.active!);
-      expect(again.active!.pack.version, 1);
+      expect(again.active!.pack.version, 2);
       expect(again.active!.canRollBack, isFalse);
       await again.acknowledge(again.activation!);
-      expect(again.find(local, 'yabus.focus')!.pack.version, 3);
+      expect(again.find(local, 'yabus.focus')!.pack.version, 4);
       await again.remove(again.active!);
       expect(again.active, isNull);
       final after = await start();

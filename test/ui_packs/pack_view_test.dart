@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,7 +72,9 @@ void main() {
     final frames = <bool>[];
     await show(
       tester,
-      example('ramble'),
+      UiPack.decode(
+        File('test/fixtures/ui_pack_ramble_v1.json').readAsStringSync(),
+      ),
       onOpen: opened.add,
       onFrame: frames.add,
     );
@@ -99,9 +102,14 @@ void main() {
     'tabs, bound values, gestures and motion are evaluated natively',
     (tester) async {
       final opened = <PackAction>[];
+      final draft = example('platform').draft();
+      (draft['pages'][0]['blocks'] as List).add({
+        'type': 'text',
+        'bind': 'favorites.count',
+      });
       await show(
         tester,
-        example('platform'),
+        UiPack.decode(jsonEncode(draft)),
         onOpen: opened.add,
         reduced: true,
       );
@@ -110,7 +118,7 @@ void main() {
       expect(find.byType(AppContentTransition), findsNothing);
       await tap(tester, 'Connections');
       expect(find.text('arrivals/6'), findsNothing);
-      expect(find.text('Next leg'), findsOneWidget);
+      expect(find.text('What is next?'), findsOneWidget);
       await tap(tester, 'Metro');
       expect(opened, [PackAction.metro]);
       await tap(tester, 'Departures');
@@ -124,16 +132,15 @@ void main() {
       final focus = example('focus');
       await show(tester, focus, count: null);
       expect(find.text('Find a bus'), findsNothing);
-      expect(find.text('My next ride'), findsNothing);
       await show(tester, focus, count: 0);
       expect(find.text('Find a bus'), findsOneWidget);
       await show(tester, focus);
-      expect(find.text('My next ride'), findsOneWidget);
+      expect(find.text('Find a bus'), findsNothing);
       expect(find.text('arrivals/1'), findsOneWidget);
       await tap(tester, 'More options');
       expect(find.text('YouBike'), findsOneWidget);
       expect(find.byType(AppContentTransition), findsNothing);
-      await show(tester, example('focus', version: 2));
+      await show(tester, example('focus', version: 3));
       expect(find.text('YouBike'), findsNothing);
     },
   );

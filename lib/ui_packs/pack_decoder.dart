@@ -356,7 +356,7 @@ class _PackDecoder {
       scale: between('scale', 100, 130) ?? 100,
       cardRadius: between('cardRadius', 0, 40),
       timeRadius: between('timeRadius', 0, 40),
-      borderWidth: between('borderWidth', 0, 4) ?? 1,
+      borderWidth: between('borderWidth', 0, 4) ?? 0,
       light: theme.containsKey('light')
           ? _palette(theme['light'], 'theme.light')
           : null,

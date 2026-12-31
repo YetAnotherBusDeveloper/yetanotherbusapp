@@ -695,7 +695,7 @@ class _TransitEditorState extends State<TransitEditor> {
       );
     }
     return ColoredBox(
-      color: theme.colorScheme.surfaceContainerHigh,
+      color: theme.colorScheme.surfaceContainerLow,
       child: Column(
         children: [
           Row(
@@ -921,11 +921,9 @@ class _TransitEditorState extends State<TransitEditor> {
       _description(l10n, node, _scope, _layerNames),
     ].join(' · ');
     return Padding(
-      padding: EdgeInsetsDirectional.only(start: path.length * 10, bottom: 4),
+      padding: EdgeInsetsDirectional.only(start: path.length * 14),
       child: Material(
-        color: kind.container
-            ? colors.secondaryContainer
-            : colors.surfaceContainerLow,
+        type: MaterialType.transparency,
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -935,19 +933,32 @@ class _TransitEditorState extends State<TransitEditor> {
             padding: const EdgeInsetsDirectional.only(start: 10),
             child: Row(
               children: [
-                Icon(_kindIcon(kind), size: 18, color: colors.primary),
-                const SizedBox(width: 8),
+                Icon(
+                  _kindIcon(kind),
+                  size: 20,
+                  color: kind.container
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(label, style: theme.textTheme.labelLarge),
+                        Text(
+                          label,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontWeight: kind.container ? FontWeight.w700 : null,
+                          ),
+                        ),
                         if (condition != null)
                           Text(
                             _conditionName(l10n, condition, _layerNames),
-                            style: theme.textTheme.bodySmall,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                       ],
                     ),

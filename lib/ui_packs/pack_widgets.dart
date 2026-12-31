@@ -41,41 +41,6 @@ extension PagePresentation on PackPageIcon {
   };
 }
 
-/// A small, non-interactive transit line illustration. Uses only the current
-/// color pair, without layout-changing images or downloadable content.
-class TrackPattern extends CustomPainter {
-  const TrackPattern(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final unit = size.shortestSide;
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = unit * .042
-      ..color = color;
-    final dot = Paint()..color = color;
-    for (var i = 0; i < 3; i++) {
-      final x = size.width - unit * (.18 + i * .20);
-      final y = size.height * .55 - i * unit * .09;
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, size.height + unit)
-          ..lineTo(x, y + unit * .18)
-          ..quadraticBezierTo(x, y, x + unit * .13, y - unit * .13)
-          ..lineTo(x + size.height, y - size.height),
-        line,
-      );
-      canvas.drawCircle(Offset(x, y + unit * .24), unit * .055, dot);
-    }
-  }
-
-  @override
-  bool shouldRepaint(TrackPattern oldDelegate) => oldDelegate.color != color;
-}
-
 class PackPanelView extends StatelessWidget {
   const PackPanelView({
     required this.tone,
@@ -120,19 +85,14 @@ class PackPanelView extends StatelessWidget {
                 ),
               )
             : const BoxDecoration(),
-        child: CustomPaint(
-          painter: tone == PackTone.card || customHeader
-              ? null
-              : TrackPattern(foreground.withValues(alpha: .095)),
-          child: Padding(
-            padding: EdgeInsets.all(style.gap + 8),
-            child: DefaultTextStyle.merge(
-              style: TextStyle(color: foreground),
-              child: Column(
-                spacing: style.gap,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
+        child: Padding(
+          padding: EdgeInsets.all(style.gap + 8),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: foreground),
+            child: Column(
+              spacing: style.gap,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
             ),
           ),
         ),
@@ -170,6 +130,32 @@ class PackActionList extends StatelessWidget {
         icon: page?.icon.icon ?? item.action.icon,
         label: page?.title.inLanguage(language) ?? item.action.label(l10n),
         onTap: () => onOpen(item),
+      );
+    }
+
+    // A list is one surface with rules, not a stack of separate cards.
+    if (block.layout == PackLayout.rows) {
+      final colors = Theme.of(context).colorScheme;
+      return Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(style.radius),
+          side: style.border(colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (index, item) in block.items.indexed) ...[
+              if (index > 0)
+                Divider(
+                  height: 1,
+                  indent: 54,
+                  color: colors.outlineVariant.withValues(alpha: .6),
+                ),
+              shortcut(item),
+            ],
+          ],
+        ),
       );
     }
 
@@ -217,53 +203,58 @@ class _Shortcut extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final grid = layout == PackLayout.grid;
+    final rows = layout == PackLayout.rows;
     final pill = layout == PackLayout.pills;
     final caption = Text(
       label,
       style: theme.textTheme.titleSmall?.copyWith(
         color: colors.onSurface,
-        fontWeight: FontWeight.w700,
+        fontWeight: rows ? FontWeight.w500 : FontWeight.w700,
       ),
     );
-    final symbol = Icon(icon, size: pill ? 20 : 26, color: colors.primary);
+    final symbol = Icon(icon, size: pill ? 18 : 24, color: colors.primary);
     return Semantics(
       button: true,
       child: Material(
-        color: colors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(pill ? 40 : radius),
-          side:
-              theme.extension<PackInk>()?.style.border(colors.outlineVariant) ??
-              BorderSide(color: colors.outlineVariant),
-        ),
-        clipBehavior: Clip.antiAlias,
+        color: rows ? Colors.transparent : colors.surface,
+        shape: rows
+            ? null
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(pill ? 24 : radius),
+                side:
+                    theme.extension<PackInk>()?.style.border(
+                      colors.outlineVariant,
+                    ) ??
+                    BorderSide.none,
+              ),
+        clipBehavior: rows ? Clip.none : Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: pill ? 48 : 64),
+            constraints: BoxConstraints(minHeight: rows ? 56 : 48),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: pill ? 12 : 16,
-                vertical: grid ? 18 : 10,
+                horizontal: pill ? 14 : 16,
+                vertical: layout == PackLayout.grid ? 16 : 8,
               ),
-              child: grid
+              child: layout == PackLayout.grid
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [symbol, const SizedBox(height: 16), caption],
+                      children: [symbol, const SizedBox(height: 10), caption],
                     )
                   : Row(
                       mainAxisSize: pill ? MainAxisSize.min : MainAxisSize.max,
                       children: [
                         symbol,
-                        SizedBox(width: pill ? 6 : 12),
+                        SizedBox(width: pill ? 6 : 14),
                         Flexible(
                           fit: pill ? FlexFit.loose : FlexFit.tight,
                           child: caption,
                         ),
                         if (!pill)
                           Icon(
-                            Icons.chevron_right,
+                            Icons.chevron_right_rounded,
+                            size: 20,
                             color: colors.onSurfaceVariant,
                           ),
                       ],

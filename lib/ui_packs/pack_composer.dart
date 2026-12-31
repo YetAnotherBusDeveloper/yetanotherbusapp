@@ -200,7 +200,7 @@ class _PackComposerState extends State<PackComposer> {
       '#3C535E',
     ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 36),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
       children: [
         Row(
           children: [
@@ -219,14 +219,17 @@ class _PackComposerState extends State<PackComposer> {
             ),
           ],
         ),
-        const SizedBox(height: 16),
         Column(
           key: ValueKey(_revision),
+          spacing: 8,
           children: [
             TextFormField(
               key: const ValueKey('pack-editor-name'),
               initialValue: _local(_draft['name']),
-              decoration: InputDecoration(labelText: l10n.packName),
+              decoration: InputDecoration(
+                labelText: l10n.packName,
+                counterText: '',
+              ),
               onChanged: (value) => _change(
                 () => _writeLocal(_draft, 'name', value),
                 field: 'name',
@@ -235,131 +238,137 @@ class _PackComposerState extends State<PackComposer> {
             ),
             TextFormField(
               initialValue: _draft['author'] as String,
-              decoration: InputDecoration(labelText: l10n.packAuthor),
+              decoration: InputDecoration(
+                labelText: l10n.packAuthor,
+                counterText: '',
+              ),
               onChanged: (value) =>
                   _change(() => _draft['author'] = value, field: 'author'),
               maxLength: 40,
             ),
           ],
         ),
-        Text(
-          '${_draft['id']} · v${_draft['version']}',
-          style: theme.textTheme.labelMedium,
-        ),
-        const SizedBox(height: 14),
-        Material(
-          color: colors.secondaryContainer,
-          borderRadius: BorderRadius.circular(18),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            key: const ValueKey('pack-components'),
-            leading: const Icon(Icons.view_quilt_outlined),
-            title: Text(l10n.packWorkbench),
-            subtitle: Text(l10n.packWorkbenchHint),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _components,
-          ),
-        ),
-        const SizedBox(height: 20),
-        Text(l10n.packAppearance, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 4,
+        _Section(
+          title: l10n.packBlocks,
           children: [
-            IconButton(
-              tooltip: l10n.packDefaultColor,
-              isSelected: _theme['seed'] == null,
-              onPressed: () => _selectColor(null),
-              icon: const Icon(Icons.color_lens_outlined),
-              selectedIcon: Icon(Icons.check_circle, color: colors.primary),
-            ),
-            for (final seed in seeds)
-              IconButton(
-                tooltip: seed,
-                isSelected: _theme['seed'] == seed,
-                icon: CircleAvatar(
-                  radius: 17,
-                  backgroundColor: Color(
-                    0xff000000 | int.parse(seed.substring(1), radix: 16),
-                  ),
-                  child: _theme['seed'] == seed
-                      ? const Icon(Icons.check, color: Colors.white)
-                      : null,
-                ),
-                onPressed: () => _selectColor(seed),
+            if (_pages.length > 1)
+              _Options(
+                values: {
+                  for (final (i, page) in _pages.indexed)
+                    '$i': _local(page['title']),
+                },
+                selected: '$_page',
+                onSelect: (value) => _selectPage(int.parse(value)),
               ),
+            for (final index in Iterable<int>.generate(_blocks.length)) ...[
+              if (index == _split) _boundary(l10n, index),
+              if (index > 0 && index != _split) const Divider(height: 1),
+              _row(l10n, _blocks, index),
+            ],
+            OutlinedButton.icon(
+              key: const ValueKey('pack-editor-add'),
+              onPressed: _canAdd(_blocks) ? () => _add(_blocks) : null,
+              icon: const Icon(Icons.add_rounded),
+              label: Text(l10n.packAdd),
+            ),
+            if (_blocks.length > 1)
+              SwitchListTile(
+                key: const ValueKey('pack-split'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.packSplit),
+                subtitle: Text(l10n.packSplitHint),
+                value: _split != null,
+                onChanged: (value) => _change(() {
+                  final page = _pages[_page] as _Json;
+                  if (value) {
+                    page['splitAfter'] = (_blocks.length + 1) ~/ 2;
+                  } else {
+                    page.remove('splitAfter');
+                  }
+                }),
+              ),
+            ListTile(
+              key: const ValueKey('pack-flow'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.account_tree_outlined),
+              title: Text(l10n.packFlow),
+              subtitle: Text(l10n.packPages(_pages.length)),
+              onTap: _flowEditor,
+              trailing: const Icon(Icons.chevron_right),
+            ),
           ],
         ),
-        const SizedBox(height: 8),
-        Text(l10n.packSpacing, style: theme.textTheme.labelLarge),
-        _Options(
-          values: {
-            'compact': l10n.packCompact,
-            'regular': l10n.packRegular,
-            'airy': l10n.packAiry,
-          },
-          selected: _theme['spacing'] ?? 'regular',
-          onSelect: (value) => _setStyle('spacing', value),
+        _Section(
+          title: l10n.packAppearance,
+          children: [
+            Wrap(
+              spacing: 4,
+              children: [
+                IconButton(
+                  tooltip: l10n.packDefaultColor,
+                  isSelected: _theme['seed'] == null,
+                  onPressed: () => _selectColor(null),
+                  icon: const Icon(Icons.color_lens_outlined),
+                  selectedIcon: Icon(Icons.check_circle, color: colors.primary),
+                ),
+                for (final seed in seeds)
+                  IconButton(
+                    tooltip: seed,
+                    isSelected: _theme['seed'] == seed,
+                    icon: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: Color(
+                        0xff000000 | int.parse(seed.substring(1), radix: 16),
+                      ),
+                      child: _theme['seed'] == seed
+                          ? const Icon(Icons.check, color: Colors.white)
+                          : null,
+                    ),
+                    onPressed: () => _selectColor(seed),
+                  ),
+              ],
+            ),
+            Text(l10n.packSpacing, style: theme.textTheme.titleSmall),
+            _Options(
+              values: {
+                'compact': l10n.packCompact,
+                'regular': l10n.packRegular,
+                'airy': l10n.packAiry,
+              },
+              selected: _theme['spacing'] ?? 'regular',
+              onSelect: (value) => _setStyle('spacing', value),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.packMotion),
+              value: _theme['motion'] != 'none',
+              onChanged: (enabled) =>
+                  _setStyle('motion', enabled ? 'fade' : 'none'),
+            ),
+          ],
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.packMotion),
-          value: _theme['motion'] != 'none',
-          onChanged: (enabled) =>
-              _setStyle('motion', enabled ? 'fade' : 'none'),
+        _Section(
+          title: l10n.packOtherScreens,
+          children: [
+            ListTile(
+              key: const ValueKey('pack-components'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.view_quilt_outlined),
+              title: Text(l10n.packWorkbench),
+              subtitle: Text(l10n.packWorkbenchHint),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _components,
+            ),
+            _searchControls(l10n),
+            _stationControls(l10n),
+          ],
         ),
-        const Divider(height: 28),
-        ListTile(
-          key: const ValueKey('pack-flow'),
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.account_tree_outlined),
-          title: Text(l10n.packFlow),
-          subtitle: Text(l10n.packPages(_pages.length)),
-          onTap: _flowEditor,
-          trailing: const Icon(Icons.chevron_right),
-        ),
-        Text(l10n.packBlocks, style: theme.textTheme.titleMedium),
-        if (_pages.length > 1)
-          _Options(
-            values: {
-              for (final (i, page) in _pages.indexed)
-                '$i': _local(page['title']),
-            },
-            selected: '$_page',
-            onSelect: (value) => _selectPage(int.parse(value)),
+        Text(
+          '${_draft['id']} v${_draft['version']}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
           ),
-        const SizedBox(height: 8),
-        for (final index in Iterable<int>.generate(_blocks.length)) ...[
-          if (index == _split) _boundary(l10n, index),
-          _row(l10n, _blocks, index),
-        ],
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const ValueKey('pack-editor-add'),
-          onPressed: _canAdd(_blocks) ? () => _add(_blocks) : null,
-          icon: const Icon(Icons.add_rounded),
-          label: Text(l10n.packAdd),
         ),
-        if (_blocks.length > 1)
-          SwitchListTile(
-            key: const ValueKey('pack-split'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.packSplit),
-            subtitle: Text(l10n.packSplitHint),
-            value: _split != null,
-            onChanged: (value) => _change(() {
-              final page = _pages[_page] as _Json;
-              if (value) {
-                page['splitAfter'] = (_blocks.length + 1) ~/ 2;
-              } else {
-                page.remove('splitAfter');
-              }
-            }),
-          ),
-        const Divider(height: 28),
-        _searchControls(l10n),
-        const Divider(height: 28),
-        _stationControls(l10n),
       ],
     );
   }
@@ -515,12 +524,26 @@ class _PackComposerState extends State<PackComposer> {
           'regions.count' => l10n.packRegions,
           _ => _local(block['text']),
         },
-        'actions' => '${l10n.packActions} · ${(block['items'] as List).length}',
+        'actions' => '${l10n.packActions} ×${(block['items'] as List).length}',
         'departures' => '${l10n.packDepartures} · ${block['limit'] ?? 4}',
-        'panel' => '${l10n.packPanel} · ${(block['blocks'] as List).length}',
+        'panel' => '${l10n.packPanel} ×${(block['blocks'] as List).length}',
         'toggle' => '${l10n.packSwitch} · ${_local(block['label'])}',
         _ => l10n.packDivider,
       };
+
+  IconData _blockIcon(_Json block) => switch (block['type']) {
+    'text' => switch (block['bind']) {
+      'clock' => Icons.schedule_rounded,
+      'favorites.count' => Icons.favorite_outline_rounded,
+      'regions.count' => Icons.location_city_rounded,
+      _ => Icons.title_rounded,
+    },
+    'actions' => Icons.touch_app_outlined,
+    'departures' => Icons.departure_board_rounded,
+    'panel' => Icons.crop_square_rounded,
+    'toggle' => Icons.toggle_on_outlined,
+    _ => Icons.horizontal_rule_rounded,
+  };
 
   Iterable<_Json> get _allBlocks =>
       _pages.expand((page) => draftBlocks(page['blocks'] as List));
@@ -565,36 +588,56 @@ class _PackComposerState extends State<PackComposer> {
   Widget _row(AppLocalizations l10n, List blocks, int index, {int? parent}) {
     final block = blocks[index] as _Json;
     final path = parent == null ? '$index' : '$parent-$index';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     void move(int offset) =>
         _change(() => blocks.insert(index + offset, blocks.removeAt(index)));
     final row = Row(
       children: [
         Expanded(
-          child: TextButton(
+          child: InkWell(
             key: ValueKey('pack-block-$path'),
-            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-            onPressed: () => _configure(blocks, block, index: index),
-            child: Text(
-              _describe(l10n, block),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _configure(blocks, block, index: index),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                spacing: 14,
+                children: [
+                  Icon(_blockIcon(block), color: colors.primary, size: 22),
+                  Expanded(
+                    child: Text(
+                      _describe(l10n, block),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
         IconButton(
           key: ValueKey('pack-up-$path'),
+          iconSize: 20,
+          color: colors.onSurfaceVariant,
           tooltip: l10n.packUp,
           onPressed: index == 0 ? null : () => move(-1),
           icon: const Icon(Icons.arrow_upward_rounded),
         ),
         IconButton(
           key: ValueKey('pack-down-$path'),
+          iconSize: 20,
+          color: colors.onSurfaceVariant,
           tooltip: l10n.packDown,
           onPressed: index == blocks.length - 1 ? null : () => move(1),
           icon: const Icon(Icons.arrow_downward_rounded),
         ),
         IconButton(
           key: ValueKey('pack-delete-$path'),
+          iconSize: 20,
+          color: colors.onSurfaceVariant,
           tooltip: l10n.commonDelete,
           onPressed: () => _remove(blocks, index),
           icon: const Icon(Icons.delete_outline_rounded),
@@ -603,35 +646,34 @@ class _PackComposerState extends State<PackComposer> {
     );
     if (parent != null) return row;
     final children = block['blocks'] as List?;
-    return Card(
+    return KeyedSubtree(
       key: ObjectKey(block),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: children == null
-            ? row
-            : Column(
-                children: [
-                  row,
-                  ExpansionTile(
-                    key: ValueKey('pack-panel-$path'),
-                    title: Text(l10n.packPanelContents),
-                    children: [
-                      for (var i = 0; i < children.length; i++)
-                        _row(l10n, children, i, parent: index),
-                      TextButton.icon(
-                        key: ValueKey('pack-panel-add-$path'),
-                        onPressed: _canAdd(children)
-                            ? () => _add(children, nested: true)
-                            : null,
-                        icon: const Icon(Icons.add_rounded),
-                        label: Text(l10n.packAdd),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-      ),
+      child: children == null
+          ? row
+          : Column(
+              children: [
+                row,
+                ExpansionTile(
+                  key: ValueKey('pack-panel-$path'),
+                  tilePadding: const EdgeInsetsDirectional.only(start: 36),
+                  childrenPadding: const EdgeInsetsDirectional.only(start: 24),
+                  shape: const Border(),
+                  title: Text(l10n.packPanelContents),
+                  children: [
+                    for (var i = 0; i < children.length; i++)
+                      _row(l10n, children, i, parent: index),
+                    TextButton.icon(
+                      key: ValueKey('pack-panel-add-$path'),
+                      onPressed: _canAdd(children)
+                          ? () => _add(children, nested: true)
+                          : null,
+                      icon: const Icon(Icons.add_rounded),
+                      label: Text(l10n.packAdd),
+                    ),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 
@@ -717,6 +759,48 @@ class _PackComposerState extends State<PackComposer> {
         blocks[index] = edit;
       }
     });
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Material(
+            color: theme.colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: children,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

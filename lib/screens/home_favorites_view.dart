@@ -497,6 +497,10 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
     return usual != null && usual.reference.sameAs(favorite) ? usual : null;
   }
 
+  /// A page asking for one card wants that card to be the page.
+  bool get _hero =>
+      widget.limit == 1 && widget.style?.layout == DepartureLayout.cards;
+
   Widget _buildBadge(
     StopInfo? stop, {
     required bool alwaysShowSeconds,
@@ -508,7 +512,11 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       stop: stop ?? _noTimes,
       isLoading: stop == null && !_hasLoaded,
       alwaysShowSeconds: alwaysShowSeconds,
-      size: size ?? _badgeSize(context),
+      size:
+          size ??
+          (widget.style == null
+              ? _badgeSize(context)
+              : packBadgeSize(context, hero: _hero)),
       style: style ?? widget.style,
       refreshFraction: !_autoUpdate || _refreshing || _refreshInterval == 0
           ? null
@@ -569,6 +577,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         return HomeDepartureRow(
           key: key,
           style: widget.style,
+          hero: _hero,
           leading: _buildBadge(resolved?.stop, alwaysShowSeconds: showSeconds),
           name: name,
           suffix: stopName,
@@ -582,6 +591,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         return HomeDepartureRow(
           key: key,
           style: widget.style,
+          hero: _hero,
           leading: _buildBadge(
             arrival?.result.matchedStop,
             alwaysShowSeconds: showSeconds,
@@ -606,6 +616,7 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
         return HomeDepartureRow(
           key: key,
           style: widget.style,
+          hero: _hero,
           leading: RouteNameBadge(
             name: favorite.routeName,
             size: _badgeSize(context),
@@ -670,22 +681,22 @@ class _HomeFavoritesViewState extends State<HomeFavoritesView>
       ],
       AppContentTransition(
         state: group,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (index, row) in rows.indexed) ...[
-              if (index > 0)
-                SizedBox(
-                  height: switch (widget.style?.layout) {
-                    DepartureLayout.board => 2,
-                    DepartureLayout.lines => 0,
-                    _ => 8,
-                  },
-                ),
-              StartupEntrance.block(2 + index, child: row),
+        child: switch (widget.style) {
+          // Author templates draw their own rows and rules.
+          final style? when widget.arrival == null => HomeDepartureGroup(
+            style: style,
+            children: rows,
+          ),
+          _ => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, row) in rows.indexed) ...[
+                if (index > 0) const SizedBox(height: 8),
+                StartupEntrance.block(2 + index, child: row),
+              ],
             ],
-          ],
-        ),
+          ),
+        },
       ),
       if (group == null && widget.style == null) ...[
         if (rows.isNotEmpty) const SizedBox(height: 16),
@@ -906,6 +917,12 @@ const _noTimes = StopInfo(
   lat: 0,
 );
 
+/// Shared with the offline sample, so a preview has the real proportions.
+double packBadgeSize(BuildContext context, {bool hero = false}) {
+  final size = hero ? 104.0 : 60.0;
+  return MediaQuery.textScalerOf(context).scale(size).clamp(size, size * 1.3);
+}
+
 double _badgeSize(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(46).clamp(50.0, 72.0);
 
@@ -1120,6 +1137,7 @@ class HomeDepartureRow extends StatelessWidget {
     this.suffix,
     this.isUsual = false,
     this.style,
+    this.hero = false,
     super.key,
   });
 
@@ -1131,41 +1149,37 @@ class HomeDepartureRow extends StatelessWidget {
   final String details;
   final bool isUsual;
   final DepartureStyle? style;
+
+  /// The only departure on the page, set large enough to read at a distance.
+  final bool hero;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final board = style?.layout == DepartureLayout.board;
-    final lines = style?.layout == DepartureLayout.lines;
-    final border = style?.borderWidth == 0
-        ? BorderSide.none
-        : BorderSide(
-            color: isUsual ? colors.primary : colors.outlineVariant,
-            width: style?.borderWidth ?? 1,
-          );
+    final style = this.style;
+    if (style != null) return _styled(context, style);
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: lines
-          ? Border(bottom: border)
-          : RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(style?.radius ?? 24),
-              side: border,
-            ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(
+          color: isUsual ? colors.primary : colors.outlineVariant,
+        ),
+      ),
       child: MergeSemantics(
         child: Semantics(
           button: true,
           child: InkWell(
             onTap: onTap,
             child: Padding(
-              padding: board || lines
-                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 6)
-                  : const EdgeInsets.fromLTRB(14, 14, 10, 14),
+              padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
               child: Row(
                 children: [
-                  if (!board) ...[leading, const SizedBox(width: 14)],
+                  leading,
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1203,39 +1217,174 @@ class HomeDepartureRow extends StatelessWidget {
                   ),
                   if (isUsual) ...[
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        AppLocalizations.of(context).homeUsualTag,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+                    _usualTag(context),
                   ],
-                  if (board) ...[
-                    const SizedBox(width: 12),
-                    leading,
-                  ] else ...[
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ],
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _usualTag(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        AppLocalizations.of(context).homeUsualTag,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: colors.onPrimaryContainer,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  /// Rows of a UI pack: find the route number, then read the time.
+  Widget _styled(BuildContext context, DepartureStyle style) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final cards = style.layout == DepartureLayout.cards;
+    final text = theme.textTheme;
+    // Station names are too long to be set like a route number.
+    final headline = hero ? text.displaySmall : text.titleLarge;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: headline?.copyWith(
+            color: colors.onSurface,
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+          ),
+        ),
+        if (suffix case final suffix?)
+          Text(
+            suffix,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: (hero ? text.titleLarge : text.titleSmall)?.copyWith(
+              color: colors.onSurface,
+            ),
+          ),
+        if (details.isNotEmpty)
+          Text(
+            details,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: (hero ? text.bodyLarge : text.bodySmall)?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+    // Lines read like a printed timetable, with the time in the margin.
+    final leadsWithTime = style.layout == DepartureLayout.lines;
+    return Material(
+      color: cards ? colors.surface : Colors.transparent,
+      shape: cards
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(style.radius),
+              side: style.borderWidth == 0
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: colors.outlineVariant,
+                      width: style.borderWidth,
+                    ),
+            )
+          : null,
+      clipBehavior: cards ? Clip.antiAlias : Clip.none,
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: hero
+                  ? const EdgeInsets.all(20)
+                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                spacing: 14,
+                children: [
+                  if (leadsWithTime) leading,
+                  Expanded(child: title),
+                  if (isUsual) _usualTag(context),
+                  if (!leadsWithTime) leading,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One surface for a board or a timetable, instead of a card for every row.
+class HomeDepartureGroup extends StatelessWidget {
+  const HomeDepartureGroup({
+    required this.style,
+    required this.children,
+    super.key,
+  });
+
+  final DepartureStyle style;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (style.layout == DepartureLayout.cards) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: children,
+      );
+    }
+    final rule = BorderSide(
+      color: colors.outlineVariant,
+      width: style.borderWidth == 0 ? 1 : style.borderWidth,
+    );
+    final lines = style.layout == DepartureLayout.lines;
+    return Material(
+      color: lines ? Colors.transparent : colors.surface,
+      shape: lines
+          ? Border(top: rule, bottom: rule)
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(style.radius),
+              side: style.borderWidth == 0 ? BorderSide.none : rule,
+            ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, child) in children.indexed) ...[
+            if (index > 0)
+              Divider(
+                height: rule.width,
+                thickness: rule.width,
+                indent: lines ? 0 : 16,
+                endIndent: lines ? 0 : 16,
+                color: rule.color,
+              ),
+            child,
+          ],
+        ],
       ),
     );
   }

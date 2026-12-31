@@ -194,8 +194,7 @@ void main() {
       expect(shifts.timeChanges, [330, 600, 1020]);
       expect(shifts.timeChanges.clear, throwsUnsupportedError);
       final ranges = [
-        for (final block
-            in (shifts.pages.first.blocks.first as PackPanel).blocks)
+        for (final block in shifts.pages.first.blocks.whereType<PackLabel>())
           ?block.when?.window,
       ];
       for (var m = 0; m < 1440; m++) {
@@ -265,13 +264,14 @@ void main() {
       expect(board.station!.times, DepartureTimeStyle.ring);
       expect(board.usesFavorites && board.hasDepartures, isTrue);
       expect(board.name.inLanguage('zh'), '月台時計');
-      expect(board.theme.seed, 0xff2451a6);
+      expect(board.theme.seed, 0xff1f4fa3);
       final guide = example('ramble');
       expect(guide.usesFavorites, isFalse);
       expect(guide.navigation, PackNavigation.stack);
       expect(guide.modes[1], 'youbike');
-      expect(guide.initialFlags, {'bike': false});
-      expect(() => guide.initialFlags['bike'] = true, throwsUnsupportedError);
+      final flags = example('focus').initialFlags;
+      expect(flags, {'more': false});
+      expect(() => flags['more'] = true, throwsUnsupportedError);
       expect(() => board.pages.first.blocks.clear(), throwsUnsupportedError);
       expect(() => guide.modes.clear(), throwsUnsupportedError);
       final draft = guide.draft()..['name'] = 'Edited';

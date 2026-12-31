@@ -246,6 +246,14 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
           ChoiceChip(
             selected: _history.last == page.id,
             showCheckmark: false,
+            side: BorderSide.none,
+            backgroundColor: _theme.colorScheme.surface,
+            selectedColor: _theme.colorScheme.primary,
+            labelStyle: _theme.textTheme.labelLarge?.copyWith(
+              color: _history.last == page.id
+                  ? _theme.colorScheme.onPrimary
+                  : _theme.colorScheme.onSurface,
+            ),
             label: Text(_localized(page.title)),
             onSelected: (_) => _showPage(page.id),
           ),
@@ -258,7 +266,6 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
     final style = switch (label.style) {
       PackTextStyle.eyebrow => _theme.textTheme.labelMedium?.copyWith(
         fontWeight: FontWeight.w700,
-        letterSpacing: 1.2,
       ),
       PackTextStyle.headline => _theme.textTheme.headlineLarge?.copyWith(
         fontWeight: FontWeight.w800,
@@ -368,7 +375,7 @@ class _PackViewState extends State<PackView> with WidgetsBindingObserver {
       lane.add(pad(_block(block)));
     }
     final footer = widget.footer == null ? null : pad(widget.footer!);
-    const insets = EdgeInsets.fromLTRB(16, 8, 16, 24);
+    const insets = EdgeInsets.fromLTRB(16, 4, 16, 24);
     final key = ValueKey(page.id);
     final Widget list;
     if (split == null || blocks.isEmpty) {

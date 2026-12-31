@@ -87,14 +87,21 @@ class _EtaBadgeState extends State<EtaBadge> {
     final style = widget.style;
     final ring = style?.times == DepartureTimeStyle.ring;
     final plain = style?.times == DepartureTimeStyle.plain;
-    final fontSize = size * (plain ? .34 : .24);
+    // Packs lead with the number; the native list keeps its compact label.
+    final fontSize = size * (style == null ? .24 : .3);
     final base = isLoading
         ? theme.colorScheme.surfaceContainerHighest
         : eta.backgroundColor;
     final ink = isLoading
         ? theme.colorScheme.onSurfaceVariant
         : eta.foregroundColor;
-    final face = ring || plain ? _standaloneInk(base, theme.colorScheme) : null;
+    // Plain times sit on a card or directly on the page.
+    final face = ring || plain
+        ? _standaloneInk(base, theme.colorScheme, [
+            theme.colorScheme.surface,
+            if (plain) theme.scaffoldBackgroundColor,
+          ])
+        : null;
     final foreground = style == null ? ink : face ?? legibleInk(base, ink);
     final radius = (style?.timeRadius ?? size * (ring ? .5 : .31)).clamp(
       0.0,
@@ -109,6 +116,11 @@ class _EtaBadgeState extends State<EtaBadge> {
       child: _EtaBadgeText(
         key: ValueKey((isLoading, text)),
         text: text,
+        numeralScale: style == null
+            ? null
+            : plain
+            ? 1.8
+            : 1.45,
         style: TextStyle(
           color: foreground,
           fontWeight: FontWeight.w700,
@@ -132,7 +144,11 @@ class _EtaBadgeState extends State<EtaBadge> {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: ring || plain ? theme.colorScheme.surface : base,
+          color: plain
+              ? Colors.transparent
+              : ring
+              ? theme.colorScheme.surface
+              : base,
           borderRadius: BorderRadius.circular(radius),
           border: ring ? Border.all(color: face!, width: 2) : null,
         ),
@@ -164,12 +180,14 @@ class _EtaBadgeState extends State<EtaBadge> {
 
   // Keep the host's red/orange urgency cues when removing the badge fill.
   // A light background may need a darker shade of the same warning color.
-  Color _standaloneInk(Color base, ColorScheme colors) {
+  Color _standaloneInk(Color base, ColorScheme colors, List<Color> grounds) {
     if (base == colors.surfaceContainerHighest) return colors.onSurfaceVariant;
     if (base == colors.primaryContainer) return colors.primary;
     for (final step in [0.0, .25, .5, .75]) {
       final candidate = Color.lerp(base, colors.onSurface, step)!;
-      if (colorContrast(candidate, colors.surface) >= 4.5) return candidate;
+      if (grounds.every((ground) => colorContrast(candidate, ground) >= 4.5)) {
+        return candidate;
+      }
     }
     return colors.onSurface;
   }
@@ -242,14 +260,51 @@ class GenericEtaBadge extends StatelessWidget {
 }
 
 class _EtaBadgeText extends StatelessWidget {
-  const _EtaBadgeText({required this.text, required this.style, super.key});
+  const _EtaBadgeText({
+    required this.text,
+    required this.style,
+    this.numeralScale,
+    super.key,
+  });
+
+  static final _amount = RegExp(r'^(\d+)(\D+)$');
 
   final String text;
+
+  /// Enlarges the number of a "6 min" label over its unit.
+  final double? numeralScale;
   final TextStyle style;
 
   @override
   Widget build(BuildContext context) {
     final hasNewline = text.contains('\n');
+    final amount = numeralScale == null ? null : _amount.firstMatch(text);
+    if (amount != null) {
+      final size = style.fontSize!;
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: amount[1],
+                style: TextStyle(
+                  fontSize: size * numeralScale!,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              TextSpan(
+                text: amount[2],
+                style: TextStyle(fontSize: size * .8),
+              ),
+            ],
+          ),
+          softWrap: false,
+          maxLines: 1,
+          style: style.copyWith(height: 1),
+        ),
+      );
+    }
     final isSingleToken = !text.contains(RegExp(r'\s'));
     if (isSingleToken || hasNewline) {
       return FittedBox(

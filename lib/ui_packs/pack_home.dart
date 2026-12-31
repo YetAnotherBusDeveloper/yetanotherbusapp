@@ -98,6 +98,7 @@ class _PackHomeState extends State<PackHome> {
     final l10n = AppLocalizations.of(context);
     final entry = widget.entry;
     final pack = entry.pack;
+    final quiet = Theme.of(context).colorScheme.onSurfaceVariant;
     final hasError =
         pack.usesFavorites &&
         controller.localDataError(AppLocalData.favorites) != null;
@@ -110,19 +111,44 @@ class _PackHomeState extends State<PackHome> {
 
     return Column(
       children: [
-        // Outside both the pack theme and its scrolling viewport.
+        // Native controls outside the document and its scrolling viewport.
+        // Only the checked colors of the pack reach them.
         if (widget.onHideToolbar case final hideToolbar?)
           Material(
             key: const ValueKey('pack-home-toolbar'),
-            color: Theme.of(context).colorScheme.surfaceContainer,
+            type: MaterialType.transparency,
             child: SafeArea(
               top: false,
               bottom: false,
+              // Lines up with the wordmark above and the settings icon.
+              minimum: const EdgeInsetsDirectional.only(
+                start: 12,
+                end: 16,
+              ).resolve(Directionality.of(context)),
               child: Row(
                 children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: () => openPackStudio(context),
+                        style: TextButton.styleFrom(
+                          foregroundColor: quiet,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        child: Text(
+                          pack.name.inLanguage(
+                            Localizations.localeOf(context).languageCode,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
                   PopupMenuButton<PackAction>(
                     tooltip: l10n.packShortcuts,
-                    icon: const Icon(Icons.apps_rounded),
+                    icon: Icon(Icons.apps_rounded, color: quiet),
                     onSelected: _open,
                     itemBuilder: (_) => [
                       for (final action in const [
@@ -133,37 +159,29 @@ class _PackHomeState extends State<PackHome> {
                       ])
                         PopupMenuItem(
                           value: action,
-                          child: Text(action.label(l10n)),
+                          child: Row(
+                            children: [
+                              Icon(action.icon),
+                              const SizedBox(width: 12),
+                              Flexible(child: Text(action.label(l10n))),
+                            ],
+                          ),
                         ),
                     ],
-                  ),
-                  Expanded(
-                    child: TextButton.icon(
-                      onPressed: () => openPackStudio(context),
-                      icon: const Icon(
-                        Icons.dashboard_customize_outlined,
-                        size: 18,
-                      ),
-                      label: Text(
-                        pack.name.inLanguage(
-                          Localizations.localeOf(context).languageCode,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('pack-toolbar-hide'),
-                    tooltip: l10n.packHideToolbar,
-                    onPressed: hideToolbar,
-                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
                   ),
                   IconButton(
                     key: const ValueKey('pack-restore'),
                     tooltip: l10n.packRestore,
+                    color: quiet,
                     onPressed: _restore,
                     icon: const Icon(Icons.settings_backup_restore_rounded),
+                  ),
+                  IconButton(
+                    key: const ValueKey('pack-toolbar-hide'),
+                    tooltip: l10n.packHideToolbar,
+                    color: quiet,
+                    onPressed: hideToolbar,
+                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
                   ),
                 ],
               ),

@@ -18,7 +18,6 @@ import 'pack_messages.dart';
 import 'pack_sample.dart';
 import 'pack_search.dart';
 import 'pack_station.dart';
-import 'pack_theme.dart';
 import 'pack_widgets.dart';
 import 'route_sample.dart';
 import 'transit_actions.dart';
@@ -342,9 +341,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
           pack: pack,
           origin: PackOrigin.catalog,
           release: pack.digest,
-          badge: installed == null
-              ? l10n.packPreview
-              : l10n.packUpdateAvailable,
+          badge: installed == null ? null : l10n.packUpdateAvailable,
         ),
       );
     }
@@ -368,79 +365,70 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        Material(
-          color: colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(24),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_rounded,
-                      color: colors.primary,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(l10n.packInUse, style: theme.textTheme.labelLarge),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  active?.pack.name.inLanguage(
-                        Localizations.localeOf(context).languageCode,
-                      ) ??
-                      l10n.packOriginal,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if (selection != null) ...[
-                  TextButton.icon(
-                    onPressed: () => _change(
-                      () => _library.useOriginal(ifCurrent: selection),
-                    ),
-                    icon: const Icon(Icons.settings_backup_restore_rounded),
-                    label: Text(l10n.packRestore),
-                  ),
-                  SwitchListTile(
-                    key: const ValueKey('pack-toolbar-setting'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l10n.packShowToolbar),
-                    subtitle: Text(l10n.packToolbarHint),
-                    value: !_library.homeToolbarHidden,
-                    onChanged: (show) => _change(
-                      () => _library.setHomeToolbarHidden(selection, !show),
-                    ),
-                  ),
-                ] else ...[
-                  const SizedBox(height: 6),
-                  Text(l10n.packStudioHint, style: theme.textTheme.bodyMedium),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    FilledButton.icon(
-                      key: const ValueKey('pack-create'),
-                      onPressed: () => _edit(context),
-                      icon: const Icon(Icons.add_rounded),
-                      label: Text(l10n.packNew),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('pack-import'),
-                      onPressed: () => _edit(context, importJson: true),
-                      icon: const Icon(Icons.data_object_rounded),
-                      label: Text(l10n.packImport),
-                    ),
-                  ],
-                ),
-              ],
+        Text(
+          l10n.packInUse,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(
+              active?.pack.name.inLanguage(
+                    Localizations.localeOf(context).languageCode,
+                  ) ??
+                  l10n.packOriginal,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (selection != null)
+              OutlinedButton(
+                onPressed: () =>
+                    _change(() => _library.useOriginal(ifCurrent: selection)),
+                child: Text(l10n.packRestore),
+              ),
+          ],
+        ),
+        if (selection != null)
+          SwitchListTile(
+            key: const ValueKey('pack-toolbar-setting'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.packShowToolbar),
+            subtitle: Text(l10n.packToolbarHint),
+            value: !_library.homeToolbarHidden,
+            onChanged: (show) =>
+                _change(() => _library.setHomeToolbarHidden(selection, !show)),
+          )
+        else ...[
+          const SizedBox(height: 4),
+          Text(
+            l10n.packStudioHint,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
             ),
           ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            FilledButton.icon(
+              key: const ValueKey('pack-create'),
+              onPressed: () => _edit(context),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(l10n.packNew),
+            ),
+            TextButton(
+              key: const ValueKey('pack-import'),
+              onPressed: () => _edit(context, importJson: true),
+              child: Text(l10n.packImport),
+            ),
+          ],
         ),
         if (_filter != _Filter.all)
           Align(
@@ -461,7 +449,7 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
             onTap: _choosePriorTheme,
           ),
         if (installed.isNotEmpty || _library.damaged.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           _Heading(l10n.packShelf),
           if (installed.isNotEmpty)
             _Cards([
@@ -474,9 +462,8 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
                           snapshot.data?.resolve(entry.pack.digest) != null
                       ? entry.pack.digest
                       : null,
-                  badge: identical(entry, active)
-                      ? l10n.packInUse
-                      : l10n.packOnDevice,
+                  selected: identical(entry, active),
+                  badge: identical(entry, active) ? l10n.packInUse : null,
                 ),
             ]),
           for (final slot in _library.damaged)
@@ -495,10 +482,8 @@ class _PackStudioScreenState extends State<PackStudioScreen> {
             ),
         ],
         if (available.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           _Heading(l10n.packCatalog),
-          Text(l10n.packCatalogHint, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 12),
           _Cards(available),
         ],
         if (snapshot.connectionState == ConnectionState.waiting)
@@ -529,7 +514,7 @@ class _Heading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.only(bottom: 12),
     child: Semantics(
       header: true,
       child: Text(
@@ -549,14 +534,17 @@ class _Cards extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      const gap = 16.0;
       final width = constraints.maxWidth;
+      final columns = (width / 200).floor().clamp(2, 4);
       return Wrap(
-        spacing: 14,
-        runSpacing: 14,
+        spacing: gap,
+        runSpacing: 20,
         children: [
           for (final card in cards)
             SizedBox(
-              width: width >= 680 ? (width - 14) / 2 : width,
+              // Rounding must not push the last column to the next line.
+              width: ((width + gap) / columns - gap).floorToDouble(),
               child: card,
             ),
         ],
@@ -565,124 +553,82 @@ class _Cards extends StatelessWidget {
   );
 }
 
+/// The picture is the pack itself, laid out by the production renderer with
+/// sample data. A description cannot show what a layout looks like.
 class _PackCard extends StatelessWidget {
   const _PackCard({
     required this.pack,
     required this.origin,
-    required this.badge,
+    this.badge,
+    this.selected = false,
     this.release,
   });
 
   final UiPack pack;
   final PackOrigin origin;
-  final String badge;
+  final String? badge;
+  final bool selected;
   final String? release;
 
   @override
   Widget build(BuildContext context) {
     final language = Localizations.localeOf(context).languageCode;
     final theme = Theme.of(context);
-    final scheme = pack.theme.colors(theme);
+    final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context);
-    final source = origin == PackOrigin.local
-        ? l10n.packLocal
-        : release == null
-        ? l10n.packPreviouslyBundled
-        : l10n.packBundled;
-    return Semantics(
-      button: true,
-      child: Material(
-        color: scheme.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: scheme.outlineVariant),
-        ),
+    final notes = [
+      ?badge,
+      if (origin == PackOrigin.local)
+        l10n.packLocal
+      else if (release == null)
+        l10n.packPreviouslyBundled,
+    ];
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
         child: InkWell(
           key: ValueKey('pack-card-${origin.name}-${pack.id}'),
+          borderRadius: BorderRadius.circular(18),
           onTap: () => _preview(context, pack, origin, release: release),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Ink(
-                color: scheme.primary,
-                child: CustomPaint(
-                  painter: TrackPattern(scheme.onPrimary.withValues(alpha: .2)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$source  /  v${pack.version}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: scheme.onPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          pack.name.inLanguage(language),
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: scheme.onPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
+              DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? colors.primary : colors.outlineVariant,
+                    width: selected ? 3 : 1,
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: AspectRatio(
+                    aspectRatio: 3 / 4,
+                    child: PackThumbnail(pack: pack),
                   ),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 14, 14),
+                padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (pack.description case final description?) ...[
-                      Text(
-                        description.inLanguage(language),
-                        style: theme.textTheme.bodyMedium,
+                    Text(
+                      pack.name.inLanguage(language),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (pack.route != null || pack.arrival != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          [
-                            if (pack.route != null) l10n.packRoute,
-                            if (pack.arrival != null) l10n.packArrival,
-                          ].join(' · '),
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: scheme.primary,
-                          ),
-                        ),
-                      ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${l10n.packPages(pack.pages.length)} · ${pack.author}',
-                            style: theme.textTheme.labelMedium,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            badge,
-                            textAlign: TextAlign.end,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: scheme.primary,
-                            ),
-                          ),
-                        ),
-                        Icon(Icons.chevron_right, color: scheme.primary),
-                      ],
                     ),
+                    if (notes.isNotEmpty)
+                      Text(
+                        notes.join('、'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.primary,
+                        ),
+                      ),
                   ],
                 ),
               ),

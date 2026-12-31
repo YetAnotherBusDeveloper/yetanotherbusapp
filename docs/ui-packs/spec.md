@@ -34,7 +34,7 @@
 * 每頁可指定 `splitAfter`（整數 1 到本頁根區塊數減 1），例如 2 代表從第三個根區塊起排到右欄。條件隱藏的區塊仍計入位置。可用寬度 ≥ 840dp、字級合適且兩欄都有內容時才分欄，否則仍依序顯示。所有欄位共享同一捲動軸及每頁一個到站區塊的限制。
 * `modes` 可省略；若提供，必須為 `["bus","metro","thsr","tra","youbike"]` 的完整排列。指定的是入口順序，不會自動開啟運具或權限。
 * 可選 `theme`：`seed` 為 `#RRGGBB`（省略跟隨 App）；`shape` = `square` / `soft`（預設）/ `round`；`spacing` = `compact` / `regular`（預設）/ `airy`；`motion` = `fade`（預設）/ `none`。宿主無障礙設定優先。
-* 選填外觀欄位：`theme.font` 為 `system` / `mono` / `serif`，`bold` 為布林，`scale` 為文字樣式倍率 100–130（整數百分比，不取代使用者字級）。`cardRadius` / `timeRadius` 為 0–40 整數，前者優先於 `shape`，後者受限於時間框寬度；`borderWidth` 為 0–4 整數。
+* 選填外觀欄位：`theme.font` 為 `system` / `mono` / `serif`，`bold` 為布林，`scale` 為文字樣式倍率 100–130（整數百分比，不取代使用者字級）。`cardRadius` / `timeRadius` 為 0–40 整數，前者優先於 `shape`，後者受限於時間框寬度；`borderWidth` 為 0–4 整數，預設 0：卡片靠底色區分，不必加框線。只有 `light` / `dark` 而沒有 `seed` 時，以該配色的 `primary` 推導其餘顏色。
 * `theme.light` / `theme.dark` 可個別指定首頁配色：`primary`、`onPrimary`、`background`、`surface`、`card`、`text`、`mutedText`、`border`、`headerText` 均為不透明 `#RRGGBB`；`header` 是 1–6 個這種色彩的陣列，供 `ink` 群組使用。底色不可顛倒系統亮暗，AMOLED 優先；指定的文字/底色組合或漸層不足 4.5:1 時會換色或回退到實色。導航、安全控制與原生警示不開放任意配色。
 
 ## 區塊
@@ -45,7 +45,7 @@
 | `panel` | `blocks`：非空子區塊；只允許一層 panel，不含 `departures`。`tone`：`card`（預設）/ `soft` / `ink`。 |
 | `actions` | `items`：1–8 個不重複的目的地。`layout`：`rows`（預設）/ `grid` / `pills`。名稱和圖示由 YABus 決定。 |
 | `toggle` | 全包唯一 `key`、`label`（最多 64），選填 `initial`（布林，預設 false）。只變更這個包這次使用的狀態。 |
-| `departures` | 原生收藏到站；一頁最多一個。可選 `limit`（1–8，預設 4），`layout`：`cards`（預設）/ `board` / `lines`；`times`：`filled`（預設）/ `ring` / `plain`。外框下方的短線是距離下次自動更新的比例，不是到站倒數。`limit` 控制可見列數，不分裂核心批次請求。 |
+| `departures` | 原生收藏到站；一頁最多一個。可選 `limit`（1–8，預設 4），`layout`：`cards`（預設）/ `board` / `lines`；`times`：`filled`（預設）/ `ring` / `plain`。外框下方的短線是距離下次自動更新的比例，不是到站倒數。`limit` 控制可見列數，不分裂核心批次請求。`board` 與 `lines` 共用一個底面；`cards` 搭配 `limit: 1` 會把這班車放大成整頁主角。 |
 | `divider` | 無其他參數。 |
 
 所有區塊可加 `when`，值為 `dark`、`wide`（可用寬度 ≥ 680dp）、`hasFavorites`、`flag.<key>` 或 `time:HH:mm-HH:mm`，可加單一 `!` 表示相反。載入中不推論「沒有收藏」。所有引用（含隱藏分支）都必須存在。目的地只有 `search`、`favorites`、`nearby`、`map`、`metro`、`thsr`、`tra`、`youbike`、`page:<id>`。沒有自訂 URI、資料插值或隱式動作。

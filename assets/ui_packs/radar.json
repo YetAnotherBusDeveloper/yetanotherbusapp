@@ -1,66 +1,154 @@
 {
   "schema": 1,
   "id": "yabus.radar",
-  "version": 1,
+  "version": 2,
   "name": {"zh": "沿線雷達", "en": "Line Radar"},
   "author": "YABus",
   "description": {
     "zh": "先找車，再找站。點車流跳到沿線位置，手指沿著右側讀時間。寬螢幕把地圖留在左手邊。",
     "en": "Find the bus first. Jump to a stop from the vehicle strip, scan ETAs down the right and keep the map on the left on wide screens."
   },
-  "theme": {"seed":"#00675E","shape":"round","spacing":"compact","cardRadius":18,"timeRadius":32},
+  "theme": {
+    "seed": "#00675E",
+    "shape": "round",
+    "spacing": "compact",
+    "cardRadius": 18,
+    "timeRadius": 32,
+    "light": {
+      "primary": "#00574F",
+      "onPrimary": "#FFFFFF",
+      "background": "#CFE8E1",
+      "card": "#F7FCFA",
+      "text": "#0B2824",
+      "mutedText": "#3E5F59",
+      "border": "#AACFC6"
+    },
+    "dark": {
+      "primary": "#5FE0C4",
+      "onPrimary": "#00201B",
+      "background": "#07130F",
+      "card": "#10231E",
+      "text": "#DDF5EE",
+      "mutedText": "#97B8AF",
+      "border": "#264740"
+    }
+  },
   "components": [
-    {"id":"pulse","body":{"type":"eta","size":60,"times":"ring"}},
-    {"id":"line","body":{"type":"column","gap":2,"children":[
-      {"type":"field","bind":"route","style":"headline","ink":"accent"},
-      {"type":"field","bind":"direction","style":"body"}
-    ]}},
-    {"id":"name","body":{"type":"field","bind":"stop","style":"title"}}
+    {
+      "id": "pulse",
+      "body": {"type": "eta", "size": 66, "times": "ring"}
+    },
+    {
+      "id": "line",
+      "body": {
+        "type": "column",
+        "gap": 2,
+        "children": [
+          {"type": "field", "bind": "route", "style": "headline", "ink": "accent"},
+          {"type": "field", "bind": "direction", "style": "body"}
+        ]
+      }
+    },
+    {
+      "id": "name",
+      "body": {"type": "field", "bind": "stop", "style": "title"}
+    }
   ],
   "surfaces": {
     "route": {
-      "directions":"picker", "map":"start", "dock":["map","nextDirection","trip"], "gap":4,
-      "header":{"type":"column","tone":"tint","inset":14,"gap":10,"children":[
-        {"type":"row","align":"center","children":[
-          {"type":"use","id":"line"},
-          {"type":"button","action":"saveRoute"},
-          {"type":"button","action":"info"}
-        ]},
-        {"type":"fleet"},
-        {"type":"wrap","children":[
-          {"type":"button","action":"map","look":"filled"},
-          {"type":"button","action":"jumpDestination","when":"hasDestination","look":"label"},
-          {"type":"button","action":"trip","when":"paused","look":"label"}
-        ]}
-      ]},
-      "item":{"type":"row","align":"center","inset":8,"gap":10,"tone":"card","children":[
-        {"type":"column","gap":3,"children":[
-          {"type":"wrap","align":"center","gap":8,"children":[
-            {"type":"field","bind":"number","ink":"muted","style":"caption"},
-            {"type":"vehicles"},
-            {"type":"icon","name":"flag","when":"destination","ink":"accent"}
-          ]},
-          {"type":"use","id":"name"}
-        ]},
-        {"type":"button","action":"favorite","when":"wide"},
-        {"type":"use","id":"pulse"}
-      ]}
+      "directions": "picker",
+      "map": "start",
+      "dock": ["map", "nextDirection", "trip"],
+      "gap": 4,
+      "header": {
+        "type": "column",
+        "tone": "card",
+        "inset": 14,
+        "gap": 10,
+        "children": [
+          {
+            "type": "row",
+            "align": "center",
+            "children": [
+              {"type": "use", "id": "line"},
+              {"type": "button", "action": "saveRoute"},
+              {"type": "button", "action": "info"}
+            ]
+          },
+          {"type": "fleet"},
+          {
+            "type": "wrap",
+            "children": [
+              {"type": "button", "action": "map", "look": "filled"},
+              {"type": "button", "action": "jumpDestination", "when": "hasDestination", "look": "label"},
+              {"type": "button", "action": "trip", "when": "paused", "look": "label"}
+            ]
+          }
+        ]
+      },
+      "item": {
+        "type": "row",
+        "align": "center",
+        "inset": 8,
+        "gap": 10,
+        "tone": "card",
+        "children": [
+          {
+            "type": "column",
+            "gap": 3,
+            "children": [
+              {
+                "type": "wrap",
+                "align": "center",
+                "gap": 8,
+                "children": [
+                  {"type": "field", "bind": "number", "ink": "muted", "style": "caption"},
+                  {"type": "vehicles"},
+                  {"type": "icon", "name": "flag", "when": "destination", "ink": "accent"}
+                ]
+              },
+              {"type": "use", "id": "name"}
+            ]
+          },
+          {"type": "button", "action": "favorite", "when": "wide"},
+          {"type": "use", "id": "pulse"}
+        ]
+      }
     },
-    "station":{"sides":"overview","layout":"board"},
-    "arrival":{"item":{"type":"row","align":"center","gap":10,"tone":"outline","inset":12,"children":[
-      {"type":"column","children":[{"type":"use","id":"line"},{"type":"use","id":"name"}]},
-      {"type":"use","id":"pulse"},
-      {"type":"button","action":"open","when":"wide"}
-    ]}}
+    "station": {"sides": "overview", "layout": "board"},
+    "arrival": {
+      "item": {
+        "type": "row",
+        "align": "center",
+        "gap": 10,
+        "tone": "card",
+        "inset": 12,
+        "children": [
+          {
+            "type": "column",
+            "children": [
+              {"type": "use", "id": "line"},
+              {"type": "use", "id": "name"}
+            ]
+          },
+          {"type": "use", "id": "pulse"},
+          {"type": "button", "action": "open", "when": "wide"}
+        ]
+      }
+    }
   },
-  "pages":[
-    {"id":"board","title":{"zh":"找車","en":"Find a bus"},"blocks":[
-      {"type":"panel","tone":"ink","blocks":[
-        {"type":"text","style":"eyebrow","text":{"zh":"沿線雷達  /  LIVE","en":"LINE RADAR  /  LIVE"}},
-        {"type":"text","style":"headline","bind":"clock"}
-      ]},
-      {"type":"actions","layout":"grid","items":["map","search","nearby","favorites"]},
-      {"type":"departures","limit":5}
-    ]}
+  "pages": [
+    {
+      "id": "board",
+      "title": {"zh": "找車", "en": "Find a bus"},
+      "blocks": [
+        {"type": "departures", "limit": 5},
+        {
+          "type": "actions",
+          "layout": "grid",
+          "items": ["map", "search", "nearby", "favorites"]
+        }
+      ]
+    }
   ]
 }

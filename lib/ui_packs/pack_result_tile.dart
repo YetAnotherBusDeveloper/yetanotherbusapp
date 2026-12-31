@@ -34,7 +34,7 @@ class PackResultTile extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: lines ? 0 : style.gap),
       child: Material(
-        color: colors.surface,
+        color: lines ? Colors.transparent : colors.surface,
         shape: lines
             ? Border(bottom: BorderSide(color: colors.outlineVariant))
             : RoundedRectangleBorder(

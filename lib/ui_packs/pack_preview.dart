@@ -383,7 +383,7 @@ class _PackPreviewState extends State<_PackPreview> {
       bottom: false,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           spacing: 8,
           children: [
@@ -426,92 +426,151 @@ class _PackPreviewState extends State<_PackPreview> {
         },
       ),
     );
-    final routeButton = pack.route != null && size.height >= 560;
-    final controls = <Widget>[
-      if (pack.route != null && !routeButton)
+    // Host text: a document can never pass its sample off as live.
+    final sampleLabel = Text(
+      l10n.packSample,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(
+        context,
+      ).textTheme.labelLarge?.copyWith(color: colors.onSurfaceVariant),
+    );
+    final surfaces = [
+      if (pack.route != null)
+        (
+          const ValueKey('pack-preview-route'),
+          Icons.route_outlined,
+          l10n.packRoute,
+          l10n.packPreviewRoute,
+          showRoute,
+        ),
+      if (pack.search != null)
+        (
+          const ValueKey('pack-preview-search'),
+          Icons.search_rounded,
+          l10n.homeSearchTitle,
+          l10n.packPreviewSearch,
+          () => _sampleAction(PackAction.search),
+        ),
+      if (pack.station != null)
+        (
+          const ValueKey('pack-preview-station'),
+          Icons.view_timeline_outlined,
+          l10n.favoriteTypeStation,
+          l10n.packPreviewStation,
+          () => _showSurface(PackStationPreview(pack: pack)),
+        ),
+    ];
+    final states = <Widget>[
+      if (pack.usesFavorites)
         IconButton(
-          key: const ValueKey('pack-preview-route'),
-          tooltip: l10n.packPreviewRoute,
-          color: colors.onSecondaryContainer,
-          icon: const Icon(Icons.route_outlined),
-          onPressed: showRoute,
+          tooltip: l10n.packSampleEmpty,
+          icon: Icon(_empty ? Icons.favorite_border : Icons.favorite),
+          onPressed: () => setState(() => _empty = !_empty),
         ),
       IconButton(
         key: const ValueKey('pack-preview-brightness'),
         tooltip: dark ? l10n.themeModeLight : l10n.themeModeDark,
-        color: colors.onSecondaryContainer,
         icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
         onPressed: () => setState(
           () => _brightness = dark ? Brightness.light : Brightness.dark,
         ),
       ),
-      if (pack.search != null)
-        IconButton(
-          tooltip: l10n.packPreviewSearch,
-          color: colors.onSecondaryContainer,
-          icon: const Icon(Icons.search_rounded),
-          onPressed: () => _sampleAction(PackAction.search),
-        ),
-      if (pack.station != null)
-        IconButton(
-          tooltip: l10n.packPreviewStation,
-          color: colors.onSecondaryContainer,
-          icon: const Icon(Icons.view_timeline_outlined),
-          onPressed: () => _showSurface(PackStationPreview(pack: pack)),
-        ),
-      if (pack.usesFavorites)
-        IconButton(
-          tooltip: l10n.packSampleEmpty,
-          color: colors.onSecondaryContainer,
-          icon: Icon(_empty ? Icons.favorite_border : Icons.favorite),
-          onPressed: () => setState(() => _empty = !_empty),
-        ),
     ];
-    final approval = Column(
+    final primary = FilledButton(
+      key: const ValueKey('pack-primary'),
+      onPressed: _busy || _healthy != true ? null : _apply,
+      child: Text(_primary(l10n)),
+    );
+    final problems = [
+      if (_conflict) Text(l10n.packConflict),
+      if (_healthy == false) Text(l10n.packLoadError),
+    ];
+    final description = pack.description?.inLanguage(
+      Localizations.localeOf(context).languageCode,
+    );
+    // Everything about the sample sits together below it, apart from the
+    // picture itself. Text can grow: only the button must always be visible.
+    final panel = Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_conflict) Text(l10n.packConflict),
-        if (_healthy == false) Text(l10n.packLoadError),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 10,
-          children: [
-            if (routeButton)
-              OutlinedButton.icon(
-                key: const ValueKey('pack-preview-route'),
-                icon: const Icon(Icons.route_outlined),
-                label: Text(l10n.packPreviewRoute),
-                onPressed: showRoute,
-              ),
-            FilledButton(
-              key: const ValueKey('pack-primary'),
-              onPressed: _busy || _healthy != true ? null : _apply,
-              child: Text(_primary(l10n)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
+          child: Row(
+            children: [
+              Expanded(child: sampleLabel),
+              ...states,
+            ],
+          ),
+        ),
+        if (description != null && size.height >= 700)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              description,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
             ),
-          ],
+          ),
+        if (pack.timeChanges.isNotEmpty) _timeStrip(l10n),
+        if (surfaces.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              spacing: 8,
+              children: [
+                for (final (key, icon, label, tooltip, open) in surfaces)
+                  ActionChip(
+                    key: key,
+                    avatar: Icon(icon),
+                    label: Text(label),
+                    tooltip: tooltip,
+                    onPressed: open,
+                  ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [...problems, primary],
+          ),
         ),
       ],
     );
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: compact ? colors.secondaryContainer : null,
-        foregroundColor: compact ? colors.onSecondaryContainer : null,
-        title: compact
-            ? Text(
-                l10n.packSample,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: colors.onSecondaryContainer,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              )
-            : Text(
-                pack.name.inLanguage(
-                  Localizations.localeOf(context).languageCode,
-                ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              pack.name.inLanguage(
+                Localizations.localeOf(context).languageCode,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            if (compact) sampleLabel,
+          ],
+        ),
         actions: [
-          if (compact) ...controls,
+          if (compact)
+            for (final (key, icon, _, tooltip, open) in surfaces)
+              IconButton(
+                key: key,
+                icon: Icon(icon),
+                tooltip: tooltip,
+                onPressed: open,
+              ),
+          if (compact) ...states,
           IconButton(
             tooltip: l10n.packDetails,
             onPressed: () => _review(info: true),
@@ -522,70 +581,61 @@ class _PackPreviewState extends State<_PackPreview> {
       ),
       body: Column(
         children: [
-          if (!compact) ...[
-            ColoredBox(
-              color: colors.secondaryContainer,
-              child: SafeArea(
-                top: false,
-                bottom: false,
-                minimum: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Text(
-                          l10n.packSample,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.onSecondaryContainer),
-                        ),
-                      ),
-                    ),
-                    ...controls,
-                  ],
-                ),
-              ),
-            ),
-            if (pack.timeChanges.isNotEmpty) _timeStrip(l10n),
-          ],
           Expanded(
-            child: TransitNavigation(
-              pack: pack,
-              selected: TransitMode.bus,
-              onSelected: (mode) {
-                if (mode != TransitMode.bus) {
-                  _sampleAction(PackAction.values.byName(mode.name));
-                }
-              },
-              child: PackSample(
+            child: Theme(
+              data: dark == (Theme.of(context).brightness == Brightness.dark)
+                  ? Theme.of(context)
+                  : ThemeData(brightness: _brightness),
+              child: TransitNavigation(
                 pack: pack,
-                empty: _empty,
-                brightness: _brightness,
-                previewMinute: _minute,
-                open: _sampleAction,
-                onFrame: (healthy) {
-                  if (!_failedSurface && healthy != _healthy) {
-                    setState(() => _healthy = healthy);
+                selected: TransitMode.bus,
+                onSelected: (mode) {
+                  if (mode != TransitMode.bus) {
+                    _sampleAction(PackAction.values.byName(mode.name));
                   }
                 },
+                child: PackSample(
+                  pack: pack,
+                  empty: _empty,
+                  brightness: _brightness,
+                  previewMinute: _minute,
+                  open: _sampleAction,
+                  onFrame: (healthy) {
+                    if (!_failedSurface && healthy != _healthy) {
+                      setState(() => _healthy = healthy);
+                    }
+                  },
+                ),
               ),
             ),
           ),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: compact && pack.timeChanges.isNotEmpty
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(child: _timeStrip(l10n)),
-                  Flexible(child: approval),
-                ],
-              )
-            : approval,
+      bottomNavigationBar: Material(
+        color: colors.surfaceContainerLow,
+        child: SafeArea(
+          top: false,
+          child: compact
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: pack.timeChanges.isEmpty
+                            ? const SizedBox.shrink()
+                            : _timeStrip(l10n),
+                      ),
+                      Flexible(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [...problems, primary],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : panel,
+        ),
       ),
     );
   }

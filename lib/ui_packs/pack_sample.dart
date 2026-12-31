@@ -9,6 +9,66 @@ import 'pack_arrival.dart';
 import 'pack_theme.dart';
 import 'pack_view.dart';
 
+/// A still picture of the first page. No timers, focus, semantics or taps.
+class PackThumbnail extends StatelessWidget {
+  const PackThumbnail({required this.pack, super.key});
+
+  final UiPack pack;
+
+  static const _canvas = Size(330, 440);
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: ExcludeFocus(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            child: SizedBox.fromSize(
+              size: _canvas,
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  size: _canvas,
+                  textScaler: TextScaler.noScaling,
+                  padding: const EdgeInsets.only(top: 10),
+                  viewPadding: EdgeInsets.zero,
+                  viewInsets: EdgeInsets.zero,
+                  disableAnimations: true,
+                ),
+                child: PrimaryScrollController.none(
+                  child: TickerMode(
+                    enabled: false,
+                    child: Builder(
+                      builder: (context) => Material(
+                        color: pack.theme
+                            .chrome(Theme.of(context))
+                            .scaffoldBackgroundColor,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: PackSample(
+                            pack: pack,
+                            empty: false,
+                            previewMinute: _minute,
+                            open: (_) {},
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // The hour many riders are on their way home. Fixed, so no clock runs.
+  static const _minute = 17 * 60 + 40;
+}
+
 /// Shared by the interactive preview and the editor. This never mounts a real
 /// favorites controller, ad, geo provider, route resolver or keyboard.
 class PackSample extends StatelessWidget {
@@ -62,6 +122,7 @@ class PackSample extends StatelessWidget {
       );
     }
     final style = pack.theme.rowStyle(block.layout, block.times);
+    final hero = block.limit == 1 && block.layout == DepartureLayout.cards;
     Widget row(String name, String stop, int seconds) {
       Widget badge(double size, DepartureStyle style) => EtaBadge(
         stop: StopInfo(
@@ -79,14 +140,15 @@ class PackSample extends StatelessWidget {
         style: style,
       );
       void show() => open(PackAction.favorites);
+      final direction = l10n.packDirectionExample(
+        name == '307' ? l10n.packSampleSixth : l10n.packSampleThird,
+      );
       if (pack.arrival != null) {
         return packArrival(
           pack: pack,
           route: name,
           stop: stop,
-          direction: l10n.destinationValue(
-            name == '307' ? l10n.packSampleSixth : l10n.packSampleThird,
-          ),
+          direction: direction,
           badge: badge,
           open: show,
           onFailure: () => onFrame?.call(false),
@@ -96,29 +158,34 @@ class PackSample extends StatelessWidget {
         name: name,
         suffix: stop,
         style: style,
-        details: l10n.packSample,
-        leading: badge(50, style),
+        details: direction,
+        hero: hero,
+        leading: badge(packBadgeSize(context, hero: hero), style),
         onTap: show,
       );
     }
 
+    final rows = [
+      for (final (name, stop, seconds) in [
+        ('307', l10n.packSampleStop, 120),
+        ('21', l10n.packSampleStopTwo, 360),
+      ].take(block.limit))
+        row(name, stop, seconds),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: switch (block.layout) {
-        DepartureLayout.lines => 0,
-        DepartureLayout.board => 2,
-        DepartureLayout.cards => 8,
-      },
+      spacing: 8,
       children: [
         Text(
           l10n.favoritesTitle,
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
-        for (final (name, stop, seconds) in [
-          ('307', l10n.packSampleStop, 120),
-          ('21', l10n.packSampleStopTwo, 360),
-        ].take(block.limit))
-          row(name, stop, seconds),
+        if (pack.arrival == null)
+          HomeDepartureGroup(style: style, children: rows)
+        else
+          ...rows,
       ],
     );
   }

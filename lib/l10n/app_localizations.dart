@@ -7088,6 +7088,12 @@ abstract class AppLocalizations {
   /// **'Page blocks'**
   String get packBlocks;
 
+  /// No description provided for @packOtherScreens.
+  ///
+  /// In en, this message translates to:
+  /// **'Other screens'**
+  String get packOtherScreens;
+
   /// No description provided for @packAdd.
   ///
   /// In en, this message translates to:
