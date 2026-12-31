@@ -38,7 +38,19 @@ class FirebaseBootstrap {
   static Future<FirebaseBootstrapState>? _initializationFuture;
 
   static Future<FirebaseBootstrapState> initialize() {
-    return _initializationFuture ??= _initializeInternal();
+    return _initializationFuture ??= _initializeInternal().then(
+      (state) {
+        // An offline launch or a missing Web VAPID config is not permanent.
+        if (!state.firebaseReady || !state.messagingReady) {
+          _initializationFuture = null;
+        }
+        return state;
+      },
+      onError: (Object error, StackTrace trace) {
+        _initializationFuture = null;
+        Error.throwWithStackTrace(error, trace);
+      },
+    );
   }
 
   static Future<FirebaseBootstrapState> _initializeInternal() async {
@@ -105,10 +117,12 @@ class FirebaseBootstrap {
 
   static Future<_WebMessagingConfig> _loadWebMessagingConfig() async {
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/api/v1/push/public-config'),
-        headers: ApiUserAgent.applyTo(apiJsonHeaders),
-      );
+      final response = await http
+          .get(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/push/public-config'),
+            headers: ApiUserAgent.applyTo(apiJsonHeaders),
+          )
+          .timeout(apiRequestTimeout);
       if (response.statusCode != 200) {
         return _defaultWebMessagingConfig;
       }

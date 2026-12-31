@@ -9,6 +9,7 @@ import '../core/app_controller.dart';
 import '../core/auth_service.dart';
 import '../core/auth_token_store.dart';
 import '../widgets/auth_link_result_presenter.dart';
+import '../widgets/device_push_settings.dart';
 import '../widgets/local_data_gate.dart';
 import '../widgets/settings_scaffold.dart';
 import '../l10n/app_localizations.dart';
@@ -519,6 +520,10 @@ class _AccountScreenState extends State<_AccountView> {
                   onGoogleLink: () => _startAuthLink(controller, 'google'),
                 ),
                 const SizedBox(height: 12),
+                if (session != null) ...[
+                  DiscordDevicesCard(key: ObjectKey(session), session: session),
+                  const SizedBox(height: 12),
+                ],
                 _SyncCard(
                   enabled: controller.accountSyncEnabled,
                   routeHistoryEnabled: controller.routeHistorySyncEnabled,

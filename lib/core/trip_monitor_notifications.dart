@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale, WidgetsBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../l10n/app_localizations.dart';
 import 'android_trip_monitor.dart';
 import 'boarding_action_port.dart';
 import 'platform_notification_service.dart';
@@ -31,7 +33,7 @@ class TripMonitorNotifications {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
-  static bool _initializationAttempted = false;
+  static Future<void>? _initialization;
   static BoardingActionHandler? _boardingActionHandler;
   static ({bool boarded, String promptId})? _pendingBoardingAction;
 
@@ -82,27 +84,66 @@ class TripMonitorNotifications {
     dispatchBoardingAction(boarded, promptId);
   }
 
-  static Future<void> _initializeIOS() async {
-    if (_initialized || _initializationAttempted) {
-      return;
-    }
-    _initializationAttempted = true;
+  static Future<void> initializeIOS({Locale? locale}) {
+    // A permission request or boarding prompt can race the FCM bootstrap.
+    // Share only the in-flight work. Never retain a completed Future tied
+    // to a previous callback zone, e.g. while ending a Live Activity.
+    if (_initialized) return Future<void>.value();
+    return _initialization ??= _initializeIOS(locale).whenComplete(() {
+      _initialization = null;
+    });
+  }
+
+  static Future<void> _initializeIOS(Locale? locale) async {
     ensureBoardingActionPortRegistered(dispatchBoardingAction);
 
+    final preferred =
+        locale ?? WidgetsBinding.instance.platformDispatcher.locale;
+    final l10n = lookupAppLocalizations(
+      AppLocalizations.delegate.isSupported(preferred)
+          ? preferred
+          : const Locale('en'),
+    );
     final settings = InitializationSettings(
       iOS: DarwinInitializationSettings(
+        // One owner for ALL iOS categories. Initializing the plugin again
+        // would replace both the category set and the boarding callbacks.
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
         notificationCategories: <DarwinNotificationCategory>[
           DarwinNotificationCategory(
             boardingCheckCategoryId,
             actions: <DarwinNotificationAction>[
-              DarwinNotificationAction.plain(boardingActionBoarded, '我已上車'),
-              DarwinNotificationAction.plain(boardingActionNotBoarded, '還沒上車'),
+              DarwinNotificationAction.plain(
+                boardingActionBoarded,
+                l10n.pushBoarded,
+              ),
+              DarwinNotificationAction.plain(
+                boardingActionNotBoarded,
+                l10n.pushNotBoarded,
+              ),
+            ],
+          ),
+          DarwinNotificationCategory(
+            'yabus_trip_request',
+            actions: [
+              DarwinNotificationAction.plain(
+                'yabus_trip_review',
+                l10n.pushReviewTrip,
+                options: {
+                  DarwinNotificationActionOption.foreground,
+                  DarwinNotificationActionOption.authenticationRequired,
+                },
+              ),
             ],
           ),
         ],
       ),
     );
     try {
+      // On Darwin 19.x the result is the permission answer, not setup
+      // success: it returns false when all request*Permission flags are off.
       await _plugin.initialize(
         settings,
         onDidReceiveNotificationResponse: _handleNotificationResponse,
@@ -129,7 +170,7 @@ class TripMonitorNotifications {
         // notification callback installed by AnnouncementPushService.
         return AndroidTripMonitor.requestNotificationPermission();
       case TargetPlatform.iOS:
-        await _initializeIOS();
+        await initializeIOS();
         if (!_initialized) {
           return false;
         }
@@ -170,7 +211,7 @@ class TripMonitorNotifications {
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       if (promptId == null || promptId.isEmpty) return;
-      await _initializeIOS();
+      await initializeIOS();
       if (!_initialized) {
         return;
       }
@@ -228,7 +269,7 @@ class TripMonitorNotifications {
       return;
     }
 
-    await _initializeIOS();
+    await initializeIOS();
     if (!_initialized) {
       return;
     }

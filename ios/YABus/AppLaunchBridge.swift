@@ -48,6 +48,8 @@ final class AppLaunchBridge {
       case "takeInitialLaunchAction":
         result(self.pendingAction)
         self.pendingAction = nil
+      case "pushInstallation":
+        result(Self.foregroundTripInstallation(create: true, push: true))
       case "foregroundTripInstallation":
         let arguments = call.arguments as? [String: Any]
         result(Self.foregroundTripInstallation(create: arguments?["create"] as? Bool == true))
@@ -62,12 +64,13 @@ final class AppLaunchBridge {
   // may still be restored; remote trip consent must not migrate with them.
   static func foregroundTripInstallation(
     create: Bool,
+    push: Bool = false,
     in support: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
   ) -> String? {
     guard let support else { return nil }
     do {
       let files = FileManager.default
-      var directory = support.appendingPathComponent("ForegroundTrips", isDirectory: true)
+      var directory = support.appendingPathComponent(push ? "Push" : "ForegroundTrips", isDirectory: true)
       if create {
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+// ignore: depend_on_referenced_packages
+import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -17,6 +19,7 @@ import 'package:taiwanbus_flutter/core/app_update_service.dart';
 import 'package:taiwanbus_flutter/core/auth_service.dart';
 import 'package:taiwanbus_flutter/core/auth_token_store.dart';
 import 'package:taiwanbus_flutter/core/bus_repository.dart';
+import 'package:taiwanbus_flutter/core/firebase_bootstrap.dart';
 import 'package:taiwanbus_flutter/core/models.dart';
 import 'package:taiwanbus_flutter/core/remote_trip_service.dart';
 import 'package:taiwanbus_flutter/core/storage_service.dart';
@@ -54,53 +57,84 @@ class _NativeGoogleSignIn extends AuthService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('PR #136 change request: a native Google sign-in binds the FCM token '
-      'to the account', () async {
-    SharedPreferences.setMockInitialValues({});
-    // Built as on the desktop so analytics does not wait for Firebase.
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    final pushRegistrations = <Map<String, dynamic>>[];
-    RemoteTripService.instance.clientOverride = MockClient((request) async {
-      if (request.url.path == '/api/v1/account/devices/current/push') {
-        pushRegistrations.add(jsonDecode(request.body) as Map<String, dynamic>);
-      }
-      return http.Response('{}', 200);
-    });
-    AnnouncementPushService.instance.lastTokenForTesting = 'fcm-token';
-    addTearDown(() {
-      RemoteTripService.instance.clientOverride = null;
-      AnnouncementPushService.instance.lastTokenForTesting = null;
-      AuthTokenStore.token = null;
-      debugDefaultTargetPlatformOverride = null;
-    });
-    const build = AppBuildInfo(
-      version: '1.0.0',
-      buildNumber: '1',
-      gitSha: 'test',
-      defaultUpdateChannel: AppUpdateChannel.release,
-    );
-    final offline = MockClient((_) async => http.Response('{}', 404));
-    final controller = AppController(
-      repository: BusRepository(client: offline),
-      storage: StorageService(),
-      analytics: await AppAnalytics.initialize(),
-      buildInfo: build,
-      appUpdateService: AppUpdateService(buildInfo: build, client: offline),
-      appUpdateInstaller: createAppUpdateInstaller(),
-      authService: _NativeGoogleSignIn(),
-      accountSyncService: AccountSyncService(client: offline),
-    );
-    addTearDown(controller.dispose);
+  test(
+    'PR #136 change request: a native Google sign-in binds the FCM registration '
+    'to the account',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      // Built as on the desktop so analytics does not wait for Firebase.
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final pushRegistrations = <Map<String, dynamic>>[];
+      RemoteTripService.instance.clientOverride = MockClient((request) async {
+        if (request.url.path == '/api/v1/account/devices/current/push') {
+          pushRegistrations.add(
+            jsonDecode(request.body) as Map<String, dynamic>,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+      setupFirebaseCoreMocks();
+      final registration = AnnouncementPushService.instance.registration;
+      const messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+      const launch = MethodChannel('tw.avianjay.taiwanbus.flutter/app_launch');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        launch,
+        (call) async => '12345678-1234-1234-1234-123456789abc',
+      );
+      messenger.setMockMethodCallHandler(messaging, (call) async {
+        if (call.method == 'Messaging#register') {
+          registration.registered('test-fid');
+          return {};
+        }
+        if (call.method == 'Messaging#setAutoInitEnabled') {
+          return {'isAutoInitEnabled': true};
+        }
+        return {'authorizationStatus': 1};
+      });
+      addTearDown(() {
+        RemoteTripService.instance.clientOverride = null;
+        messenger.setMockMethodCallHandler(messaging, null);
+        messenger.setMockMethodCallHandler(launch, null);
+        registration.setActive(false);
+        AuthTokenStore.token = null;
+        debugDefaultTargetPlatformOverride = null;
+      });
+      const build = AppBuildInfo(
+        version: '1.0.0',
+        buildNumber: '1',
+        gitSha: 'test',
+        defaultUpdateChannel: AppUpdateChannel.release,
+      );
+      final offline = MockClient((_) async => http.Response('{}', 404));
+      final controller = AppController(
+        repository: BusRepository(client: offline),
+        storage: StorageService(),
+        analytics: await AppAnalytics.initialize(),
+        buildInfo: build,
+        appUpdateService: AppUpdateService(buildInfo: build, client: offline),
+        appUpdateInstaller: createAppUpdateInstaller(),
+        authService: _NativeGoogleSignIn(),
+        accountSyncService: AccountSyncService(client: offline),
+      );
+      addTearDown(controller.dispose);
 
-    // The native Google login itself is on Android, not the desktop.
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await controller.startAuthLogin('google');
-    await pumpEventQueue();
+      // The native Google login itself is on Android, not the desktop.
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await FirebaseBootstrap.initialize();
+      await http.runWithClient(() async {
+        await registration.connect();
+        expect(pushRegistrations, isEmpty);
+        await controller.startAuthLogin('google');
+        await pumpEventQueue();
+      }, () => MockClient((_) async => http.Response('{}', 200)));
 
-    expect(pushRegistrations, hasLength(1));
-    expect(pushRegistrations.single['token'], 'fcm-token');
-    expect(pushRegistrations.single['platform'], 'android');
-  });
+      expect(pushRegistrations, hasLength(1));
+      expect(pushRegistrations.single['fid'], 'test-fid');
+      expect(pushRegistrations.single['platform'], 'android');
+    },
+  );
 
   test('PR #136 change request: a trip request notification that launched '
       'the app is opened', () async {

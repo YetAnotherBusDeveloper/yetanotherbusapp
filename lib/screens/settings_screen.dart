@@ -21,6 +21,7 @@ import '../l10n/localized_labels.dart';
 import '../widgets/app_dropdown.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/discord_presence_settings.dart';
+import '../widgets/device_push_settings.dart';
 import 'account_screen.dart';
 import 'database_settings_screen.dart';
 import 'personalization_screen.dart';
@@ -1043,6 +1044,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller.updateEnableRouteBackgroundMonitor(value);
                 },
               ),
+            if (isIOS || isAndroid || kIsWeb) const DevicePushSettings(),
             if (supportsRouteBackgroundMonitor && controller.isAuthenticated)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

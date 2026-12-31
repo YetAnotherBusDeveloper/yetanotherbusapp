@@ -18,6 +18,14 @@ import 'models.dart';
 const remoteTripRequestPushType = 'trip_request';
 const arrivalReminderPushType = 'arrival_reminder';
 
+bool pushExpired(Map<String, dynamic> data, {DateTime? now}) {
+  final raw = data['expires_at'];
+  if (raw == null) return false; // Notifications from pre-migration servers.
+  final deadline = int.tryParse('$raw');
+  return deadline == null ||
+      deadline <= (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+}
+
 /// What a tapped (or foreground) account push asks the app to do.
 @immutable
 class RemotePushAction {
@@ -25,6 +33,7 @@ class RemotePushAction {
     required this.type,
     required this.location,
     this.requestId,
+    this.expiresAt,
   });
 
   /// [remoteTripRequestPushType] or [arrivalReminderPushType].
@@ -38,12 +47,14 @@ class RemotePushAction {
 
   /// Trip request ID for [remoteTripRequestPushType].
   final String? requestId;
+  final String? expiresAt;
 
   bool get isTripRequest => type == remoteTripRequestPushType;
 
   /// Parses FCM `data`. Returns null for other message types (for example
   /// announcements) or malformed payloads.
   static RemotePushAction? fromData(Map<String, dynamic> data) {
+    if (pushExpired(data)) return null;
     final type = '${data['type'] ?? ''}'.trim();
     if (type != remoteTripRequestPushType && type != arrivalReminderPushType) {
       return null;
@@ -53,13 +64,15 @@ class RemotePushAction {
       return null;
     }
     final requestId = '${data['request_id'] ?? ''}'.trim();
-    if (type == remoteTripRequestPushType && requestId.isEmpty) {
+    if (type == remoteTripRequestPushType &&
+        !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(requestId)) {
       return null;
     }
     return RemotePushAction(
       type: type,
       location: location,
-      requestId: requestId.isEmpty ? null : requestId,
+      requestId: type == remoteTripRequestPushType ? requestId : null,
+      expiresAt: data['expires_at']?.toString(),
     );
   }
 
@@ -67,6 +80,7 @@ class RemotePushAction {
     'type': type,
     'link': location,
     'request_id': ?requestId,
+    'expires_at': ?expiresAt,
   };
 }
 
@@ -79,7 +93,13 @@ String? appLocationFromLink(String link) {
     return null;
   }
   final uri = Uri.tryParse(trimmed);
-  if (uri == null || !uri.path.startsWith('/route/')) {
+  if (uri == null ||
+      !uri.path.startsWith('/route/') ||
+      ((uri.hasAuthority || uri.hasScheme) &&
+          (uri.scheme != 'https' ||
+              !AppRoutes.isSupportedInternalHost(uri.host) ||
+              uri.userInfo.isNotEmpty ||
+              uri.port != 443))) {
     return null;
   }
   return uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
@@ -105,6 +125,7 @@ class RemoteTripRequest {
   final String source;
 
   static RemoteTripRequest? fromJson(Map<String, dynamic> json) {
+    if (pushExpired(json)) return null;
     final requestId = '${json['request_id'] ?? ''}'.trim();
     final status = '${json['status'] ?? ''}'.trim();
     final location = appLocationFromLink('${json['app_link'] ?? ''}');
@@ -171,7 +192,8 @@ class VerifiedRemoteTrip {
     Map<String, dynamic> json, {
     required String requestId,
   }) {
-    if ('${json['request_id'] ?? ''}'.trim() != requestId ||
+    if (pushExpired(json) ||
+        '${json['request_id'] ?? ''}'.trim() != requestId ||
         !_openTripRequestStatuses.contains('${json['status'] ?? ''}'.trim())) {
       return null;
     }
@@ -420,12 +442,14 @@ class RemoteTripService {
   }
 
   /// Whether this platform can start background trip tracking from a
-  /// notification tap. Only the Android app receives account pushes today.
+  /// notification tap. This is never consent to start tracking silently.
   static String tripTrackingCapability({
     required bool isWeb,
     required TargetPlatform platform,
   }) {
-    if (!isWeb && platform == TargetPlatform.android) {
+    if (!isWeb &&
+        (platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS)) {
       return 'confirm';
     }
     return 'none';
@@ -436,30 +460,39 @@ class RemoteTripService {
 
   Uri _uri(String path) => Uri.parse('${ApiConfig.baseUrl}$path');
 
-  /// Binds this device's FCM token to the signed-in account so reminders and
+  /// Binds this device's FCM registration to the signed-in account so reminders and
   /// remote trip requests can reach it.
-  Future<bool> registerPush(String fcmToken, {String? appVersion}) async {
-    final token = fcmToken.trim();
-    if (!_signedIn ||
-        token.isEmpty ||
-        (!kIsWeb && defaultTargetPlatform != TargetPlatform.android)) {
+  Future<bool> registerPush(
+    String installationId, {
+    String? installationKey,
+    String? appVersion,
+    String? language,
+    bool trackingEnabled = true,
+  }) async {
+    final fid = installationId.trim();
+    if (!_signedIn || fid.isEmpty || (!kIsWeb && !supportsForegroundTrips)) {
       return false;
     }
-    final platform = kIsWeb ? 'web' : 'android';
+    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
+    if (installationKey == null) return false;
     try {
       final response = await apiPut(
         _client,
         _uri('/api/v1/account/devices/current/push'),
         headers: _headers(json: true),
         body: jsonEncode({
-          'token': token,
+          'fid': fid,
           'platform': platform,
+          'installation_key': installationKey,
           'capabilities': {
-            'trip_tracking': tripTrackingCapability(
-              isWeb: kIsWeb,
-              platform: defaultTargetPlatform,
-            ),
+            'trip_tracking': !trackingEnabled
+                ? 'none'
+                : tripTrackingCapability(
+                    isWeb: kIsWeb,
+                    platform: defaultTargetPlatform,
+                  ),
             'notifications': true,
+            'language': ?language,
             if (appVersion != null && appVersion.isNotEmpty)
               'app_version': appVersion,
           },
@@ -471,21 +504,73 @@ class RemoteTripService {
     }
   }
 
-  /// Unbinds the push token before signing out (the server also ignores it
-  /// once the device token is revoked).
-  Future<void> unregisterPush() async {
-    if (!_signedIn) {
-      return;
+  /// All account operations still use the current login, never a Discord
+  /// identity, account ID or device ID supplied by the UI.
+  Future<({List<Map> devices, List<Map> links})> integrationDevices() async {
+    final login = AuthTokenStore.token;
+    if (login == null) throw const AuthTokenExpiredException();
+    Future<List<Map>> list(String path, String field) async {
+      final response = await apiGet(
+        _client,
+        _uri('/api/v1/account/$path'),
+        headers: _headers(),
+      );
+      if (login != AuthTokenStore.token) {
+        throw const AuthTokenExpiredException();
+      }
+      if (response.statusCode != 200) throw StateError('Account unavailable');
+      final body = apiDecodeJsonResponse(response);
+      if (body is! Map || body[field] is! List) throw const FormatException();
+      return (body[field] as List).whereType<Map>().toList();
+    }
+
+    final (devices, links) = await (
+      list('devices/targets', 'devices'),
+      list('integrations/links', 'links'),
+    ).wait;
+    return (
+      devices: devices,
+      links: links.where((l) => l['client_id'] == 'discord-bot').toList(),
+    );
+  }
+
+  Future<bool> unlinkDiscord({
+    required String linkId,
+    required String login,
+  }) async {
+    if (login != AuthTokenStore.token || !RegExp(r'^\d+$').hasMatch(linkId)) {
+      return false;
     }
     try {
-      await _timed(
+      final response = await _timed(
+        _client.delete(
+          _uri('/api/v1/account/integrations/links/$linkId'),
+          headers: _headers(),
+        ),
+      );
+      return login == AuthTokenStore.token && response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Unbinds the push token before signing out (the server also ignores it
+  /// once the device token is revoked).
+  Future<bool> unregisterPush() async {
+    if (!_signedIn) {
+      return true;
+    }
+    try {
+      final response = await _timed(
         _client.delete(
           _uri('/api/v1/account/devices/current/push'),
           headers: _headers(),
         ),
       );
+      return response.statusCode == 401 ||
+          (response.statusCode >= 200 && response.statusCode < 300);
     } catch (_) {
-      // Best effort.
+      return false;
     }
   }
 
@@ -497,7 +582,8 @@ class RemoteTripService {
     if (id.isEmpty) {
       return RemoteTripOpenResult.closed;
     }
-    if (!_signedIn) {
+    final login = AuthTokenStore.token;
+    if (login == null) {
       return RemoteTripOpenResult.unavailable;
     }
     try {
@@ -507,6 +593,7 @@ class RemoteTripService {
         headers: _headers(json: true),
         body: jsonEncode({'status': 'opened'}),
       );
+      if (AuthTokenStore.token != login) return RemoteTripOpenResult.closed;
       if (response.statusCode == 409 || response.statusCode == 404) {
         return RemoteTripOpenResult.closed;
       }
@@ -514,6 +601,9 @@ class RemoteTripService {
         return RemoteTripOpenResult.unavailable;
       }
       final decoded = apiDecodeJsonResponse(response);
+      if (decoded is Map<String, dynamic> && pushExpired(decoded)) {
+        return RemoteTripOpenResult.closed;
+      }
       final trip = decoded is Map
           ? VerifiedRemoteTrip.fromServer(
               Map<String, dynamic>.from(decoded),
@@ -557,7 +647,7 @@ class RemoteTripService {
     }
   }
 
-  /// Requests waiting for this device; used when no push arrived (iOS, push
+  /// Requests waiting for this device; used when no push arrived (push
   /// disabled, or the notification was dismissed).
   Future<List<RemoteTripRequest>> fetchPending() async {
     if (!_signedIn) {
@@ -666,6 +756,10 @@ class RemoteTripStatusReporter {
     String requestId,
     _PendingRemoteTripReport pending,
   ) async {
+    if (pending.login != AuthTokenStore.token) {
+      _pending.remove(requestId);
+      return RemoteTripReportResult.closed;
+    }
     pending.inFlight = true;
     final result = await _send(
       requestId,
@@ -697,6 +791,7 @@ class _PendingRemoteTripReport {
 
   final String status;
   final String? reason;
+  final String? login = AuthTokenStore.token;
   int attempts = 0;
   bool inFlight = false;
   Timer? timer;
@@ -756,6 +851,7 @@ class RemoteTripOpener {
 
   Future<RemoteTripOpenDecision> open(
     String requestId, {
+    Future<bool?> Function(VerifiedRemoteTrip trip)? confirmStart,
     required Future<bool> Function(
       ActiveTripInfo active,
       VerifiedRemoteTrip trip,
@@ -781,6 +877,20 @@ class RemoteTripOpener {
           );
         case RemoteTripOpenStatus.verified:
           break;
+      }
+      if (confirmStart != null) {
+        final accepted = await confirmStart(trip!);
+        if (accepted != true) {
+          if (accepted == false) {
+            _handled.add(id);
+            unawaited(
+              _reporter.report(id, 'declined', reason: 'user_declined'),
+            );
+          }
+          return const RemoteTripOpenDecision._(
+            RemoteTripOpenDecisionKind.ignored,
+          );
+        }
       }
       _handled.add(id);
       final active = await _activeTrip();

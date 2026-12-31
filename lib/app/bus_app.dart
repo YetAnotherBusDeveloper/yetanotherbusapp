@@ -585,6 +585,10 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_handleControllerChanged);
+    AnnouncementPushService.instance.registration.configure(
+      tracking: widget.controller.settings.enableRouteBackgroundMonitor,
+      locale: widget.controller.settings.language,
+    );
     _scheduleWinterRefresh();
     unawaited(AndroidHomeIntegration.setApplicationInForeground(true));
     _pendingLaunchAction = AppLaunchService.instance.takePendingInitialAction();
@@ -693,6 +697,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     };
     unawaited(AndroidHomeIntegration.setApplicationInForeground(isForeground));
     if (!isForeground) {
+      AnnouncementPushService.instance.activeChanged(false);
       _winterRefresh?.cancel();
       // A quick switch to Discord and back can create a new request well
       // inside the same-foreground debounce window.
@@ -701,6 +706,11 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       _foregroundTripState = null;
     }
     if (state == AppLifecycleState.resumed) {
+      AnnouncementPushService.instance.activeChanged(
+        true,
+        locale: widget.controller.settings.language,
+      );
+      _maybeScheduleRemoteAction();
       _syncIOSWidgets();
       widget.controller.scheduleForegroundAccountSync();
       widget.controller.refreshSeasonalTheme();
@@ -737,6 +747,10 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   }
 
   void _handleControllerChanged() {
+    AnnouncementPushService.instance.registration.configure(
+      tracking: widget.controller.settings.enableRouteBackgroundMonitor,
+      locale: widget.controller.settings.language,
+    );
     _observeForegroundTrips();
     _maybeScheduleAccountSyncPrompt();
     _maybeScheduleLaunchAction();
@@ -898,12 +912,18 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   /// Opens a tapped remote trip request / arrival reminder.
   Future<void> _consumeRemoteAction() async {
     final action = _pendingRemoteAction;
-    if (!mounted || action == null) {
+    if (!mounted ||
+        action == null ||
+        _showingRemoteTripPrompt ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.paused ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden) {
       return;
     }
     _pendingRemoteAction = null;
     await widget.controller.ensureAccountReady();
-    if (!mounted) {
+    if (!mounted ||
+        pushExpired(action.toPayload()) ||
+        !AnnouncementPushService.instance.registration.account) {
       return;
     }
     final requestId = action.requestId;
@@ -915,7 +935,10 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       return;
     }
     if (requestId != null) {
-      await _openRemoteTripRequest(requestId);
+      await _openRemoteTripRequest(
+        requestId,
+        review: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
+      );
     }
   }
 
@@ -923,13 +946,36 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
   /// device, and from what BusAPI says it is — not from the push. When that
   /// cannot be confirmed nothing starts, and the rider can try again; a trip
   /// being tracked is kept unless the rider agrees to replace it.
-  Future<void> _openRemoteTripRequest(String requestId) async {
+  Future<void> _openRemoteTripRequest(
+    String requestId, {
+    bool review = false,
+  }) async {
+    final login = AuthTokenStore.token;
     final decision = await _remoteTrips.open(
       requestId,
+      confirmStart: !review
+          ? null
+          : (trip) async {
+              if (!mounted ||
+                  _showingRemoteTripPrompt ||
+                  login != AuthTokenStore.token) {
+                return null;
+              }
+              final answer = await _confirmRemoteTrip(
+                trip.routeName,
+                trip.boardStopName,
+                trip.destStopName,
+              );
+              return mounted &&
+                      login == AuthTokenStore.token &&
+                      AnnouncementPushService.instance.registration.account
+                  ? answer
+                  : null;
+            },
       confirmReplace: (active, trip) async =>
           mounted && await confirmReplaceActiveTrip(context, active, trip),
     );
-    if (!mounted) {
+    if (!mounted || login != AuthTokenStore.token) {
       return;
     }
     final l10n = AppLocalizations.of(context);
@@ -947,7 +993,8 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
             content: Text(l10n.remoteTripVerifyFailed),
             action: SnackBarAction(
               label: l10n.commonRetry,
-              onPressed: () => unawaited(_openRemoteTripRequest(requestId)),
+              onPressed: () =>
+                  unawaited(_openRemoteTripRequest(requestId, review: review)),
             ),
           ),
         );
@@ -1008,7 +1055,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     if (schedulePull && current.$2) _scheduleRemoteTripPull();
   }
 
-  /// Fallback for devices that did not get (or dismissed) the push, e.g. iOS:
+  /// Fallback for devices that did not get (or dismissed) the push:
   /// ask about requests waiting for this device when the app comes forward.
   void _scheduleRemoteTripPull() {
     if (!RemoteTripService.supportsForegroundTrips ||
@@ -1053,32 +1100,11 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
         state != _currentForegroundTrips) {
       return;
     }
-    _showingRemoteTripPrompt = true;
-    final l10n = AppLocalizations.of(context);
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.remoteTripPromptTitle),
-        content: Text(
-          l10n.remoteTripPromptBody(
-            request.routeName,
-            request.boardStopName,
-            request.destStopName,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.remoteTripPromptDecline),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.remoteTripPromptStart),
-          ),
-        ],
-      ),
+    final accepted = await _confirmRemoteTrip(
+      request.routeName,
+      request.boardStopName,
+      request.destStopName,
     );
-    _showingRemoteTripPrompt = false;
     if (!mounted || state != _currentForegroundTrips) {
       return;
     }
@@ -1086,6 +1112,37 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       await _openRemoteTripRequest(request.requestId);
     } else if (accepted == false) {
       _remoteTrips.decline(request.requestId);
+    }
+  }
+
+  Future<bool?> _confirmRemoteTrip(
+    String route,
+    String board,
+    String destination,
+  ) async {
+    _showingRemoteTripPrompt = true;
+    final l10n = AppLocalizations.of(context);
+    try {
+      return await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.remoteTripPromptTitle),
+          content: Text(l10n.remoteTripPromptBody(route, board, destination)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.remoteTripPromptDecline),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.remoteTripPromptStart),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _showingRemoteTripPrompt = false;
+      if (mounted) _maybeScheduleRemoteAction();
     }
   }
 

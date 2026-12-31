@@ -128,11 +128,18 @@ class AppLaunchService {
   /// This random, non-backed-up marker is only created on explicit opt-in.
   /// An unsupported bridge or a failed read never confers consent.
   Future<String?> foregroundTripInstallation({bool create = false}) async {
+    return _installation('foregroundTripInstallation', create: create);
+  }
+
+  /// A separate no-backup marker. Never create or reuse foreground consent.
+  Future<String?> pushInstallation() =>
+      _installation('pushInstallation', create: true);
+
+  Future<String?> _installation(String method, {required bool create}) async {
     try {
-      final marker = await _channel.invokeMethod<String>(
-        'foregroundTripInstallation',
-        {'create': create},
-      );
+      final marker = await _channel.invokeMethod<String>(method, {
+        'create': create,
+      });
       return marker != null &&
               RegExp(
                 r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',

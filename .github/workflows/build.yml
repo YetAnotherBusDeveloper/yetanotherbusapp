@@ -592,6 +592,12 @@ jobs:
       - name: Prepare iOS build
         run: flutter precache --ios
 
+      - name: Stage optional Firebase client configuration (trusted builds only)
+        if: github.event_name != 'pull_request'
+        env:
+          IOS_FIREBASE_PLIST_BASE64: ${{ secrets.IOS_FIREBASE_PLIST_BASE64 }}
+        run: python3 ios/scripts/configure_firebase.py prepare
+
       # Generate Flutter settings and install pods; let xcodebuild report build errors directly.
       - name: Configure iOS build without codesign
         env:
@@ -641,6 +647,26 @@ jobs:
         with:
           name: ios-unsigned-ipa
           path: build/ipa/Generated_IPA.ipa
+
+      - name: Exercise notification routing, Live Activities and shared Watch logic in XCTest
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in sorted(devices, reverse=True)
+                     if ".iOS-" in runtime for d in devices[runtime]
+                     if d["name"].startswith("iPhone") and d["isAvailable"]))
+          ')
+          flutter build ios --debug --simulator --config-only --flavor="$IOS_FLAVOR" \
+            --dart-define=YABUS_API_BASE_URL=https://offline.invalid
+          xcodebuild -hideShellScriptEnvironment -quiet \
+            -workspace ios/YABus.xcworkspace -scheme "$IOS_FLAVOR" \
+            -configuration "Debug-$IOS_FLAVOR" -destination "platform=iOS Simulator,id=$simulator" \
+            -parallel-testing-enabled NO -only-testing:YABusTests test
 
   publish-nightly:
     name: Publish Nightly

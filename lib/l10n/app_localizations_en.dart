@@ -1048,6 +1048,99 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundTripTitle => 'Background trip alerts';
 
   @override
+  String get pushAnnouncements => 'Announcement notifications';
+
+  @override
+  String get pushLocalOnly =>
+      'Only on this device. Remote notifications do not control local boarding or arrival alerts.';
+
+  @override
+  String get pushAccount => 'Account notifications';
+
+  @override
+  String get pushAccountDetail =>
+      'When signed in, receive arrival reminders and trip requests from linked services such as Discord. Turn on background trip alerts for requests. Tracking never starts silently.';
+
+  @override
+  String get pushAccountWeb =>
+      'Receive arrival reminders for your signed-in account. Start trip tracking on Android or iOS.';
+
+  @override
+  String get pushRegistered => 'Registered for remote notifications';
+
+  @override
+  String get pushNotRegistered => 'Set up notifications on this device';
+
+  @override
+  String get pushDisabled => 'Remote notifications are off';
+
+  @override
+  String get pushDenied =>
+      'Notifications are blocked. Allow them in your device or browser settings, then try again.';
+
+  @override
+  String get pushSystemSettings => 'Open system settings';
+
+  @override
+  String get pushRetrying => 'Changes have not synced. Reconnect and retry.';
+
+  @override
+  String get pushWaitingForApple =>
+      'Waiting for Apple to register this device…';
+
+  @override
+  String get pushUnavailable =>
+      'Remote notifications are unavailable. Local alerts are separate.';
+
+  @override
+  String get pushReviewTrip => 'Review trip';
+
+  @override
+  String get pushBoarded => 'I’m on board';
+
+  @override
+  String get pushNotBoarded => 'Not on board yet';
+
+  @override
+  String get pushDiscordDevices => 'Discord Bot and devices';
+
+  @override
+  String get pushLinkGuide =>
+      'Use /yabus link in Discord and approve the same Discord identity on the YABus account page. Use /track to choose a phone or /remind add to notify all eligible devices. Manage this device under Usage and updates.';
+
+  @override
+  String get pushNotLinked => 'Discord Bot is not linked';
+
+  @override
+  String get pushLinked => 'Discord Bot linked';
+
+  @override
+  String get pushThisDevice => 'This device';
+
+  @override
+  String get pushArrival => 'Arrival reminders';
+
+  @override
+  String get pushTrip => 'Trip requests';
+
+  @override
+  String get pushForegroundOnly => 'Trip requests when opening YABus only';
+
+  @override
+  String get pushNoDeviceAlerts => 'No account notifications';
+
+  @override
+  String get pushManageError =>
+      'Could not update the account. Check your connection and try again.';
+
+  @override
+  String get pushUnlink => 'Unlink Discord Bot';
+
+  @override
+  String get pushUnlinkConfirm =>
+      'This cancels pending Discord trip requests and stops Discord messages. It does not stop an active trip, app reminders or Discord sign-in.';
+
+  @override
   String get foregroundTripPromptsTitle =>
       'Ask about remote trips when opening YABus';
 

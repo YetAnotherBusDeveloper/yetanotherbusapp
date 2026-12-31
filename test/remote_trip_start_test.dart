@@ -587,6 +587,51 @@ void main() {
     );
 
     test(
+      'iOS review: dismissal is retryable, decline is final and duplicate taps do not launch',
+      () async {
+        final phone = opener(null);
+        var reviews = 0;
+        Future<RemoteTripOpenDecision> review(bool? answer) => phone.open(
+          'tr_1',
+          confirmStart: (trip) async {
+            reviews++;
+            expect(trip.boardStopName, '台北車站');
+            expect(trip.destStopName, '西門');
+            return answer;
+          },
+          confirmReplace: (_, _) async => throw StateError('no active trip'),
+        );
+        expect((await review(null)).launch, isNull);
+        expect(phone.isSettledOrOpening('tr_1'), isFalse);
+        expect((await review(false)).launch, isNull);
+        expect((await review(true)).launch, isNull);
+        expect(reviews, 2);
+        expect(reported, ['tr_1:declined:user_declined']);
+      },
+    );
+
+    test(
+      'iOS accepting a request still requires separate confirmation before replacing a trip',
+      () async {
+        final order = <String>[];
+        final decision = await opener(otherTrip).open(
+          'tr_1',
+          confirmStart: (trip) async {
+            order.add('review');
+            return true;
+          },
+          confirmReplace: (_, _) async {
+            order.add('replace');
+            return false;
+          },
+        );
+        expect(order, ['review', 'replace']);
+        expect(decision.launch, isNull);
+        expect(reported, ['tr_1:declined:active_trip']);
+      },
+    );
+
+    test(
       'by default the trip is kept and the request declined as active_trip',
       () async {
         final shown = <(String, String)>[];

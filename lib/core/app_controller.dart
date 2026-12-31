@@ -22,7 +22,6 @@ import 'app_update_installer.dart';
 import 'app_update_service.dart';
 import 'auth_service.dart';
 import 'announcement_push_service.dart';
-import 'remote_trip_service.dart';
 import 'auth_token_store.dart';
 import 'background_image_store.dart';
 import 'bus_repository.dart';
@@ -435,7 +434,7 @@ class AppController extends ChangeNotifier {
         _authSession = authService.session;
         await _loadAccountSyncLocalState();
         if (_authSession != null) {
-          // The FCM token may have been registered before the stored session
+          // FCM may have registered before the stored session
           // was restored; bind it to the account now.
           unawaited(
             AnnouncementPushService.instance.syncAccountPushRegistration(),
@@ -838,7 +837,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       // Stop reminders / remote trip requests reaching this device.
-      await RemoteTripService.instance.unregisterPush();
+      await AnnouncementPushService.instance.registration.beforeLogout();
       await authService.logout();
       await _restoreDeviceLocalRouteHistory();
       _authSession = null;
@@ -846,6 +845,7 @@ class AppController extends ChangeNotifier {
       _cancelScheduledAccountSync();
       _clearAccountSyncSessionData();
     } finally {
+      AnnouncementPushService.instance.registration.afterLogout();
       _authBusy = false;
       notifyListeners();
     }

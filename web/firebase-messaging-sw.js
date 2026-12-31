@@ -1,8 +1,39 @@
+// Register before the Firebase SDK. Only intercept our data-only and
+// foreground fallback notifications, not the SDK's own click events.
+self.addEventListener('notificationclick', (event) => {
+  const data = event.notification.data || {};
+  if (!data.link) return; // SDK-owned notification.
+  event.stopImmediatePropagation?.();
+  event.notification.close();
+  if (data.expiresAt && !(Number(data.expiresAt) * 1000 > Date.now())) return;
+  let url;
+  try { url = new URL(data.link, self.location.origin); } catch { return; }
+  if (url.origin !== self.location.origin || !/^\/(announcement|route)\//.test(url.pathname)) return;
+  const link = url.href;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(
+      (windowClients) => {
+        for (const client of windowClients) {
+          if ('focus' in client) {
+            client.navigate(link);
+            return client.focus();
+          }
+        }
+        if (clients.openWindow) {
+          return clients.openWindow(link);
+        }
+        return undefined;
+      },
+    ),
+  );
+});
+
 importScripts(
-  'https://www.gstatic.com/firebasejs/12.12.0/firebase-app-compat.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js',
 );
 importScripts(
-  'https://www.gstatic.com/firebasejs/12.12.0/firebase-messaging-compat.js',
+  'https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js',
 );
 
 const DEFAULT_APP_BASE_URL = 'https://busapp.avianjay.sbs';
@@ -116,19 +147,24 @@ function ensureMessaging() {
 
       const messaging = firebase.messaging();
       messaging.onBackgroundMessage((payload) => {
-        const notification = payload.notification || {};
+        // WebPushNotification is already presented (and opened) by the
+        // Firebase SDK. Only synthesize a notification for legacy data-only
+        // messages, otherwise one reminder creates two browser alerts.
+        if (payload.notification) return;
         const data = payload.data || {};
-        const title = notification.title || data.title || 'YABus';
-        const body = notification.body || data.content || '';
+        if (data.expires_at && !(Number(data.expires_at) * 1000 > Date.now())) return;
+        const title = data.title || 'YABus';
+        const body = data.content || data.body || '';
         const link = announcementLink(runtimeConfig, data);
         const icon =
           `${runtimeConfig.app_base_url || DEFAULT_APP_BASE_URL}/icons/Icon-192.png`;
-        self.registration.showNotification(title, {
+        return self.registration.showNotification(title, {
           body,
           icon,
           data: {
             announcementId: data.announcement_id || '',
             link,
+            expiresAt: data.expires_at,
           },
         });
       });
@@ -137,31 +173,5 @@ function ensureMessaging() {
 
   return messagingReadyPromise;
 }
-
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const data = event.notification.data || {};
-  const link = data.link;
-  if (!link) {
-    return;
-  }
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(
-      (windowClients) => {
-        for (const client of windowClients) {
-          if ('focus' in client) {
-            client.navigate(link);
-            return client.focus();
-          }
-        }
-        if (clients.openWindow) {
-          return clients.openWindow(link);
-        }
-        return undefined;
-      },
-    ),
-  );
-});
 
 ensureMessaging();

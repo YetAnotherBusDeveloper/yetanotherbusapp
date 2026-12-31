@@ -31,6 +31,12 @@
         android:name=".YABusApplication"
         android:icon="@mipmap/ic_launcher">
         <meta-data
+            android:name="firebase_messaging_installation_id_enabled"
+            android:value="true" />
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
             android:name="com.samsung.android.support.ongoing_activity"
             android:value="true" />
         <meta-data
