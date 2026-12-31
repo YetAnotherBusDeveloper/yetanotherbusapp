@@ -24,6 +24,7 @@ class NetworkConnections {
 class NetworkClient extends http.BaseClient {
   NetworkClient({NetworkConnections Function()? open})
     : _open = open ?? openNetworkConnections {
+    _generation = _Generation(_open());
     _all.add(WeakReference(this));
   }
 
