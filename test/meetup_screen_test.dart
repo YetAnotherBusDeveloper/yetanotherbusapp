@@ -452,6 +452,64 @@ void main() {
     },
   );
 
+  for (final status in [429, 503]) {
+    testWidgets('a failed poll keeps what was typed and retries ($status)', (
+      tester,
+    ) async {
+      final fixture = _Fixture()..sharing = true;
+      await fixture.pump(tester);
+      await tap(tester, '產生配對碼');
+      await tester.enterText(find.byType(TextField).first, 'B' * 22);
+      await tap(tester, '選擇站牌或路線');
+      await tester.enterText(find.byType(TextField).last, '公園');
+      await tester.pump();
+
+      fixture.readStatus = status;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('稍後會自動重試'), findsOneWidget);
+      expect(find.text('A' * 22), findsOneWidget);
+      expect(find.text('B' * 22), findsOneWidget);
+      expect(find.widgetWithText(TextField, '公園'), findsOneWidget);
+      expect(find.text('停止分享'), findsOneWidget);
+      // A share the friend may have withdrawn is not shown as current.
+      expect(find.textContaining('好友：35'), findsNothing);
+      expect(find.text('好友尚未分享'), findsNothing);
+
+      if (status == 503) {
+        fixture.readStatus = 200;
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('稍後會自動重試'), findsNothing);
+        expect(find.textContaining('好友：35'), findsOneWidget);
+        expect(find.text('B' * 22), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('a new code stays visible when the list cannot be read', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..hasContact = false;
+    await fixture.pump(tester);
+    fixture.readStatus = 503;
+    await tap(tester, '產生配對碼');
+    expect(find.text('A' * 22), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a rejected friend code leaves your own code up', (tester) async {
+    final fixture = _Fixture()..approvalStatus = 422;
+    await fixture.pump(tester);
+    await tap(tester, '產生配對碼');
+    await tester.enterText(find.byType(TextField), 'invalid');
+    await tap(tester, '同意配對');
+    expect(find.textContaining('配對碼格式不正確'), findsOneWidget);
+    expect(find.text('A' * 22), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('local deadline, background and failed refresh clear snapshots', (
     tester,
   ) async {
