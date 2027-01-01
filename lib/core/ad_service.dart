@@ -55,6 +55,8 @@ class AdService {
   Future<void>? _initFuture;
   Future<void>? _startupReady;
   String? _installerStore;
+  Future<bool>? _consentInfoUpdate;
+  Future<void>? _privacyOptionsRefresh;
   final _privacyOptionsRequired = ValueNotifier(false);
   final _bannerRevision = ValueNotifier(0);
 
@@ -100,21 +102,57 @@ class AdService {
   }
 
   Future<bool> _prepareIosConsent() async {
-    final consent = ConsentInformation.instance;
+    if (await _updateConsentInfo()) {
+      await ConsentForm.loadAndShowConsentFormIfRequired((_) {});
+    }
+    // A failed update can still leave a valid decision from a prior session.
+    await _syncPrivacyOptionsRequirement();
+    return ConsentInformation.instance.canRequestAds();
+  }
+
+  /// Banners and the settings entry share one in-flight UMP update.
+  Future<bool> _updateConsentInfo() {
+    final pending = _consentInfoUpdate;
+    if (pending != null) return pending;
     final updated = Completer<bool>();
-    consent.requestConsentInfoUpdate(
+    ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
       () => updated.complete(true),
       (_) => updated.complete(false),
     );
-    if (await updated.future) {
-      await ConsentForm.loadAndShowConsentFormIfRequired((_) {});
-    }
-    // A failed update can still leave a valid decision from a prior session.
+    return _consentInfoUpdate = updated.future.whenComplete(
+      () => _consentInfoUpdate = null,
+    );
+  }
+
+  Future<void> _syncPrivacyOptionsRequirement() async {
     _privacyOptionsRequired.value =
-        await consent.getPrivacyOptionsRequirementStatus() ==
+        await ConsentInformation.instance
+            .getPrivacyOptionsRequirementStatus() ==
         PrivacyOptionsRequirementStatus.required;
-    return consent.canRequestAds();
+  }
+
+  /// Keeps the privacy entry reachable when ads are off and no banner runs UMP.
+  /// Only updates consent info; consent forms still wait for a banner slot.
+  Future<void> refreshPrivacyOptionsRequirement() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return Future<void>.value();
+    }
+    return _privacyOptionsRefresh ??= _refreshPrivacyOptionsRequirement();
+  }
+
+  Future<void> _refreshPrivacyOptionsRequirement() async {
+    try {
+      await waitUntilReady();
+      // The status is only meaningful after a successful update this launch.
+      if (await _updateConsentInfo()) {
+        await _syncPrivacyOptionsRequirement();
+        return;
+      }
+    } catch (_) {
+      // Keep the last known entry state.
+    }
+    _privacyOptionsRefresh = null;
   }
 
   Future<bool> showPrivacyOptions() async {

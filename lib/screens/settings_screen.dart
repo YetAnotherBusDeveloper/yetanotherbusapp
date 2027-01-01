@@ -77,6 +77,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       _loadAdToggleLockState();
     }
+    // With ads off no banner runs UMP, so the privacy entry checks for itself.
+    if (!AppControllerScope.read(context).settings.enableAds) {
+      AdService.instance.refreshPrivacyOptionsRequirement();
+    }
   }
 
   Future<void> _loadAdToggleLockState() async {

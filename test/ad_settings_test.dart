@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:google_mobile_ads/src/ump/user_messaging_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/ad_service.dart';
@@ -116,6 +119,85 @@ void main() {
       }
     });
   }
+
+  testWidgets('iOS keeps the ad privacy entry reachable with ads off', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final ump = MethodChannel(
+      'plugins.flutter.io/google_mobile_ads/ump',
+      StandardMethodCodec(UserMessagingCodec()),
+    );
+    final calls = <String>[];
+    var online = false;
+    messenger.setMockMethodCallHandler(ump, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'ConsentInformation#requestConsentInfoUpdate':
+          if (!online) throw PlatformException(code: '2', message: 'offline');
+          return null;
+        case 'ConsentInformation#getPrivacyOptionsRequirementStatus':
+          return 1;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(ump, null));
+    final controller = await createAdTestController();
+    addTearDown(controller.dispose);
+    await controller.updateEnableAds(false);
+    tester.view.physicalSize = const Size(900, 8000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Future<void> openAdSettings() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh', 'TW'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AppControllerScope(
+            controller: controller,
+            child: const SettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('使用與更新'));
+      await tester.pumpAndSettle();
+    }
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await openAdSettings();
+      // A failed update says nothing about this launch's requirement.
+      expect(calls, ['ConsentInformation#requestConsentInfoUpdate']);
+      expect(find.text('廣告隱私設定'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      online = true;
+      calls.clear();
+      await openAdSettings();
+      // Only the requirement is refreshed: no consent form or ad request.
+      expect(calls, [
+        'ConsentInformation#requestConsentInfoUpdate',
+        'ConsentInformation#getPrivacyOptionsRequirementStatus',
+      ]);
+      expect(find.widgetWithText(SwitchListTile, '顯示廣告'), findsOneWidget);
+      expect(controller.settings.enableAds, isFalse);
+
+      await tester.tap(find.text('廣告隱私設定'));
+      await tester.pumpAndSettle();
+      expect(calls.last, 'UserMessagingPlatform#showPrivacyOptionsForm');
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   for (final width in [320.0, 780.0]) {
     testWidgets('selector images and text fit at width $width', (tester) async {

@@ -48,6 +48,70 @@ void main() {
     );
   });
 
+  // Runs first so the shared AdService has no earlier consent state.
+  testWidgets('the privacy refresh and a banner share one UMP update', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final ump = MethodChannel(
+      'plugins.flutter.io/google_mobile_ads/ump',
+      StandardMethodCodec(UserMessagingCodec()),
+    );
+    final calls = <String>[];
+    final update = Completer<void>();
+    messenger.setMockMethodCallHandler(ump, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'ConsentInformation#requestConsentInfoUpdate':
+          await update.future;
+          return null;
+        case 'ConsentInformation#getPrivacyOptionsRequirementStatus':
+          return 0;
+        case 'ConsentInformation#canRequestAds':
+          return false;
+        default:
+          return null;
+      }
+    });
+    messenger.setMockMethodCallHandler(instanceManager.channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+
+    Iterable<String> updates() =>
+        calls.where((m) => m == 'ConsentInformation#requestConsentInfoUpdate');
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final refresh = AdService.instance.refreshPrivacyOptionsRequirement();
+      final init = AdService.instance.initialize();
+      await tester.pump();
+      // The banner reached UMP while the settings refresh was still pending.
+      expect(calls, contains('MobileAds#setSameAppKeyEnabled'));
+      expect(updates(), hasLength(1));
+
+      update.complete();
+      await tester.pump();
+      await refresh;
+      await init;
+      expect(updates(), hasLength(1));
+      expect(
+        calls,
+        containsAllInOrder([
+          'UserMessagingPlatform#loadAndShowConsentFormIfRequired',
+          'ConsentInformation#canRequestAds',
+        ]),
+      );
+      expect(calls, isNot(contains('MobileAds#initialize')));
+      expect(AdService.instance.privacyOptionsRequired.value, isFalse);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(instanceManager.channel, null);
+      messenger.setMockMethodCallHandler(ump, null);
+    }
+  });
+
   testWidgets('iOS gates banners on UMP and discards stale ads', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = await createAdTestController();
