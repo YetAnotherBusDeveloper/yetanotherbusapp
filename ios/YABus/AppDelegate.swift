@@ -1,6 +1,7 @@
 import Flutter
 import firebase_messaging
 import GoogleMaps
+import GoogleMobileAds
 import UIKit
 import UserNotifications
 import flutter_local_notifications
@@ -11,6 +12,8 @@ import flutter_local_notifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Location access is for transit features. GMA 13.12+ otherwise reuses it.
+    MobileAds.shared.requestConfiguration.coarseLocationCollectionEnabled = false
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
       // The local action isolate only needs this plugin to read the callback
       // handle; it forwards the user's answer over an IsolateNameServer port.

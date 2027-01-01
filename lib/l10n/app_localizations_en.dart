@@ -970,6 +970,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showAdsTitle => 'Show ads';
 
   @override
+  String get adPrivacyOptions => 'Ad privacy options';
+
+  @override
   String get adsLockedMessage => ' Keep trying, haha';
 
   @override

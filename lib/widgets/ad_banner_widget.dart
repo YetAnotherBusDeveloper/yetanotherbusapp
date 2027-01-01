@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
@@ -40,10 +41,13 @@ class AdBannerWidget extends StatelessWidget {
         if (width <= 0) return const SizedBox.shrink();
         // A new layout owns a new ad. Disposing the old slot also invalidates
         // every pending async callback, including SDK initialization/sizing.
-        return _BannerSlot(
-          key: ValueKey((width, orientation, isInline)),
-          width: width,
-          isInline: isInline,
+        return ValueListenableBuilder<int>(
+          valueListenable: AdService.instance.bannerRevision,
+          builder: (context, revision, _) => _BannerSlot(
+            key: ValueKey((width, orientation, isInline, revision)),
+            width: width,
+            isInline: isInline,
+          ),
         );
       },
     );
@@ -89,7 +93,9 @@ class _BannerSlotState extends State<_BannerSlot> {
       final banner = BannerAd(
         adUnitId: AdService.bannerAdUnitId,
         size: size,
-        request: const AdRequest(),
+        request: defaultTargetPlatform == TargetPlatform.iOS
+            ? const AdRequest(nonPersonalizedAds: true)
+            : const AdRequest(),
         listener: BannerAdListener(
           onAdLoaded: (ad) => unawaited(_onLoaded(ad as BannerAd)),
           onAdFailedToLoad: (ad, _) => _onFailed(ad as BannerAd),

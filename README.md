@@ -198,6 +198,17 @@ Android、iOS 和 Web 使用 Firebase Cloud Messaging。新版使用 FlutterFire
 2. 在「使用與更新」分開管理公告和帳號推播。要用 Discord 選取手機，請登入、開啟帳號推播及背景乘車提醒，再以 `/yabus link` 核准相同 Discord 身分。到「帳號 → Discord Bot 與裝置」檢查裝置或取消連結。
 3. `/track` 選手機，iOS 需開啟通知確認；`/remind add` 可傳到所有已啟用的 App 裝置或 Discord。沒有推播時，Android／iOS 可另行開啟前景詢問。既有上車確認、到站與即時動態不依賴 FCM。
 
+### iOS AdMob 橫幅
+
+「設定 → 使用與更新」可關閉廣告或調整廣告濃度。iOS 只請求非個人化橫幅，不要求 ATT 權限。
+已停用發布商第一方 ID 和廣告 SDK 的裝置定位收集，Google 仍可從 IP 推估大致位置。
+首次顯示廣告前會檢查 Google UMP 同意狀態。若需要讓使用者修改選擇，
+同一頁會顯示「廣告隱私設定」。關閉廣告後入口仍會保留：打開設定頁時只更新 UMP 狀態，不顯示同意表單。
+
+- TestFlight 與 App Store 共用正式橫幅單元。僅當 Release 建置啟用 `APP_BUILD_APP_STORE=true`，且 `package_info_plus` 回報 `com.apple.testflight` 或 `com.apple` 時才使用正式單元。Debug、Profile、未簽署 IPA、模擬器及未知來源使用 Google 測試單元。
+- 用 TestFlight 驗收時，先在 AdMob [登錄測試裝置](https://developers.google.com/admob/ios/test-ads)，再確認測試廣告標記、旋轉後尺寸、關閉後版位收合及重新開啟後的濃度。不要點擊正式廣告。
+- 發布前核對 AdMob「隱私權與訊息」和 [App Store 隱私揭露](https://developers.google.com/admob/ios/privacy/data-disclosure)。上架後連結 App Store 商店頁並完成 AdMob 審核。更新 SDK 時同步核對 [SKAdNetwork 清單](https://developers.google.com/admob/ios/privacy/strategies)。
+
 ### iOS 發布至 App Store Connect / TestFlight
 
 所有 iOS 建置使用 GitHub Actions 的 `xcode-27` runner。上傳前會檢查 IPA 內主程式、Widget 和

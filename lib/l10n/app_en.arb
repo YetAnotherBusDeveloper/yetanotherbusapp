@@ -294,6 +294,7 @@
   "hapticFeedbackTitle": "Haptic feedback",
   "hapticFeedbackDescription": "Provide a short vibration for supported taps and interactions to confirm input. Turn it off to disable this feedback. The effect also depends on your device and system settings.",
   "showAdsTitle": "Show ads",
+  "adPrivacyOptions": "Ad privacy options",
   "adsLockedMessage": " Keep trying, haha",
   "adsEnabledDescription": "Take away the developer's lunch money.",
   "adDensityTitle": "Ad density",

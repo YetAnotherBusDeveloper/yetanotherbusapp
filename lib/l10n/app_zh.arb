@@ -298,6 +298,7 @@
   "hapticFeedbackTitle": "震動回饋",
   "hapticFeedbackDescription": "在支援的點選與操作中提供短暫震動，幫助確認操作已被接收。關閉後不會提供這類觸覺回饋，實際震動效果也會受裝置與系統設定影響。",
   "showAdsTitle": "顯示廣告",
+  "adPrivacyOptions": "廣告隱私設定",
   "adsLockedMessage": " 再玩啊哈哈",
   "adsEnabledDescription": "把開發者的飯碗搶走。",
   "adDensityTitle": "廣告濃度",

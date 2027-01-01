@@ -103,6 +103,8 @@ void main() {
         'app_settings': jsonEncode({
           'hasCompletedOnboarding': !isFirstLaunch,
           'showWeatherInAppBar': false,
+          // Keep pixel comparisons independent of native ad views.
+          'enableAds': false,
           // Not the host machine's Discord.
           'desktopDiscordPresenceEnabled': false,
         }),

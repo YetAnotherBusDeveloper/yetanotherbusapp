@@ -872,6 +872,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showAdsTitle => '顯示廣告';
 
   @override
+  String get adPrivacyOptions => '廣告隱私設定';
+
+  @override
   String get adsLockedMessage => ' 再玩啊哈哈';
 
   @override
@@ -4800,6 +4803,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get showAdsTitle => '顯示廣告';
+
+  @override
+  String get adPrivacyOptions => '廣告隱私設定';
 
   @override
   String get adsLockedMessage => ' 再玩啊哈哈';

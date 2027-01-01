@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:google_mobile_ads/src/ump/user_messaging_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taiwanbus_flutter/app/bus_app.dart';
 import 'package:taiwanbus_flutter/core/ad_service.dart';
@@ -59,20 +62,97 @@ void main() {
     },
   );
 
-  testWidgets('density setting is only visible while ads are enabled', (
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('ad switch controls density on $platform', (tester) async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final controller = await createAdTestController();
+        addTearDown(controller.dispose);
+        // A tall viewport keeps all controls in the usage category visible.
+        tester.view.physicalSize = const Size(900, 8000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('zh', 'TW'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AppControllerScope(
+              controller: controller,
+              child: const SettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AdDensitySetting), findsNothing);
+        await tester.tap(find.text('使用與更新'));
+        await tester.pumpAndSettle();
+
+        expect(controller.settings.enableAds, isTrue);
+        expect(find.widgetWithText(SwitchListTile, '顯示廣告'), findsOneWidget);
+        expect(find.text('廣告濃度'), findsOneWidget);
+
+        if (platform == TargetPlatform.iOS) {
+          await tester.tap(find.widgetWithText(SwitchListTile, '顯示廣告'));
+        } else {
+          await controller.updateEnableAds(false);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('廣告濃度'), findsNothing);
+        expect(find.byType(AdDensitySetting), findsNothing);
+
+        if (platform == TargetPlatform.iOS) {
+          await tester.tap(find.widgetWithText(SwitchListTile, '顯示廣告'));
+        } else {
+          await controller.updateEnableAds(true);
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('廣告濃度'), findsOneWidget);
+
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = previousPlatform;
+      }
+    });
+  }
+
+  testWidgets('iOS keeps the ad privacy entry reachable with ads off', (
     tester,
   ) async {
-    final previousPlatform = debugDefaultTargetPlatformOverride;
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      final controller = await createAdTestController();
-      addTearDown(controller.dispose);
-      // A tall viewport keeps all controls in the usage category visible.
-      tester.view.physicalSize = const Size(900, 8000);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final ump = MethodChannel(
+      'plugins.flutter.io/google_mobile_ads/ump',
+      StandardMethodCodec(UserMessagingCodec()),
+    );
+    final calls = <String>[];
+    var online = false;
+    messenger.setMockMethodCallHandler(ump, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'ConsentInformation#requestConsentInfoUpdate':
+          if (!online) throw PlatformException(code: '2', message: 'offline');
+          return null;
+        case 'ConsentInformation#getPrivacyOptionsRequirementStatus':
+          return 1;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(ump, null));
+    final controller = await createAdTestController();
+    addTearDown(controller.dispose);
+    await controller.updateEnableAds(false);
+    tester.view.physicalSize = const Size(900, 8000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
+    Future<void> openAdSettings() async {
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('zh', 'TW'),
@@ -85,26 +165,50 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
-      expect(find.byType(AdDensitySetting), findsNothing);
       await tester.tap(find.text('使用與更新'));
       await tester.pumpAndSettle();
+    }
 
-      expect(controller.settings.enableAds, isTrue);
-      expect(find.text('廣告濃度'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      // Android has no UMP flow.
+      await openAdSettings();
+      expect(calls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
 
-      await controller.updateEnableAds(false);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await openAdSettings();
+      // A failed update says nothing about this launch's requirement.
+      expect(calls, ['ConsentInformation#requestConsentInfoUpdate']);
+      expect(find.text('廣告隱私設定'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      online = true;
+      calls.clear();
+      await openAdSettings();
+      // Only the requirement is refreshed: no consent form or ad request.
+      expect(calls, [
+        'ConsentInformation#requestConsentInfoUpdate',
+        'ConsentInformation#getPrivacyOptionsRequirementStatus',
+      ]);
+      expect(find.widgetWithText(SwitchListTile, '顯示廣告'), findsOneWidget);
+      expect(controller.settings.enableAds, isFalse);
+
+      await tester.tap(find.text('廣告隱私設定'));
       await tester.pumpAndSettle();
-      expect(find.text('廣告濃度'), findsNothing);
-      expect(find.byType(AdDensitySetting), findsNothing);
+      expect(calls.last, 'UserMessagingPlatform#showPrivacyOptionsForm');
+      expect(find.byType(SnackBar), findsNothing);
 
-      await controller.updateEnableAds(true);
-      await tester.pumpAndSettle();
-      expect(find.text('廣告濃度'), findsOneWidget);
-
+      // One successful check per launch is enough.
+      final callCount = calls.length;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openAdSettings();
+      expect(calls, hasLength(callCount));
+      expect(find.text('廣告隱私設定'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {
-      debugDefaultTargetPlatformOverride = previousPlatform;
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
     }
   });
 
