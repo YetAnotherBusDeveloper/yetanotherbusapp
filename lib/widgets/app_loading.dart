@@ -71,7 +71,11 @@ class AppLoadingIndicator extends StatelessWidget {
           painter: _RouteLinePainter(
             phase: phase,
             track: colors.onSurface.withValues(alpha: 0.14),
-            stop: colors.surface,
+            // Opaque, so that the line does not show through.
+            stop: Color.alphaBlend(
+              colors.onSurface.withValues(alpha: 0.26),
+              colors.surface,
+            ),
             light: colors.primary,
           ),
         ),
@@ -145,9 +149,8 @@ class _RouteLinePainter extends CustomPainter {
       canvas.drawCircle(
         Offset(x, y),
         radius + 1.2 * glow,
-        Paint()..color = Color.lerp(track.withValues(alpha: 1), light, glow)!,
+        Paint()..color = Color.lerp(stop, light, glow)!,
       );
-      canvas.drawCircle(Offset(x, y), radius - 2.4, Paint()..color = stop);
     }
   }
 
