@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../app/bus_app.dart';
 import '../core/api_http.dart';
@@ -54,6 +55,8 @@ class _MeetupsState extends State<_Meetups>
   ModalRoute<dynamic>? _route;
   bool _busy = false, _revoking = false, _active = false;
   bool _visible = false, _foreground = true;
+  // The rows are from before a failed refresh.
+  bool _stale = false;
 
   @override
   void initState() {
@@ -121,9 +124,27 @@ class _MeetupsState extends State<_Meetups>
 
   void _clearPrivateData() {
     _input.clear();
-    _contacts = const [];
     _code = null;
+    _clearContacts();
+  }
+
+  void _clearContacts() {
+    _contacts = const [];
     _editing = _disconnecting = null;
+    _stale = false;
+  }
+
+  /// Worth retrying as is: a timeout, no connection, 429 or a server error.
+  bool _isTransient(Object error) => switch (error) {
+    MeetupFailure(:final status) => status >= 500,
+    http.ClientException() || TimeoutException() => true,
+    _ => false,
+  };
+
+  void _schedulePoll([DateTime? notBefore]) {
+    const interval = Duration(seconds: 10);
+    final wait = notBefore?.difference(DateTime.now()) ?? interval;
+    _poll = Timer(wait > interval ? wait : interval, () => unawaited(_run()));
   }
 
   // Expire locally even if the next request hangs. No background polling.
@@ -174,10 +195,11 @@ class _MeetupsState extends State<_Meetups>
     setState(() {
       _busy = true;
       _revoking = revoke;
-      _message = null;
+      // A refresh leaves the last message up until it has a result.
+      if (action != null) _message = null;
       if (revoke) _clearPrivateData();
     });
-    var confirmed = false;
+    var confirmed = false, reading = false;
     final confirmation = revoke ? '已$revocation。' : success;
     var notice = confirmation;
     try {
@@ -191,27 +213,38 @@ class _MeetupsState extends State<_Meetups>
           if (notice == null) rethrow;
           // An invalid invitation does not stop existing shares. Re-read
           // their controls once, never replay the write or reuse old rows.
-          setState(_clearPrivateData);
+          setState(_clearContacts);
         }
         if (!current()) return;
         _editing = _disconnecting = null;
       }
+      reading = true;
       final contacts = await _api.contacts();
       if (!current()) return;
       setState(() {
         _contacts = contacts;
+        _stale = false;
         _message = notice;
       });
       _scheduleExpiry();
-      if (contacts.isNotEmpty) {
-        _poll = Timer(const Duration(seconds: 10), () => unawaited(_run()));
-      }
+      if (contacts.isNotEmpty) _schedulePoll();
     } catch (error) {
       if (!current()) return;
+      final transient = _isTransient(error);
+      final retryRead = reading && transient;
       setState(() {
-        _clearPrivateData();
+        if (retryRead && action == null) {
+          _stale = true;
+        } else if (retryRead || (transient && !revoke)) {
+          // The rows predate a write that did, or may have, gone through.
+          _clearContacts();
+        } else {
+          _clearPrivateData();
+        }
         _message = confirmed && confirmation != null
             ? '$confirmation 名單暫時無法更新。'
+            : retryRead && (action == null || confirmed)
+            ? '名單暫時無法更新，稍後會自動重試。若擔心仍在分享，請按「停止全部」。'
             : switch (error) {
                 MeetupFailure(status: 401) => '請重新登入。',
                 MeetupFailure(status: 404) => '配對碼已失效，或伺服器未開放好友會合。',
@@ -223,6 +256,9 @@ class _MeetupsState extends State<_Meetups>
                 _ => '無法確認結果，請重新整理。若擔心仍在分享，請按「停止全部」。',
               };
       });
+      if (retryRead) {
+        _schedulePoll(error is ApiRequestException ? error.retryAt : null);
+      }
     } finally {
       if (current()) setState(() => _busy = _revoking = false);
     }
@@ -249,6 +285,8 @@ class _MeetupsState extends State<_Meetups>
 
   Future<void> _newCode() async {
     final epoch = _epoch;
+    // Even a request that seems to fail may have voided the old code.
+    setState(() => _code = null);
     final code = await _api.code();
     if (mounted && epoch == _epoch) {
       setState(() => _code = code);
@@ -346,7 +384,10 @@ class _MeetupsState extends State<_Meetups>
               : '等好友輸入你的碼，至 ${_until(pending)}',
           style: Theme.of(context).textTheme.titleMedium,
         ),
-        if (c.theirs case final snapshot?)
+        // Never show a share the friend may have withdrawn since.
+        if (_stale && pending == null)
+          const Text('暫時無法確認好友是否仍在分享')
+        else if (c.theirs case final snapshot?)
           Text('好友：${snapshot.label}，至 ${_until(snapshot.expires)}')
         else if (pending == null)
           const Text('好友尚未分享'),
