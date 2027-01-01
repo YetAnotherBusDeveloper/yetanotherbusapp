@@ -194,6 +194,9 @@ Android、iOS 和 Web 使用 Firebase Cloud Messaging。新版使用 FlutterFire
 
 ### iOS 發布至 App Store Connect / TestFlight
 
+所有 iOS 建置使用 GitHub Actions 的 `xcode-27` runner。上傳前會檢查 IPA 內主程式、Widget 和
+Apple Watch 各目標的 `DTSDKName`，確認使用 iOS 或 watchOS 27 以上的 SDK。主程式仍支援 iOS 15 起的裝置。
+
 從受信任的分支手動執行 GitHub Actions 的 **Release**，版本填 `X.Y.Z`（不加 `v`）。
 預設會先建立 GitHub Release 草稿，再執行 `upload-testflight`。勾選 pre-release 也會上傳。
 

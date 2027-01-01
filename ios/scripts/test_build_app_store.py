@@ -105,6 +105,18 @@ class XcodeReportingTests(unittest.TestCase):
 
 
 class SigningTests(unittest.TestCase):
+    def test_exported_device_sdks(self):
+        for bundle in (store.APP, store.WIDGET):
+            for sdk in ("iphoneos27.0", "iphoneos27.2", "iphoneos28.0"):
+                store.check_sdk(bundle, sdk)
+            for sdk in (None, "iphoneos26.5", "iphonesimulator27.0", "watchos27.0", "iphoneos27x"):
+                with self.subTest(bundle=bundle, sdk=sdk), self.assertRaisesRegex(SystemExit, "SDK 27"):
+                    store.check_sdk(bundle, sdk)
+        for bundle in (store.WATCH, store.WATCH_WIDGET):
+            store.check_sdk(bundle, "watchos27.1")
+            with self.assertRaisesRegex(SystemExit, "watchos SDK 27"):
+                store.check_sdk(bundle, "iphoneos27.1")
+
     def test_target_entitlements_and_swift_fallbacks(self):
         for bundle, source in [
             (store.APP, "YABus/WidgetDataBridge.swift"),
@@ -255,6 +267,7 @@ class SigningTests(unittest.TestCase):
                 "CFBundleIdentifier": store.APP,
                 "CFBundleShortVersionString": "0.6.0",
                 "CFBundleVersion": "27.1",
+                "DTSDKName": "iphoneos27.0",
             }))
             expected = store.InstalledProfile("YABus App Store", UUID(PROFILE_ID))
             run.return_value = plistlib.dumps({"UUID": str(UUID(int=1)), "Name": expected.name})
