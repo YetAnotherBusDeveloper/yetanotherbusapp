@@ -1,5 +1,4 @@
 """Offline contract checks: workflow_dispatch -> trusted ref -> encrypted artifact."""
-import json
 import os
 from pathlib import Path
 import re
