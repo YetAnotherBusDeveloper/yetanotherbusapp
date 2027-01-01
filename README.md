@@ -178,6 +178,12 @@ App 的 `brotli` 套件為純 Dart 實作，未連結此次受影響的原生 C 
 Wrangler 依賴的本機 `workerd` 仍內嵌舊版 Brotli，因此暫停以 `wrangler dev`
 執行本機 Worker；Wrangler 僅用於部署，由指定的安全版 Node.js 執行。
 
+### 網頁版使用 Apple 登入
+
+先在 Bus API 後端設定 Sign in with Apple 的 Services ID、金鑰與 HTTPS 回呼網址，並在 `CORS_ORIGINS` 明列 `https://busapp.avianjay.sbs`。金鑰只留在伺服器，不需放進 Flutter 或 Web 建置參數。
+
+開啟帳號頁時若 `/api/v1/auth/apple-web-config` 回傳 `{"enabled":true}`，網頁版就會顯示 Apple 登入及連結選項。登入後回到 `YABUS_WEB_AUTH_REDIRECT_URI`（預設 `https://busapp.avianjay.sbs/app/`），與 Google、Discord 共用回呼處理。原生 App Store 版 iOS 仍使用系統登入介面。
+
 ### Run
 
 ```bash

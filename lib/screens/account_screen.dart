@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -35,6 +36,7 @@ class _AccountView extends StatefulWidget {
 
 class _AccountScreenState extends State<_AccountView> {
   bool _requestedInitialRefresh = false;
+  bool _checkedAppleWebSupport = false;
 
   @override
   void didChangeDependencies() {
@@ -43,6 +45,10 @@ class _AccountScreenState extends State<_AccountView> {
       return;
     }
     final controller = AppControllerScope.of(context);
+    if (kIsWeb && !_checkedAppleWebSupport) {
+      _checkedAppleWebSupport = true;
+      controller.refreshAppleWebSupport();
+    }
     if (!controller.isAuthenticated) {
       return;
     }
@@ -125,6 +131,7 @@ class _AccountScreenState extends State<_AccountView> {
   }
 
   Future<void> _linkApple(AppController controller) async {
+    if (kIsWeb) return _startAuthLink(controller, 'apple');
     final messenger = ScaffoldMessenger.of(context);
     final l10n = AppLocalizations.of(context);
     try {

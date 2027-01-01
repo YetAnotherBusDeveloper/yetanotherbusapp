@@ -2,7 +2,16 @@
 
 import 'dart:html' as html;
 
+import 'package:http/browser_client.dart';
+import 'package:http/http.dart' as http;
+
 import 'app_routes.dart';
+
+// The API and Flutter Web have separate origins. Only this one request needs
+// to accept the API's HttpOnly cookie for Apple's cross-site POST callback.
+void enableAppleLinkCookies(http.Client client) {
+  if (client is BrowserClient) client.withCredentials = true;
+}
 
 Map<String, String>? takeWebAuthCallbackPayload() {
   final uri = Uri.parse(html.window.location.href);

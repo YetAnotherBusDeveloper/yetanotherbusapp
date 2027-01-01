@@ -16,6 +16,9 @@ import 'api_user_agent.dart';
 import 'app_build_info.dart';
 import 'auth_token_store.dart';
 import 'http_error_utils.dart';
+import 'web_auth_callback_stub.dart'
+    if (dart.library.html) 'web_auth_callback_web.dart'
+    as web_auth;
 
 class AuthSession {
   const AuthSession({
@@ -315,9 +318,10 @@ class AuthService {
     bool? supportsAppleSignIn,
   }) : _appleCredentialRequest =
            appleCredentialRequest ?? _requestAppleCredentialFromSystem,
-       supportsAppleSignIn = supportsAppleSignIn ?? _defaultSupportsAppleSignIn;
+       _supportsAppleSignIn =
+           supportsAppleSignIn ?? _defaultSupportsAppleSignIn;
 
-  /// Sign in with Apple is offered in the App Store build on iOS, where App
+  /// Native Sign in with Apple is offered in the App Store build on iOS, where App
   /// Review requires it next to Google and Discord (guideline 4.8). Sideloaded
   /// builds are re-signed under another bundle id, which the server rejects.
   static bool get _defaultSupportsAppleSignIn =>
@@ -326,7 +330,25 @@ class AuthService {
       defaultTargetPlatform == TargetPlatform.iOS;
 
   final AppleCredentialRequest _appleCredentialRequest;
-  final bool supportsAppleSignIn;
+  bool _supportsAppleSignIn;
+  bool get supportsAppleSignIn => _supportsAppleSignIn;
+
+  /// Older servers may only support the native iOS flow. Don't block session
+  /// restoration or the other sign-in options on this optional capability.
+  Future<void> refreshAppleWebSupport() async {
+    if (!kIsWeb) return;
+    try {
+      final response = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/apple-web-config'))
+          .timeout(apiRequestTimeout);
+      final config = response.statusCode == 200
+          ? apiDecodeJsonResponse(response)
+          : null;
+      _supportsAppleSignIn = config is Map && config['enabled'] == true;
+    } catch (_) {
+      _supportsAppleSignIn = false;
+    }
+  }
 
   static const _deviceKeyKey = 'auth_device_key';
   static const _tokenKey = 'auth_token';
@@ -366,6 +388,7 @@ class AuthService {
   Future<bool> startLogin(String provider) async {
     final normalizedProvider = provider.trim().toLowerCase();
     if (normalizedProvider == 'apple' && supportsAppleSignIn) {
+      if (kIsWeb) return _startBrowserLogin(normalizedProvider);
       await _startNativeAppleLogin();
       return true;
     }
@@ -627,7 +650,11 @@ class AuthService {
 
   Future<String> startProviderLink(String provider) async {
     final normalizedProvider = provider.trim().toLowerCase();
-    if (normalizedProvider != 'discord' && normalizedProvider != 'google') {
+    final appleWeb =
+        kIsWeb && normalizedProvider == 'apple' && supportsAppleSignIn;
+    if (!appleWeb &&
+        normalizedProvider != 'discord' &&
+        normalizedProvider != 'google') {
       throw ArgumentError('Unsupported auth provider: $provider');
     }
     final token = _session?.token ?? AuthTokenStore.token;
@@ -642,11 +669,18 @@ class AuthService {
     final uri = Uri.parse(
       '${ApiConfig.baseUrl}/api/v1/auth/link/$normalizedProvider-start',
     );
-    final response = await http.post(
-      uri,
-      headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
-      body: jsonEncode({'platform': platform, 'redirect': redirectUri}),
-    );
+    final client = http.Client();
+    final http.Response response;
+    try {
+      if (appleWeb) web_auth.enableAppleLinkCookies(client);
+      response = await client.post(
+        uri,
+        headers: ApiUserAgent.applyTo(apiJsonContentHeaders),
+        body: jsonEncode({'platform': platform, 'redirect': redirectUri}),
+      );
+    } finally {
+      client.close();
+    }
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const AuthTokenExpiredException();
     }
