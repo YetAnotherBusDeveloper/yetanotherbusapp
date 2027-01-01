@@ -67,6 +67,47 @@ void main() {
         'link': '/route/tpe/1?routeId=TPE1&stopId=5',
       });
     });
+
+    test('parses a route share as a view of a route, never a trip', () {
+      final share = RemotePushAction.fromData({
+        'type': 'route_share',
+        'share_id': 'rs_abc',
+        'link': 'https://busapp.avianjay.sbs/route/tpe/1?routeId=TPE1&pathId=0',
+        'expires_at': '4102444800',
+        'request_id': 'tr_not_this',
+      });
+      expect(share, isNotNull);
+      expect(share!.isRouteShare, isTrue);
+      expect(share.isTripRequest, isFalse);
+      expect(share.shareId, 'rs_abc');
+      expect(share.requestId, isNull);
+      expect(share.location, '/route/tpe/1?routeId=TPE1&pathId=0');
+      expect(share.toPayload(), {
+        'type': 'route_share',
+        'link': '/route/tpe/1?routeId=TPE1&pathId=0',
+        'share_id': 'rs_abc',
+        'expires_at': '4102444800',
+      });
+      expect(RemotePushAction.fromData(share.toPayload())?.shareId, 'rs_abc');
+      for (final bad in [
+        {'type': 'route_share', 'link': '/route/tpe/1'},
+        {'type': 'route_share', 'share_id': '../x', 'link': '/route/tpe/1'},
+        {
+          'type': 'route_share',
+          'share_id': 'rs_1',
+          'link': 'https://evil.example/route/tpe/1',
+        },
+        {'type': 'route_share', 'share_id': 'rs_1', 'link': '/settings'},
+        {
+          'type': 'route_share',
+          'share_id': 'rs_1',
+          'link': '/route/tpe/1',
+          'expires_at': '1',
+        },
+      ]) {
+        expect(RemotePushAction.fromData(bad), isNull, reason: '$bad');
+      }
+    });
   });
 
   test('RemoteTripRequest.fromJson keeps only open requests', () {
@@ -230,7 +271,90 @@ void main() {
       expect(body['fid'], 'fcm-1');
       expect(body.containsKey('token'), isFalse);
       expect(body['capabilities'], containsPair('notifications', true));
+      expect(body['capabilities'], containsPair('route_share', true));
     });
+
+    test(
+      'registers without route shares on a server that predates them',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        RemoteTripService.instance.clientOverride = MockClient((request) async {
+          requests.add(request);
+          final capabilities =
+              (jsonDecode(request.body) as Map)['capabilities'] as Map;
+          if (capabilities.containsKey('route_share')) {
+            return http.Response(
+              jsonEncode({
+                'detail': "Unknown capabilities: ['route_share']",
+                'code': 'invalid_capabilities',
+              }),
+              422,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{"ok":true}', 200);
+        });
+        expect(
+          await RemoteTripService.instance.registerPush(
+            'fcm-1',
+            installationKey: 'a' * 64,
+          ),
+          isTrue,
+        );
+        expect(requests, hasLength(2));
+        final retried = jsonDecode(requests.last.body) as Map<String, dynamic>;
+        expect(retried['capabilities'], isNot(contains('route_share')));
+        expect(retried['capabilities'], containsPair('notifications', true));
+
+        // Any other rejection is not retried without the capability.
+        requests.clear();
+        statusCode = 422;
+        responseBody = {'detail': 'bad', 'code': 'invalid_push_token'};
+        RemoteTripService.instance.clientOverride = MockClient((request) async {
+          requests.add(request);
+          return http.Response(jsonEncode(responseBody), statusCode);
+        });
+        expect(
+          await RemoteTripService.instance.registerPush(
+            'fcm-1',
+            installationKey: 'a' * 64,
+          ),
+          isFalse,
+        );
+        expect(requests, hasLength(1));
+      },
+    );
+
+    test(
+      'reports an opened route share for this device only by its id',
+      () async {
+        expect(
+          await RemoteTripService.instance.reportRouteShareOpened('rs_1'),
+          isTrue,
+        );
+        expect(requests.single.method, 'POST');
+        expect(
+          requests.single.url.path,
+          '/api/v1/account/route-shares/rs_1/opened',
+        );
+        expect(requests.single.headers['Authorization'], 'Bearer device-token');
+        expect(
+          await RemoteTripService.instance.reportRouteShareOpened('../logout'),
+          isFalse,
+        );
+        statusCode = 404;
+        expect(
+          await RemoteTripService.instance.reportRouteShareOpened('rs_2'),
+          isFalse,
+        );
+        AuthTokenStore.token = null;
+        expect(
+          await RemoteTripService.instance.reportRouteShareOpened('rs_3'),
+          isFalse,
+        );
+        expect(requests, hasLength(2));
+      },
+    );
 
     test(
       'device and Discord controls do not use a stale account or a submitted user id',

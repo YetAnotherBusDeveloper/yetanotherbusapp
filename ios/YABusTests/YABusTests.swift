@@ -21,6 +21,19 @@ class YABusTests: XCTestCase {
     )?["announcement_id"], "legacy")
   }
 
+  func testRouteShareTapForwardsOnlyItsIdAndLink() {
+    let share = ["gcm.message_id": "2", "type": "route_share", "share_id": "rs_1",
+                 "link": "/route/tpe/1?routeId=TPE1", "other": "not forwarded"]
+    let opened = AnnouncementPushBridge.openData(action: UNNotificationDefaultActionIdentifier, userInfo: share)
+    XCTAssertEqual(opened?["type"], "route_share")
+    XCTAssertEqual(opened?["share_id"], "rs_1")
+    XCTAssertNil(opened?["other"])
+    XCTAssertNil(AnnouncementPushBridge.openData(action: UNNotificationDismissActionIdentifier, userInfo: share))
+    var unknown = share
+    unknown["type"] = "something_else"
+    XCTAssertNil(AnnouncementPushBridge.openData(action: UNNotificationDefaultActionIdentifier, userInfo: unknown))
+  }
+
   func testBusArrivalAttributesEncoding() throws {
     let attributes = BusArrivalAttributes(
       routeName: "307",

@@ -197,6 +197,7 @@ Android、iOS 和 Web 使用 Firebase Cloud Messaging。新版使用 FlutterFire
 1. 為主程式 `tw.avianjay.taiwanbus.flutter` 啟用 Apple Push Notifications，在相同 Firebase 專案新增 iOS App、上傳涵蓋開發與正式環境的 APNs 驗證金鑰。只將 Firebase **用戶端** `GoogleService-Info.plist` 放入 `ios/Firebase/`（已忽略）。私鑰、服務帳號絕不能放入 App。
 2. 在「使用與更新」分開管理公告和帳號推播。要用 Discord 選取手機，請登入、開啟帳號推播及背景乘車提醒，再以 `/yabus link` 核准相同 Discord 身分。到「帳號 → Discord Bot 與裝置」檢查裝置或取消連結。
 3. `/track` 選手機，iOS 需開啟通知確認；`/remind add` 可傳到所有已啟用的 App 裝置或 Discord。沒有推播時，Android／iOS 可另行開啟前景詢問。既有上車確認、到站與即時動態不依賴 FCM。
+4. 經 BusAPI `/mcp` 連線並授權的 AI 用戶端，可在使用者確認後建立到站提醒、傳送乘車要求（仍須在手機上確認），或把路線推送到指定裝置（點開只檢視路線）。詳見 [docs/push.md](docs/push.md)。
 
 ### iOS 發布至 App Store Connect / TestFlight
 

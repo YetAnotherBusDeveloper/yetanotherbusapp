@@ -11,7 +11,10 @@
 | `/track` | 由使用者點通知，檢查權限後開始 | 點本體或解鎖後「檢視乘車要求」，確認或拒絕 | 不提供追蹤目標 |
 | 無通知時開啟 App 詢問 | 獨立本機選項，預設關 | 同左 | 不支援 |
 | 提醒點擊 | 該站路線頁，不取代已追蹤行程 | 同左 | 同源路線頁 |
+| 路線推送（`route_share`） | 僅檢視的路線頁，回報已開啟 | 同左 | 前景點擊同左；背景由 SDK 開同源路線頁，不回報 |
 | 已開始的乘車追蹤 | 原生前景服務 | 原本的背景定位、Live Activity 和本機提醒 | 無原生背景追蹤 |
+
+AI 用戶端（ChatGPT、Claude 等，經 BusAPI `/mcp` 授權）與 Discord Bot 共用同一套要求、提醒與推播：AI 傳來的乘車要求一樣要在手機上確認，提醒一樣出現在 App 與 Discord。AI 可另外把一條路線（可含方向與站牌）推送到指定裝置；通知文字由 BusAPI 依靜態資料產生，點開只檢視路線，不啟動追蹤。只有宣告 `route_share` 能力的新版 App 會被列為推送目標；舊版 App 收不到也不受影響。
 
 Bot 整合與 Android Discord Rich Presence 是兩種不同功能。`/yabus link` → 帳戶網頁登入、連結同一個 Discord OAuth 身分並核准 → 手機登入**相同 YABus 帳號**。在「設定 → 使用與更新」開啟帳號推播與背景乘車提醒，再到「帳號 → Discord Bot 與裝置」展開確認。`/track` 在 Discord 從符合能力的裝置中選一台；`/remind add` 選 App 通道會通知所有啟用的登入裝置，Discord 通道另送私訊。`/yabus unlink` 或帳號頁解除連結會取消待處理要求，不會停止已開始的本機行程。
 
@@ -28,7 +31,7 @@ Bot 整合與 Android Discord Rich Presence 是兩種不同功能。`/yabus link
 - **Apple 相依版本**：只在本專案以 `flutter.config.enable-swift-package-manager: false` 使用 CocoaPods。Flutter 3.44 可用的 Google Sign-In 9 需要 GTMSessionFetcher 3，與 Firebase Apple 13 的 SwiftPM 條件（4 以上）無交集。FlutterFire 的 CocoaPods 版固定在支援 FID 的 Firebase Apple 12.19.3。不要直接 `pod update` 或手改 Firebase 版本。待可共同升級 Flutter、Google Sign-In 10 及 macOS 部署下限，再重測 SwiftPM、登入與通知。參考 [Flutter 套件管理](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers)。
 - `FirebaseBootstrap` 保留 Android／Web 初始化，iOS 使用包內設定。新三平台使用 FlutterFire 17 `register()`、`onRegistered`、`unregister()`、`onUnregistered`，**不與舊 token API 混用**。Apple 要等 `getAPNSToken()` 可用。上傳的 APNs 比對資料只有小寫十六進位值的 SHA-256 及環境。新安裝在 BusAPI 成功註冊後，才把 FID、平台、語言及能力綁定目前登入；輪替和偏好依序寫入。裝置金鑰不是帳號權杖，不依裝置名稱推測身分。
 - `UNUserNotificationCenter` 保留 FlutterAppDelegate 與 swizzling，啟動時呼叫 FlutterFire 的 UIScene 設定。舊 APNs 公告不帶 `gcm.message_id`，只走原生相容分支。Scene 冷啟動、`getInitialMessage()` 及 `onMessageOpenedApp` 合併去重。`flutter_local_notifications` 一次登記乘車要求與本機上車確認類別；通知點擊不會假造「我已上車」。Watch／Wear OS 不直接收 FCM。
-- 到站提醒只導向路線。遠端乘車要求以裝置登入查證伺服器的要求、路線與上下車站，啟動前再確認。只在前景且使用者選擇後執行；已有另一行程時另外詢問。FCM 接受、點擊、實際開始是三個不同狀態。離線時可重試，不以通知內容自行啟動。系統清除程序可能遺失記憶體內尚未送出的回報；不可據此推定行程狀態。
+- 到站提醒與路線推送只導向路線，使用同一個僅檢視的路線頁（不預先設定或啟動追蹤，除非使用者在頁面上自行選站）。路線推送註冊時宣告 `capabilities.route_share=true`；舊版 BusAPI 以 422 `invalid_capabilities` 拒絕時，App 改以不含該鍵的能力重新註冊。點開後向 `POST /api/v1/account/route-shares/{id}/opened` 回報，失敗不影響開啟。遠端乘車要求以裝置登入查證伺服器的要求、路線與上下車站，啟動前再確認。只在前景且使用者選擇後執行；已有另一行程時另外詢問。FCM 接受、點擊、實際開始是三個不同狀態。離線時可重試，不以通知內容自行啟動。系統清除程序可能遺失記憶體內尚未送出的回報；不可據此推定行程狀態。
 - App Store Connect 的 App Privacy 請核對 **Identifiers → Device ID、User ID** 和 **Usage Data → Product Interaction**（乘車要求回報；App Functionality、帳號通知會連結使用者、不用於追蹤），並依整個 App 既有行為複核使用者選擇的路線／站點、其他內容和 Location。App 的 `PrivacyInfo.xcprivacy` 不能取代商店問卷；同時核對 Play Data safety 的裝置識別、帳號功能和服務供應商處理。iOS 使用 `FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED` 並跳過 Dart analytics。推播文字可能含站名，請依需要隱藏鎖定畫面預覽。App 和網頁的隱私權政策由 BusAPI `PRIVACY.md` 提供。
 
 ## 驗收清單（測試帳號、測試後端及實機）

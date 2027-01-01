@@ -6,7 +6,16 @@ import '../core/remote_trip_service.dart';
 import 'route_detail_screen.dart';
 
 /// A stop reminder opens a view of that stop, not a request for tracking.
-Route<void>? buildArrivalReminderRoute(String location) {
+Route<void>? buildArrivalReminderRoute(String location) =>
+    _buildViewOnlyRoute(location);
+
+/// A route shared to this device (e.g. by the rider's AI assistant) opens the
+/// same view-only screen as a reminder: it never primes or starts the trip
+/// monitor unless the rider sets a trip up there themselves.
+Route<void>? buildRouteShareRoute(String location) =>
+    _buildViewOnlyRoute(location);
+
+Route<void>? _buildViewOnlyRoute(String location) {
   final intent = parseAppRoute(location);
   final provider = intent.provider;
   final routeKey = intent.routeKey;
