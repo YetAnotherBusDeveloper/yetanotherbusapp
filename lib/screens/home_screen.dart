@@ -12,6 +12,7 @@ import '../core/last_bus_message.dart';
 import '../core/models.dart';
 import '../core/pwa_install_service.dart';
 import '../core/route_direction_label.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/app_loading.dart';
@@ -651,9 +652,9 @@ class _SmartRecommendationCardState extends State<_SmartRecommendationCard> {
 
       try {
         return await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
+          locationSettings: timeLimitedLocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 3),
+            timeLimit: const Duration(seconds: 3),
           ),
         );
       } catch (_) {
@@ -1413,9 +1414,9 @@ class _DesktopNearbyMapPanelState extends State<_DesktopNearbyMapPanel> {
       }
 
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
+        locationSettings: timeLimitedLocationSettings(
           accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 5),
+          timeLimit: const Duration(seconds: 5),
         ),
       );
       final results = await widget.controller.getNearbyStops(

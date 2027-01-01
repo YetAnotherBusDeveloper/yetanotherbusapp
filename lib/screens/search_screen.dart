@@ -15,6 +15,7 @@ import '../core/nearest_city.dart';
 import '../core/network_recovery.dart';
 import '../core/route_direction_label.dart';
 import '../core/route_search_ranking.dart';
+import '../core/user_location.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/localized_labels.dart';
 import '../widgets/app_loading.dart';
@@ -461,9 +462,9 @@ class _SearchScreenState extends State<SearchScreen> with NetworkRecoveryMixin {
 
       try {
         final currentPosition = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
+          locationSettings: timeLimitedLocationSettings(
             accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 5),
+            timeLimit: const Duration(seconds: 5),
           ),
         );
         _lastResolvedSearchPosition = currentPosition;

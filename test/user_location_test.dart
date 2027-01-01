@@ -192,4 +192,28 @@ void main() {
       });
     }
   });
+
+  group('timeLimitedLocationSettings', () {
+    test('passes the limit through unchanged off the web', () {
+      final settings = timeLimitedLocationSettings(
+        accuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 5),
+        webOverride: false,
+      );
+      expect(settings.accuracy, LocationAccuracy.medium);
+      expect(settings.timeLimit, const Duration(seconds: 5));
+    });
+
+    test('scales the limit so the browser gets milliseconds', () {
+      final settings = timeLimitedLocationSettings(
+        accuracy: LocationAccuracy.low,
+        timeLimit: const Duration(seconds: 5),
+        webOverride: true,
+      );
+      expect(settings.accuracy, LocationAccuracy.low);
+      // geolocator_web reads inMicroseconds as the browser's millisecond
+      // timeout, so 5 s must arrive as 5000.
+      expect(settings.timeLimit!.inMicroseconds, 5000);
+    });
+  });
 }
