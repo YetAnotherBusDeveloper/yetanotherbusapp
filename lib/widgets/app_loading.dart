@@ -4,18 +4,21 @@ import 'package:flutter/material.dart';
 
 import '../core/app_motion.dart';
 
-/// Runs [builder] with a value that goes from 0 to 1 over and over. With
-/// Reduce Motion on it stands still at [still].
+/// Runs [builder] with a value that goes from 0 to 1 over and over.
+///
+/// With Reduce Motion on nothing may travel, but a wait must not look stuck
+/// either: the value then goes slowly up and down, for a fade (`calm`). With
+/// animations off altogether it stays halfway.
 class _LoadingLoop extends StatefulWidget {
-  const _LoadingLoop({
-    required this.period,
-    required this.still,
-    required this.builder,
-  });
+  const _LoadingLoop({required this.period, required this.builder});
 
   final Duration period;
-  final double still;
-  final Widget Function(BuildContext context, Animation<double> phase) builder;
+  final Widget Function(
+    BuildContext context,
+    Animation<double> phase,
+    bool calm,
+  )
+  builder;
 
   @override
   State<_LoadingLoop> createState() => _LoadingLoopState();
@@ -23,21 +26,27 @@ class _LoadingLoop extends StatefulWidget {
 
 class _LoadingLoopState extends State<_LoadingLoop>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _phase = AnimationController(
-    vsync: this,
-    duration: widget.period,
+  static const _calmPeriod = Duration(milliseconds: 1100);
+
+  late final AnimationController _phase = AnimationController(vsync: this);
+  late final Animation<double> _fade = CurvedAnimation(
+    parent: _phase,
+    curve: Curves.easeInOutSine,
   );
+  bool _calm = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppMotion.isReduced(context)) {
+    final calm = AppMotion.isReduced(context);
+    if (MediaQuery.disableAnimationsOf(context)) {
       _phase
         ..stop()
-        ..value = widget.still;
-    } else if (!_phase.isAnimating) {
-      _phase.repeat();
+        ..value = 0.5;
+    } else if (!_phase.isAnimating || calm != _calm) {
+      _phase.repeat(reverse: calm, period: calm ? _calmPeriod : widget.period);
     }
+    _calm = calm;
   }
 
   @override
@@ -48,7 +57,9 @@ class _LoadingLoopState extends State<_LoadingLoop>
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: ExcludeSemantics(child: widget.builder(context, _phase)),
+    child: ExcludeSemantics(
+      child: widget.builder(context, _calm ? _fade : _phase, _calm),
+    ),
   );
 }
 
@@ -65,11 +76,11 @@ class AppLoadingIndicator extends StatelessWidget {
     return Center(
       child: _LoadingLoop(
         period: const Duration(milliseconds: 1700),
-        still: 0.5,
-        builder: (context, phase) => CustomPaint(
+        builder: (context, phase, calm) => CustomPaint(
           size: Size(width, 28),
           painter: _RouteLinePainter(
             phase: phase,
+            calm: calm,
             track: colors.onSurface.withValues(alpha: 0.14),
             // Opaque, so that the line does not show through.
             stop: Color.alphaBlend(
@@ -87,6 +98,7 @@ class AppLoadingIndicator extends StatelessWidget {
 class _RouteLinePainter extends CustomPainter {
   _RouteLinePainter({
     required this.phase,
+    required this.calm,
     required this.track,
     required this.stop,
     required this.light,
@@ -95,6 +107,7 @@ class _RouteLinePainter extends CustomPainter {
   static const _stops = 5;
 
   final Animation<double> phase;
+  final bool calm;
   final Color track;
   final Color stop;
   final Color light;
@@ -106,6 +119,26 @@ class _RouteLinePainter extends CustomPainter {
     final left = radius + 5;
     final right = size.width - left;
     final length = right - left;
+    if (calm) {
+      final tint = 0.15 + 0.75 * phase.value;
+      canvas.drawLine(
+        Offset(left, y),
+        Offset(right, y),
+        Paint()
+          ..color = Color.lerp(track, light.withValues(alpha: 0.45), tint)!
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round,
+      );
+      final dot = Paint()..color = Color.lerp(stop, light, tint)!;
+      for (var index = 0; index < _stops; index++) {
+        canvas.drawCircle(
+          Offset(left + length * index / (_stops - 1), y),
+          radius,
+          dot,
+        );
+      }
+      return;
+    }
     // The light starts before the first stop and leaves after the last.
     final head =
         left +
@@ -156,7 +189,11 @@ class _RouteLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RouteLinePainter old) =>
-      old.track != track || old.stop != stop || old.light != light;
+      old.phase != phase ||
+      old.calm != calm ||
+      old.track != track ||
+      old.stop != stop ||
+      old.light != light;
 }
 
 /// The shape of the list that is about to appear, with light passing over it.
@@ -181,11 +218,11 @@ class AppLoadingList extends StatelessWidget {
       duration: AppMotion.duration(context, const Duration(milliseconds: 700)),
       builder: (context, entrance, _) => _LoadingLoop(
         period: const Duration(milliseconds: 1600),
-        still: 0,
-        builder: (context, phase) => CustomPaint(
+        builder: (context, phase, calm) => CustomPaint(
           size: Size.infinite,
           painter: _LoadingListPainter(
             phase: phase,
+            calm: calm,
             entrance: entrance,
             base: colors.onSurface.withValues(alpha: 0.09),
             light: Color.alphaBlend(
@@ -206,6 +243,7 @@ class AppLoadingList extends StatelessWidget {
 class _LoadingListPainter extends CustomPainter {
   _LoadingListPainter({
     required this.phase,
+    required this.calm,
     required this.entrance,
     required this.base,
     required this.light,
@@ -220,6 +258,7 @@ class _LoadingListPainter extends CustomPainter {
   static const _subtitles = [0.40, 0.58, 0.34, 0.46, 0.30, 0.50];
 
   final Animation<double> phase;
+  final bool calm;
   final double entrance;
   final Color base;
   final Color light;
@@ -240,12 +279,14 @@ class _LoadingListPainter extends CustomPainter {
     // Runs diagonally, so that the rows light up one after another.
     final travel = size.width + size.height * 0.35 + band;
     final start = -band + travel * phase.value;
-    final shimmer = Paint()
-      ..shader = LinearGradient(
-        colors: [base, light, base],
-        stops: const [0, 0.5, 1],
-        transform: const GradientRotation(0.35),
-      ).createShader(Rect.fromLTWH(start, 0, band, band * 0.35));
+    final shimmer = calm
+        ? (Paint()..color = Color.lerp(base, light, 0.7 * phase.value)!)
+        : (Paint()
+            ..shader = LinearGradient(
+              colors: [base, light, base],
+              stops: const [0, 0.5, 1],
+              transform: const GradientRotation(0.35),
+            ).createShader(Rect.fromLTWH(start, 0, band, band * 0.35)));
 
     canvas.saveLayer(Offset.zero & size, Paint());
     for (var row = 0; row < count; row++) {
@@ -253,7 +294,8 @@ class _LoadingListPainter extends CustomPainter {
         ((entrance * 1.6) - row * 0.1).clamp(0.0, 1.0),
       );
       if (appear == 0) continue;
-      final top = padding.top + row * rowHeight + 10 * (1 - appear);
+      final top =
+          padding.top + row * rowHeight + (calm ? 0 : 10 * (1 - appear));
       final textLeft = padding.left + leadingSize + 18;
       final textWidth = math.max(0.0, size.width - padding.right - textLeft);
       final middle = top + leadingSize / 2;
@@ -321,6 +363,8 @@ class _LoadingListPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LoadingListPainter old) =>
+      old.phase != phase ||
+      old.calm != calm ||
       old.entrance != entrance ||
       old.base != base ||
       old.light != light ||
@@ -344,10 +388,10 @@ class AppLoadingBar extends StatelessWidget {
       width: double.infinity,
       child: _LoadingLoop(
         period: const Duration(milliseconds: 1250),
-        still: 0.6,
-        builder: (context, phase) => CustomPaint(
+        builder: (context, phase, calm) => CustomPaint(
           painter: _LoadingBarPainter(
             phase: phase,
+            calm: calm,
             track: colors.secondaryContainer,
             light: colors.primary,
           ),
@@ -360,11 +404,13 @@ class AppLoadingBar extends StatelessWidget {
 class _LoadingBarPainter extends CustomPainter {
   _LoadingBarPainter({
     required this.phase,
+    required this.calm,
     required this.track,
     required this.light,
   }) : super(repaint: phase);
 
   final Animation<double> phase;
+  final bool calm;
   final Color track;
   final Color light;
 
@@ -374,7 +420,14 @@ class _LoadingBarPainter extends CustomPainter {
     final area = Offset.zero & size;
     canvas
       ..clipRect(area)
-      ..drawRect(area, Paint()..color = track);
+      ..drawRect(
+        area,
+        Paint()
+          ..color = calm
+              ? Color.lerp(track, light, 0.15 + 0.75 * phase.value)!
+              : track,
+      );
+    if (calm) return;
     final tail = size.width * 0.45;
     final head =
         (size.width + tail) * Curves.easeInOutCubic.transform(phase.value);
@@ -390,5 +443,8 @@ class _LoadingBarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LoadingBarPainter old) =>
-      old.track != track || old.light != light;
+      old.phase != phase ||
+      old.calm != calm ||
+      old.track != track ||
+      old.light != light;
 }
