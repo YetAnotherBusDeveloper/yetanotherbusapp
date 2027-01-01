@@ -1,5 +1,4 @@
 """Verify the real setup script against a deterministic Android shell, no SDK needed."""
-import os
 from pathlib import Path
 import subprocess
 import sys
