@@ -476,7 +476,7 @@ jobs:
   build-ios-ipa:
     if: inputs.testflight_only == false
     name: Build iOS unsigned IPA
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -531,6 +531,7 @@ jobs:
       - name: Package unsigned IPA
         shell: bash
         run: |
+          plutil -extract DTSDKName raw build/ipa/YABus.xcarchive/Products/Applications/YABus.app/Info.plist
           mkdir -p build/ipa/temp/Payload
           cp -R build/ipa/YABus.xcarchive/Products/Applications/*.app build/ipa/temp/Payload/
           cd build/ipa/temp
@@ -715,7 +716,7 @@ jobs:
        (!inputs.testflight_only && needs.create-release.result == 'success'))
     permissions:
       contents: read
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       RELEASE_VERSION: ${{ inputs.version }}

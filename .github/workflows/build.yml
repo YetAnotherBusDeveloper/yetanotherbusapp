@@ -572,7 +572,7 @@ jobs:
 
   build-ios-ipa:
     name: Build iOS unsigned IPA
-    runs-on: macos-latest
+    runs-on: xcode-27
     needs: verify
 
     steps:
@@ -633,6 +633,7 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
+          plutil -extract DTSDKName raw build/ipa/YABus.xcarchive/Products/Applications/YABus.app/Info.plist
           mkdir -p build/ipa/temp/Payload
           mv build/ipa/*.xcarchive/Products/Applications/*.app build/ipa/temp/Payload/
           rm -rf build/ipa/*.xcarchive
