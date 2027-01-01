@@ -291,6 +291,14 @@ def archive_and_export(work, profiles, identity):
     return ipas[0]
 
 
+def check_sdk(bundle, sdk):
+    # ITMS-90725 concerns the SDK used to build the binary, not MinimumOSVersion.
+    platform = "watchos" if bundle in (WATCH, WATCH_WIDGET) else "iphoneos"
+    match = re.fullmatch(rf"{platform}([0-9]+)(?:\.[0-9]+)*", sdk or "")
+    if not match or int(match[1]) < 27:
+        raise SystemExit(f"{bundle}: expected {platform} SDK 27 or later, got {sdk!r}")
+
+
 def verify_ipa(work, ipa, profiles):
     run("ditto", "-x", "-k", ipa, work / "unpacked")
     app = work / "unpacked/Payload/YABus.app"
@@ -309,6 +317,7 @@ def verify_ipa(work, ipa, profiles):
             or info["CFBundleVersion"] != os.environ["IOS_BUILD_NUMBER"]
         ):
             raise SystemExit(f"{bundle}: exported bundle ID, version or build number mismatch")
+        check_sdk(bundle, info.get("DTSDKName"))
         profile = plistlib.loads(
             run("security", "cms", "-D", "-i", path / "embedded.mobileprovision")
         )
@@ -322,7 +331,7 @@ def verify_ipa(work, ipa, profiles):
             configure_firebase.verify(app, info)
         elif (path / configure_firebase.FILE).exists():
             raise SystemExit("Firebase configuration must not be embedded in extensions or Watch")
-        print(f"Verified {bundle} signature, profile, entitlements and version")
+        print(f"Verified {bundle} signature, profile, entitlements, version and SDK {info['DTSDKName']}")
 
 
 def main():
