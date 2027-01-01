@@ -169,8 +169,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
+      // Android has no UMP flow.
+      await openAdSettings();
+      expect(calls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       await openAdSettings();
       // A failed update says nothing about this launch's requirement.
       expect(calls, ['ConsentInformation#requestConsentInfoUpdate']);
@@ -192,6 +198,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls.last, 'UserMessagingPlatform#showPrivacyOptionsForm');
       expect(find.byType(SnackBar), findsNothing);
+
+      // One successful check per launch is enough.
+      final callCount = calls.length;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openAdSettings();
+      expect(calls, hasLength(callCount));
+      expect(find.text('廣告隱私設定'), findsOneWidget);
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
