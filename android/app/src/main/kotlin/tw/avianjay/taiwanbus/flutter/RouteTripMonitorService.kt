@@ -24,6 +24,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.location.LocationRequestCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -59,6 +60,10 @@ class RouteTripMonitorService : Service() {
     internal val feedFetchesInFlight = AtomicInteger()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var fusedLocationClient: FusedLocationProviderClient
+
+    /** Takes the fused client's place on a device without Google Play services. */
+    private val platformLocationUpdates by lazy { PlatformLocationUpdates(this, ::takeUpLocation) }
+    private val hasPlayServices by lazy { GooglePlayServices.isAvailable(this) }
     private lateinit var notificationManager: NotificationManagerCompat
     private val refreshLock = Any()
     private val familyRealtime = TripMonitorFamilyRealtime(::fetchBackendJson)
@@ -220,11 +225,14 @@ class RouteTripMonitorService : Service() {
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(locationResult: LocationResult) {
-            val location = locationResult.lastLocation ?: return
-            latestLocation = location
-            onUserLocation(location)
-            refreshNotification()
+            locationResult.lastLocation?.let(::takeUpLocation)
         }
+    }
+
+    private fun takeUpLocation(location: Location) {
+        latestLocation = location
+        onUserLocation(location)
+        refreshNotification()
     }
 
     private fun onUserLocation(location: Location): Unit = synchronized(detectorLock) {
@@ -854,11 +862,7 @@ class RouteTripMonitorService : Service() {
             detector = null
         }
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         releaseWakeLock()
         releasePollWakeLock()
         cancelPollAlarm()
@@ -1014,15 +1018,22 @@ class RouteTripMonitorService : Service() {
         if (!hasLocationPermission()) {
             return
         }
-        if (!::fusedLocationClient.isInitialized) {
-            fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        }
         if (activeLocationPace == pace) {
             // Already requested at this pace; re-requesting on every start
             // command would only restart the provider.
             return
         }
         activeLocationPace = pace
+        if (!hasPlayServices) {
+            platformLocationUpdates.start(
+                buildPlatformLocationRequest(pace),
+                precise = pace == Pace.FULL,
+            )
+            return
+        }
+        if (!::fusedLocationClient.isInitialized) {
+            fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        }
         val request = buildLocationRequest(pace)
 
         runCatching {
@@ -1034,12 +1045,19 @@ class RouteTripMonitorService : Service() {
         }
         runCatching {
             fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                if (location != null) {
-                    latestLocation = location
-                    onUserLocation(location)
-                    refreshNotification()
-                }
+                location?.let(::takeUpLocation)
             }
+        }
+    }
+
+    private fun stopLocationUpdates() {
+        runCatching {
+            if (::fusedLocationClient.isInitialized) {
+                fusedLocationClient.removeLocationUpdates(locationCallback)
+            }
+        }
+        if (!hasPlayServices) {
+            platformLocationUpdates.stop()
         }
     }
 
@@ -1078,6 +1096,25 @@ class RouteTripMonitorService : Service() {
             .setMinUpdateDistanceMeters(FAR_LOCATION_MIN_DISTANCE_METERS)
             .setMaxUpdateDelayMillis(FAR_LOCATION_MAX_DELAY_MS)
     }.setWaitForAccurateLocation(false).build()
+
+    /** [buildLocationRequest] for Android's own providers. */
+    private fun buildPlatformLocationRequest(pace: Pace): LocationRequestCompat = when (pace) {
+        Pace.FULL -> LocationRequestCompat.Builder(LOCATION_UPDATE_INTERVAL_MS)
+            .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
+            .setMinUpdateIntervalMillis(LOCATION_MIN_UPDATE_INTERVAL_MS)
+
+        Pace.MID -> LocationRequestCompat.Builder(WAITING_LOCATION_UPDATE_INTERVAL_MS)
+            .setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+            .setMinUpdateIntervalMillis(WAITING_LOCATION_MIN_UPDATE_INTERVAL_MS)
+            .setMinUpdateDistanceMeters(WAITING_LOCATION_MIN_DISTANCE_METERS)
+            .setMaxUpdateDelayMillis(WAITING_LOCATION_MAX_DELAY_MS)
+
+        Pace.FAR -> LocationRequestCompat.Builder(FAR_LOCATION_UPDATE_INTERVAL_MS)
+            .setQuality(LocationRequestCompat.QUALITY_LOW_POWER)
+            .setMinUpdateIntervalMillis(FAR_LOCATION_MIN_UPDATE_INTERVAL_MS)
+            .setMinUpdateDistanceMeters(FAR_LOCATION_MIN_DISTANCE_METERS)
+            .setMaxUpdateDelayMillis(FAR_LOCATION_MAX_DELAY_MS)
+    }.build()
 
     /**
      * How hard to work now. FULL while the app is open, the rider is on the
@@ -3137,11 +3174,7 @@ class RouteTripMonitorService : Service() {
         releasePollWakeLock()
         cancelPollAlarm()
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            if (::fusedLocationClient.isInitialized) {
-                fusedLocationClient.removeLocationUpdates(locationCallback)
-            }
-        }
+        stopLocationUpdates()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

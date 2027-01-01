@@ -11,16 +11,20 @@ import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:latlong2/latlong.dart' as latlong;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/android_home_integration.dart';
 import '../core/models.dart';
 
 const double mapBoundsDefaultPadding = 28;
 
+/// Google Maps draws nothing on an Android device without Google Play
+/// services, so those always get OpenStreetMap, whatever the saved setting.
 bool get supportsGoogleMapsProvider {
   if (kIsWeb) {
     return false;
   }
   return switch (defaultTargetPlatform) {
-    TargetPlatform.android || TargetPlatform.iOS => true,
+    TargetPlatform.android => AndroidHomeIntegration.hasGooglePlayServices,
+    TargetPlatform.iOS => true,
     _ => false,
   };
 }

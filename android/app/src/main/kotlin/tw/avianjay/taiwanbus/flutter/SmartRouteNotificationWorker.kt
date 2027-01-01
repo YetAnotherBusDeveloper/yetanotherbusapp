@@ -218,6 +218,7 @@ internal object SmartRouteNotificationSupport {
     // A fix older than this may be from wherever the phone last had a map
     // open, which is no guide to which stop its owner is near now.
     private const val MAX_LOCATION_AGE_MS = 10 * 60 * 1000L
+    private const val PLATFORM_LOCATION_TIMEOUT_MS = 8_000L
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -363,6 +364,11 @@ internal object SmartRouteNotificationSupport {
     fun loadCurrentLocation(context: Context): Location? {
         if (!hasLocationPermission(context)) {
             return null
+        }
+        if (!GooglePlayServices.isAvailable(context)) {
+            return runCatching {
+                awaitPlatformLocation(context, PLATFORM_LOCATION_TIMEOUT_MS, ::isRecent)
+            }.getOrNull()
         }
 
         return try {
