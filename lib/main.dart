@@ -5,6 +5,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 
 import 'app/bus_app.dart';
+import 'core/android_home_integration.dart';
 import 'core/announcement_push_service.dart';
 import 'core/account_sync_service.dart';
 import 'core/app_controller.dart';
@@ -30,9 +31,10 @@ Future<void> main(List<String> args) async {
   NetworkRecovery.instance.start();
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
   try {
-    final (_, _, buildInfo) = await (
+    final (_, _, _, buildInfo) = await (
       configureDatabaseFactory(),
       AppLaunchService.instance.initialize(initialArguments: args),
+      AndroidHomeIntegration.detectGooglePlayServices(),
       AppBuildInfo.load(),
     ).wait;
     final analytics = AppAnalytics.deferred();

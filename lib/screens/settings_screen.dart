@@ -22,6 +22,7 @@ import '../widgets/app_dropdown.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/discord_presence_settings.dart';
 import '../widgets/device_push_settings.dart';
+import '../widgets/platform_map_provider.dart';
 import 'account_screen.dart';
 import 'database_settings_screen.dart';
 import 'personalization_screen.dart';
@@ -588,9 +589,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         .toList(growable: false);
     final selectedLanguage = controller.settings.language;
     final theme = Theme.of(context);
-    final isAndroid =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -715,7 +713,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: controller.settings.showWeatherInAppBar,
               onChanged: controller.updateShowWeatherInAppBar,
             ),
-            if (isAndroid || isIOS) ...[
+            if (supportsGoogleMapsProvider) ...[
               const SizedBox(height: 12),
               AppDropdownFormField<MobileMapProvider>(
                 isExpanded: true,

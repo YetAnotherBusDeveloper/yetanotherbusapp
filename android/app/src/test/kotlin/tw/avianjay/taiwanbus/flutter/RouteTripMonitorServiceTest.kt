@@ -114,6 +114,32 @@ class RouteTripMonitorServiceTest {
     }
 
     @Test
+    fun withoutPlayServicesTheTripFollowsAndroidsOwnLocation() {
+        shadowOf(service.application)
+            .grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val locations = shadowOf(
+            service.getSystemService(android.location.LocationManager::class.java),
+        )
+        locations.setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        service.onStartCommand(startIntent(), 0, 1)
+        assertNull(ReflectionHelpers.getField<Any?>(service, "fusedLocationClient"))
+
+        locations.simulateLocation(
+            Location(android.location.LocationManager.GPS_PROVIDER).apply {
+                latitude = 24.1002
+                longitude = 120.6
+                accuracy = 8f
+                time = System.currentTimeMillis()
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val latest = ReflectionHelpers.getField<Location?>(service, "latestLocation")
+        assertEquals(24.1002, latest!!.latitude, 1e-9)
+    }
+
+    @Test
     fun invalidAndMissingPayloadsPromoteThenStopWithoutLocationInitialization() {
         for (payload in listOf(null, "not-json", "{}", "{\"stops\":[]}")) {
             val intent = command("START_OR_UPDATE_TRIP_MONITOR")

@@ -112,6 +112,10 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                "isGooglePlayServicesAvailable" -> {
+                    result.success(GooglePlayServices.isAvailable(this))
+                }
+
                 "setApplicationInForeground" -> {
                     val appInForeground = call.argument<Boolean>("appInForeground") ?: false
                     AppRuntimeStateStore.setAppInForeground(this, appInForeground)

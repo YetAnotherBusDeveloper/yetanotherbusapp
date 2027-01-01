@@ -190,6 +190,8 @@ jobs:
           --tests '*RouteTripMonitorServiceTest.theEtaRollingOverToAPlatedLaterBusReplacesTheApproachAlertWithTheQuestion'
           --tests '*RouteTripMonitorServiceTest.theQuestionAboutAnEarlierBusLeavesALaterBussReminderUp'
           --tests '*TripMonitorStartOutcomeTest'
+          --tests '*PlatformLocationTest'
+          --tests '*RouteTripMonitorServiceTest.withoutPlayServices*'
           --console=plain
 
       - name: Test Android Discord presence trip state

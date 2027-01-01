@@ -86,6 +86,32 @@ class AndroidHomeIntegration {
     await _channel.invokeMethod<void>('forgetSmartRouteReminders');
   }
 
+  static bool _hasGooglePlayServices = true;
+
+  /// Whether Google Maps can be shown. True until [detectGooglePlayServices]
+  /// finds otherwise, and always true off Android.
+  static bool get hasGooglePlayServices =>
+      !_isAndroid || _hasGooglePlayServices;
+
+  @visibleForTesting
+  static set hasGooglePlayServices(bool value) =>
+      _hasGooglePlayServices = value;
+
+  /// Never fails: startup waits for this, and an unanswered question leaves
+  /// Google Maps available as before.
+  static Future<void> detectGooglePlayServices() async {
+    if (!_isAndroid) {
+      return;
+    }
+    try {
+      _hasGooglePlayServices =
+          await _channel.invokeMethod<bool>('isGooglePlayServicesAvailable') ??
+          true;
+    } catch (_) {
+      _hasGooglePlayServices = true;
+    }
+  }
+
   static Future<void> setApplicationInForeground(bool value) async {
     if (!_isAndroid) {
       return;
