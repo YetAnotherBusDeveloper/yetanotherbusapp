@@ -909,7 +909,7 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  /// Opens a tapped remote trip request / arrival reminder.
+  /// Opens a tapped remote trip request / arrival reminder / route share.
   Future<void> _consumeRemoteAction() async {
     final action = _pendingRemoteAction;
     if (!mounted ||
@@ -927,6 +927,19 @@ class _AppHomeState extends State<_AppHome> with WidgetsBindingObserver {
       return;
     }
     final requestId = action.requestId;
+    if (action.isRouteShare) {
+      // A shared route is only shown: it never sets a trip up or starts
+      // tracking. Telling BusAPI it was opened must not hold up the screen.
+      final shareId = action.shareId;
+      if (shareId != null) {
+        unawaited(RemoteTripService.instance.reportRouteShareOpened(shareId));
+      }
+      final route = buildRouteShareRoute(action.location);
+      if (route != null) {
+        await Navigator.of(context).push(route);
+      }
+      return;
+    }
     if (!action.isTripRequest) {
       final route = buildArrivalReminderRoute(action.location);
       if (route != null) {

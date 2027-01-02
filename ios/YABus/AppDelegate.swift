@@ -175,12 +175,14 @@ final class AnnouncementPushBridge {
       return nil
     }
     var data = [String: String]()
-    for key in ["type", "request_id", "reminder_id", "fired_at", "link", "expires_at", "announcement_id"] {
+    for key in [
+      "type", "request_id", "share_id", "reminder_id", "fired_at", "link", "expires_at", "announcement_id",
+    ] {
       data[key] = userInfo[key] as? String
     }
     if data["announcement_id"] != nil { return data }
     guard userInfo["gcm.message_id"] is String,
-      data["type"] == "trip_request" || data["type"] == "arrival_reminder"
+      ["trip_request", "arrival_reminder", "route_share"].contains(data["type"] ?? "")
     else { return nil }
     return data
   }

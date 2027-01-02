@@ -210,6 +210,7 @@ class AnnouncementPushService {
     final key = jsonEncode([
       data['announcement_id'],
       data['request_id'],
+      data['share_id'],
       data['reminder_id'],
       data['fired_at'],
       data['link'],
@@ -382,7 +383,8 @@ class AnnouncementPushService {
     // (Android 14+ also requires that user interaction to start the
     // location foreground service).
     await _localNotifications.show(
-      (action.requestId ?? action.location).hashCode & 0x7fffffff,
+      (action.requestId ?? action.shareId ?? action.location).hashCode &
+          0x7fffffff,
       title,
       body,
       const NotificationDetails(

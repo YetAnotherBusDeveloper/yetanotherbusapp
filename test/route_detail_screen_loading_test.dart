@@ -532,6 +532,7 @@ void _remoteTripTest(
   Future<void> Function(WidgetTester, _Repository, _RemoteTripScreen) body, {
   int boardStop = 3,
   bool reminder = false,
+  bool routeShare = false,
   bool sameTripActive = false,
   bool ios = false,
   bool outboundStops = true,
@@ -659,7 +660,11 @@ void _remoteTripTest(
       );
       unawaited(
         navigatorKey.currentState!.push(
-          reminder
+          routeShare
+              ? buildRouteShareRoute(
+                  '/route/tpe/500?routeId=TPE500&pathId=1&stopId=$boardStop',
+                )!
+              : reminder
               ? buildArrivalReminderRoute(
                   '/route/tpe/500?routeId=TPE500&pathId=1&stopId=$boardStop',
                 )!
@@ -2199,6 +2204,24 @@ void main() {
         Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
         await _frames(tester, 8);
         expect(find.byType(RouteDetailScreen), findsNothing);
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
+        expect(fake.reports, isEmpty);
+      },
+    );
+
+    _remoteTripTest(
+      'a shared route is only viewed: no tracking starts or stops',
+      routeShare: true,
+      (tester, repository, fake) async {
+        expect(find.byType(RouteDetailScreen), findsOneWidget);
+        expect(fake.rechecks, isEmpty);
+        await _checkViewOnlyDrawer(tester, '設定下車提醒');
+        expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
+        Navigator.of(tester.element(find.byType(RouteDetailScreen))).pop();
+        await _frames(tester, 8);
+        expect(find.byType(RouteDetailScreen), findsNothing);
+        expect(fake.checkedStarts, isEmpty);
         expect(fake.monitorCalls, isNot(contains('startOrUpdateTripMonitor')));
         expect(fake.monitorCalls, isNot(contains('stopTripMonitor')));
         expect(fake.reports, isEmpty);

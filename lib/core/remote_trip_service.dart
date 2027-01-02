@@ -19,6 +19,17 @@ import 'network_client.dart';
 const remoteTripRequestPushType = 'trip_request';
 const arrivalReminderPushType = 'arrival_reminder';
 
+/// A route sent to this device from the account (e.g. by an AI assistant the
+/// rider connected): tapping it opens the route for viewing only.
+const routeSharePushType = 'route_share';
+
+const _pushTypes = {
+  remoteTripRequestPushType,
+  arrivalReminderPushType,
+  routeSharePushType,
+};
+final _pushIdPattern = RegExp(r'^[a-zA-Z0-9_-]{1,128}$');
+
 bool pushExpired(Map<String, dynamic> data, {DateTime? now}) {
   final raw = data['expires_at'];
   if (raw == null) return false; // Notifications from pre-migration servers.
@@ -34,10 +45,12 @@ class RemotePushAction {
     required this.type,
     required this.location,
     this.requestId,
+    this.shareId,
     this.expiresAt,
   });
 
-  /// [remoteTripRequestPushType] or [arrivalReminderPushType].
+  /// [remoteTripRequestPushType], [arrivalReminderPushType] or
+  /// [routeSharePushType].
   final String type;
 
   /// In-app location (path + query), e.g. `/route/tpe/123?routeId=...`.
@@ -48,16 +61,20 @@ class RemotePushAction {
 
   /// Trip request ID for [remoteTripRequestPushType].
   final String? requestId;
+
+  /// Route share ID for [routeSharePushType].
+  final String? shareId;
   final String? expiresAt;
 
   bool get isTripRequest => type == remoteTripRequestPushType;
+  bool get isRouteShare => type == routeSharePushType;
 
   /// Parses FCM `data`. Returns null for other message types (for example
   /// announcements) or malformed payloads.
   static RemotePushAction? fromData(Map<String, dynamic> data) {
     if (pushExpired(data)) return null;
     final type = '${data['type'] ?? ''}'.trim();
-    if (type != remoteTripRequestPushType && type != arrivalReminderPushType) {
+    if (!_pushTypes.contains(type)) {
       return null;
     }
     final location = appLocationFromLink('${data['link'] ?? ''}');
@@ -66,13 +83,18 @@ class RemotePushAction {
     }
     final requestId = '${data['request_id'] ?? ''}'.trim();
     if (type == remoteTripRequestPushType &&
-        !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(requestId)) {
+        !_pushIdPattern.hasMatch(requestId)) {
+      return null;
+    }
+    final shareId = '${data['share_id'] ?? ''}'.trim();
+    if (type == routeSharePushType && !_pushIdPattern.hasMatch(shareId)) {
       return null;
     }
     return RemotePushAction(
       type: type,
       location: location,
       requestId: type == remoteTripRequestPushType ? requestId : null,
+      shareId: type == routeSharePushType ? shareId : null,
       expiresAt: data['expires_at']?.toString(),
     );
   }
@@ -81,6 +103,7 @@ class RemotePushAction {
     'type': type,
     'link': location,
     'request_id': ?requestId,
+    'share_id': ?shareId,
     'expires_at': ?expiresAt,
   };
 }
@@ -476,32 +499,52 @@ class RemoteTripService {
     }
     final platform = kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
     if (installationKey == null) return false;
+    Future<http.Response> send({required bool routeShare}) => apiPut(
+      _client,
+      _uri('/api/v1/account/devices/current/push'),
+      headers: _headers(json: true),
+      body: jsonEncode({
+        'fid': fid,
+        'platform': platform,
+        'installation_key': installationKey,
+        'capabilities': {
+          'trip_tracking': !trackingEnabled
+              ? 'none'
+              : tripTrackingCapability(
+                  isWeb: kIsWeb,
+                  platform: defaultTargetPlatform,
+                ),
+          'notifications': true,
+          if (routeShare) 'route_share': true,
+          'language': ?language,
+          if (appVersion != null && appVersion.isNotEmpty)
+            'app_version': appVersion,
+        },
+      }),
+    );
+    bool ok(http.Response response) =>
+        response.statusCode >= 200 && response.statusCode < 300;
     try {
-      final response = await apiPut(
-        _client,
-        _uri('/api/v1/account/devices/current/push'),
-        headers: _headers(json: true),
-        body: jsonEncode({
-          'fid': fid,
-          'platform': platform,
-          'installation_key': installationKey,
-          'capabilities': {
-            'trip_tracking': !trackingEnabled
-                ? 'none'
-                : tripTrackingCapability(
-                    isWeb: kIsWeb,
-                    platform: defaultTargetPlatform,
-                  ),
-            'notifications': true,
-            'language': ?language,
-            if (appVersion != null && appVersion.isNotEmpty)
-              'app_version': appVersion,
-          },
-        }),
-      );
-      return response.statusCode >= 200 && response.statusCode < 300;
+      final response = await send(routeShare: true);
+      if (ok(response)) return true;
+      // A server from before route shares rejects the unknown key; this
+      // device still gets reminders and trip requests without it.
+      if (response.statusCode == 422 &&
+          _errorCode(response) == 'invalid_capabilities') {
+        return ok(await send(routeShare: false));
+      }
+      return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  static String? _errorCode(http.Response response) {
+    try {
+      final body = apiDecodeJsonResponse(response);
+      return body is Map ? body['code']?.toString() : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -616,6 +659,26 @@ class RemoteTripService {
           : RemoteTripOpenResult.verified(trip);
     } catch (_) {
       return RemoteTripOpenResult.unavailable;
+    }
+  }
+
+  /// Tells BusAPI the rider opened route share [shareId] on this device, so
+  /// whoever sent it can see it arrived. Best effort: the route opens anyway.
+  Future<bool> reportRouteShareOpened(String shareId) async {
+    final id = shareId.trim();
+    if (!_signedIn || !_pushIdPattern.hasMatch(id)) {
+      return false;
+    }
+    try {
+      final response = await apiPost(
+        _client,
+        _uri('/api/v1/account/route-shares/${Uri.encodeComponent(id)}/opened'),
+        headers: _headers(json: true),
+        body: '{}',
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (_) {
+      return false;
     }
   }
 
